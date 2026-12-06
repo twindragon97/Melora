@@ -1,7 +1,6 @@
 """Hash y verificación de contraseñas con Argon2id.
 
-Reglas que este módulo implementa, todas de `docs/specifications/m3-login.md`
-§2:
+Reglas que este módulo implementa:
 
 - Parámetros configurables por instancia, con un **mínimo duro** por debajo
   del cual el servidor se niega a arrancar (`ConfigurationError`).
@@ -40,7 +39,7 @@ TIME_COST_ENV = f"{_ENV_PREFIX}ARGON2_TIME_COST"
 PARALLELISM_ENV = f"{_ENV_PREFIX}ARGON2_PARALLELISM"
 MAX_CONCURRENCY_ENV = f"{_ENV_PREFIX}HASH_MAX_CONCURRENCY"
 
-# Valores de arranque de ADR-0006 §4.
+# Valores de arranque.
 _DEFAULT_MEMORY_KIB = 65536
 _DEFAULT_TIME_COST = 3
 _DEFAULT_PARALLELISM = 1
@@ -101,14 +100,13 @@ def load_password_hashing_settings() -> PasswordHashingSettings:
     contexto para una decisión que no depende de él.
     """
     load_dotenv_into_environ()
-    # `parse_int_env` (revisión de código de M3, A4): antes era `int(...)`
-    # crudo, y `MELORA_PASSWORD_ARGON2_MEMORY_KIB=abc` reventaba con un
-    # `ValueError` sin contexto en vez de un `ConfigurationError` claro.
+    # `parse_int_env`: un valor como `MELORA_PASSWORD_ARGON2_MEMORY_KIB=abc`
+    # da un `ConfigurationError` claro y no un `ValueError` sin contexto.
     #
     # `minimum=None` en `memory_kib`/`time_cost`/`parallelism`: su rango
     # válido ya lo decide `_validate_hard_minimum`, con su propio mensaje
     # "mínimo duro" (el que importa aquí, porque nombra el mínimo de
-    # seguridad de ADR-0006 §4, no un mínimo aritmético genérico). Un
+    # seguridad, no un mínimo aritmético genérico). Un
     # segundo mínimo aquí solo conseguiría que un valor como `0` lo cazara
     # el camino equivocado, con un mensaje que no dice nada del porqué. Solo
     # `max_concurrency` no tiene otro validador después: ese sí lleva su
@@ -116,9 +114,9 @@ def load_password_hashing_settings() -> PasswordHashingSettings:
     # `or` y no el segundo argumento de `get`: una variable **presente pero
     # vacía** tiene que contar como ausente. `docker-compose.yml` pasa estos
     # cuatro como "${VAR:-}", porque una plantilla no puede expresar "esta
-    # variable no existe", y con `get(name, default)` esa cadena vacía llegaba
-    # como valor y `parse_int_env` la rechazaba: el contenedor entraba en bucle
-    # de reinicio con "no es un entero válido" (2026-09-30). Mismo criterio que
+    # variable no existe", y con `get(name, default)` esa cadena vacía llegaría
+    # como valor y `parse_int_env` la rechazaría: el contenedor entraría en bucle
+    # de reinicio con "no es un entero válido". Mismo criterio que
     # `platform/config.py:_optional`.
     settings = PasswordHashingSettings(
         memory_kib=parse_int_env(
@@ -173,7 +171,7 @@ class Argon2PasswordHasher:
         """Como `hash`, pero bloqueante: sin semáforo ni hilo aparte.
 
         Solo para el arranque, antes de servir ninguna petición (la cadena
-        señuelo de R3, `identity/login.py`): en ese momento no hay tráfico
+        señuelo de `identity/login.py`): en ese momento no hay tráfico
         que proteger del bucle de eventos, y la construcción del
         `LoginService` tiene que ser síncrona (Uvicorn invoca `create_app()`
         con `factory=True`, sin `await` posible; ver el docstring de
@@ -190,8 +188,7 @@ class Argon2PasswordHasher:
         contraseña) espera turno.
 
         Un `password_hash` corrupto o de otro algoritmo también cuenta como
-        "no coincide", no como un fallo del servidor (revisión de código de
-        M3, A3): sin esto, `argon2` propaga `InvalidHashError`/
+        "no coincide", no como un fallo del servidor: sin esto, `argon2` propaga `InvalidHashError`/
         `VerificationError` hasta `LoginService.attempt_login`, que solo
         traduce `OSError`/`SQLAlchemyError`, y el camino de credenciales
         respondía `500`. Se registra porque es justo el tipo de problema que
@@ -246,7 +243,7 @@ _PRODUCT_NAME = "melora"
 
 
 def validate_password_policy(password: str, *, instance_name: str | None = None) -> None:
-    """Política de ADR-0006 §4: longitud 10-256, sin reglas de composición,
+    """Política de contraseña: longitud 10-256, sin reglas de composición,
     rechazo de contraseñas triviales y del nombre del producto o de la
     instancia como subcadena.
 
@@ -255,11 +252,11 @@ def validate_password_policy(password: str, *, instance_name: str | None = None)
     en un log sin arriesgar la credencial.
 
     **Por qué el nombre del producto/instancia y no reglas de composición**
-    (auditoría de seguridad de M3, A6; conservar este razonamiento aquí):
+    (conviene conservar este razonamiento aquí):
 
     - La contraseña del Owner es la primera credencial de la instancia y la
-      de mayor privilegio, y su defensa online es deliberadamente débil
-      (ADR-0006 §11): sin bloqueo duro, solo un retardo progresivo de hasta
+      de mayor privilegio, y su defensa online es deliberadamente débil:
+      sin bloqueo duro, solo un retardo progresivo de hasta
       10 s (`identity/login.py:progressive_delay_seconds`), y el límite por
       IP es evadible por un atacante distribuido.
     - `melora`, `melora2077`, `melora123` o el nombre de esta instancia son
@@ -269,7 +266,7 @@ def validate_password_policy(password: str, *, instance_name: str | None = None)
       cubre esto: `melora2077` la pasa limpiamente.
     - El coste de este rechazo es trivial y no produce los falsos rechazos
       molestos de las reglas de composición (mayúsculas/dígitos/símbolos),
-      que la propia auditoría descarta como teatro que solo empuja a
+      que no aportan seguridad real y solo empujan a
       contraseñas como `Melora2026!`. Por eso esto es **subcadena, nada
       más**: ninguna regla de composición se añade aquí.
     """

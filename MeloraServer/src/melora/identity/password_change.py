@@ -7,7 +7,7 @@ Tres fases, en este orden y por esta razón:
    de la actual, hash de la nueva y `preflight` del diario de seguridad.
 2. **Una transacción**: `FOR UPDATE` de la propia fila `app_user`, hash nuevo, `reauth_at`
    de la sesión actual, revocación de **todas las demás** sesiones y familias de refresh,
-   auditoría y, lo último, `stage` del diario (el orden de bloqueo N5 de ADR-0039 §6).
+   auditoría y, lo último, `stage` del diario (el orden de bloqueo fijo).
 3. **Tras el commit**: `flush` del diario.
 
 `credential_changed` es una clase restrictiva: si el diario no está disponible la
@@ -92,7 +92,7 @@ class PasswordChanged:
 
 @dataclass(frozen=True, slots=True)
 class PasswordPolicyViolated:
-    """La nueva no cumple ADR-0006 §4. `reason` es el mensaje de la política, sin la contraseña."""
+    """La nueva no cumple la política de contraseñas. `reason` es el mensaje de la política, sin la contraseña."""
 
     reason: str
 
@@ -234,7 +234,7 @@ class PasswordChangeService:
                         change_summary=ChangeSummary.personal_field_changed(PersonalField.PASSWORD),
                     ),
                 )
-                # Lo último que bloquea la transacción (N5).
+                # Lo último que bloquea la transacción.
                 await stage(connection, _JOURNAL_KIND, _JOURNAL_PAYLOAD, user_id=user_id)
 
         # Fase 3.

@@ -1,4 +1,4 @@
-"""Cambio del propio nombre para mostrar, `PATCH /api/v1/me/profile` (M24a-1b S2).
+"""Cambio del propio nombre para mostrar, `PATCH /api/v1/me/profile`.
 
 `app_user.display_name` es `NOT NULL` y las dos vías de alta lo inicializan con el `username`
 (`bootstrap.py`, `user_provisioning.py`). Por eso `null` en la petición significa «volver al nombre de

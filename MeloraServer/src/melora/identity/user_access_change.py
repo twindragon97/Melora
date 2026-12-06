@@ -1,8 +1,8 @@
-"""Cambiar el rol de otra cuenta y editar sus permisos retirados (M24a-2 S4, spec m24a-users §3.3, ADR-0039 §8).
+"""Cambiar el rol de otra cuenta y editar sus permisos retirados.
 
 `PUT /api/v1/admin/users/{id}/role` y `/permissions`. Toda la lógica vive aquí; la ruta sólo traduce HTTP.
 
-Una transacción por operación, en el orden de bloqueo N5:
+Una transacción por operación, en el orden de bloqueo fijo:
 
 1. `FOR UPDATE` de las filas `app_user` del actor y del objetivo **en orden de `id`**.
 2. Con las filas frescas se vuelven a aplicar las reglas de objetivo y los permisos del actor.
@@ -12,9 +12,9 @@ Una transacción por operación, en el orden de bloqueo N5:
 Los permisos se guardan como **excepciones sobre el paquete del rol** (`user_permission_grant`, 0005): retirar es una
 fila `granted = false`; devolver es borrarla, y el usuario vuelve al paquete de su rol. Aquí nunca se escribe
 `granted = true`. Cambiar de rol no toca las filas: una retirada de `downloads.request` sigue vigente tras ascender.
-Cambiar de rol tampoco revoca sesiones (sólo desactivar lo hace): el `permissions_version` y el evento de S5 bastan.
+Cambiar de rol tampoco revoca sesiones (sólo desactivar lo hace): el `permissions_version` y el evento de permisos cambiados bastan.
 
-Clases B1: ascender (a `admin`) y devolver un permiso son expansivas (diario caído -> no se empieza, nada se
+Clases del diario: ascender (a `admin`) y devolver un permiso son expansivas (diario caído -> no se empieza, nada se
 escribe); degradar y retirar son restrictivas. Una edición que mezcla retirar y devolver es expansiva. La clase de
 la edición de permisos depende de la diferencia con lo guardado, así que el preflight corre dentro de la
 transacción, tras las reglas y antes de escribir.
@@ -81,7 +81,7 @@ class AccessChanged:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailableForExpansion:
-    """B1: la operación es expansiva y el diario no está disponible; no se escribió nada."""
+    """La operación es expansiva y el diario no está disponible; no se escribió nada."""
 
 
 UserAccessChangeResult = Union[
@@ -198,7 +198,7 @@ class UserAccessService:
             AuditAction.USERS_ROLE_CHANGE,
             ChangeSummary.role_changed(before, new_role),
         )
-        # Aviso dentro de la transacción; lo último que bloquea sigue siendo el `stage` (N5).
+        # Aviso dentro de la transacción; lo último que bloquea sigue siendo el `stage`.
         await notify_permissions_changed(connection, target_id)
         await stage(
             connection,
@@ -276,7 +276,7 @@ class UserAccessService:
     async def _lock_rows(
         self, connection: AsyncConnection, actor_id: UUID, target_id: UUID
     ) -> tuple[object, object]:
-        # N5: filas de `app_user` en orden de `id`.
+        # Orden de bloqueo fijo: filas de `app_user` en orden de `id`.
         locked = {}
         for user_id in sorted({actor_id, target_id}):
             result = await connection.execute(_LOCK_USER_SQL, {"user_id": user_id})
@@ -371,7 +371,7 @@ class UserAccessService:
         *,
         role_changed: bool,
     ) -> None:
-        """A4 y A3: con el cambio ya escrito, el objetivo pierde las invitaciones que ya no podría emitir y los
+        """Con el cambio ya escrito, el objetivo pierde las invitaciones que ya no podría emitir y los
         resets que su nuevo acceso invalida (un cambio de rol, todos los suyos; de permisos, los que emitió sin
         `users.manage`)."""
         effective = (

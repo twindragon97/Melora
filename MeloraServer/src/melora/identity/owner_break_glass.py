@@ -1,7 +1,7 @@
-"""El *break-glass* del Owner (D-101, ADR-0006 "Recuperación de acceso sin email").
+"""El *break-glass* del Owner (recuperación de acceso sin email).
 
 Restablece la contraseña del Owner activo desde la consola del servidor. Existe
-porque los otros dos flujos de recuperación de D-88 se apoyan en alguien con
+porque los otros dos flujos de recuperación se apoyan en alguien con
 más autoridad que el afectado, y sobre el Owner no hay nadie.
 
 ## Qué lo hace un *break-glass* y no un endpoint
@@ -9,9 +9,9 @@ más autoridad que el afectado, y sobre el Owner no hay nadie.
 - Lo ejecuta el operador **en el host**, con acceso al servidor y a la base:
   usa el rol `melora_owner`, igual que `create_user` y `delete_user`. No
   depende de una sesión ni de que la API esté en marcha.
-- **No hay ninguna ruta HTTP** para él, ni siquiera deshabilitada (ADR-0011
-  §413): una prueba de arquitectura lo vigila.
-- No contradice D-06: el `.env` sigue sin poder resetear al Owner. Esto es una
+- **No hay ninguna ruta HTTP** para él, ni siquiera deshabilitada: una
+  prueba de arquitectura lo vigila.
+- El `.env` sigue sin poder resetear al Owner. Esto es una
   acción de operador separada, explícita y con rastro.
 
 ## Qué significa "de un solo uso"
@@ -59,7 +59,7 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
   nunca y el tope de 24 h no se activaba; api adelantado: una sesión **anterior**
   al reset (revocada pero no borrada, ver `_REVOKE_SESSIONS_SQL`) podía contar
   como consumo y dejar al Owner fuera un día entero, justo lo que el párrafo de
-  abajo promete no hacer. Lo encontraron los dos gates de M5b. Si alguien mueve
+  abajo promete no hacer. Si alguien mueve
   `created_at` de vuelta al reloj de Python, esto vuelve a romperse.
 - Se descartó una entrada de auditoría de login (no existe: auditar cada login
   es otra decisión, y escribirla exigiría tocar el camino caliente del login) y
@@ -75,7 +75,7 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
 - **Retención de auditoría**: la entrada `owner.break_glass` es el ancla. Si se
   purgara antes de que acabe la ventana, el último break-glass "desaparecería" y
   el tope de 24 h se perdería (se permitiría otro). No puede ocurrir: la
-  retención mínima es de 180 días (`ck_audit_retention_setting_minimum`, D-103),
+  retención mínima es de 180 días (`ck_audit_retention_setting_minimum`),
   muy por encima de 24 h. Las filas de `session` no se purgan.
 
 **Re-sellado: ahora hay estado, pero sólo informa.** La práctica pide además que
@@ -334,7 +334,7 @@ async def reset_owner_password(
 
     `keyring` es el llavero **verificado** (`cli._load_verified_keyring`): con él se rellena
     el digest del Owner si le falta. Sin llavero no se llega aquí: la orden se niega
-    (ADR-0039 B1: sin `k_tombstone` el diario no puede registrar el cambio, y `api` tampoco
+    (sin `k_tombstone` el diario no puede registrar el cambio, y `api` tampoco
     arranca, así que seguir sin diario no devolvería el acceso a nadie).
 
     `expected_owner` es a quien confirmó el operador; si el Owner activo es otro
@@ -392,7 +392,7 @@ async def reset_owner_password(
                 # rellenarlo (0055 aplicada, llavero ausente), sin esto `stage` lanzaria
                 # `JournalFormatError` justo cuando mas hace falta el break-glass.
                 await fill_subject_digest(connection, keyring, owner.id)
-                # Ultimo bloqueo de la transaccion (N5). Si falla, se deshace todo.
+                # Ultimo bloqueo de la transaccion (orden de bloqueo fijo). Si falla, se deshace todo.
                 await stage(
                     connection, "credential_changed", {"via": "break_glass"}, user_id=owner.id
                 )

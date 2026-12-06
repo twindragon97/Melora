@@ -7,7 +7,7 @@ capa HTTP (`interfaces/http/authentication.py`) traduce el resultado a un
 
 "Viva" es una sola condición en todo el servidor:
 `revoked_at IS NULL AND now() < expires_at`. Los seis rechazos de esta
-comprobación, en el orden fijado por la especificación:
+comprobación, en este orden:
 
 1. Cabecera ausente o mal formada -- se decide en `authentication.py`, antes
    de llegar aquí: sin token no hay nada que consultar.
@@ -19,11 +19,9 @@ comprobación, en el orden fijado por la especificación:
 4. `session.revoked_at IS NOT NULL` -> `SESSION_REVOKED`.
 5. `now() >= session.expires_at` (sesión entera caducada, no solo el access
    token) -> `SESSION_REVOKED`.
-6. `app_user.status != 'active'` -> `ACCOUNT_DISABLED` (M24a-2: antes
-   `SESSION_REVOKED`; se comprueba antes que 4 y 5). **Esta es la deuda 1**
-   de M3: sin ella, desactivar una cuenta no desconecta su sesión hasta que
-   el access token caduque solo, que es el hallazgo que la auditoría de
-   seguridad de M3 verificó.
+6. `app_user.status != 'active'` -> `ACCOUNT_DISABLED` (se comprueba antes
+   que 4 y 5). Sin esta comprobación, desactivar una cuenta no desconectaría
+   su sesión hasta que el access token caduque solo.
 
 Revocación y caducidad de la sesión comparten `SESSION_REVOKED`: el cliente
 hace lo mismo con las dos y distinguirlas no le sirve. La cuenta desactivada
@@ -76,8 +74,8 @@ class AuthenticatedSession:
     """Lo único que devuelve una sesión válida.
 
     `role` se lee para poder incluirlo en un futuro `403` y **no** se
-    compara contra cadenas aquí (ADR-0006 §1: la comprobación nunca compara
-    nombres de rol) ni viaja al cliente. M4 no autoriza nada.
+    compara contra cadenas aquí (la comprobación nunca compara nombres de rol)
+    ni viaja al cliente. Este módulo no autoriza nada.
     """
 
     user_id: UUID
@@ -152,7 +150,7 @@ class SessionValidator:
         if now >= row["access_token_expires_at"]:
             return SessionRejected(TOKEN_EXPIRED)
         if row["status"] != "active":
-            # Deuda 1 (M3 -> M4 §3.2): comprobar el estado de la cuenta, no
+            # Comprobar el estado de la cuenta, no
             # solo la caducidad y la revocación de la sesión. Va antes que la
             # revocación porque desactivar una cuenta también revoca sus
             # sesiones y el mensaje útil es el de la cuenta. El token ya casó
@@ -175,7 +173,7 @@ class SessionValidator:
         )
 
     async def touch_last_seen(self, session_id: UUID) -> None:
-        """§3.4: como mucho una escritura cada `last_seen_throttle_seconds` por sesión.
+        """Como mucho una escritura cada `last_seen_throttle_seconds` por sesión.
 
         Pensado para lanzarse **después** de responder (`BackgroundTasks` en
         `authentication.py`), así que un fallo aquí nunca debe propagarse: el
@@ -193,7 +191,7 @@ class SessionValidator:
                     )
         except (OSError, SQLAlchemyError) as exc:
             # Sólo el tipo: ni el `session_id` ni la traza, cuyo mensaje
-            # (SQLAlchemy) arrastra los parámetros de la consulta (A-S9-1).
+            # (SQLAlchemy) arrastra los parámetros de la consulta.
             logger.warning(
                 "session.touch_last_seen: no se pudo actualizar last_seen_at (%s)",
                 type(exc).__name__,

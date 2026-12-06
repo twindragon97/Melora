@@ -48,7 +48,7 @@ class UserProfile:
     #: cuenta nueva le enseñaba la fecha de otra. Un hueco es honesto; un
     #: dato de otra persona, no.
     created_at: datetime
-    #: Cambia con cada subida (M24a-1b S4); `None` si no hay avatar. No es el nombre del fichero.
+    #: Cambia con cada subida; `None` si no hay avatar. No es el nombre del fichero.
     avatar_version: str | None = None
 
 

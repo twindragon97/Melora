@@ -17,8 +17,8 @@ el usuario ya esté autenticado: el sujeto es el de la sesión, así que este
 endpoint no puede usarse para averiguar si una cuenta existe. Pero la sesión
 puede haber perdido a su usuario o haberlo desactivado entre la validación y la
 consulta, y ese caso no debe responder más rápido que una contraseña incorrecta:
-se verifica igualmente contra una cadena señuelo (misma razón que R3 en
-`identity/login.py`). Nunca se registra la contraseña, ni su longitud, ni su hash.
+se verifica igualmente contra una cadena señuelo (misma razón que la
+del señuelo de `identity/login.py`). Nunca se registra la contraseña, ni su longitud, ni su hash.
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.identity.passwords import Argon2PasswordHasher
 from melora.platform.errors import DatabaseUnavailableError
 
-#: ADR-0006 §8. Una operación crítica exige `now() - reauth_at <= 5 min`.
+#: Una operación crítica exige `now() - reauth_at <= 5 min`.
 REAUTH_MAX_AGE = timedelta(minutes=5)
 
 _SELECT_PASSWORD_HASH_SQL = text(

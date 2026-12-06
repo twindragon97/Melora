@@ -1,4 +1,4 @@
-"""Códigos canjeables de un solo uso (ADR-0039 §2, D-331.2).
+"""Códigos canjeables de un solo uso.
 
 Módulo puro, sin E/S. Lo usan las invitaciones y el reset de
 contraseña, así que no sabe nada de invitaciones.

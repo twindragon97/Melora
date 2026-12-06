@@ -2,17 +2,16 @@
 
 Todo lo de este módulo está **congelado por el contrato de API**: los
 identificadores de `Permission` viajan literalmente en `permissions[]` de
-`GET /api/v1/me/bootstrap`, y ADR-0011 §5 prohíbe renombrar un campo publicado
-dentro de una mayor. Cambiar una cadena de aquí es un cambio incompatible que
-cuesta `/api/v2`, no un refactor.
+`GET /api/v1/me/bootstrap`, y renombrar un campo publicado no se admite
+dentro de una misma versión mayor. Cambiar una cadena de aquí es un cambio
+incompatible que cuesta `/api/v2`, no un refactor.
 
-La fuente es `docs/decisions/0006-auth-sessions-permissions.md` §1 (catálogo y
-paquetes, tal y como los dejó D-77) y §2 (las reglas duras de D-24). Este
-módulo es dominio puro: no sabe de HTTP ni de base de datos, y por eso se puede
-probar entero sin ninguna de las dos.
+Aquí viven el catálogo, los paquetes de rol y las reglas duras de objetivo.
+Este módulo es dominio puro: no sabe de HTTP ni de base de datos, y por eso se
+puede probar entero sin ninguna de las dos.
 
-**Un permiso describe qué se puede hacer con los datos, nunca dónde se dibuja**
-(criterio 3 de D-77). No existe ni existirá aquí nada parecido a
+**Un permiso describe qué se puede hacer con los datos, nunca dónde se dibuja.**
+No existe ni existirá aquí nada parecido a
 `admin_tab.show`: la noción de "es administrador" es una decisión de
 presentación del cliente, y el servidor la desconoce a propósito.
 """
@@ -26,12 +25,11 @@ from uuid import UUID
 
 
 class Role(StrEnum):
-    """Los tres roles de ADR-0006 §1. El valor es el que persiste `app_user.role`.
+    """Los tres roles. El valor es el que persiste `app_user.role`.
 
     Un rol **solo elige un paquete de permisos**. Ninguna comprobación de
-    autorización compara nunca un nombre de rol (ADR-0006 §1, regla de
-    evaluación 1); las únicas excepciones son las reglas de objetivo del §2,
-    que hablan del rol del *objetivo* y no del permiso del actor.
+    autorización compara nunca un nombre de rol; las únicas excepciones son
+    las reglas de objetivo, que hablan del rol del *objetivo* y no del permiso del actor.
     """
 
     OWNER = "owner"
@@ -40,7 +38,7 @@ class Role(StrEnum):
 
 
 class Permission(StrEnum):
-    """Los 25 identificadores del catálogo congelado.
+    """Los identificadores del catálogo congelado.
 
     Enumeración y no cadenas sueltas para que una errata sea un error de
     importación y no un permiso que nadie tiene: un `"users.raed"` mal escrito
@@ -125,9 +123,8 @@ _ADMIN_PACKAGE: frozenset[Permission] = _LISTENER_PACKAGE | frozenset(
 
 _OWNER_PACKAGE: frozenset[Permission] = frozenset(Permission)
 
-#: Los paquetes viven aquí y **no en la base de datos**, a propósito (M5 §3
-#: regla 2): un paquete editable en producción es una forma de conceder
-#: privilegios sin pasar por revisión ni dejar rastro en el historial.
+#: Los paquetes viven aquí y **no en la base de datos**, a propósito: un
+#: paquete editable en producción es una forma de conceder privilegios sin pasar por revisión ni dejar rastro en el historial.
 ROLE_PACKAGES: Mapping[Role, frozenset[Permission]] = {
     Role.LISTENER: _LISTENER_PACKAGE,
     Role.ADMIN: _ADMIN_PACKAGE,
@@ -140,12 +137,12 @@ ROLE_PACKAGES: Mapping[Role, frozenset[Permission]] = {
 #:
 #: Vive aquí y no junto al comando porque este módulo solo importa de la
 #: librería estándar, y la CLI la necesita para construir su ayuda. Tenerla en
-#: `user_provisioning` obligaba a importar SQLAlchemy y el hasheo de
+#: `user_provisioning` obligaría a importar SQLAlchemy y el hasheo de
 #: contraseñas en cada arranque de `melora worker`, que no usa ninguna de las
-#: dos cosas (la misma clase de fuga que corrigió AT-2b en M1).
+#: dos cosas.
 CREATABLE_ROLES: tuple["Role", ...] = (Role.LISTENER, Role.ADMIN)
 
-#: Exclusivos del Owner por ADR-0006 §1 y §2. Se nombran aparte porque la
+#: Exclusivos del Owner. Se nombran aparte porque la
 #: regla "un Admin no se concede permisos superiores" necesita saber cuáles
 #: son, no solo que el Owner los tenga.
 OWNER_ONLY_PERMISSIONS: frozenset[Permission] = frozenset(
@@ -153,17 +150,17 @@ OWNER_ONLY_PERMISSIONS: frozenset[Permission] = frozenset(
 )
 
 #: Los identificadores del catálogo, como cadenas. Vive aquí y no repetido en
-#: cada consumidor: había dos copias, y dos copias de "qué nombres son
-#: válidos" es cómo empiezan los desajustes que nadie ve.
+#: cada consumidor: dos copias de "qué nombres son válidos" es cómo empiezan
+#: los desajustes que nadie ve.
 CATALOGUE_VALUES: frozenset[str] = frozenset(p.value for p in Permission)
 
 
 @dataclass(frozen=True, slots=True)
 class PermissionGrant:
-    """Una excepción individual sobre el paquete del rol (ADR-0006 §1, regla 2).
+    """Una excepción individual sobre el paquete del rol.
 
-    `granted=False` **retira** algo que el rol sí concede. D-35 nombra el único
-    caso real hoy: `downloads.request` es concedible y retirable por usuario.
+    `granted=False` **retira** algo que el rol sí concede. El único caso real
+    hoy es `downloads.request`, el único permiso de `REVOCABLE_PERMISSIONS`.
     """
 
     permission: Permission
@@ -185,14 +182,14 @@ def resolve_permissions(
     duplicado que se mantiene a mano se desincroniza en silencio -- dando
     acceso de más o de menos sin producir ningún error.
 
-    Dos precisiones que la auditoría de M5 pidió dejar escritas:
+    Dos precisiones:
 
     - "La revocación gana" es cierto **frente al paquete del rol**, no entre
       filas. Con dos filas del mismo permiso ganaría la última, y la consulta
       no lleva `ORDER BY`. Hoy es inalcanzable: la clave primaria
       `(user_id, permission)` impide que existan dos.
     - **Una concesión nunca otorga un permiso exclusivo del Owner** a quien
-      no lo es. Es la única lista blanca que hay aquí, y hace falta.
+      no lo es. Hace falta esa lista blanca.
     """
     effective = set(ROLE_PACKAGES[role])
     for grant in grants:
@@ -200,17 +197,12 @@ def resolve_permissions(
             effective.discard(grant.permission)
             continue
         if role is not Role.OWNER and grant.permission in OWNER_ONLY_PERMISSIONS:
-            # Una concesión **no puede** dar lo que solo el Owner tiene
-            # (ADR-0006 §1 y §2). Sin esto, una sola fila en
-            # `user_permission_grant` convertía a un Listener en dueño del
-            # servidor: `owner.transfer` y `users.roles.assign.admin` son
-            # exactamente las dos llaves que el ADR reserva.
-            #
-            # `OWNER_ONLY_PERMISSIONS` existía desde el principio y **nadie
-            # la consultaba**. Lo encontró la auditoría de M5, ejecutándolo.
-            # Hoy hace falta acceso de escritura a la base para llegar aquí
-            # -- `melora_app` solo tiene SELECT y no hay escritor -- pero la
-            # palanca estaba puesta esperando al primer `INSERT` de M24a.
+            # Una concesión **no puede** dar lo que solo el Owner tiene.
+            # Sin esto, una sola fila en `user_permission_grant` convertiría
+            # a un Listener en dueño del servidor: `owner.transfer` y
+            # `users.roles.assign.admin` son dos de las llaves reservadas.
+            # Llegar aquí requiere una fila escrita en la base, y
+            # `melora_app` puede insertarla.
             continue
         effective.add(grant.permission)
     return frozenset(effective)
@@ -224,7 +216,7 @@ def has_permission(
 
 
 # ---------------------------------------------------------------------------
-# §2 de ADR-0006: las reglas duras de D-24, que el permiso por sí solo no
+# Reglas duras de objetivo, que el permiso por sí solo no
 # expresa. Se comprueban **antes** que el permiso.
 # ---------------------------------------------------------------------------
 
@@ -233,7 +225,7 @@ class UserAction(StrEnum):
     """Lo que un actor puede intentar hacerle a *otro usuario*."""
 
     VIEW = "view"
-    #: Genérica y heredada de M5: modificar al objetivo sin precisar cómo.
+    #: Genérica: modificar al objetivo sin precisar cómo.
     MANAGE = "manage"
     DISABLE = "disable"
     ENABLE = "enable"
@@ -244,9 +236,8 @@ class UserAction(StrEnum):
     MAKE_OWNER = "make_owner"
 
 
-# Motivos estables de denegación (ADR-0039 §8, spec m24a-users §3.3). Estilo
-# del repositorio: minúsculas con puntos. Viajan en `actions[*].reason` de la
-# ficha, así que son contrato: renombrar uno cuesta lo mismo que un permiso.
+# Motivos estables de denegación. Estilo del repositorio: minúsculas con
+# puntos. Viajan en `actions[*].reason` de la ficha, así que son contrato: renombrar uno cuesta lo mismo que un permiso.
 REASON_TARGET_IS_SELF = "users.target_is_self"
 REASON_TARGET_IS_OWNER = "users.target_is_owner"
 REASON_TARGET_IS_PEER_ADMIN = "users.target_is_peer_admin"
@@ -254,7 +245,7 @@ REASON_ROLE_NOT_ASSIGNABLE = "users.role_not_assignable"
 REASON_PERMISSION_NOT_REVOCABLE = "users.permission_not_revocable"
 REASON_PERMISSION_NOT_HELD = "users.permission_not_held"
 REASON_TARGET_DISABLED = "users.target_disabled"
-#: No está en la lista de la spec: la ficha necesita un motivo para «Enable»
+#: Aparte de los anteriores: la ficha necesita un motivo para «Enable»
 #: sobre un usuario activo y `TARGET_DISABLED` diría lo contrario.
 REASON_TARGET_NOT_DISABLED = "users.target_not_disabled"
 #: Mismo código que ya emiten las rutas (`capability.py`) para el permiso
@@ -310,8 +301,8 @@ class UserRef:
 class ActOnDecision:
     """Permitido, o denegado con un motivo estable.
 
-    El motivo es para el log y para la auditoría de M5b, **no** para el cuerpo
-    de la respuesta: ADR-0006 §2 exige que una denegación no revele si el
+    El motivo es para el log y para la auditoría, **no** para el cuerpo
+    de la respuesta: una denegación no debe revelar si el
     objetivo existe cuando el actor no podría verlo.
     """
 
@@ -330,10 +321,10 @@ def can_act_on(
     new_role: Role | None = None,
     target_disabled: bool = False,
 ) -> ActOnDecision:
-    """Las reglas de objetivo de ADR-0006 §2 y ADR-0039 §8, antes de mirar permisos.
+    """Las reglas de objetivo, antes de mirar permisos.
 
     Los motivos son códigos estables para la ficha y el log. Quien los exponga
-    debe recordar que ADR-0006 §2 exige que una denegación no revele si el
+    debe recordar que una denegación no debe revelar si el
     objetivo existe cuando el actor no podría verlo: el motivo solo se muestra
     tras comprobar `users.read`.
 
@@ -357,7 +348,7 @@ def can_act_on(
     if target.role is Role.ADMIN and actor.role is not Role.OWNER:
         return ActOnDecision(False, REASON_TARGET_IS_PEER_ADMIN)
 
-    # El Owner no se desactiva ni se elimina (D-328.4), ni siquiera por otro
+    # El Owner no se desactiva ni se elimina, ni siquiera por otro
     # Owner: cambia de manos solo con `owner.transfer`.
     if target.role is Role.OWNER and action in (UserAction.DISABLE, UserAction.DELETE):
         return ActOnDecision(False, REASON_TARGET_IS_OWNER)
@@ -437,7 +428,7 @@ def compute_user_actions(
     *,
     target_disabled: bool,
 ) -> dict[str, ActOnDecision]:
-    """La tabla `actions` de la ficha de usuario (spec m24a-users §3.3).
+    """La tabla `actions` de la ficha de usuario.
 
     El servidor vuelve a aplicar las reglas al ejecutar; esto solo evita que el
     cliente las duplique para pintar «deshabilitado con motivo».

@@ -5,42 +5,40 @@ HTTP (`interfaces/http/routes/auth.py`) traduce el cuerpo de la petición a
 `LoginCredentials` y el `LoginResult` de `LoginService.attempt_login` a
 `problem+json`; este módulo no conoce el transporte.
 
-Cómo se cumplen los seis requisitos de no divulgación de
-`docs/specifications/m3-login.md` §3.4:
+Cómo se cumplen los seis requisitos de no divulgación:
 
-- **R1/R2** (cuerpo y cabeceras idénticos): `LoginResult` solo distingue
+- **Cuerpo y cabeceras idénticos**: `LoginResult` solo distingue
   `LoginSuccess` de `LoginFailed`. Usuario inexistente, contraseña
   incorrecta y cuenta no activa producen exactamente el mismo `LoginFailed`;
   la capa HTTP no tiene forma de saber cuál ocurrió.
-- **R3** (coste de verificación equivalente): cuando el usuario no existe,
+- **Coste de verificación equivalente**: cuando el usuario no existe,
   se verifica igual la contraseña recibida contra `self._decoy_hash`, una
   cadena PHC de referencia calculada **al construir el `LoginService`**
   (con los parámetros vigentes, a partir de un valor aleatorio), antes de
   que exista ninguna comparación real. Nunca se decide por la existencia de
   la fila antes de terminar ese hashing.
-- **R4** (tiempo indistinguible): consecuencia directa de R3 — exactamente
+- **Tiempo indistinguible**: consecuencia directa del punto anterior — exactamente
   una verificación de Argon2id en los tres caminos de fallo, sin ninguna
   rama que se salte el hashing. Medido en `tests/integration/test_login.py`.
-- **R5** (el retardo no distingue): `FailedLoginTracker` cuenta por
+- **El retardo no distingue**: `FailedLoginTracker` cuenta por
   `lower(trim(username))` **enviado**, exista o no la cuenta.
-- **R6** (nada de secretos por otra vía): este módulo nunca pasa la
+- **Nada de secretos por otra vía**: este módulo nunca pasa la
   contraseña, el hash PHC ni el access token a `logging`. Quién registra
   qué es responsabilidad de la capa HTTP.
 
-**Cómo se cumple "al arrancar" sin `await` en `create_app()`**
-(revisión de código de M3, A1): la cadena señuelo se calculaba antes de
-forma perezosa, en el primer intento de login del proceso, protegida por un
-`asyncio.Lock`. Medido: la primera petición contra un usuario inexistente
-pagaba **dos** verificaciones de Argon2id (una para calcular el señuelo, una
-para compararlo) frente a **una** para un usuario existente con contraseña
+**Cómo se cumple "al arrancar" sin `await` en `create_app()`**: calcular la
+cadena señuelo de forma perezosa, en el primer intento de login del proceso,
+haría que la primera petición contra un usuario inexistente pagara **dos**
+verificaciones de Argon2id (una para calcular el señuelo, una para
+compararlo) frente a **una** para un usuario existente con contraseña
 incorrecta — una diferencia de decenas de milisegundos que revela, con una
 sola petición contra una instancia recién arrancada, si una cuenta existe.
-Ahora `self._decoy_hash` se calcula en `__init__`, con
+Por eso `self._decoy_hash` se calcula en `__init__`, con
 `Argon2PasswordHasher.hash_sync` (bloqueante, sin semáforo ni hilo aparte):
 ninguna petición real puede llegar antes de que `LoginService` exista, así
-que ninguna paga nunca ese coste. `create_app()` sigue siendo síncrona; lo
-que cambia es que el hashing de arranque también lo es, en vez de estar
-oculto detrás de un `await` que solo se pagaba la primera vez.
+que ninguna paga nunca ese coste. `create_app()` es síncrona y el
+hashing de arranque también, sin un `await` que solo se pagaría la primera
+vez.
 """
 
 from __future__ import annotations
@@ -76,7 +74,7 @@ _UNKNOWN_DEVICE_NAME = "Unknown device"
 _KNOWN_PLATFORMS = frozenset({"android", "ios", "windows", "macos", "linux"})
 _UNKNOWN_PLATFORM = "unknown"
 
-# §3.5: ventana deslizante de 1h, umbral en el fallo 11, tope de memoria.
+# Ventana deslizante de 1h, umbral en el fallo 11, tope de memoria.
 _FAILED_LOGIN_WINDOW_SECONDS = 3600.0
 _FAILED_LOGIN_DELAY_THRESHOLD = 11
 _FAILED_LOGIN_MAX_DELAY_SECONDS = 10.0
@@ -97,8 +95,7 @@ _UPDATE_PASSWORD_HASH_SQL = text(
 # ordinario (NTP, un contenedor pausado y restaurado) rompia la garantia por
 # los dos lados: con el api atrasado el consumo no se veia nunca y el tope de
 # 24 h no se activaba; con el api adelantado una sesion anterior al reset podia
-# contar como consumo y dejar al Owner fuera un dia entero. Hallazgo de los dos
-# gates de M5b.
+# contar como consumo y dejar al Owner fuera un dia entero.
 #
 # El resto de instantes de la fila siguen siendo del reloj de este proceso
 # porque son plazos que el se calcula (`expires_at`, `absolute_expires_at`) y
@@ -113,18 +110,18 @@ _INSERT_SESSION_SQL = text(
     ":expires_at, :absolute_expires_at)"
 )
 
-# El primer `refresh_token` de la familia (M4 §4.2 paso 3, aplicado a la
-# emisión inicial en vez de a una rotación): `status='active'` desde el
-# principio, sin `used_at`/`revoked_at` -- nadie lo ha presentado todavía.
+# El primer `refresh_token` de la familia (la emisión inicial, no una
+# rotación): `status='active'` desde el principio, sin `used_at`/`revoked_at`
+# -- nadie lo ha presentado todavía.
 _INSERT_REFRESH_TOKEN_SQL = text(
     "INSERT INTO refresh_token (id, session_id, token_hash, status, created_at, expires_at) "
     "VALUES (:id, :session_id, :token_hash, 'active', :now, :expires_at)"
 )
 
 
-#: D-96. Se revoca la sesión anterior **del mismo usuario en el mismo
-#: aparato** al entrar: una fila por dispositivo, que es lo que el owner pidió
-#: tras ver dos entradas de su mismo PC en la lista.
+#: Se revoca la sesión anterior **del mismo usuario en el mismo
+#: aparato** al entrar: una fila por dispositivo, para que el mismo PC no
+#: aparezca dos veces en la lista.
 _REASON_SUPERSEDED_BY_SAME_DEVICE = "superseded_by_same_device"
 
 _MAX_DEVICE_ID_LENGTH = 128
@@ -138,15 +135,13 @@ _REVOKE_SAME_DEVICE_SQL = text(
 # Revocar una sesión son **dos** escrituras, siempre juntas: la sesión y su
 # familia de refresh tokens. `identity/sessions.py` lo declara invariante del
 # módulo y lo centraliza; `identity/refresh.py` replica la misma pareja.
-# Esta era la cuarta revocación del sistema y la única que hacía solo una
-# mitad -- lo encontró la revisión de M5.
 #
-# No era un agujero de acceso: el refresco comprueba que la sesión siga viva
-# y la rechaza igual. Lo que quedaba roto era el **estado**: filas con
-# `status='active'` colgando de sesiones muertas, para siempre, y sin el
-# motivo que explica por qué murieron. Quien confíe luego en `status` como
-# fuente de verdad -- la auditoría de M5b, una limpieza, una consulta de
-# operador -- leería tokens vivos de sesiones que no existen.
+# Revocar solo la sesión no abriría un agujero de acceso: el refresco
+# comprueba que la sesión siga viva y la rechaza igual. Lo que quedaría roto
+# es el **estado**: filas con `status='active'` colgando de sesiones muertas,
+# para siempre, y sin el motivo que explica por qué murieron. Quien confíe
+# luego en `status` como fuente de verdad -- una auditoría, una limpieza, una
+# consulta de operador -- leería tokens vivos de sesiones que no existen.
 _REVOKE_SAME_DEVICE_FAMILY_SQL = text(
     "UPDATE refresh_token SET status = 'revoked', revoked_at = :now, "
     "revoke_reason = :reason "
@@ -179,7 +174,7 @@ def normalize_platform(platform: str | None) -> str:
     """El valor tal cual si está en el conjunto cerrado; `"unknown"` si no.
 
     Nunca rechaza: un valor fuera del conjunto cerrado es un cliente futuro
-    legítimo, no una petición inválida (ADR-0011 §1, evolución aditiva).
+    legítimo, no una petición inválida (evolución aditiva).
     """
     candidate = (platform or "").strip().lower()
     return candidate if candidate in _KNOWN_PLATFORMS else _UNKNOWN_PLATFORM
@@ -198,8 +193,7 @@ def hash_access_token(access_token: str) -> bytes:
     digest es idéntico con los dos códecs, pero lo que llega aquí es una
     cadena arbitraria de quien llama. Con `ascii`, un solo carácter fuera
     del rango levantaba `UnicodeEncodeError` -- que nadie captura -- y
-    convertía un token mal formado en un `500`. Hallazgo de la revisión de
-    M4, reproducido contra el servidor real.
+    convertía un token mal formado en un `500`.
     Aquí el camino es más ancho que en el refresh: el token sale de la
     cabecera `Authorization`, que el servidor ASGI decodifica como latin-1,
     así que cualquier byte alto del atacante llegaba como carácter no ASCII
@@ -213,16 +207,10 @@ def progressive_delay_seconds(failure_count: int) -> float:
 
     Sin retardo hasta el fallo 10 (incluido). Desde el 11, crece
     exponencialmente hasta un tope de 10 s: fallo 11 -> 0,5 s; 12 -> 1 s;
-    13 -> 2 s; 15 -> 8 s; 16 en adelante -> 10 s (tabla literal de la
-    especificación).
+    13 -> 2 s; 15 -> 8 s; 16 en adelante -> 10 s.
 
-    **Desviación documentada**: la especificación escribe la fórmula como
-    `min(0,5 s × 2^(k−10), 10 s)`, que para `k=11` da 1 s, no los 0,5 s de su
-    propia tabla de ejemplos. Esta función sigue la **tabla**
-    (los valores concretos que la especificación fija uno a uno), con el
-    exponente `k−11`, porque son los números inequívocos y los que un
-    operador esperaría ver; la fórmula del párrafo tiene una errata de un
-    fallo en el exponente.
+    La fórmula es `min(0,5 s × 2^(k−11), 10 s)`: el exponente es `k−11` y no
+    `k−10` para que el fallo 11 dé 0,5 s y no 1 s.
     """
     if failure_count < _FAILED_LOGIN_DELAY_THRESHOLD:
         return 0.0
@@ -235,7 +223,7 @@ class FailedLoginTracker:
 
     Clave: `lower(trim(username))` **enviado**, exista o no la cuenta:
     si solo contara cuentas reales, el propio retardo sería un oráculo de
-    existencia y rompería R4 por la puerta de atrás.
+    existencia y rompería la indistinguibilidad de tiempos por la puerta de atrás.
 
     Sin bloqueo duro: solo alimenta `progressive_delay_seconds`. Acotado con
     expulsión LRU (`_FAILED_LOGIN_MAX_TRACKED_ACCOUNTS`) para que un
@@ -279,7 +267,7 @@ class FailedLoginTracker:
         return len(timestamps)
 
     def reset(self, username: str) -> None:
-        """Un login correcto borra el contador de esa cuenta (§3.5, "Reinicio")."""
+        """Un login correcto borra el contador de esa cuenta."""
         self._entries.pop(self._key(username), None)
 
     def failure_count(self, username: str, *, now: float | None = None) -> int:
@@ -301,11 +289,11 @@ class LoginCredentials:
     remember_device: bool
     device_name: str
     platform: str
-    #: D-96: identificador que **genera el cliente**, no derivado del
+    #: Identificador que **genera el cliente**, no derivado del
     #: aparato. `None` cuando el cliente no lo manda -- uno antiguo, o uno
-    #: que no pudo guardarlo. Es opcional por obligación: ADR-0011 §5
-    #: prohíbe convertir un campo opcional en obligatorio dentro de una
-    #: mayor de API.
+    #: que no pudo guardarlo. Es opcional por obligación: convertir un campo
+    #: opcional en obligatorio no se admite dentro de una misma versión mayor
+    #: de la API.
     device_id: str | None = None
 
 
@@ -314,7 +302,7 @@ class AuthenticatedUser:
     id: uuid.UUID
     username: str
     display_name: str
-    # D-105: sólo informa. 'must_change' lo deja un break-glass; el servidor no restringe nada por él,
+    # Sólo informa. 'must_change' lo deja un break-glass; el servidor no restringe nada por él,
     # lo muestra para que el cliente pueda pedir el cambio. El valor por omisión 'ok' existe para
     # `issue_session_for_new_user`, que construye el usuario autenticado sin leer el estado de la base.
     credential_state: str = "ok"
@@ -324,8 +312,8 @@ class AuthenticatedUser:
 class IssuedSession:
     """Los dos tokens que devuelve un login correcto.
 
-    Contrato aditivo sobre M3: `refresh_token`/`refresh_expires_in` son
-    nuevos, `session_id`/`access_token`/`expires_in` no cambian.
+    `refresh_token`/`refresh_expires_in` se añaden a `session_id`/
+    `access_token`/`expires_in` sin cambiarlos.
     """
 
     session_id: uuid.UUID
@@ -343,7 +331,7 @@ class LoginSuccess:
 
 @dataclass(frozen=True, slots=True)
 class LoginFailed:
-    """Único resultado de fallo posible: R1 exige que la causa sea indistinguible.
+    """Único resultado de fallo posible: la causa tiene que ser indistinguible.
 
     Usuario inexistente, contraseña incorrecta y cuenta con
     `status != 'active'` construyen todos este mismo tipo, sin ningún campo
@@ -382,10 +370,9 @@ class LoginService:
         self._failed_login_tracker = failed_login_tracker or FailedLoginTracker()
         self._now = clock or (lambda: datetime.now(timezone.utc))
         self._sleep = sleep or asyncio.sleep
-        # R3/R4 (M3 §3.4, revisión de código A1): calculada ansiosamente
-        # aquí, antes de que este `LoginService` pueda atender ninguna
-        # petición real, para que ninguna la pague en caliente. Ver el
-        # docstring del módulo para la medición que motivó el cambio.
+        # Calculada ansiosamente aquí, antes de que este `LoginService`
+        # pueda atender ninguna petición real, para que ninguna la pague en
+        # caliente. Ver el docstring del módulo.
         self._decoy_hash: str = hasher.hash_sync(secrets.token_urlsafe(32))
 
     async def aclose(self) -> None:
@@ -410,7 +397,7 @@ class LoginService:
             ).mappings().first()
 
         if row is None:
-            # R3: se verifica igual, contra una cadena de referencia, y se
+            # Se verifica igual, contra una cadena de referencia, y se
             # descarta el resultado. Nunca se decide por la existencia de la
             # fila antes de terminar el hashing.
             await self._hasher.verify(credentials.password, self._decoy_hash)
@@ -441,8 +428,8 @@ class LoginService:
     async def issue_session_for_new_user(
         self, user_id: uuid.UUID, credentials: LoginCredentials
     ) -> LoginSuccess:
-        """Abre la sesión de una cuenta recién creada (registro por invitación,
-        M24a-3 S5b) con la misma emisión que un login, sin verificar contraseña:
+        """Abre la sesión de una cuenta recién creada (registro por invitación)
+        con la misma emisión que un login, sin verificar contraseña:
         el servicio de registro ya la ha fijado. Solo usa `credentials` para los
         datos de dispositivo; no toca el rastreador de fallos ni el rehash.
         """
@@ -484,8 +471,8 @@ class LoginService:
                 )
 
     def _refresh_ttl(self, remember_device: bool) -> timedelta:
-        """Misma tabla que `identity/refresh.py:RefreshService._refresh_ttl`
-        (M4 §5): 90 días deslizantes marcado, 24h sin marcar. No se reutiliza
+        """Misma tabla que `identity/refresh.py:RefreshService._refresh_ttl`:
+        90 días deslizantes marcado, 24h sin marcar. No se reutiliza
         esa función porque vive en otro servicio con otro ciclo de vida, pero
         la fórmula es deliberadamente la misma -- las dos leen los mismos
         `RefreshTokenSettings`.
@@ -495,10 +482,9 @@ class LoginService:
         return timedelta(hours=self._refresh_token_settings.session_ttl_hours)
 
     def _session_absolute_expires_at(self, now: datetime, remember_device: bool) -> datetime:
-        """El tope duro de la sesión, fijado una sola vez, al iniciar sesión
-        (§5, §2.1): 180 días marcado, 24h sin marcar -- coinciden con el
-        refresh TTL sin marcar a propósito, la propia tabla de §5 los fija
-        iguales para ese caso.
+        """El tope duro de la sesión, fijado una sola vez, al iniciar sesión:
+        180 días marcado, 24h sin marcar -- coinciden con el
+        refresh TTL sin marcar a propósito.
         """
         if remember_device:
             return now + timedelta(days=self._session_absolute_max_days_remembered)
@@ -513,7 +499,7 @@ class LoginService:
         now = self._now()
         access_token_expires_at = now + timedelta(seconds=self._access_token_ttl_seconds)
 
-        # §2.1/§5: el tope absoluto se fija ahora, de una vez; `expires_at`
+        # El tope absoluto se fija ahora, de una vez; `expires_at`
         # (cuándo muere la sesión entera) es el mínimo de ese tope y el TTL
         # del refresh recién emitido -- misma fórmula que usa la rotación
         # (`identity/refresh.py:_issue_new_pair`) para recalcularla después.
@@ -532,7 +518,7 @@ class LoginService:
         async with self._engine.connect() as connection:
             async with connection.begin():
                 if credentials.device_id is not None:
-                    # D-96, dentro de la **misma transacción** que el alta:
+                    # Dentro de la **misma transacción** que el alta:
                     # si se hiciera antes y el alta fallara, el usuario se
                     # quedaría sin la sesión vieja y sin la nueva.
                     #

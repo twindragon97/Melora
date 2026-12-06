@@ -164,8 +164,8 @@ class PermissionStore:
             # escribió. Se **ignora** en vez de reventar: negar el acceso
             # entero de un usuario por una fila obsoleta sería peor que
             # ignorarla, y concederle algo que no sabemos interpretar sería
-            # peor todavía. M24a, que será quien las escriba, tendrá que
-            # validarlas al escribirlas.
+            # peor todavía. Quien las escribe tiene que validarlas al
+            # escribirlas.
             and row["permission"] in CATALOGUE_VALUES
         ]
 

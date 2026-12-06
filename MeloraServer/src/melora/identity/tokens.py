@@ -3,15 +3,13 @@
 Domain puro: nada de FastAPI/Starlette/Pydantic aquí, y
 **nada de `melora.identity.login` ni `melora.identity.refresh`** a propósito.
 
-Vive en su propio módulo, separado de `identity/refresh.py` (donde vivían
-estas cuatro funciones hasta que el login empezó a necesitarlas), porque
+Vive en su propio módulo, separado de `identity/refresh.py`, porque
 `identity/refresh.py` ya importa de `identity/login.py`
 (`generate_access_token`, `hash_access_token`): si el login importara estas
 primitivas directamente de `identity/refresh.py`, `login -> refresh -> login`
 sería un ciclo de importación. `identity/refresh.py` sigue reexportando estos
-cuatro nombres (mismo `__all__` que antes) para que nada que ya los importe
-de ahí -- el resto del código de producción y toda la suite de pruebas de
-M4, paso 4 -- tenga que cambiar una sola línea.
+cuatro nombres para que nada que los importe de ahí -- el resto del código de
+producción y las pruebas -- tenga que cambiar una sola línea.
 """
 
 from __future__ import annotations
@@ -21,7 +19,7 @@ import hashlib
 import secrets
 from uuid import UUID
 
-# 256 bits de entropía, igual que el access token opaco de M3.
+# 256 bits de entropía, igual que el access token opaco.
 _REFRESH_SECRET_ENTROPY_BYTES = 32
 
 __all__ = [
@@ -54,8 +52,7 @@ def hash_refresh_token(token: str) -> bytes:
     digest es idéntico con los dos códecs, pero lo que llega aquí es una
     cadena arbitraria de quien llama. Con `ascii`, un solo carácter fuera
     del rango levantaba `UnicodeEncodeError` -- que nadie captura -- y
-    convertía un token mal formado en un `500`. Hallazgo de la revisión de
-    M4, reproducido contra el servidor real.
+    convertía un token mal formado en un `500`.
     """
     return hashlib.sha256(token.encode("utf-8")).digest()
 

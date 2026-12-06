@@ -1,17 +1,16 @@
 """Refresh rotatorio: rotación atómica, ventana de gracia y detección de
-reutilización (M4 §4, paso 4 de `docs/specifications/m4-sessions.md` §9).
+reutilización.
 
 Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La capa
 HTTP (`interfaces/http/routes/refresh.py`) traduce el cuerpo de la petición a
 la cadena presentada y el `RefreshResult` de `RefreshService.rotate` a
 `problem+json`; este módulo no conoce el transporte.
 
-Es la parte de M4 con más consecuencia: hacerla mal revoca la sesión de un
-usuario que no hizo nada (§4, primer párrafo). El diseño entero gira
+Es la parte de las sesiones con más consecuencia: hacerla mal revoca la
+sesión de un usuario que no hizo nada. El diseño entero gira
 alrededor de una idea: **la atomicidad la da la base de datos, no Python**
-(§4.2, último párrafo) -- el mismo principio que ya usa el índice único
-parcial de un solo Owner (m3-login §5.1) y el de un solo `active` por sesión
-(§2.2).
+-- el mismo principio que ya usa el índice único parcial de un solo Owner y
+el de un solo `active` por sesión.
 
 ## Cómo se cumple la atomicidad de la rotación
 
@@ -30,8 +29,8 @@ posible coincidencia. De dos transacciones concurrentes presentando el
   `status = 'active'` ya no se cumple (la primera ya la puso `rotated`): su
   `UPDATE` afecta 0 filas. No es un error: cae exactamente en la ventana de
   gracia, porque `used_at` es recientísimo y la familia sigue viva.
-  Es la prueba de falso positivo 3 de §4.5, verificada contra PostgreSQL de
-  verdad en `tests/integration/test_refresh.py`, no simulada con dobles.
+  Es el caso de la perdedora de una rotación concurrente, verificado contra
+  PostgreSQL de verdad en `tests/integration/test_refresh.py`, no simulada con dobles.
 
 La misma técnica (un `UPDATE` condicional con `RETURNING`, nunca un
 `SELECT` + decisión en Python + `UPDATE` separado) se repite para rotar el
@@ -42,8 +41,7 @@ token ya rotado, dentro de la gracia, no pueden rotar dos veces el mismo
 
 ## La ventana de gracia devuelve un par nuevo, no el mismo par
 
-Desviación consciente y documentada de ADR-0006 §6, ver la especificación:
-guardar el par anterior en claro para poder devolverlo tal cual rompería
+No se devuelve el par anterior: guardarlo en claro para poder devolverlo tal cual rompería
 "solo se guarda el hash" y no funcionaría con más de un proceso `melora-api`.
 El requisito de seguridad ("un reintento tras un corte de red no revoca la
 familia") se cumple igual; lo único que cambia es que el cliente se queda
@@ -52,7 +50,7 @@ con el último par que reciba, que ya es su comportamiento normal.
 ## Por qué la respuesta de reutilización es idéntica a la de sesión revocada
 
 `auth.session_revoked` cubre familia revocada, sesión caducada y reutilización
-detectada (§4.4, última fila de la tabla; §7.2). Un `code` propio para la
+detectada. Un `code` propio para la
 reutilización le diría a quien la provocó que ha saltado el detector; el
 cliente legítimo hace lo mismo con las dos (re-autenticar), así que
 distinguirlas no le sirve de nada. La cuenta no activa tiene
@@ -166,7 +164,7 @@ class _RotationAborted(Exception):
     Se usa cuando el `UPDATE` atómico ya encontró y marcó una fila, pero una
     comprobación posterior (familia no viva, cuenta no activa) descubre que
     no hay nada que autorizar: mejor deshacer la escritura tentativa que
-    dejar un `rotated` huérfano sin `replaced_by` (§4.2 paso 2).
+    dejar un `rotated` huérfano sin `replaced_by`.
     """
 
     def __init__(self, result: RefreshRejected) -> None:
@@ -190,8 +188,8 @@ _SELECT_REFRESH_TOKEN_BY_HASH_SQL = text(
     "FROM refresh_token WHERE token_hash = :token_hash"
 )
 
-# Misma condición de "sesión viva" que `identity/session_validation.py`
-# (M4 §2.1): revocación, caducidad de la sesión entera y estado de la
+# Misma condición de "sesión viva" que `identity/session_validation.py`:
+# revocación, caducidad de la sesión entera y estado de la
 # cuenta. Un refresh no puede resucitar ninguna de las tres.
 _SELECT_SESSION_FOR_REFRESH_SQL = text(
     "SELECT s.user_id, s.revoked_at, s.expires_at AS session_expires_at, "
@@ -230,7 +228,7 @@ _REVOKE_FAMILY_TOKENS_SQL = text(
 
 
 def _is_session_alive(session_row: RowMapping | None, now: datetime) -> bool:
-    """Misma condición de "viva" que §2.1: una sola vez, en un solo sitio de
+    """Condición de "viva": una sola vez, en un solo sitio de
     dominio (los otros dos usos, `session_validation.py` y esta función,
     consultan tablas por separado porque cada uno resuelve un caso de uso
     distinto, pero la condición en sí no se repite con matices distintos).
@@ -317,8 +315,7 @@ class RefreshService:
         self, connection: object, row: RowMapping, now: datetime
     ) -> RefreshResult:
         if row["expires_at"] <= now:
-            # §4.4, última fila de la tabla ("`active` pero `expires_at`
-            # pasado"): el `UPDATE` de arriba no filtra por caducidad (solo
+            # Un `active` con `expires_at` pasado: el `UPDATE` de arriba no filtra por caducidad (solo
             # por `status`), así que un token nunca usado pero ya caducado
             # también llega aquí. No es reutilización: se cierra como
             # caducado y no se toca el resto de la familia.
@@ -334,8 +331,8 @@ class RefreshService:
             )
         ).mappings().first()
         if not _is_session_alive(session_row, now):
-            # §4.2 paso 2: "un refresh no puede resucitar la sesión de una
-            # cuenta desactivada". Se deshace el `rotated` tentativo -- nada
+            # Un refresh no puede resucitar la sesión de una cuenta
+            # desactivada. Se deshace el `rotated` tentativo -- nada
             # que confirmar, la familia ya está muerta por otra vía.
             raise _RotationAborted(_rejection_for_dead_session(session_row))
 
@@ -349,7 +346,7 @@ class RefreshService:
         await connection.execute(_SET_REPLACED_BY_SQL, {"new_id": new_id, "old_id": row["id"]})
         return RefreshSuccess(issued)
 
-    # -- §4.4: el `UPDATE` atómico no encontró ningún `active` con ese hash. --
+    # -- El `UPDATE` atómico no encontró ningún `active` con ese hash. --
 
     async def _handle_non_active_presentation(
         self, connection: object, token_hash: bytes, now: datetime
@@ -370,7 +367,7 @@ class RefreshService:
         family_alive = _is_session_alive(session_row, now)
 
         if not family_alive:
-            # Última fila de la tabla de §4.4: la familia ya está muerta por
+            # La familia ya está muerta por
             # otra vía (revocación previa, caducidad, cuenta desactivada).
             # "Nada que revocar": no se repite la escritura ni se registra
             # otro evento de seguridad por una presentación tardía.
@@ -381,18 +378,16 @@ class RefreshService:
             and row["used_at"] is not None
             and (now - row["used_at"]) <= timedelta(seconds=self._settings.grace_seconds)
         ):
-            # Falsos positivos 1 y 2 de §4.5 (reintento del cliente, corte de
-            # red tras rotar) y el 3 (la perdedora de una rotación
-            # concurrente, que llega aquí precisamente por el `UPDATE`
-            # atómico de arriba): los tres se resuelven igual, rotando el
+            # Reintento del cliente, corte de red tras rotar y la perdedora
+            # de una rotación concurrente (que llega aquí precisamente por
+            # el `UPDATE` atómico de arriba): los tres se resuelven igual, rotando el
             # `active` actual de la familia y devolviendo un par nuevo.
             return await self._grace_rotate(
                 connection, session_id=row["session_id"], session_row=session_row, now=now
             )
 
         if row["status"] == "revoked" and row["revoke_reason"] == _REVOKE_REASON_EXPIRED:
-            # §4.4 lo dice con todas las letras de este caso: "**no** es
-            # reutilización". Un token que este mismo servicio cerró por
+            # Esto **no** es reutilización. Un token que este mismo servicio cerró por
             # caducado y que su dueño vuelve a presentar es un cliente con una
             # credencial vieja, no un ladrón, y matarle la familia sería
             # echarlo por algo que hizo el reloj.
@@ -402,7 +397,7 @@ class RefreshService:
             # familia viva corta antes. Pero esa invariante no está escrita en
             # ningún sitio ni la comprueba nada: basta un escritor futuro que
             # las desacople para convertir un reintento benigno en una
-            # revocación de familia. Encontrado en la revisión de M4.
+            # revocación de familia.
             return RefreshRejected(REFRESH_TOKEN_EXPIRED)
 
         # Reutilización real: `rotated` fuera de la ventana de gracia,
@@ -422,9 +417,9 @@ class RefreshService:
             # de "familia viva" de arriba, pero la segunda `UPDATE` no afecta
             # ninguna fila y no debe dejar una segunda entrada.
             await self._audit_refresh_reuse(connection, row["session_id"], session_row)
-        # §4.4 punto 5: log estructurado, `user_id` y `session_id` y nada
-        # más -- ni el token, ni su hash. Además de la entrada de auditoría
-        # (ADR-0006 §13.5): el log es para quien opera, el rastro para quien
+        # Log estructurado, `user_id` y `session_id` y nada
+        # más -- ni el token, ni su hash. Además de la entrada de auditoría:
+        # el log es para quien opera, el rastro para quien
         # audita.
         logger.warning(
             "security.refresh_reuse_detected user_id=%s session_id=%s",
@@ -463,9 +458,8 @@ class RefreshService:
             # del `active` viejo, y al obtenerlo ese token ya es `rotated`
             # mientras el nuevo todavía no es visible: no casa ninguno.
             # Repetir la sentencia toma una instantánea nueva, que ya ve al
-            # sustituto. Reproducido 20 de 20 veces en la revisión de M4, y
-            # el síntoma era el peor posible: un reintento honesto recibía
-            # `session_revoked` y el cliente borraba su credencial.
+            # sustituto. Sin repetir, un reintento honesto recibiría
+            # `session_revoked` y el cliente borraría su credencial.
         if active_row is None:
             # Agotados los intentos. Ahora sí es un estado que no se sabe
             # explicar -- la invariante de esquema garantiza como mucho un
@@ -495,7 +489,7 @@ class RefreshService:
     async def _revoke_family(
         self, connection: object, *, session_id: UUID, now: datetime, reason: str
     ) -> bool:
-        """§4.4 punto 1-4: revoca la sesión entera y todo su `refresh_token`
+        """Revoca la sesión entera y todo su `refresh_token`
         que no esté ya `revoked`. Nunca toca otras sesiones del usuario: la
         familia es la sesión, no la cuenta.
 
@@ -512,7 +506,7 @@ class RefreshService:
     async def _audit_refresh_reuse(
         self, connection: object, session_id: UUID, session_row: RowMapping
     ) -> None:
-        """ADR-0006 §13.5: actor `system`, el usuario afectado como objetivo.
+        """Actor `system`, el usuario afectado como objetivo.
 
         Tolerante (ver `audit/store.py`): la revocación es la respuesta a un
         posible robo de token y no se deshace porque falle su rastro.
@@ -549,14 +543,14 @@ class RefreshService:
         now: datetime,
     ) -> tuple[UUID, IssuedRefresh]:
         """Inserta el `refresh_token` nuevo, sustituye el access token de la
-        sesión y recalcula `session.expires_at` (§4.2 pasos 3-5). Devuelve el
+        sesión y recalcula `session.expires_at`. Devuelve el
         `id` del nuevo `refresh_token` (para que quien llama fije
         `replaced_by` en el viejo) y el par en claro para la respuesta.
         """
         new_id = uuid.uuid4()
         secret = generate_refresh_secret()
         refresh_token_plain = build_refresh_token(session_id, secret)
-        # §2.1 y §4.2 paso 5: la sesión entera muere en el mismo instante que
+        # La sesión entera muere en el mismo instante que
         # su refresh token vigente -- una sola fórmula, no dos criterios de
         # "cuándo muere" que puedan divergir.
         new_expires_at = min(now + self._refresh_ttl(remember_device), absolute_expires_at)

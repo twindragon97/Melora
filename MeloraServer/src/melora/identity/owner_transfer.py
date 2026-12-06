@@ -1,9 +1,9 @@
-"""Traspaso de Owner (M24a-6 S1a, spec m24a-users §7, ADR-0039 §8).
+"""Traspaso de Owner.
 
-Servicio de `POST /api/v1/admin/users/{id}/owner-transfer`; la ruta (S1b) sólo traduce HTTP. La contraseña no
-entra aquí: la verifica y sella `reauth_at` la ruta, fuera de la transacción (N5).
+Servicio de `POST /api/v1/admin/users/{id}/owner-transfer`; la ruta sólo traduce HTTP. La contraseña no
+entra aquí: la verifica y sella `reauth_at` la ruta, fuera de la transacción (por el orden de bloqueo fijo).
 
-Clase B1: `owner_transferred` es expansiva: con el diario caído **no se empieza**.
+`owner_transferred` es un tipo de entrada expansivo del diario: con el diario caído **no se empieza**.
 
 Una transacción, en este orden (el índice único `ux_app_user_single_owner` de 0003 es incondicional sobre
 `status`, así que promover antes de degradar lo violaría):
@@ -93,7 +93,7 @@ class TargetNotActiveAdmin:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailable:
-    """B1: el traspaso es expansivo y el diario no está disponible; no se tocó nada."""
+    """El traspaso es expansivo y el diario no está disponible; no se tocó nada."""
 
 
 OwnerTransferResult = Union[
@@ -136,7 +136,7 @@ class OwnerTransferService:
         now = self._now()
         async with self._engine.connect() as connection:
             async with connection.begin():
-                # N5: filas de `app_user` en orden de `id`.
+                # Orden de bloqueo fijo: filas de `app_user` en orden de `id`.
                 locked = {}
                 for user_id in sorted({actor_id, target_id}):
                     locked[user_id] = (
@@ -149,7 +149,7 @@ class OwnerTransferService:
                     return denial
 
                 # El actor se carga antes de degradarlo: la auditoría de este traspaso y de las revocaciones
-                # A3/A4 debe llevar el rol con el que actuó (`owner`), no el que tiene tras el UPDATE.
+                # siguientes debe llevar el rol con el que actuó (`owner`), no el que tiene tras el UPDATE.
                 actor = await load_audit_actor(connection, user_id=actor_id, session_id=session_id)
 
                 # Degradar antes de promover: el índice único de Owner no admite dos filas ni un instante.
@@ -161,10 +161,10 @@ class OwnerTransferService:
                 revoked_ids = [row["id"] for row in revoked.mappings()]
                 await connection.execute(_REVOKE_REFRESH_TOKENS_SQL, revocation)
 
-                # A3: ni resets sobre ellos ni los que emitieron siguen siendo canjeables.
+                # Ni los resets sobre ellos ni los que emitieron siguen siendo canjeables.
                 await revoke_credential_resets_on_or_issued_by(connection, user_id=actor_id, actor=actor)
                 await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor)
-                # A4: el saliente, ya Admin, pierde las invitaciones que sólo un Owner podía ofrecer.
+                # El saliente, ya Admin, pierde las invitaciones que sólo un Owner podía ofrecer.
                 outgoing_permissions = (
                     await self._permission_store.load(actor_id, Role.ADMIN, connection=connection)
                 ).permissions
@@ -197,7 +197,7 @@ class OwnerTransferService:
                 digest = (await connection.execute(_READ_DIGEST_HEX_SQL, {"user_id": target_id})).scalar_one()
                 if digest is None:
                     raise ValueError("owner_transferred: el destino no tiene subject_digest")
-                # Paso 7 de la spec: el diario va antes que los avisos, que sólo son entrega al confirmar.
+                # El diario va antes que los avisos, que sólo son entrega al confirmar.
                 await stage(connection, "owner_transferred", {"to_digest": digest}, user_id=actor_id)
                 await notify_permissions_changed(connection, actor_id)
                 await notify_permissions_changed(connection, target_id)

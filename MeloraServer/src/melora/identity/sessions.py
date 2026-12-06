@@ -1,17 +1,17 @@
-"""Sesiones y logout: los cuatro endpoints de M4 §7.3-§7.5 y
-`revoke_sessions_for_user` (M4 §6, paso 5 de `docs/specifications/m4-sessions.md` §9).
+"""Sesiones y logout: los cuatro endpoints de sesiones y
+`revoke_sessions_for_user`.
 
 Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La capa
 HTTP (`interfaces/http/routes/sessions.py`) traduce las peticiones y los
 resultados de este módulo a JSON y a los códigos concretos del contrato.
 
-## Cerrar sesión cierra de verdad (requisito explícito del encargo)
+## Cerrar sesión cierra de verdad
 
 Revocar una sesión, sea por `/auth/logout`, `DELETE /me/sessions/{id}` o
 `POST /me/sessions/revoke`, siempre hace dos escrituras en la misma
 transacción: marca `session.revoked_at` y revoca **todo** su `refresh_token`
-que no esté ya `revoked`. Sin la segunda parte, el access token muere (por
-§3.2, vía `session.revoked_at`) pero el refresh token seguiría vivo y
+que no esté ya `revoked`. Sin la segunda parte, el access token muere (la
+validación mira `session.revoked_at`) pero el refresh token seguiría vivo y
 produciría un access token nuevo en la siguiente llamada a `/auth/refresh`:
 "cerrar sesión" sería un botón decorativo. `_revoke_session_and_family` es el
 único sitio que hace las dos escrituras juntas; todo lo demás de este módulo
@@ -20,18 +20,13 @@ la usa, nunca repite las dos sentencias por separado (misma solución que
 se reutiliza esa función porque vive en otro módulo con otro ciclo de vida,
 pero la SQL es deliberadamente la misma).
 
-## `revoke_sessions_for_user`: sin llamador de producción para `account_disabled`
+## `revoke_sessions_for_user`
 
-Esta función existe para que las tres operaciones de §6.2 (cerrar esta,
-cerrar las demás, cerrar todas) compartan una sola implementación de "revocar
-varias sesiones de un usuario a la vez", y para que M24a (desactivación de
-cuentas) tenga dónde enganchar el motivo `account_disabled` sin reescribir
-nada. **Hoy la llaman `SessionService.revoke_scope` para `others`/`all`**, no
-un caso especulativo: la desactivación de cuentas es la única de las tres
-operaciones de ADR-0006 §5 que M4 no puede escribir, porque no existe
-todavía ninguna ruta que desactive una cuenta (§6.4, §10 punto 9). Cuando
-M24a exista, llama a esta misma función con `reason="account_disabled"` y sin
-`except_session_id`.
+Esta función existe para que las operaciones de cerrar las demás sesiones y
+cerrar todas compartan una sola implementación de "revocar varias sesiones de
+un usuario a la vez", con un `reason` y un `except_session_id` opcional (sin
+él se revocan todas). La llaman `SessionService.revoke_scope` para
+`others`/`all` y la contención de una restauración en la CLI.
 
 ## `device_name`/`platform`: lo que dijo el cliente, no una identidad
 
@@ -68,15 +63,15 @@ from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.platform.errors import DatabaseUnavailableError
 
 # Conjunto cerrado de `revoke_reason`. Columna interna: no se expone
-# en ninguna respuesta de la API en M4; sirve para diagnóstico del operador y
-# para que M5b tenga qué auditar. `refresh_reuse` y `expired` son de
+# en ninguna respuesta de la API; sirve para diagnóstico del operador y
+# para la auditoría. `refresh_reuse` y `expired` son de
 # `identity/refresh.py`, no de aquí.
 _REASON_USER_LOGOUT = "user_logout"
 _REASON_USER_REVOKED = "user_revoked"
 _REASON_USER_REVOKED_OTHERS = "user_revoked_others"
 _REASON_USER_REVOKED_ALL = "user_revoked_all"
 
-# §6.2: `scope` de `POST /me/sessions/revoke` -> su `revoke_reason`. La capa
+# `scope` de `POST /me/sessions/revoke` -> su `revoke_reason`. La capa
 # HTTP ya restringe `scope` a este mismo conjunto cerrado (`Literal` de
 # Pydantic, 422 en cualquier otro valor); este diccionario es la única
 # traducción, no una segunda validación.
@@ -123,7 +118,7 @@ class SessionRevoked:
 class SessionNotFound:
     """No existe una sesión con ese `id` que pertenezca al solicitante.
 
-    ADR-0011 §2 prohíbe distinguir "no existe" de "no es tuya": las dos
+    No se distingue "no existe" de "no es tuya": las dos
     llegan aquí y las dos producen el mismo `404 not_found` en la capa HTTP.
     """
 
@@ -141,7 +136,6 @@ _SELECT_SESSION_OWNERSHIP_SQL = text(
     "SELECT 1 FROM session WHERE id = :session_id AND user_id = :user_id"
 )
 
-# La instantánea del actor de §13.1 (`actor_display_name`, `actor_role_at_time`).
 _REVOKE_SESSION_SQL = text(
     "UPDATE session SET revoked_at = :now, revoke_reason = :reason "
     "WHERE id = :session_id AND revoked_at IS NULL"
@@ -152,7 +146,7 @@ _REVOKE_FAMILY_TOKENS_SQL = text(
     "WHERE session_id = :session_id AND status != 'revoked'"
 )
 
-# §6.2 (`others`/`all`) y §6.4 (`revoke_sessions_for_user`): revoca todas las
+# `others`/`all` (`revoke_sessions_for_user`): revoca todas las
 # sesiones vivas de un usuario salvo, opcionalmente, una. El `CAST` explícito
 # a `uuid` fija el tipo del parámetro para asyncpg incluso cuando su valor es
 # `NULL` (el caso `scope="all"`): sin él, un driver que no puede inferir el
@@ -198,7 +192,7 @@ async def _audit_user_revocation(
     summary: ChangeSummary,
 ) -> None:
     """`auth.session.revoked`: el propio usuario es el actor y no hay objetivo
-    usuario (§13.1 regla 3: aparece una sola vez). Tolerante, ver
+    usuario (aparece una sola vez). Tolerante, ver
     `audit/store.py`: cerrar una sesión no falla porque falle su rastro.
     """
     async with best_effort_audit(connection, AuditAction.AUTH_SESSION_REVOKED):
@@ -276,8 +270,8 @@ async def revoke_sessions_for_user(
 
     `on_revoked(connection, revoked_count)` se ejecuta **en la misma
     transacción**, solo si se revocó alguna sesión: es dónde quien llama escribe
-    su entrada de auditoría con su propio actor (un usuario sobre sí mismo hoy,
-    un Admin en M24a). Esta función no audita por su cuenta porque no sabe
+    su entrada de auditoría con su propio actor (el propio usuario
+    u otro). Esta función no audita por su cuenta porque no sabe
     quién la llama.
     """
     moment = now or datetime.now(timezone.utc)

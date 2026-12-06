@@ -1,4 +1,4 @@
-"""Relleno del digest del sujeto de las cuentas anteriores a la migración 0055 (M24a-1a, S2).
+"""Relleno del digest del sujeto de las cuentas anteriores a la migración 0055.
 
 Las cuentas creadas desde 0055 nacen con su digest (`bootstrap` y `create-user`). Las que ya
 existían tienen `subject_digest` y `digest_key_version` a NULL; este paso las rellena al
@@ -7,7 +7,7 @@ valor es determinista y el disparador sólo admite `NULL -> valor`, así que rep
 a la vez desde dos `api` no cambia nada ni falla.
 
 Necesita el llavero. Si no está disponible el arranque ya se ha detenido antes de llegar aquí
-(`_load_keyring_or_fail`, D-91 y B1 de ADR-0039 §6): no hay camino que rellene sin la clave.
+(`_load_keyring_or_fail`): no hay camino que rellene sin la clave.
 Ni el `user_id` ni el digest se escriben en ningún log; sólo el número de filas.
 """
 
