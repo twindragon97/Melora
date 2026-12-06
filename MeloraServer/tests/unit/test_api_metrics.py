@@ -6,14 +6,13 @@ import asyncio
 import socket
 import urllib.request
 from collections.abc import AsyncIterator
-from typing import Any
-
 import httpx
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
 from prometheus_client import generate_latest
 from prometheus_client.parser import text_string_to_metric_families
 
+from melora.interfaces.http.app import create_app
 from melora.observability.metrics import (
     OTHER_METHOD,
     UNMATCHED_ROUTE,
@@ -24,7 +23,7 @@ from melora.observability.metrics import (
 
 #: Etiquetas que una métrica puede llevar. Ampliarla es una decisión de cardinalidad, no un trámite:
 #: nada de usuario, pista, artista, IP ni ruta concreta.
-ALLOWED_LABELS = frozenset({"version", "route", "method", "status_class", "state", "le", "quantile"})
+ALLOWED_LABELS = frozenset({"version", "route", "method", "status_class", "le"})
 
 
 def _build_app(metrics: ApiMetrics) -> FastAPI:
@@ -183,9 +182,17 @@ def test_el_servidor_de_metricas_sirve_la_exposicion_en_su_puerto() -> None:
     assert 'melora_build_info{version="1.2.3"} 1.0' in body
 
 
-def test_sin_middleware_montado_la_app_publica_no_expone_metricas() -> None:
-    app: Any = FastAPI()
+def test_la_app_real_etiqueta_con_la_plantilla_y_su_puerto_publico_no_expone_metricas() -> None:
+    metrics = ApiMetrics(version="t")
+    app = create_app(metrics=metrics)
 
-    response = _get(app, "/metrics")
+    _get(app, "/api/v1/tracks/abc/resolution", method="POST")
+    _get(app, "/api/v1/tracks/xyz/resolution", method="POST")
+    exposition = _get(app, "/metrics")
 
-    assert response.status_code == 404
+    routes = {labels["route"] for labels, _ in _samples(metrics)["melora_http_requests_total"]}
+    assert "/api/v1/tracks/{track_id}/resolution" in routes
+    assert not any("abc" in route or "xyz" in route for route in routes)
+    assert _count(metrics, route="/api/v1/tracks/{track_id}/resolution", method="POST") == 2
+    assert "melora_build_info" not in exposition.text
+    assert not exposition.headers.get("content-type", "").startswith("text/plain")

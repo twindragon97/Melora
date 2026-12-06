@@ -1970,7 +1970,8 @@ def create_app(
     )
     app.add_middleware(ResponseHeadersMiddleware)
     if metrics is not None:
-        # La más externa: cuenta también los 413/426/429 que generan las demás.
+        # La más externa: cuenta también los 413/426/429 que generan las demás, que al no llegar
+        # al enrutador salen con la ruta `<unmatched>` y su clase de estado (`4xx`).
         app.add_middleware(MetricsMiddleware, metrics=metrics)
 
     assert_all_routes_declare_capability(app)

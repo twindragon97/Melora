@@ -7384,3 +7384,23 @@ Abierto (bajo):
   a cualquier tope por suma). La red ULA entera (`fd00::/8`) queda rechazada; ningún documento la usaba.
 - C. Se aceptan IPv6 con zona (`fe80::1%eth0`), que no coinciden con nada. `pyproject` admite `uvicorn>=0.32,<1.0`:
   las 24 pruebas contra el middleware real son las que vigilan que la semántica no cambie al actualizar.
+
+## 122. Métricas (P14, ADR-0050): lo que P19 tiene que decir y lo que queda (2026-12-06)
+
+Revisión y auditoría de `f191edc9` (P14a): PASS las dos. Los arreglos de la revisión van en P14a2.
+
+- A. **El aislamiento del puerto depende de la red.** El servidor de métricas escucha en el mismo host que el api,
+  que dentro del contenedor es `0.0.0.0`. Por eso cualquier contenedor de la red del compose (`worker`, `postgres`, un
+  proxy) llega a él **sin autenticación**. Fuera de Docker, con `MELORA_API_HOST=0.0.0.0`, queda abierto a la LAN.
+  P19 debe decirlo. Opción futura: `MELORA_METRICS_HOST` aparte.
+- B. **Hilos sin tope.** `prometheus_client.start_http_server` usa `ThreadingWSGIServer`, que abre un hilo por
+  petición, sin límite ni timeout de socket. Esto está medido en la librería. Lo inferido: un par de la red interna
+  con muchas conexiones lentas podría agotar hilos y memoria del proceso `api`. Sólo puede pasar con la variable
+  puesta. Aceptado como riesgo bajo. Para cerrarlo haría falta un servidor propio con tope.
+- C. El servidor responde a **cualquier** path con la exposición completa; `/favicon.ico` da 200 vacío y no
+  registra peticiones. El registro es propio, así que no se exponen métricas de proceso: ni PID, ni argv, ni versión
+  de Python. `melora_build_info` muestra la versión a quien llegue al puerto. Esa versión ya la ve cualquier sesión.
+- D. Canal lateral: el contador por plantilla y clase de estado deja ver **cuándo** hay logins o reproducciones,
+  nunca de quién. Es lo esperado en unas métricas.
+- E. Los 413, 426 y 429 que generan los middlewares se cuentan con `route="<unmatched>"` y `4xx`, igual que un 404.
+  Un pico de 429 en el login no se distingue de un escaneo. Una petición cancelada no se cuenta.

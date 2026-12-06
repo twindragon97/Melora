@@ -209,11 +209,14 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     shutdown_event = asyncio.Event()
     restore_stop_event = asyncio.Event()
     # Sin puerto configurado no se crea nada: ni registro, ni middleware, ni socket.
-    metrics = (
-        None
-        if serving_settings.metrics_port is None
-        else ApiMetrics(version=importlib.metadata.version(PACKAGE_NAME))
-    )
+    metrics: ApiMetrics | None = None
+    if serving_settings.metrics_port is not None:
+        try:
+            metrics = ApiMetrics(version=importlib.metadata.version(PACKAGE_NAME))
+        except Exception as exc:  # noqa: BLE001 - sin métricas con puerto configurado: nunca servir
+            # Sólo el tipo: no hay motivo para volcar el mensaje de una excepción de metadatos.
+            logger.error("No se pudieron preparar las métricas (%s); no se abre el puerto", type(exc).__name__)
+            return 1
     try:
         app = create_app(
             shutdown_event=shutdown_event,

@@ -87,7 +87,8 @@ class MetricsMiddleware:
     (SSE) dura horas y metería una observación enorme en el histograma por cada conexión
     normal, y una descarga de audio mediría el ancho de banda del cliente. La petición se
     cuenta en ese mismo instante, así que un stream se contabiliza al abrirse. Si la app
-    falla antes de responder, se cuenta como `5xx`.
+    falla antes de responder, se cuenta como `5xx`. Una petición cancelada antes de responder
+    (`CancelledError`, que no es una `Exception`) no se cuenta.
     """
 
     def __init__(self, app: Any, metrics: ApiMetrics) -> None:
