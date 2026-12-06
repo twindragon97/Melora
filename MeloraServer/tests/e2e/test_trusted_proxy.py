@@ -20,6 +20,7 @@ pytestmark = pytest.mark.e2e
 API_IMAGE = "melora-e2e/api:latest"
 LOGIN_PATH = "/api/v1/auth/login"
 LOGIN_LIMIT_PER_MINUTE = 5
+BAD_CREDENTIALS = 401
 
 # Cada petición se manda desde dentro del contenedor proxy; imprime los códigos HTTP en orden.
 SEND_SCRIPT = """
@@ -59,11 +60,11 @@ def proxy(stack) -> Iterator[tuple[str, str]]:
     """Contenedor en la red del compose; devuelve (nombre, IP). Se retira antes de que la pila se desmonte."""
     name = f"{stack.project}-proxy"
     network = f"{stack.project}_default"
-    docker(
-        "run", "-d", "--name", name, "--network", network,
-        "--entrypoint", "python", API_IMAGE, "-c", "import time; time.sleep(3600)",
-    )
     try:
+        docker(
+            "run", "-d", "--rm", "--name", name, "--network", network,
+            "--entrypoint", "python", API_IMAGE, "-c", "import time; time.sleep(3600)",
+        )
         template = f'{{{{(index .NetworkSettings.Networks "{network}").IPAddress}}}}'
         address = docker("inspect", "-f", template, name).stdout.strip()
         assert address, "el contenedor proxy no tiene IP en la red del compose"
@@ -73,15 +74,19 @@ def proxy(stack) -> Iterator[tuple[str, str]]:
 
 
 def configure_trusted_proxies(stack, value: str) -> None:
-    """Fija la variable y recrea `api`: el contador de límites vive en memoria y así empieza a cero."""
+    """Fija la variable y fuerza la recreación de `api`: el contador de límites vive en memoria y así empieza a cero."""
     stack.rewrite_env(MELORA_TRUSTED_PROXIES=value)
+    stack.compose("up", "-d", "--force-recreate", "--no-deps", "api")
     stack.up()
 
 
 def send_from_proxy(proxy_name: str, stack, forwarded_for: list[str]) -> list[int]:
     result = docker(
         "exec", proxy_name, "python", "-c", SEND_SCRIPT, f"http://api:8000{LOGIN_PATH}", *forwarded_for,
+        check=False,
     )
+    if result.returncode != 0:
+        raise RuntimeError(f"docker exec falló ({result.returncode}): {result.stderr}")
     return json.loads(result.stdout)
 
 
@@ -108,11 +113,11 @@ def test_trusted_proxy_gives_each_forwarded_ip_its_own_quota(stack, proxy) -> No
 
     ip_a, ip_b = "198.51.100.10", "198.51.100.20"
     codes_a = send_from_proxy(proxy_name, stack, [ip_a] * (LOGIN_LIMIT_PER_MINUTE + 1))
-    assert 429 not in codes_a[:LOGIN_LIMIT_PER_MINUTE], codes_a
+    assert codes_a[:LOGIN_LIMIT_PER_MINUTE] == [BAD_CREDENTIALS] * LOGIN_LIMIT_PER_MINUTE, codes_a
     assert codes_a[-1] == 429, f"la IP A debía agotar su cupo: {codes_a}"
 
     codes_b = send_from_proxy(proxy_name, stack, [ip_b])
-    assert codes_b != [429], f"la IP B debía conservar su cupo: {codes_b}"
+    assert codes_b == [BAD_CREDENTIALS], f"la IP B debía conservar su cupo: {codes_b}"
 
 
 def test_untrusted_origin_cannot_dodge_the_limit_by_forging_the_header(stack, proxy) -> None:
@@ -122,7 +127,7 @@ def test_untrusted_origin_cannot_dodge_the_limit_by_forging_the_header(stack, pr
     # El puerto publicado llega desde la pasarela, que no es el proxy: la cabecera se ignora.
     forged = [f"203.0.113.{index}" for index in range(1, LOGIN_LIMIT_PER_MINUTE + 4)]
     codes = send_from_host(stack, forged)
-    assert 429 not in codes[:LOGIN_LIMIT_PER_MINUTE], codes
+    assert codes[:LOGIN_LIMIT_PER_MINUTE] == [BAD_CREDENTIALS] * LOGIN_LIMIT_PER_MINUTE, codes
     assert 429 in codes[LOGIN_LIMIT_PER_MINUTE:], f"variar X-Forwarded-For no debe dar cupo nuevo: {codes}"
 
 
@@ -132,5 +137,5 @@ def test_without_the_variable_the_header_is_ignored_even_from_the_proxy(stack, p
 
     forwarded = [f"192.0.2.{index}" for index in range(1, LOGIN_LIMIT_PER_MINUTE + 4)]
     codes = send_from_proxy(proxy_name, stack, forwarded)
-    assert 429 not in codes[:LOGIN_LIMIT_PER_MINUTE], codes
+    assert codes[:LOGIN_LIMIT_PER_MINUTE] == [BAD_CREDENTIALS] * LOGIN_LIMIT_PER_MINUTE, codes
     assert 429 in codes[LOGIN_LIMIT_PER_MINUTE:], f"sin la variable todos comparten el cupo del proxy: {codes}"

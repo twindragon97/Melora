@@ -66,8 +66,14 @@ async def _start_uvicorn(app):
     )
     server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve())
-    await _wait_until(lambda: server.started)
-    port = server.servers[0].sockets[0].getsockname()[1]
+    try:
+        await _wait_until(lambda: server.started)
+        port = server.servers[0].sockets[0].getsockname()[1]
+    except BaseException:
+        server.should_exit = True
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+        raise
     return server, serving, port
 
 
@@ -85,10 +91,11 @@ async def test_el_plazo_de_escritura_libera_registro_y_hub_con_un_cliente_que_no
         headers = await _login(client, account)
 
     server, serving, port = await _start_uvicorn(app)
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER_BYTES)
-    sock.setblocking(False)
+    sock = None
     try:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RECEIVE_BUFFER_BYTES)
+        sock.setblocking(False)
         await loop.sock_connect(sock, ("127.0.0.1", port))
         request = "GET /api/v1/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n"
         request += "".join(f"{name}: {value}\r\n" for name, value in headers.items()) + "\r\n"
@@ -124,7 +131,7 @@ async def test_el_plazo_de_escritura_libera_registro_y_hub_con_un_cliente_que_no
         await _wait_until(lambda: len(registry) == 0)
         await _wait_until(lambda: len(hubs) == 0)
         assert hubs.hub_of(user_id) is None
-        print(f"\nP13-I: corte tras {cut_after:.2f} s y {sent} eventos de ~{PAD_BYTES} B")
+        print(f"\nCorte tras {cut_after:.2f} s y {sent} eventos de ~{PAD_BYTES} B")
 
         # Medición, sin afirmar: ¿el servidor cierra el socket una vez cortado?
         drained = 0
@@ -140,10 +147,11 @@ async def test_el_plazo_de_escritura_libera_registro_y_hub_con_un_cliente_que_no
         except (asyncio.TimeoutError, ConnectionError) as exc:
             outcome = f"{type(exc).__name__}"
         print(
-            f"P13-I: socket tras el corte: {outcome} a los "
+            f"Socket tras el corte: {outcome} a los "
             f"{time.monotonic() - drain_started:.2f} s, {drained} B drenados"
         )
     finally:
-        sock.close()
+        if sock is not None:
+            sock.close()
         server.should_exit = True
         await asyncio.wait_for(serving, WAIT_SECONDS)
