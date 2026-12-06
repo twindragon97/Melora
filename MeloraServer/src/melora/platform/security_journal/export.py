@@ -1,4 +1,4 @@
-"""Exportacion del diario de seguridad a una copia de seguridad (M25 P2d-1).
+"""Exportacion del diario de seguridad a una copia de seguridad.
 
 Solo LEE el diario vivo y COPIA: no lo vacia ni escribe checkpoint. Vive en este paquete porque la prueba de
 escritor unico prohibe nombrar `journal.jsonl` fuera de el.

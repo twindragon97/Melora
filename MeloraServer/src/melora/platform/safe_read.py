@@ -2,7 +2,7 @@
 
 Un nombre plantado en un volumen compartido (un enlace, una FIFO, un fichero enorme) no puede colgar un proceso ni
 agotar la memoria. Este modulo es el UNICO camino de lectura para esos ficheros: antes habia una copia del patron en
-cada modulo que lo necesitaba, y endurecer una copia dejando otra fue el defecto que cerro D-396.
+cada modulo que lo necesitaba, y endurecer una copia dejando otra fue un defecto real.
 
 Tres piezas:
 

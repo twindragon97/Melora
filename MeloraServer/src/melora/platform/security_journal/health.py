@@ -1,4 +1,4 @@
-"""Alarma de salud del diario de seguridad (M24a-1a S6, ADR-0039 §6 B1).
+"""Alarma de salud del diario de seguridad.
 
 Dos senales, ninguna con datos de usuario: cuantas lineas del espejo siguen sin anexar (y desde hace
 cuanto) y si el diario se puede escribir ahora. Solo cuentas, una edad y un booleano: ni digests, ni

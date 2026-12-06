@@ -1,4 +1,4 @@
-"""Checkpoint del diario de seguridad con MAC (D-90, spec m24a-users §1.3).
+"""Checkpoint del diario de seguridad con MAC.
 
 `{last_generation, last_sha256, mac}` en un fichero propio del volumen `keyring`. `write_checkpoint` lo escribe;
 `read_checkpoint` y `classify_checkpoint` lo validan al arrancar.
@@ -75,28 +75,21 @@ class UnverifiableReason(Enum):
 class CheckpointReading:
     """Resultado de `read_checkpoint`. `generation`/`sha256` solo con `USABLE`; `reason` solo con `UNVERIFIABLE`.
 
-    Politica de los casos no usables (decision de diseno de esta pieza, M25 P5; sin ficha D-NN): ausente e
+    Politica de los casos no usables: ausente e
     inverificable NO niegan el arranque, se registran como `error`. Lo que SI lo niega es un checkpoint USABLE
     que contradiga al fichero (`classify_checkpoint` distinto de `CORRECT`).
 
-    El motivo de tolerarlo **no** es que haga falta la clave maestra para plantar uno: eso se midio y es FALSO
+    El motivo de tolerarlo **no** es que haga falta la clave maestra para plantar uno: eso es FALSO
     (`_obtain_master_key` la admite en linea o en un fichero de cualquier ruta, mientras el checkpoint va siempre
     al directorio que fija `config.security_journal_checkpoint_directory`, de modo que ese volumen puede contener
     solo el checkpoint y escribir en el no exige la clave). La barrera real es el acceso de escritura a ese
     volumen.
 
-    El motivo de verdad es que negar el arranque no tendria salida: si se pierde ese volumen y la clave viene en
-    linea, la instancia arrancaria bien y solo habria perdido el detector, asi que rechazarla la dejaria fallando
-    cerrada.
-
-    **Revision CUMPLIDA y decision CERRADA (D-405, 2026-11-30): se sigue tolerando, con otro fundamento.** Las
-    ordenes de P9 ya existen (`journal rebuild-from-db`, `journal import-from-backup`), asi que el motivo original
-    --«no habria salida»-- caduco; pero al medirlo **no cubren este caso**, porque las dos exigen
-    `require_journal_is_lost` y aqui el diario esta BUENO y lo que falta es el punto de control. Y el fundamento
-    nuevo es mas fuerte: negar el arranque seria un **bloqueo circular**, porque el unico que repone el punto de
-    control es el vaciado y el vaciado solo corre con `api` arriba. No es un intercambio, es un interbloqueo.
-    La barrera declarada sigue siendo el acceso de escritura a ese volumen. **No hay nada pendiente de revisar aqui**
-    (mejoras 81 punto 3 queda cubierto).
+    El motivo es que negar el arranque seria un **bloqueo circular**: el unico que repone el punto de control es el
+    vaciado, y el vaciado solo corre con `api` arriba. Las ordenes `journal rebuild-from-db` y
+    `journal import-from-backup` no cubren este caso, porque las dos exigen `require_journal_is_lost` y aqui el
+    diario esta BUENO y lo que falta es el punto de control. La barrera declarada es el acceso de escritura a ese
+    volumen.
     """
 
     state: CheckpointState
@@ -215,7 +208,7 @@ def _read_valid_checkpoint(path: Path, keyring: Keyring, instance_id: str) -> tu
     """`(generacion, sha256)` del checkpoint actual si es USABLE; si no, `None`.
 
     Para escribir los casos no usables significan lo mismo («reemplazalo»); para validar al arrancar no, y ahi
-    se usa `read_checkpoint`. L-A/N1: un fichero con generacion enorme y MAC basura no debe bloquear los
+    se usa `read_checkpoint`. Un fichero con generacion enorme y MAC basura no debe bloquear los
     checkpoints legitimos. Un inverificable se aparta antes de reemplazarlo (`_set_aside_unverifiable`).
     """
     reading = read_checkpoint(path, keyring, instance_id)
@@ -364,7 +357,7 @@ def write_checkpoint(
 ) -> None:
     """Escritura atomica: temporal en el mismo directorio, `fsync` y `os.replace` sobre el destino.
 
-    H2: nunca retrocede. Si el checkpoint actual es VALIDO y de una generacion mayor, no se escribe (defensa si
+    Nunca retrocede. Si el checkpoint actual es VALIDO y de una generacion mayor, no se escribe (defensa si
     dos procesos llegan en orden inverso; el orden normal ya lo da escribirlo bajo el bloqueo del diario).
     Si ya es el mismo, tampoco se reescribe: el vaciado periodico lo llama cada minuto aunque no anexe nada.
 

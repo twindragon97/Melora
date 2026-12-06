@@ -1,4 +1,4 @@
-"""Clave maestra, llavero y derivación de claves por propósito (ADR-0006 §10, M5b §6 paso 1).
+"""Clave maestra, llavero y derivación de claves por propósito.
 
 Qué hace este módulo, y solo esto:
 
@@ -7,13 +7,10 @@ Qué hace este módulo, y solo esto:
 2. La mantiene en un llavero `{versión: clave}` con una versión activa.
 3. Deriva de ella, con HKDF-SHA256, una subclave por propósito.
 
-**Qué no hace, a propósito:** cifrado AEAD de campos, rotación de claves y
-recifrado. No tienen consumidor hasta M13/M21, y este proyecto ya pagó una vez
-por código sin consumidor (los catorce ajustes que nunca llegaban al
-contenedor, AT-9). El llavero ya tiene la **forma** que la rotación necesitará
-(`{versión: clave}` con una activa, porque ADR-0006 §10 prohíbe retirar una
-versión que referencie un `user_tombstone.digest_key_version`), pero nada
-añade una segunda versión todavía.
+**Qué no hace, a propósito:** cifrado AEAD de campos (vive en `field_encryption.py`), rotación de claves y
+recifrado. La rotación no tiene consumidor, y el código sin consumidor se evita. El llavero ya tiene la
+**forma** que la rotación necesitará (`{versión: clave}` con una activa, porque no se puede retirar una versión que
+referencie un `user_tombstone.digest_key_version`), pero nada añade una segunda versión.
 
 La clave maestra no se devuelve ni se registra: ningún método la retorna, el
 `repr` de `Keyring` no la muestra, y dentro del módulo solo se usa como
@@ -63,7 +60,7 @@ _logger = logging.getLogger(__name__)
 
 KEY_LENGTH_BYTES = 32
 
-# El llavero de M5b tiene una sola versión. Existe como constante con nombre y
+# El llavero tiene una sola versión. Existe como constante con nombre y
 # no como un `1` suelto porque es el valor que acabará grabado en cada
 # ciphertext y en cada `digest_key_version`: no debe poder cambiar por
 # descuido.
@@ -77,7 +74,7 @@ _KEY_FILE_MODE = 0o600
 
 
 class KeyPurpose(StrEnum):
-    """Los cinco propósitos de ADR-0006 §10, uno por subclave.
+    """Los cinco propósitos de subclave, uno por cada una.
 
     **Los valores son etiquetas congeladas.** Cada valor es el `info` de HKDF
     (con `_INFO_PREFIX` delante): cambiar una sola letra cambia **todo lo que
@@ -90,7 +87,7 @@ class KeyPurpose(StrEnum):
 
     Cada propósito tiene su subclave para que una fuga de una no comprometa las
     demás, y para que los secretos de instancia y los personales estén
-    separados como exige D-29.
+    separados.
     """
 
     INSTANCE_SECRETS = "k_instance_secrets"
@@ -112,12 +109,11 @@ def _hkdf_sha256(
     """HKDF-SHA256 (RFC 5869), con la biblioteca estándar.
 
     Se escribe aquí en vez de añadir `cryptography` porque son doce líneas y
-    aún no hay otro uso de esa biblioteca (`.claude/rules/code-style.md`,
-    "no introducir una dependencia para una funcionalidad trivial"). La
+    no se introduce una dependencia para algo trivial. La
     corrección no descansa en la confianza: `tests/unit/test_keyring.py` la
     comprueba contra los vectores oficiales del RFC 5869.
 
-    `salt` vacío equivale a `HashLen` ceros (RFC 5869 §2.2). Melora lo deja
+    `salt` vacío equivale a `HashLen` ceros (RFC 5869 §2.2). Aquí se deja
     vacío porque la entrada ya es una clave aleatoria uniforme, y en ese caso
     la sal no aporta seguridad; una sal fija además sería otro valor congelado
     más que mantener.
@@ -149,9 +145,8 @@ class Keyring:
 
     Un valor guardado (ciphertext, digest de tombstone) anota la `key_version`
     que lo produjo, y por eso el llavero puede guardar varias: leer un valor
-    antiguo exige la versión con la que se hizo. ADR-0006 §10 añade que una
-    versión referenciada por un `user_tombstone.digest_key_version` no se retira
-    mientras ese tombstone exista.
+    antiguo exige la versión con la que se hizo. Una versión referenciada por un
+    `user_tombstone.digest_key_version` no se retira mientras ese tombstone exista.
 
     `keys_by_version` lleva `repr=False` y `compare=False`: el `repr` de una
     `dataclass` imprimiría las claves en cualquier volcado de locals o log de
@@ -195,8 +190,8 @@ class Keyring:
         proceso en un atributo que un volcado o un `repr` pudieran alcanzar.
         HKDF cuesta microsegundos; la caché no compraría nada que importe.
 
-        Una versión que falta es el mismo fallo cerrado que un llavero perdido
-        (ADR-0004 §6.1, S5): con una clave equivocada no se descifra mal, no se
+        Una versión que falta es el mismo fallo cerrado que un llavero perdido:
+        con una clave equivocada no se descifra mal, no se
         descifra.
         """
         version = self.active_version if key_version is None else key_version
@@ -225,15 +220,15 @@ CHECK_VALUE_LENGTH_BYTES = 32
 def check_value(keyring: Keyring, *, key_version: int | None = None) -> bytes:
     """Un valor que demuestra que esta es **la misma** clave de siempre.
 
-    Cierra el hueco que encontro la auditoria de M5b (SEC-F4): el fallo cerrado
-    de D-91 se dispara cuando la clave **falta**, no cuando es **otra**. Restaurar
+    Cierra un hueco: el fallo cerrado
+    por llavero perdido se dispara cuando la clave **falta**, no cuando es **otra**. Restaurar
     un backup en un anfitrion nuevo y poner cualquier base64 de 32 bytes en
     `MELORA_SECRET_KEY` arrancaba con normalidad y con la clave equivocada, y
     entonces `compute_subject_digest` produce digests que no coinciden con ningun
-    `user_tombstone`: la seudonimizacion tras restaurar (ADR-0006 13.4) acunaria
-    un seudonimo **nuevo** para la misma persona, rompiendo la estabilidad que
-    13.3 promete, y cualquier cifrado futuro quedaria indescifrable. Es el mismo
-    desastre que D-91 evita, un paso al lado.
+    `user_tombstone`: la seudonimizacion tras restaurar acunaria
+    un seudonimo **nuevo** para la misma persona, rompiendo la estabilidad del seudonimo, y cualquier cifrado
+    quedaria indescifrable. Es el mismo desastre que evita el fallo cerrado por llavero perdido, un paso
+    al lado.
 
     No revela nada de la clave: es un HMAC de una etiqueta fija bajo la subclave
     de `MISC`, asi que no sirve para descifrar ni para derivar nada, y se guarda
@@ -291,15 +286,14 @@ def load_keyring(
     - Una clave perdida es peligrosa **solo si algo depende de ella**. Si nada
       guardado necesita ninguna versión, generar una clave nueva no destruye
       nada: no había nada que descifrar. Ése es un primer arranque de verdad,
-      y también lo es una instancia de antes de M5b que actualiza (tiene Owner
+      y también lo es una instancia antigua que actualiza (tiene Owner
       y usuarios, pero ningún secreto cifrado ni tombstones).
     - Si algo depende de una versión y el llavero no está, generar otra clave
       **arrancaría sin quejarse** y dejaría inservibles los secretos de
       instancia, las sesiones de Last.fm y, sobre todo, los `digest_key_version`
       de los tombstones, que no se pueden recalcular porque el `user_id` ya no
       existe. Un servidor que "funciona" con una clave que no
-      descifra nada es peor que uno que no arranca: por eso falla cerrado
-      (D-91, ADR-0004 §6.1 punto 4).
+      descifra nada es peor que uno que no arranca: por eso falla cerrado.
     - La señal vive en la base de datos, que es lo que se restaura, y no junto
       a la clave. Una marca de "ya arrancó" guardada al lado del llavero (un
       fichero `.initialized`) desaparecería con él, que es exactamente el caso
@@ -318,7 +312,7 @@ def load_keyring(
     prohibido.
 
     También falla cerrado si el llavero existe pero le falta una de esas
-    versiones (S5): una versión retirada mientras algo la usa.
+    versiones: una versión retirada mientras algo la usa.
 
     Errores: `KeyringUnavailableError` para "falta lo que hace falta"; el resto
     de problemas (formato, permisos, fichero ilegible) son `ConfigurationError`.
@@ -348,7 +342,7 @@ def _obtain_master_key(settings: KeyringSettings, *, key_versions_in_use: frozen
     if explicit_file is not None:
         if _key_file_exists(explicit_file):
             if inline_key is not None:
-                # El fichero gana por orden de ADR-0006 §10 (es la forma
+                # El fichero gana por orden de precedencia (es la forma
                 # preferida). Se avisa para que la variable sobrante no se
                 # confunda con la clave que se está usando.
                 _logger.warning(
@@ -1008,7 +1002,7 @@ def _refuse_if_readable_by_others(path: Path) -> None:
 
     # `0600` solo protege la clave si el `0` de "nadie mas" incluye a quien la
     # lee: un fichero `0600` de **otro** usuario pasaba la comprobacion de bits
-    # (SEC-F5 de M5b). Se exime a root, que puede leer cualquier cosa de todos
+    # Se exime a root, que puede leer cualquier cosa de todos
     # modos, para no romper un despliegue que monte el llavero como root y
     # corra el proceso como root.
     if status.st_uid != os.getuid() and os.getuid() != 0:

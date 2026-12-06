@@ -1,7 +1,7 @@
 """Configuración de logging del proceso.
 
 Regla de seguridad: nunca se registran credenciales ni cadenas de conexión
-completas (`.claude/rules/security.md`). Los mensajes de este módulo y de
+completas. Los mensajes de este módulo y de
 quienes lo usan describen host/puerto/base de datos, nunca usuario ni
 contraseña.
 """
@@ -134,7 +134,7 @@ class MediaTicketRedactionFilter(logging.Filter):
     válida hasta 6 h, en los logs. Se tapa en el filtro y no se desactiva el log
     de acceso porque este sigue siendo útil para el operador.
 
-    También viaja ahí `q`, el texto que el usuario busca (M7 S14), que es privado.
+    También viaja ahí `q`, el texto que el usuario busca, que es privado.
     Se sustituye **todo lo que sigue al primer `?`** y no parámetros concretos:
     Uvicorn registra la query en crudo, sin decodificar, así que `%71=` o
     `%74icket=` esquivan cualquier regex por nombre, y una comilla sin codificar

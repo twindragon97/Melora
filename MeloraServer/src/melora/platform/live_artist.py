@@ -1,4 +1,4 @@
-"""Resolver el artista vivo **bloqueándolo** (M24d-2 S10b, hermano de `live_track.py`).
+"""Resolver el artista vivo **bloqueándolo** (hermano de `live_track.py`).
 
 `catalog/artist_identity.resolve_live_artist_id(s)` son lecturas sin bloqueo: sirven para pintar, no para escribir.
 Un escritor que lee el artista, deja pasar un merge y luego escribe sobre el absorbido deja algo peor que un dato
@@ -15,7 +15,7 @@ que cualquier escritor puede usarlo sin ciclos. (No hay regla de arquitectura qu
 El `lock_timeout` de 2 s es **por nivel de salto, no total**: el bucle emite hasta 21 sentencias, así que con
 cadenas largas y un merge en vuelo en cada nivel una petición podría retener su conexión unos 42 s (el motor de
 `api` no pone `statement_timeout`). Hoy no es alcanzable (no hay cadenas largas y nada toma un bloqueo conflictivo
-sobre `artist`) y la migración 0074 comprimirá las cadenas a un salto. Se documenta; no hay plazo total.
+sobre `artist`) y la migración 0074 comprime las cadenas a un salto. Se documenta; no hay plazo total.
 
 Solo lee y bloquea: nunca redirige (el rol del worker tiene `SELECT (merged_into_id)` pero no `UPDATE`). Depende del
 grant `UPDATE (artwork_id)` sobre `artist` (0073): PostgreSQL exige `UPDATE` sobre alguna columna para bloquear filas.

@@ -1,7 +1,7 @@
 """Configuración del servidor: lee variables `MELORA_*` del entorno y de `.env`.
 
-Python puro: sin `pydantic`. `.env` nunca se versiona
-(`.claude/rules/security.md`); este módulo lo lee si existe, pero un valor ya
+Python puro: sin `pydantic`. `.env` nunca se versiona;
+este módulo lo lee si existe, pero un valor ya
 presente en el entorno del proceso siempre gana sobre el fichero.
 """
 
@@ -37,7 +37,7 @@ _ENV_PREFIX = "MELORA_"
 _logger = logging.getLogger(__name__)
 
 # Nombres de las variables de contraseña de cada rol. Se exportan para que
-# nadie los vuelva a escribir a mano (F6 de la revisión de M1): un literal
+# nadie los vuelva a escribir a mano: un literal
 # duplicado en `entrypoints/api_entrypoint.py` o en un test sobrevive
 # silenciosamente a un cambio de `_ENV_PREFIX`, convirtiendo el descarte de
 # credenciales en un no-op que ningún test detecta.
@@ -72,8 +72,8 @@ DEFAULT_WORKER_PASSWORD_FILE = "/run/melora/db/worker/password"
 DEFAULT_BACKUP_PASSWORD_FILE = "/run/melora/db/backup/password"
 
 # A diferencia de los otros tres roles, cuyo nombre está en el `.env` del
-# operador, el nombre del rol de copia es **canónico y no configurable**
-# (ADR-0044 nunca decidió que lo fuera): vive también en
+# operador, el nombre del rol de copia es **canónico y no configurable**:
+# vive también en
 # `docker/postgres-init/01-init-roles.sh` y en la migración 0076, que lo
 # escribe literal. La contraseña sigue siendo opcional: sin ella la copia no
 # funciona, pero el servidor arranca.
@@ -114,7 +114,7 @@ _DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
 # sesión (login, encargo aparte), y el refresh solo lo **lee** de
 # `session.absolute_expires_at` -- nunca lo recalcula.
 REFRESH_REUSE_GRACE_SECONDS_ENV = f"{_ENV_PREFIX}REFRESH_REUSE_GRACE_SECONDS"
-# 60 s, subido desde 10 en la auditoría de seguridad de M4. La ventana existe
+# 60 s. La ventana existe
 # para que un reintento honesto tras perder la respuesta no se confunda con un
 # robo, y se mide contra el `used_at` que escribe el servidor: un cliente que
 # no logre reintentar dentro de la ventana no tiene gracia ninguna. Diez
@@ -134,25 +134,23 @@ _DEFAULT_REFRESH_TTL_SESSION_HOURS = 24
 # recalcula este valor, solo lee `session.absolute_expires_at` ya guardado.
 # Sin "Remember this device", el tope absoluto coincide con
 # `REFRESH_TTL_SESSION_HOURS_ENV` (24h): no hace falta un segundo valor para
-# ese caso, la propia tabla de §5 los fija iguales.
+# ese caso, ambos valen lo mismo.
 SESSION_ABSOLUTE_MAX_DAYS_ENV = f"{_ENV_PREFIX}SESSION_ABSOLUTE_MAX_DAYS"
 _DEFAULT_SESSION_ABSOLUTE_MAX_DAYS = 180
 
-# Entorno declarado del proceso (M6 §7 paso 1, `implementation-plan.md` §8
-# guarda 1 de `melora seed --demo-catalog`). Vive aquí y no como un booleano
+# Entorno declarado del proceso (guarda de `melora seed --demo-catalog`). Vive aquí y no como un booleano
 # suelto porque el nombre "development"/"production" es lo que aparece en el
 # `.env` que alguien escribe a mano, y un booleano invita a la ambigüedad
 # de qué significa `True`.
 ENVIRONMENT_ENV = f"{_ENV_PREFIX}ENVIRONMENT"
 
-# Clave maestra (M5b §6 paso 1, ADR-0006 §10). Nombres exportados por el mismo
+# Clave maestra. Nombres exportados por el mismo
 # motivo que los de arriba.
 SECRET_KEY_FILE_ENV = f"{_ENV_PREFIX}SECRET_KEY_FILE"
 SECRET_KEY_ENV = f"{_ENV_PREFIX}SECRET_KEY"
-# Ruta por defecto del llavero, elegida a propósito FUERA de `/data` (D-91,
-# ADR-0004 §6.1 punto 2). ADR-0006 §10 decía `/data/secret.key`, pero `/data`
-# es justo lo que un backup ingenuo del volumen recoge: la clave viajaría junto
-# a los secretos que cifra, que es lo que ADR-0004 §6.1 rechaza (alternativa D).
+# Ruta por defecto del llavero, elegida a propósito FUERA de `/data`:
+# `/data` es justo lo que un backup ingenuo del volumen recoge, y la clave
+# viajaría junto a los secretos que cifra.
 # `/keyring` es un volumen propio de `docker-compose.yml`, que sobrevive a
 # reinicios, a la recreación del contenedor y a las actualizaciones, y que
 # ninguna restauración de Melora toca (Melora solo restaura la base de datos y
@@ -187,10 +185,9 @@ def parse_environment(raw: str | None) -> Environment:
     La comparación es exacta y sensible a mayúsculas: solo la cadena literal
     `"development"` produce `Environment.DEVELOPMENT`. Cualquier otra cosa
     -- ausente, cadena vacía, mal escrita, o `"Development"` con mayúscula --
-    se resuelve a `Environment.PRODUCTION`. Es la regla dura de M6 §5.1 guarda
-    1: un `.env` sin esta variable, o con una errata, tiene que comportarse
-    como una instancia real, nunca como un entorno de desarrollo que deja
-    sembrar datos de demostración.
+    se resuelve a `Environment.PRODUCTION`. Es una regla dura: un `.env` sin esta variable, o con una errata,
+    tiene que comportarse como una instancia real, nunca como un entorno de
+    desarrollo que deja sembrar datos de demostración.
 
     Deliberadamente no lanza `ConfigurationError` como el resto de este
     módulo: hacerlo tumbaría un servidor en producción ya en marcha por una
@@ -230,7 +227,7 @@ def parse_environment(raw: str | None) -> Environment:
 def load_declared_environment() -> Environment:
     """El entorno declarado, leído antes de que exista un `Settings` completo.
 
-    `_build_parser()` (`entrypoints/cli.py`, M6 §5.1 guarda 4) tiene que saber
+    `_build_parser()` (`entrypoints/cli.py`) tiene que saber
     si registra `melora seed` **antes** de llamar a `load_settings()`, porque
     `melora --help` sigue teniendo que funcionar sin credenciales de base de
     datos configuradas -- el mismo motivo que ya obligaba a
@@ -306,7 +303,7 @@ def load_dotenv_into_environ(start: Path | None = None) -> None:
     Omite las claves marcadas con `discard_env_variable`: sin esto, una
     llamada posterior a `load_settings()` (que siempre empieza llamando a
     esta función) reinyectaría desde el fichero justo la variable que el
-    descarte existe para eliminar (F5 de la revisión de M1).
+    descarte existe para eliminar.
     """
     dotenv_path = _find_dotenv(start or Path.cwd())
     if dotenv_path is None:
@@ -398,7 +395,7 @@ def parse_int_env(name: str, raw: str, *, minimum: int | None = None) -> int:
     """`int(raw)`, pero como el resto de la configuración: `ConfigurationError`
     en vez de un `ValueError` pelado, y con un mínimo razonable opcional.
 
-    Revisión de código de M3, A4: `MELORA_ACCESS_TOKEN_TTL_SECONDS=abc`
+    Sin esto, `MELORA_ACCESS_TOKEN_TTL_SECONDS=abc`
     reventaba dentro del factory de Uvicorn con un `ValueError` sin
     contexto, y `=0` emitía sesiones ya caducadas sin decir nada. Compartida
     por `load_access_token_settings` (este módulo) e
@@ -446,13 +443,13 @@ def parse_float_env(name: str, raw: str, *, minimum: float | None = None) -> flo
 class DatabaseRoleCredentials:
     """Credenciales de un rol de PostgreSQL para un host/puerto/base ya conocidos.
 
-    `password` es opcional a propósito: ADR-0004 §7.1 reparte los cuatro roles
+    `password` es opcional a propósito: los cuatro roles se reparten
     entre procesos distintos, y ningún proceso debe recibir la contraseña de
     un rol que no le toca usar. El nombre del rol sí se conoce siempre —no es
     un secreto y las migraciones lo necesitan para conceder permisos—, pero
     sin contraseña ese rol no se puede usar para conectarse.
 
-    `password` lleva `repr=False` (re-auditoría de seguridad, S5): sin esto,
+    `password` lleva `repr=False`: sin esto,
     el `repr` por defecto de una `dataclass` la imprime en claro, y el
     `Settings` original (con la contraseña de `melora_owner` todavía dentro)
     sigue vivo como local de `api_entrypoint.run`/`cli.main` durante toda la
@@ -484,7 +481,7 @@ class Settings:
     worker_heartbeat_interval_seconds: float
 
     # Con valor por defecto y al final a propósito: es el único campo de
-    # `Settings` que ya existía antes de M6 en la práctica (todo `.env` sin
+    # `Settings` que ya existía antes de declarar el entorno (todo `.env` sin
     # `MELORA_ENVIRONMENT` era, de hecho, indistinguible de producción) y
     # varias pruebas unitarias construyen `Settings(...)` a mano sin conocer
     # este campo. Que el propio tipo por defecto sea `PRODUCTION` -- no
@@ -517,7 +514,7 @@ class Settings:
 
     @property
     def is_development(self) -> bool:
-        """Predicado legible en el punto de uso (M6 §5.1 guarda 1).
+        """Predicado legible en el punto de uso.
 
         `melora seed --demo-catalog` y el registro del subcomando en el
         parser de la CLI lo consultan en vez de comparar `self.environment`
@@ -824,7 +821,7 @@ def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True, slots=True)
 class HandshakeSettings:
-    """Config del handshake público (`GET /api/v1/server`, ADR-0011 §5).
+    """Config del handshake público (`GET /api/v1/server`).
 
     Deliberadamente **independiente** de `Settings`: el handshake es una
     ruta pública sin sesión y no debe requerir que las credenciales
@@ -908,8 +905,8 @@ class RefreshTokenSettings:
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`.
 
-    `grace_seconds=0` desactiva la ventana de gracia por completo (§4.3,
-    literal): ningún valor especial aparte de cero tiene ese efecto.
+    `grace_seconds=0` desactiva la ventana de gracia por completo
+    (literal): ningún valor especial aparte de cero tiene ese efecto.
     """
 
     grace_seconds: int
@@ -1004,7 +1001,7 @@ def load_keyring_settings() -> KeyringSettings:
         inline_secret_key=os.environ.get(SECRET_KEY_ENV) or None,
     )
 
-# --- Matching (M11, `matching-baseline.md` §13 y §15) ------------------------
+# --- Matching ----------------------------------------------------------------
 #
 # Invariante 5 del contrato de matching: **umbrales y pesos son
 # configuración, no constantes.** Los valores por defecto viven en
@@ -1017,7 +1014,7 @@ def load_keyring_settings() -> KeyringSettings:
 # AT-9 escanea este módulo. Un ajuste declarado en un módulo que AT-9 no mira es
 # un ajuste que `docker-compose.yml` puede olvidarse de pasar sin que nada
 # avise, que es exactamente como `MELORA_ENVIRONMENT` y
-# `MELORA_OWNER_*_FILE` (M5b, CR-F2) acabaron documentados e inconfigurables.
+# `MELORA_OWNER_*_FILE` acabaron documentados e inconfigurables.
 MATCHING_DURATION_TOLERATED_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_TOLERATED_SECONDS"
 MATCHING_BAND_HIGH_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_HIGH_MIN"
 MATCHING_BAND_MEDIUM_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_MEDIUM_MIN"
@@ -1034,10 +1031,8 @@ MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
 
 #: Los pesos del score, como **un** objeto JSON y no como siete variables.
 #:
-#: La invariante 5 y el plan de M11 los listan entre lo que tiene que ser
-#: configuración, y no lo eran (hallazgo CR-4): calibrarlos cuando llegue el
-#: corpus habría exigido tocar código y reconstruir la imagen, que es justo lo
-#: que §15.4 ("barrer los umbrales offline") necesita no hacer.
+#: Tienen que ser configuración: calibrarlos cuando llegue el corpus no debe
+#: exigir tocar código ni reconstruir la imagen.
 #:
 #: Siete variables de entorno para siete pesos sería inmanejable y convertiría
 #: `docker-compose.yml` en una hoja de cálculo. Un JSON con solo las claves que
@@ -1045,7 +1040,7 @@ MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
 MATCHING_SCORE_WEIGHTS_ENV = f"{_ENV_PREFIX}MATCHING_SCORE_WEIGHTS"
 
 #: Los umbrales de duración que faltaban: el margen exacto y la excepción por
-#: etiqueta de versión compartida, que §13.1 nombra expresamente.
+#: etiqueta de versión compartida.
 MATCHING_DURATION_EXACT_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_EXACT_SECONDS"
 MATCHING_DURATION_SAME_TAG_SECONDS_ENV = (
     f"{_ENV_PREFIX}MATCHING_DURATION_SAME_TAG_SECONDS"
@@ -1054,7 +1049,7 @@ MATCHING_RUNNER_UP_MARGIN_ENV = f"{_ENV_PREFIX}MATCHING_RUNNER_UP_MARGIN"
 
 #: Pesos del mismo componente ordenados de menos evidencia a más. Lo que no
 #: puede pasar es que una coincidencia parcial sume como la verificada: es la
-#: otra mitad de la comparación que protege `_MATCHING_BAND_FLOOR` (S3).
+#: otra mitad de la comparación que protege `_MATCHING_BAND_FLOOR`.
 _WEIGHT_CHAINS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("artista", ("artists_secondary", "artists_primary", "artists_full")),
     ("título", ("title_core_prefix", "title_core_exact")),
@@ -1100,7 +1095,7 @@ def load_matching_settings() -> "MatchingSettings":
         ),
         minimum=0,
     )
-    # Suelo real, no `minimum=0` (hallazgo M11-8). Con el corte de banda Alta en
+    # Suelo real, no `minimum=0`. Con el corte de banda Alta en
     # cero, **cualquier** candidato con score 0 sería banda Alta y se asociaría
     # solo: una variable de entorno apagaba la invariante 2. Y la pool de audio
     # es global, así que una asociación automática equivocada no estropea
@@ -1147,17 +1142,16 @@ def load_matching_settings() -> "MatchingSettings":
             "aceptarán álbumes sin comprobar el artista."
         )
 
-    # La cadena tiene que ser monótona (hallazgo S2). `exact_s` es el único
+    # La cadena tiene que ser monótona. `exact_s` es el único
     # umbral que decide la degradación «la duración no coincide con exactitud»,
     # y era configurable con `minimum=0` y sin techo: ponerlo por encima de
     # `tolerated_s` la eliminaba **por completo**, y entonces todo lo que pasaba
     # el filtro duro pasaba además sin degradar, es decir en banda Alta y
     # asociado solo.
     #
-    # Es el mismo pie de rastrillo que M11-8, puesto el día que se quitó el
-    # anterior. Y `same_version_tag_s` por debajo de `tolerated_s` invertía la
-    # excepción de §13.1: los candidatos que *comparten* etiqueta sustantiva
-    # acababan con un límite más estricto que los que no la comparten.
+    # Es el mismo pie de rastrillo que el suelo de la banda Alta. Y `same_version_tag_s` por debajo de
+    # `tolerated_s` invertía la excepción de la etiqueta compartida: los candidatos que *comparten*
+    # etiqueta sustantiva acababan con un límite más estricto que los que no la comparten.
     exact_s = parse_int_env(
         MATCHING_DURATION_EXACT_SECONDS_ENV,
         _optional(MATCHING_DURATION_EXACT_SECONDS_ENV, str(defaults.duration.exact_s)),
@@ -1186,7 +1180,7 @@ def load_matching_settings() -> "MatchingSettings":
             same_version_tag_s=same_version_tag_s,
         ),
         weights=_score_weights(defaults.weights),
-        # `minimum=1`, no 0 (hallazgo S4): con el margen en cero, un punto de
+        # `minimum=1`, no 0: con el margen en cero, un punto de
         # ventaja cuenta como «gana con claridad» y la guarda del empate entre
         # un estudio y un directo deja de preguntar.
         runner_up_margin=parse_int_env(
@@ -1203,7 +1197,7 @@ def load_matching_settings() -> "MatchingSettings":
         # Invariante 5: los límites de búsqueda también se ajustan sin tocar
         # código. `minimum=1` porque un cero no es «sin límite», es «no busques»,
         # y eso apagaría la etapa en silencio -- el mismo tipo de interruptor
-        # que M11-8 y S2.
+        # que el suelo de la banda Alta.
         search_limit_primary=parse_int_env(
             MATCHING_SEARCH_LIMIT_PRIMARY_ENV,
             _optional(
@@ -1238,7 +1232,7 @@ def load_matching_settings() -> "MatchingSettings":
 # **La cuota no tiene valor por defecto en código.** El ADR es explícito: "no hay ningún
 # valor rígido en código", y que no haya cuota es una decisión distinta de que
 # haya una cuota inventada por quien escribe el servicio. Ausente == sin cuota.
-# `preferred_source_format` sí lo tiene (`aac`): lo fijó el owner, ADR-0008 §4.4.
+# `preferred_source_format` sí lo tiene (`aac`): lo fijó el owner.
 MAX_ACTIVE_REQUESTS_PER_USER_ENV = f"{_ENV_PREFIX}MAX_ACTIVE_REQUESTS_PER_USER"
 PREFERRED_SOURCE_FORMAT_ENV = f"{_ENV_PREFIX}ACQUISITION_PREFERRED_SOURCE_FORMAT"
 
@@ -1249,8 +1243,7 @@ def parse_preferred_source_format(raw: str) -> "PreferredSourceFormat":
 
     A diferencia de `parse_environment`, un valor desconocido **sí** lanza: un
     `aac` mal escrito que cayera en silencio a otro formato dejaría la pool
-    mixta sin que nadie lo notara, que es exactamente lo que D-70 quiere
-    evitar. La comparación no distingue mayúsculas porque es un ajuste de
+    mixta sin que nadie lo notara. La comparación no distingue mayúsculas porque es un ajuste de
     operador, no una guarda de seguridad.
     """
     from melora.acquisition.settings import PreferredSourceFormat
@@ -1473,8 +1466,7 @@ def _refuse_weights_that_outrun_the_band_floor(weights: "ScoreWeights") -> None:
 
     El suelo de `MATCHING_BAND_HIGH_MIN` protege un lado de la
     comparación `total >= high_min`. Los pesos son **el otro lado**, así que
-    inflar uno tiene el mismo efecto que bajar el corte, y el suelo no lo veía
-    (hallazgo S3).
+    inflar uno tiene el mismo efecto que bajar el corte, y el suelo no lo veía.
 
     Lo barato era `artists_secondary`: con 20 -- que no es un valor hostil, el
     defecto es 10 y `artists_primary` es 18 -- un candidato acreditado **solo al
@@ -1534,7 +1526,7 @@ def _flag(name: str, *, default: bool) -> bool:
 
     Lo mismo que `_optional`: `docker-compose.yml` pasa las variables como
     `${VAR:-}`, así que "sin configurar" llega como `""`. Tratarlo como un valor
-    presente fue lo que dejó la API del owner en bucle de reinicio en M6.
+    presente dejaría la API en bucle de reinicio.
     """
     raw = (os.environ.get(name) or "").strip().lower()
     if not raw:
@@ -1548,7 +1540,7 @@ def _flag(name: str, *, default: bool) -> bool:
     )
 
 
-# --- Búsqueda externa (M7 S13, `m7-search.md` §3.1 y §4.3) -------------------
+# --- Búsqueda externa --------------------------------------------------------
 EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE"
 EXTERNAL_SEARCH_RESULTS_PER_TYPE_ENV = f"{_ENV_PREFIX}EXTERNAL_SEARCH_RESULTS_PER_TYPE"
 
@@ -1578,7 +1570,7 @@ def load_external_search_settings() -> "ExternalSearchSettings":
     )
 
 
-# --- Drenador de lotes en el proceso api (M14 S5c) ---------------------------
+# --- Drenador de lotes en el proceso api -------------------------------------
 BULK_DRAIN_ENABLED_ENV = f"{_ENV_PREFIX}BULK_DRAIN_ENABLED"
 BULK_DRAIN_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}BULK_DRAIN_INTERVAL_SECONDS"
 BULK_DRAIN_BATCH_ENV = f"{_ENV_PREFIX}BULK_DRAIN_BATCH"
@@ -1627,7 +1619,7 @@ def load_bulk_drain_settings() -> "BulkDrainSettings":
     )
 
 
-# --- Presupuesto de disco de las carátulas (M27 S5a, ADR-0007 §8.4) -----------------
+# --- Presupuesto de disco de las carátulas -----------------------------------------
 ARTWORK_STORAGE_BUDGET_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_STORAGE_BUDGET_BYTES"
 ARTWORK_MIN_FREE_BYTES_ENV = f"{_ENV_PREFIX}ARTWORK_MIN_FREE_BYTES"
 _GIBIBYTE = 1024**3
@@ -1672,7 +1664,7 @@ def security_journal_checkpoint_directory() -> Path:
 def load_artwork_root() -> Path:
     """Raíz de los ficheros de carátulas: un volumen propio, fuera de `/data/media`.
 
-    D-253: anidar un volumen bajo `/data/media`, que `api` monta en solo lectura, falla
+    Anidar un volumen bajo `/data/media`, que `api` monta en solo lectura, falla
     en Docker (`mkdirat ...: read-only file system`), así que no puede colgar de ahí.
     """
     load_dotenv_into_environ()
@@ -1721,8 +1713,8 @@ def _artwork_reserved_roots() -> tuple[Path, ...]:
 def load_artwork_storage_limits() -> "ArtworkStorageLimits":
     """`artwork_storage_budget` y `artwork_min_free_bytes`.
 
-    D-59 quitó la cifra fija del presupuesto: el defecto (10 GiB) es sólo un valor
-    inicial que el administrador sustituye. El espacio libre mínimo es 1 GiB (spec §1.5).
+    El presupuesto no tiene cifra fija: el defecto (10 GiB) es sólo un valor
+    inicial que el administrador sustituye. El espacio libre mínimo es 1 GiB.
     Importación perezosa, mismo motivo que `load_bulk_drain_settings`.
     """
     from melora.media.artwork_ingest import ArtworkStorageLimits
@@ -1744,7 +1736,7 @@ def load_artwork_storage_limits() -> "ArtworkStorageLimits":
 
 ARTWORK_DEV_FETCH_DELAY_MS_ENV = f"{_ENV_PREFIX}ARTWORK_DEV_FETCH_DELAY_MS"
 # Con el retraso la fila sigue reclamada mientras se descarga la portada: retraso + plazo de
-# descarga debe caber en el lease o otro worker la reclamaría (R-L8, H2). Tope derivado de
+# descarga debe caber en el lease o otro worker la reclamaría. Tope derivado de
 # las constantes reales para que la relación no se desincronice.
 _ARTWORK_DEV_FETCH_DELAY_MARGIN_SECONDS = 5
 
@@ -1759,7 +1751,7 @@ def artwork_dev_fetch_delay_max_ms() -> int:
 
 
 def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:
-    """Retraso artificial antes de descargar cada carátula (spec §1.5, paquete E3).
+    """Retraso artificial antes de descargar cada carátula.
 
     Sólo se honra en desarrollo. En producción se ignora con un aviso: no es un ajuste
     normal, para que no haya forma de volver lento el servidor desde la configuración.
@@ -1786,7 +1778,7 @@ def load_artwork_dev_fetch_delay_seconds(*, is_development: bool) -> float:
     return min(delay_ms, max_ms) / 1000
 
 
-# --- Escucha de avisos en tiempo real en el proceso api (M19 S6b) --------------
+# --- Escucha de avisos en tiempo real en el proceso api ------------------------
 REALTIME_ENABLED_ENV = f"{_ENV_PREFIX}REALTIME_ENABLED"
 
 
@@ -1808,15 +1800,14 @@ def load_restore_watch_enabled() -> bool:
     return _flag(RESTORE_WATCH_ENABLED_ENV, default=True)
 
 
-# --- Tope diario de Downloads sobre resultados externos (M7 S16, ADR-0020 §6.2) --
+# --- Tope diario de Downloads sobre resultados externos ----------------------------
 SEARCH_RESULT_DAILY_CAP_ENV = f"{_ENV_PREFIX}SEARCH_RESULT_DAILY_CAP"
 
 
 def load_search_result_daily_cap() -> int:
     """Downloads aceptados por usuario y 24 h sobre resultados externos.
 
-    Defecto 100 y mínimo 1: no hay «sin tope» por omisión (condición de la
-    auditoría de seguridad, a diferencia de la cuota de D-57).
+    Defecto 100 y mínimo 1: no hay «sin tope» por omisión.
     """
     from melora.audit.search_result_audit import DEFAULT_SEARCH_RESULT_DAILY_CAP
 
@@ -1847,7 +1838,7 @@ def load_album_import_daily_cap() -> int:
     )
 
 
-# --- Tope diario de radios nuevas (D-325.1) -----------------------------------
+# --- Tope diario de radios nuevas ---------------------------------------------
 RADIO_ON_DEMAND_DAILY_MAX_ENV = f"{_ENV_PREFIX}RADIO_ON_DEMAND_DAILY_MAX"
 
 
@@ -1863,7 +1854,7 @@ def load_radio_on_demand_daily_max() -> int:
     )
 
 
-# --- Refresco de la copia de un album (D-257, S5) ------------------------------
+# --- Refresco de la copia de un album ------------------------------------------
 ALBUM_REFRESH_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_MAX_AGE_DAYS"
 ALBUM_REFRESH_HOURLY_BUDGET_ENV = f"{_ENV_PREFIX}ALBUM_REFRESH_HOURLY_BUDGET"
 
@@ -1892,7 +1883,7 @@ def load_album_refresh_hourly_budget() -> int:
     )
 
 
-# --- Tope del cuerpo de las peticiones (M7, hallazgo H3) ----------------------
+# --- Tope del cuerpo de las peticiones ----------------------------------------
 MAX_REQUEST_BODY_BYTES_ENV = f"{_ENV_PREFIX}MAX_REQUEST_BODY_BYTES"
 
 
@@ -1912,7 +1903,7 @@ def load_max_request_body_bytes() -> int:
     )
 
 
-# --- Ingesta de escuchas (M8 S3, m8-library §2.3.2) ---------------------------
+# --- Ingesta de escuchas ------------------------------------------------------
 LISTEN_FUTURE_MARGIN_SECONDS_ENV = f"{_ENV_PREFIX}LISTEN_FUTURE_MARGIN_SECONDS"
 LISTEN_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}LISTEN_MAX_AGE_DAYS"
 LISTEN_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}LISTEN_RATE_LIMIT_PER_MINUTE"
@@ -1964,7 +1955,7 @@ def load_listen_rate_limit_per_minute() -> int:
     )
 
 
-# --- Biblioteca (M10 S5, m10-saves §2.2) ---------------------------------------
+# --- Biblioteca ----------------------------------------------------------------
 LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE"
 
 
@@ -1974,7 +1965,7 @@ def load_library_write_rate_limit_per_minute() -> int:
     return _bounded_int_env(LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE_ENV, 120, (1, 6000))
 
 
-# --- Registro por invitación (M24a-3 S6b, ADR-0039 N2) -------------------------
+# --- Registro por invitación ---------------------------------------------------
 INVITATION_MAX_FAILED_ATTEMPTS_ENV = f"{_ENV_PREFIX}INVITATION_MAX_FAILED_ATTEMPTS"
 
 
@@ -1984,7 +1975,7 @@ def load_invitation_max_failed_attempts() -> int:
     return _bounded_int_env(INVITATION_MAX_FAILED_ATTEMPTS_ENV, 10, (1, 1000))
 
 
-# --- Reset de credencial por un admin (M24a-4 S1b, ADR-0039 §3) ----------------
+# --- Reset de credencial por un admin ------------------------------------------
 CREDENTIAL_RESET_TTL_HOURS_ENV = f"{_ENV_PREFIX}CREDENTIAL_RESET_TTL_HOURS"
 
 
@@ -2019,7 +2010,7 @@ def load_track_rows_lookup_rate_limit_per_minute() -> int:
     return _bounded_int_env(TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE_ENV, 60, (1, 6000))
 
 
-# --- MusicBrainz (M10 S26, ADR-0025, D-208) -----------------------------------
+# --- MusicBrainz --------------------------------------------------------------
 MUSICBRAINZ_CONTACT_ENV = f"{_ENV_PREFIX}MUSICBRAINZ_CONTACT"
 MUSICBRAINZ_CONTACT_MAX_LENGTH = 200
 
@@ -2059,7 +2050,7 @@ def load_musicbrainz_contact() -> str | None:
     return validate_musicbrainz_contact(raw)
 
 
-# --- Playlists (M9 S4, m9-playlists §2.1 y §2.2) -------------------------------
+# --- Playlists -----------------------------------------------------------------
 PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE"
 PLAYLISTS_PER_USER_MAX_ENV = f"{_ENV_PREFIX}PLAYLISTS_PER_USER_MAX"
 PLAYLIST_ITEMS_MAX_ENV = f"{_ENV_PREFIX}PLAYLIST_ITEMS_MAX"
@@ -2083,7 +2074,7 @@ def load_max_playlists_per_user() -> int:
     return _bounded_int_env(PLAYLISTS_PER_USER_MAX_ENV, 1_000, (1, 100_000))
 
 
-# --- Importar de Spotify (M20 S4, spec m20 [DM-10]) -----------------------------
+# --- Importar de Spotify -------------------------------------------------------
 SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE_ENV = (
     f"{_ENV_PREFIX}SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE"
 )
@@ -2110,22 +2101,22 @@ def load_spotify_import_max_unfinished() -> int:
     return _bounded_int_env(SPOTIFY_IMPORT_MAX_UNFINISHED_ENV, 5, (1, 50))
 
 
-# --- Scrobbling a Last.fm (M22 S3, spec m22 §7, ADR-0034 punto 3) --------------------
+# --- Scrobbling a Last.fm ------------------------------------------------------------
 # Presupuesto interno de Melora, no límites de Last.fm. Sin la validación
-# «retención >= ventana» (ADR-0034 punto 3).
+# «retención >= ventana».
 SCROBBLE_ENQUEUE_WINDOW_DAYS_ENV = f"{_ENV_PREFIX}SCROBBLE_ENQUEUE_WINDOW_DAYS"
 SCROBBLE_TERMINAL_RETENTION_DAYS_ENV = f"{_ENV_PREFIX}SCROBBLE_TERMINAL_RETENTION_DAYS"
 SCROBBLE_MAX_ATTEMPTS_ENV = f"{_ENV_PREFIX}SCROBBLE_MAX_ATTEMPTS"
 
 
 def load_scrobble_enqueue_window_days() -> int:
-    """Antigüedad máxima de una escucha para enviarse a Last.fm (defecto 14, D-293.6)."""
+    """Antigüedad máxima de una escucha para enviarse a Last.fm (defecto 14)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SCROBBLE_ENQUEUE_WINDOW_DAYS_ENV, 14, (1, 365))
 
 
 def load_scrobble_terminal_retention_days() -> int:
-    """Días que se conserva una lápida del outbox antes de purgarla (defecto 14, D-294.7)."""
+    """Días que se conserva una lápida del outbox antes de purgarla (defecto 14)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SCROBBLE_TERMINAL_RETENTION_DAYS_ENV, 14, (1, 365))
 
@@ -2134,18 +2125,18 @@ NOW_PLAYING_MAX_THREADS_ENV = f"{_ENV_PREFIX}NOW_PLAYING_MAX_THREADS"
 
 
 def load_now_playing_max_threads() -> int:
-    """Hilos de `api` para "ahora suena" a Last.fm; con todos ocupados se descarta (defecto 4, M22 S10)."""
+    """Hilos de `api` para "ahora suena" a Last.fm; con todos ocupados se descarta (defecto 4)."""
     load_dotenv_into_environ()
     return _bounded_int_env(NOW_PLAYING_MAX_THREADS_ENV, 4, (1, 32))
 
 
 def load_scrobble_max_attempts() -> int:
-    """Intentos de envío de un scrobble antes de `retries_exhausted` (defecto 10, D-293.6)."""
+    """Intentos de envío de un scrobble antes de `retries_exhausted` (defecto 10)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SCROBBLE_MAX_ATTEMPTS_ENV, 10, (1, 100))
 
 
-# Disyuntor de Last.fm (M22 S4, spec m22 §4): espera = min(tope, base * 2^(n-1)) más jitter.
+# Disyuntor de Last.fm: espera = min(tope, base * 2^(n-1)) más jitter.
 SCROBBLE_BREAKER_BASE_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_BREAKER_BASE_SECONDS"
 SCROBBLE_BREAKER_MAX_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_BREAKER_MAX_SECONDS"
 
@@ -2189,7 +2180,7 @@ def load_pacer_settings() -> PacerSettings:
     return settings
 
 
-# Ritmo del worker de scrobbling (M22 S6c, spec m22 §4): una petición cada vez.
+# Ritmo del worker de scrobbling: una petición cada vez.
 SCROBBLE_WORKER_INTERVAL_SECONDS_ENV = f"{_ENV_PREFIX}SCROBBLE_WORKER_INTERVAL_SECONDS"
 
 
@@ -2199,13 +2190,13 @@ def load_scrobble_worker_interval_seconds() -> int:
     return _bounded_int_env(SCROBBLE_WORKER_INTERVAL_SECONDS_ENV, 1, (1, 60))
 
 
-# Turnos de lectura de señales de Last.fm (M23a S7, spec m23a §5.1 y §11). Presupuesto interno.
+# Turnos de lectura de señales de Last.fm. Presupuesto interno.
 SIGNAL_CALLS_PER_TURN_ENV = f"{_ENV_PREFIX}SIGNAL_CALLS_PER_TURN"
 SIGNAL_IDLE_SECONDS_ENV = f"{_ENV_PREFIX}SIGNAL_IDLE_SECONDS"
 
 
 def load_signal_calls_per_turn() -> int:
-    """Llamadas a Last.fm que recibe un usuario en su turno de señales (defecto 5, DM-13)."""
+    """Llamadas a Last.fm que recibe un usuario en su turno de señales (defecto 5)."""
     load_dotenv_into_environ()
     return _bounded_int_env(SIGNAL_CALLS_PER_TURN_ENV, 5, (1, 50))
 
@@ -2216,7 +2207,7 @@ def load_signal_idle_seconds() -> int:
     return _bounded_int_env(SIGNAL_IDLE_SECONDS_ENV, 5, (1, 600))
 
 
-# --- Vincular Last.fm (M21 S2, spec m21 §2.2, ADR-0033 puntos 1 y 8) --------------
+# --- Vincular Last.fm ---------------------------------------------------------------
 LASTFM_API_KEY_ENV = f"{_ENV_PREFIX}LASTFM_API_KEY"
 LASTFM_SHARED_SECRET_ENV = f"{_ENV_PREFIX}LASTFM_SHARED_SECRET"
 PUBLIC_URL_ENV = f"{_ENV_PREFIX}PUBLIC_URL"
@@ -2246,8 +2237,8 @@ def load_lastfm_credentials() -> LastFmCredentials | None:
     Las dos variables o ninguna: con una sola el servidor no arranca
     (`ConfigurationError`, que nombra la variable que falta, nunca su valor).
     El secreto se retira del entorno tras leerlo (`discard_env_variable`) y el
-    resultado se guarda para el resto del proceso. Es el único punto que
-    cambiará M24b si las credenciales pasan a la base de datos.
+    resultado se guarda para el resto del proceso. Es el único punto de lectura
+    de las credenciales.
     """
     global _lastfm_credentials_loaded
     if _lastfm_credentials_loaded is not False:
@@ -2289,7 +2280,7 @@ _public_url_http_warned = False
 def load_public_url() -> str | None:
     """`MELORA_PUBLIC_URL` normalizada, o `None` si no está definida.
 
-    Nunca se deduce de la cabecera `Host` (ADR-0033 punto 8): la da el operador.
+    Nunca se deduce de la cabecera `Host`: la da el operador.
     Acepta una IP de LAN y una ruta (instancia tras un proxy en un subdirectorio);
     rechaza esquema que no sea http/https, falta de host, credenciales,
     parámetros, query y fragmento. Se quita la barra final. `http` es válido pero
@@ -2379,7 +2370,7 @@ SPOTIFY_IMPORT_READ_TIMEOUT_SECONDS_ENV = f"{_ENV_PREFIX}SPOTIFY_IMPORT_READ_TIM
 
 
 def load_playlist_import_runner_settings() -> "PlaylistImportRunnerSettings":
-    """Ajustes del runner de importaciones (M20 [DM-10]); ausente = el defecto de la clase.
+    """Ajustes del runner de importaciones; ausente = el defecto de la clase.
 
     Importación perezosa, mismo motivo que `load_bulk_drain_settings`.
     """
@@ -2408,7 +2399,7 @@ LOVED_SYNC_RUNNER_ENABLED_ENV = f"{_ENV_PREFIX}LOVED_SYNC_RUNNER_ENABLED"
 
 
 def load_loved_sync_runner_settings() -> "LovedSyncRunnerSettings":
-    """Ajustes del runner de loved (M22b S7 §1): los defectos de la clase; sólo `enabled` se lee del entorno.
+    """Ajustes del runner de loved: los defectos de la clase; sólo `enabled` se lee del entorno.
 
     Importación perezosa, mismo motivo que `load_playlist_import_runner_settings`.
     """

@@ -1,15 +1,15 @@
 """Reconstruccion del diario de seguridad desde el espejo de la base.
 
-Caso: se pierde el volumen `instance`, la base esta intacta y NO se ha restaurado. El arranque falla cerrado (S4)
+Caso: se pierde el volumen `instance`, la base esta intacta y NO se ha restaurado. El arranque falla cerrado
 y el operador declara que la base no se restauro. Cada linea se recalcula byte a byte desde su fila del espejo
-(`build_line_from_mirror_row`, la misma construccion que usa el vaciado y que ADR-0044 decision 7 punto 4 da por garantia).
+(`build_line_from_mirror_row`, la misma construccion que usa el vaciado y que da por garantia).
 
 Por que no es `reconcile.append_missing_tombstones`: ese camino parte de `read_journal_fields`, que falla cerrado si el
 fichero falta o esta vacio, y aqui el fichero falta por definicion.
 
 El punto de control vive en el volumen `keyring`, que sobrevive a este escenario. Si existe y es usable se CONTRASTA
 con lo reconstruido y es fallo cerrado si no cuadra (o la reconstruccion esta mal o el espejo se manipulo); no se
-escribe nada. Si falta o es inverificable se reconstruye igual y el resultado lo dice (ADR-0044 decision 8).
+escribe nada. Si falta o es inverificable se reconstruye igual y el resultado lo dice.
 Solo con `database_was_restored` (la base SI se restauro: los borrados posteriores al volcado son incognoscibles) y
 un punto de control por delante (`TAIL_TRUNCATED`) se aparta ese punto de control y se resiembra; si no, no se toca.
 

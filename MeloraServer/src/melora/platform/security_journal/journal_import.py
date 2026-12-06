@@ -1,4 +1,4 @@
-"""Importacion de una exportacion del diario de seguridad aportada por el operador (M25 P9 S5a, ADR-0044 decision 7).
+"""Importacion de una exportacion del diario de seguridad aportada por el operador.
 
 Caso: se perdio el volumen `instance` Y la base es una restauracion (puede ir por detras del diario). El operador
 aporta la exportacion que viajo en la copia. Se valida entera y SOLO entonces se escribe; nada a medias.
@@ -16,20 +16,19 @@ Validaciones, en este orden (las baratas y sin secreto primero; el MAC y el espe
    (`TAIL_TRUNCATED`, la exportacion no es la mas reciente) o con otro sha en su generacion (`TAIL_REPLACED`,
    tambien POR DETRAS) se rechaza. Solo `TAIL_TRUNCATED` admite salida, con `accept_journal_loss`: se aparta el
    punto de control y se resiembra con la cola de la exportacion. Ausente o no usable NO rechaza: es la maquina limpia, donde el MAC de la
-   exportacion hace de punto de control (ADR-0044 decision 7 punto 8).
+   exportacion hace de punto de control.
    **Invariante: la importacion solo escribe si el arranque va a aceptar el resultado.**
 
 **LIMITE, medido y a decir al operador:** la cadena de hashes es SHA-256 SIN CLAVE, asi que una linea forjada pasa
 `parse_line`; y no ve el truncamiento de la COLA. Lo unico que lo ve es el MAC. Aun asi, un MAC valido prueba que la
 exportacion es autentica y completa HASTA ESA COPIA, no que sea la mas reciente (`FRESHNESS_LIMIT`).
 
-**DISCREPANCIA CON LA DECISION 7 PUNTO 5, sin resolver aqui:** el ADR pide una etiqueta propia
-(`melora.security_journal.export.v1`) y numero de lineas dentro del MAC, pero el PRODUCTOR real
-(`export.export_journal`, spec m25-backup §4) firma con `checkpoint_mac` y la etiqueta del punto de control, y
-ADR-0044 §7.8 / improvements §2 declaran deliberado que ese MAC "haga de checkpoint". Una exportacion real solo
-verifica con `checkpoint_mac`; por eso `_expected_export_mac` es el UNICO sitio que decide la firma y es lo que
-hay que tocar cuando el productor cambie. El numero de lineas no esta firmado, pero con generaciones consecutivas
-desde 1 es `last_generation`, que si lo esta, y se comprueba aparte.
+**El MAC de la exportacion no lleva etiqueta propia ni numero de lineas:** el PRODUCTOR real
+(`export.export_journal`) firma con `checkpoint_mac` y la etiqueta del punto de control, y es deliberado que ese
+MAC "haga de checkpoint". Una exportacion real solo verifica con `checkpoint_mac`; por eso
+`_expected_export_mac` es el UNICO sitio que decide la firma y es lo que hay que tocar cuando el productor
+cambie. El numero de lineas no esta firmado, pero con generaciones consecutivas desde 1 es `last_generation`,
+que si lo esta, y se comprueba aparte.
 
 Ningun mensaje lleva `subject_digest` ni seudonimos: solo recuentos, generaciones y versiones de clave.
 """
@@ -287,7 +286,7 @@ async def import_journal_export(
         acknowledged_records_lost=acknowledged_records_lost,
     )
     # Una exportacion cuya cola es EXACTAMENTE la del espejo se acepta y deja el diario igual al espejo: ninguna senal
-    # (S2 no dispara, el marcador vivia en el volumen perdido, el estado nace `idle`) y la compuerta abriria sin revocar
+    # (el marcador vivia en el volumen perdido, el estado nace `idle`) y la compuerta abriria sin revocar
     # las sesiones de las cuentas que la importacion resucita. Aqui la base restaurada es la PREMISA de la orden, no una
     # bandera, asi que se deja pendiente siempre. Solo el camino que escribe: validar no toca nada.
     gate_closed = await close_restore_gate(engine)

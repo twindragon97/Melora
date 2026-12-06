@@ -1,10 +1,9 @@
-"""Cursor opaco de paginación keyset por `(instante, id)` (M10 S2, `m10-saves.md` §2.2).
+"""Cursor opaco de paginación keyset por `(instante, id)`.
 
-Nació en el historial de M8 (`/me/history`) y se mueve aquí para que `playback`
-y `library` lo compartan sin que `library` importe `playback`. El
-formato no ha cambiado: base64url de `"<microsegundos desde la época>|<uuid>"`.
+Lo comparten `playback` (`/me/history`) y `library` sin que `library` importe `playback`. El
+formato es base64url de `"<microsegundos desde la época>|<uuid>"`.
 
-El cursor no está firmado (ADR-0011 «abierto» 9): un cursor manipulado sólo
+El cursor no está firmado: un cursor manipulado sólo
 puede desplazar la página dentro de los datos del propio usuario, porque la
 consulta de cada listado filtra por `user_id`.
 """

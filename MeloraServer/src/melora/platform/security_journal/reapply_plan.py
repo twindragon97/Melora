@@ -1,16 +1,15 @@
-"""Planificador de la reaplicacion de cambios de seguridad tras restaurar (M25 P4 ronda 2, pieza B2-a).
+"""Planificador de la reaplicacion de cambios de seguridad tras restaurar.
 
 Funcion PURA: lee lineas ya parseadas del diario y devuelve que reaplicar y en que orden. No toca la base, no
 necesita el llavero y no decide que sujetos estan borrados (el aplicador los omite: ya tiene los `user_id`).
 
-Regla unica para todos los tipos que planifica, los `*_KIND` de este modulo (enmienda a ADR-0039 §6): se aplican, EN ORDEN DE GENERACION, las entradas con
-`generation > journal_generation` de la base restaurada. No vale «gana la mas reciente por sujeto»: un
+Regla unica para todos los tipos que planifica, los `*_KIND` de este modulo: se aplican,
+EN ORDEN DE GENERACION, las entradas con `generation > journal_generation` de la base restaurada. No vale «gana la mas reciente por sujeto»: un
 `permissions_changed` es una DIFERENCIA (`revoked`, `restored`), asi que una sola entrada no determina el estado.
 Sigue siendo idempotente porque cada operacion es de conjuntos.
 
-La forma del `payload` de cada tipo la fija el escritor del diario y la lee `_operations_for` de este modulo, no la prosa
-de ADR-0039: leer ahi, no aqui. Dos rarezas que el codigo no deja a la vista: `permissions_changed` es una
-DIFERENCIA, y en `owner_transferred` el sujeto de la linea es el Owner SALIENTE.
+La forma del `payload` de cada tipo la fija el escritor del diario y la lee `_operations_for` de este modulo. Dos rarezas que el
+codigo no deja a la vista: `permissions_changed` es una DIFERENCIA, y en `owner_transferred` el sujeto de la linea es el Owner SALIENTE.
 
 Los mensajes de error llevan la generacion y el motivo, nunca digests ni seudonimos.
 """

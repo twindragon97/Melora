@@ -1,4 +1,4 @@
-"""Resolver la pista viva **bloqueándola** (M24d S5, spec m24d §4.6).
+"""Resolver la pista viva **bloqueándola**.
 
 `resolve_live_track_id` (acquisition/store.py) es un `SELECT` normal: no espera al `FOR UPDATE` que
 `catalog_merge_tracks` toma sobre las dos pistas, así que una ruta puede obtener A mientras el merge aún no ha

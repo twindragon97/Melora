@@ -53,7 +53,7 @@ class SchemaMismatchError(MeloraError):
 
 
 class WeakPasswordError(MeloraError):
-    """La contraseña no cumple la política mínima de ADR-0006 §4.
+    """La contraseña no cumple la política mínima de contraseñas.
 
     Nunca lleva la contraseña en el mensaje: quien la capture (bootstrap del
     Owner, y más adelante registro/cambio de contraseña) la traduce a un
