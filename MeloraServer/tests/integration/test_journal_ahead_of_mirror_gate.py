@@ -2,7 +2,7 @@
 
 La importacion escribe el fichero del diario desde la exportacion de una copia; la base (el espejo) puede ir por
 detras. Aqui se monta A MANO ese estado (fichero 1..H+2, contador H, sin marcador `restore-pending`, ficha `idle`) y
-se mide lo que hace el arranque: S2 cierra la compuerta, la reconciliacion corre, su paso 8 repone las filas que
+se mide lo que hace el arranque: S2 cierra la compuerta, la reconciliacion corre, repone las filas que
 faltan y la compuerta se abre. Es el comportamiento CORRECTO y esta prueba lo fija para que un cambio de la compuerta
 no deje al operador con la exportacion gastada y el servidor sin arrancar.
 """

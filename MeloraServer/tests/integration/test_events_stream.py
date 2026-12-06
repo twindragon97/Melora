@@ -1,4 +1,4 @@
-"""M19 S9a: `GET /api/v1/events` contra la app real y `melora_ci`.
+"""`GET /api/v1/events` contra la app real y `melora_ci`.
 
 `httpx.ASGITransport` espera a que la aplicación termine antes de devolver el
 cuerpo, así que un stream que no acaba no se puede leer con él. Estas pruebas
@@ -8,9 +8,7 @@ camino de FastAPI/Starlette, sin servidor ni red.
 
 El aviso `melora_downloads` lo da la escucha, que en pruebas está apagada
 (`MELORA_REALTIME_ENABLED=false`): tras cancelar, la prueba hace lo que haría
-ella, `hubs.notify_downloads_changed()`. La escucha real con el stream real es
-asunto de S9-IT.
-"""
+ella, `hubs.notify_downloads_changed()`."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
 """La comprobacion de que la clave maestra es la misma: `data/keyring_check.py`.
 
-Hallazgo SEC-F4 de la auditoria de M5b. El fallo cerrado de D-91 cubria la clave
-que **falta**; una clave **distinta** arrancaba en silencio y acunaba seudonimos
-nuevos para las mismas personas.
+El fallo cerrado ante una clave ausente cubre la que **falta**; una clave
+**distinta** arrancaria en silencio y acunaria seudonimos nuevos para las mismas
+personas.
 
 Estas pruebas van contra `melora_ci`: la tabla y sus privilegios son parte de lo
 que se comprueba.
@@ -82,7 +82,7 @@ async def test_la_misma_clave_pasa_las_veces_que_haga_falta(test_db_env: Setting
 
 
 async def test_una_clave_distinta_impide_arrancar(test_db_env: Settings) -> None:
-    """El agujero de SEC-F4: esto arrancaba en silencio.
+    """Una clave distinta no puede arrancar en silencio.
 
     Es el escenario canonico -- restaurar un backup en un anfitrion nuevo y poner
     cualquier base64 de 32 bytes en `MELORA_SECRET_KEY` --, y con la clave
@@ -151,7 +151,7 @@ async def test_la_base_rechaza_un_valor_de_otra_longitud(test_db_env: Settings) 
 
 
 async def test_cada_version_tiene_su_propio_valor(test_db_env: Settings) -> None:
-    """ADR-0006 10 prohibe retirar una version referenciada, asi que conviven."""
+    """No se puede retirar una version referenciada, asi que conviven."""
     primera = os.urandom(32)
     segunda = os.urandom(32)
     await verify_or_record_check_value(test_db_env.owner_database_url, _keyring(primera))

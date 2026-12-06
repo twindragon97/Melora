@@ -1,4 +1,4 @@
-"""`PostgresGenerationSnapshotStore` contra PostgreSQL real (M23b S12b). Rol del worker; el propietario siembra."""
+"""`PostgresGenerationSnapshotStore` contra PostgreSQL real. Rol del worker; el propietario siembra."""
 
 from __future__ import annotations
 
@@ -154,7 +154,7 @@ async def test_similar_only_of_seeds_and_top_tracks_of_seeds_and_pool(e: E) -> N
         TopTrack("Pool Hit", normalize_title("Pool Hit"), 1),
         TopTrack("Pool Song", normalize_title("Pool Song"), 2),
     )
-    assert snapshot.discovery_pool == ((pool, pool),)  # S3d: clave y nombre con los que Last.fm listó al artista
+    assert snapshot.discovery_pool == ((pool, pool),)  # clave y nombre con los que Last.fm listó al artista
 
 
 async def test_published_and_recent_by_generation_as_track_keys(e: E) -> None:

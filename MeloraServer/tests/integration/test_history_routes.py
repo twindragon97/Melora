@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/history` y `GET /api/v1/me/recently-played` (M8 S4/S5, T2) contra PostgreSQL real.
+"""`GET /api/v1/me/history` y `GET /api/v1/me/recently-played` contra PostgreSQL real.
 
 Las escuchas se siembran con el rol propietario para fijar `id` y `started_at`
 (el desempate y la ventana dependen de ellos); el rol `app` no puede borrar

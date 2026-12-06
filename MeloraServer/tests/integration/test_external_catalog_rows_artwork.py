@@ -1,4 +1,4 @@
-"""F19: las filas del catálogo de las páginas externas llevan carátula.
+"""Las filas del catálogo de las páginas externas llevan carátula.
 
 Álbum externo, `top_tracks` del artista externo y pistas de género comparten
 `_compose_rows`; antes sus filas del catálogo salían con `artwork` nulo.
@@ -75,7 +75,7 @@ def _check_rows(rows: list[dict], ids: dict[str, uuid.UUID]) -> None:
     assert_pending_virtual_artwork(by_video[_WITHOUT_ART]["track"]["artwork"])
     external = by_video[_EXTERNAL]
     assert "track_id" not in external
-    # El álbum de este helper no trae imagen, así que no hay nada que heredar (F23 lo cubre
+    # El álbum de este helper no trae imagen, así que no hay nada que heredar (otra lo cubre
     # abajo con un álbum con carátula).
     assert external["artwork"] is None
 
@@ -109,7 +109,7 @@ async def test_top_tracks_del_artista_externo_traen_caratula_en_filas_del_catalo
 async def test_pistas_del_proveedor_sin_miniatura_heredan_la_del_album(
     test_db_env: Settings,
 ) -> None:
-    """F23: la fila del proveedor sin imagen propia toma la del álbum; con imagen, la suya."""
+    """La fila del proveedor sin imagen propia toma la del álbum; con imagen, la suya."""
     ids = await _seed_two_catalog_tracks(test_db_env)
     cover = ImageRef(_public_url("album-heredada"), 544, 544)
     own = ImageRef(_public_url("pista-propia"), 544, 544)
@@ -152,7 +152,7 @@ async def test_pistas_de_genero_traen_caratula_en_filas_del_catalogo(
 async def test_pistas_del_proveedor_en_genero_traen_caratula_o_nulo(
     test_db_env: Settings,
 ) -> None:
-    """F22: las filas del proveedor del género registran su imagen; sin imagen, `null`."""
+    """Las filas del proveedor del género registran su imagen; sin imagen, `null`."""
     ids = await _seed_two_catalog_tracks(test_db_env)
     with_thumb = replace(
         _row(_EXTERNAL), images=(ImageRef(_public_url("genero-externa"), 544, 544),)

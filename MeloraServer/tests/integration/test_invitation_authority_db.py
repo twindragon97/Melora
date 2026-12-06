@@ -1,6 +1,6 @@
-"""A4/N4 y revocacion por perdida de autoridad del emisor, contra `melora_ci` (M24a-3 I-b).
+"""Revocacion por perdida de autoridad del emisor, contra `melora_ci`.
 
-S8a revoca las invitaciones pendientes cuando el emisor se desactiva o deja de ser Admin; A4 revalida al
+Se revocan las invitaciones pendientes cuando el emisor se desactiva o deja de ser Admin, y se revalida al
 previsualizar y al canjear, de modo que un emisor sin autoridad invalida su invitacion aunque nadie la revocara.
 """
 

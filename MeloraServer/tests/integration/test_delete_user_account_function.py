@@ -1,4 +1,4 @@
-"""Comportamiento de `public.delete_user_account` (migración 0064, M24a-5 S1b, ADR-0039 §1).
+"""Comportamiento de `public.delete_user_account` (migración 0064).
 
 Contra PostgreSQL real: lo que se prueba es lo que la función impone desde dentro de la base.
 
@@ -124,7 +124,7 @@ async def _audit(
     has_session: bool = True,
     outcome: str = "succeeded",
 ) -> None:
-    """Una entrada `users.delete`. Una entrada `user` completa lleva actor Y sesión del actor (C1): la función
+    """Una entrada `users.delete`. Una entrada `user` completa lleva actor Y sesión del actor: la función
     lo exige. `actor_session_id` no es FK (0007), así que basta un uuid; los casos de rechazo quitan uno de los dos."""
     is_user = kind == "user"
     await connection.execute(
@@ -227,7 +227,7 @@ async def test_happy_path_from_app_role(test_db_env: Settings) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 2. A2: la entrada users.delete es de ESTA transacción
+# 2. La entrada users.delete es de ESTA transacción
 # ---------------------------------------------------------------------------
 
 
@@ -292,7 +292,7 @@ async def test_a2_entry_inside_savepoint_works(test_db_env: Settings, release: b
 
 
 # ---------------------------------------------------------------------------
-# 3. N1: actor system
+# 3. Actor system
 # ---------------------------------------------------------------------------
 
 
@@ -346,7 +346,7 @@ async def test_n1_system_actor_from_other_role_with_execute_is_rejected(test_db_
     ids=["c1_no_actor", "c1_no_session", "c4_denied", "c4_failed"],
 )
 async def test_incomplete_or_unsuccessful_entry_is_rejected(test_db_env: Settings, entry: dict[str, Any]) -> None:
-    """C1: una entrada `user` sin actor o sin sesión no vale. C4: tampoco una que no es `succeeded`."""
+    """Una entrada `user` sin actor o sin sesión no vale, y tampoco una que no es `succeeded`."""
     user_id = await _seed_user(test_db_env)
     fields = dict(entry)
     if fields["actor"] == "target":
@@ -377,7 +377,7 @@ async def test_last_owner_is_rejected(test_db_env: Settings) -> None:
 async def test_missing_digest_is_rejected(test_db_env: Settings) -> None:
     user_id = await _seed_user(test_db_env)
     async with _owner_tx(test_db_env) as connection:
-        # Los disparadores de M24a N3 impiden insertar sin digest y volver a NULL uno escrito; el caso solo es
+        # Los disparadores impiden insertar sin digest y volver a NULL uno escrito; el caso solo es
         # alcanzable por una vía que los evite. DDL transaccional: todo se revierte al salir.
         await connection.execute(text("ALTER TABLE app_user DISABLE TRIGGER USER"))
         await connection.execute(
@@ -470,7 +470,7 @@ async def test_private_state_is_removed_by_cascade(test_db_env: Settings) -> Non
 
 
 # ---------------------------------------------------------------------------
-# 6. A1: la tabla temporal sombra
+# 6. La tabla temporal sombra
 # ---------------------------------------------------------------------------
 
 

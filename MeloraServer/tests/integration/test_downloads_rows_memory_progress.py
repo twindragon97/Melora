@@ -1,5 +1,5 @@
 """`GET /me/downloads?view=rows` sirve el progreso en memoria sólo si el job lo
-confirma en la base (M19 S7a1, SA-1)."""
+confirma en la base."""
 
 from __future__ import annotations
 

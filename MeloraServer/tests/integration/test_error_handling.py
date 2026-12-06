@@ -1,10 +1,10 @@
 """Toda respuesta >= 400 en `problem+json`, incluida la que
 FastAPI/Starlette generan solas: 404/405 de enrutado, 422 de validación y
-500 no controlado. También la fila de la matriz de ADR-0011 §5 para una
+500 no controlado. También la respuesta para una
 mayor de API que el servidor no sirve (`api.version_unsupported`).
 
-Los casos de 422 y 500 necesitan una ruta con parámetros/errores que M2 no
-tiene todavía, así que se montan aquí, solo para estas pruebas, igual que
+Los casos de 422 y 500 necesitan una ruta con parámetros/errores, así que se montan aquí,
+solo para estas pruebas, igual que
 `test_client_version_gate.py` monta su ruta de sondeo.
 """
 
@@ -79,7 +79,7 @@ async def test_unmatched_route_is_problem_json_route_not_found() -> None:
 
 
 async def test_trailing_slash_is_404_not_a_redirect() -> None:
-    """A6 punto 1: por defecto, Starlette responde a una ruta registrada sin
+    """Por defecto, Starlette responde a una ruta registrada sin
     barra final, pedida con barra final, con un `307` cuyo `Location` se
     construye a partir del `Host` de la petición entrante -- `Host:
     evil.example` produce `location: http://evil.example/api/v1/server` -- y
@@ -111,11 +111,10 @@ async def test_method_not_allowed_is_problem_json() -> None:
 
 
 async def test_generic_http_exception_never_reflects_its_own_message() -> None:
-    """A7: la rama genérica de `HTTPException` hacía `title=detail` y
-    `detail=exc.detail`, así que publicaba el mensaje entero -- contra
-    ADR-0011 §2 ("nunca secretos en `title`, `detail` ni `errors`"). Hoy
-    ningún endpoint de M2 la alcanza; esta ruta de sondeo simula el primer
-    `HTTPException` con datos sensibles que llegará en M3.
+    """La rama genérica de `HTTPException` hacía `title=detail` y
+    `detail=exc.detail`, así que publicaba el mensaje entero -- contra la
+    regla de no poner secretos en `title`, `detail` ni `errors`. Esta ruta de
+    sondeo simula un `HTTPException` con datos sensibles.
     """
     app = create_app()
     _mount_http_exception_probe_route(app)
@@ -207,7 +206,7 @@ async def test_unhandled_exception_is_problem_json_500_without_leaking_internals
 
 
 async def test_unhandled_exception_carries_the_base_headers() -> None:
-    """Revisión de seguridad y de código de M2, A4: `ServerErrorMiddleware`
+    """`ServerErrorMiddleware`
     corre por fuera de `ResponseHeadersMiddleware`, así que su respuesta no
     pasaba por `send_with_base_headers` -- justo el caso donde más falta hace
     `X-Request-Id` para correlacionar con el log.

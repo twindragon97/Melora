@@ -1,4 +1,4 @@
-"""M22 S8a: el error 9 de Last.fm pasa el vínculo a `auth_error` (ADR-0034, R-1), contra PostgreSQL real.
+"""El error 9 de Last.fm pasa el vínculo a `auth_error`, contra PostgreSQL real.
 
 Sender, store, puerta y cliente son los reales con el motor del rol `melora_worker`; sólo el transporte
 HTTP es un doble. Reaprovecha la siembra de `test_scrobble_sender_t`.

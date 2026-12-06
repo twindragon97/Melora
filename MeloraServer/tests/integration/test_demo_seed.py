@@ -1,8 +1,7 @@
-"""`melora seed --demo-catalog` / `--reset-demo-catalog` contra PostgreSQL real
-(M6 §7 paso 6, m6-catalog.md §5, `implementation-plan.md` §8).
+"""`melora seed --demo-catalog` / `--reset-demo-catalog` contra PostgreSQL real.
 
 Cubre las cuatro guardas y las cinco propiedades exigidas, más las garantías
-de contenido de m6-catalog.md §5.3 y el acuerdo con los endpoints de
+de contenido y el acuerdo con los endpoints de
 navegación. Sigue el mismo estilo que `test_catalog_schema.py` y
 `test_catalog_routes.py`: inserciones directas con `melora_owner`, cliente
 HTTP real para la parte de endpoints.
@@ -54,7 +53,7 @@ def dev_env(test_db_env: Settings) -> Settings:
     """El `Settings` del fixture de test, pero declarando **desarrollo**.
 
     El fixture normal trae `environment=PRODUCTION`, porque ese es el valor
-    por defecto del propio `Settings` (la guarda de M6 §5.1: lo que no sea
+    por defecto del propio `Settings` (la guarda: lo que no sea
     exactamente `development` no siembra). Una prueba que quiera sembrar tiene
     que declararlo igual que un operador, y eso es justamente lo que se quiere:
     la primera versión de estas pruebas llamaba a `seed_demo_catalog` con el
@@ -72,8 +71,8 @@ def prod_env(test_db_env: Settings) -> Settings:
     entorno declarado de la máquina: `load_settings()` lee el `.env` real. Este
     fichero tenía una prueba que afirmaba `test_db_env.is_development is False`
     y pasaba **solo mientras ese `.env` no tuviera `MELORA_ENVIRONMENT`**. En
-    cuanto el owner añadió la línea para poder probar M6, la afirmación se
-    invirtió y la prueba se puso roja (2026-09-30).
+    cuanto el owner añadió la línea, la afirmación se invirtió y la prueba se
+    puso roja.
 
     Una prueba no puede depender de cómo esté configurada la máquina donde
     corre. Las dos direcciones se fuerzan aquí, y ninguna se hereda.
@@ -213,7 +212,7 @@ async def _insert_fila_de_catalogo_no_demo(connection: AsyncConnection) -> uuid.
 async def test_guarda_de_entorno_en_tiempo_de_ejecucion_no_escribe_nada(
     test_db_env: Settings, raw_environment: str | None
 ) -> None:
-    """`_seed` es la guarda **real** (M6 §5.1 guarda 1): se llama aquí
+    """`_seed` es la guarda **real** (la primera guarda): se llama aquí
     directamente, sin pasar por `_build_parser`, para probar que ella sola
     -- sin ayuda del registro condicional del parser -- basta para negarse.
     `raw_environment=None` cubre un `.env` sin la variable; `"Development"`
@@ -345,7 +344,7 @@ async def test_reversible_sembrar_y_resetear_no_deja_ninguna_fila(
     assert counts == {key: 0 for key in counts}
 
 
-# --- Garantías de contenido (m6-catalog.md §5.3) --------------------------
+# --- Garantías de contenido --------------------------
 
 
 async def test_garantias_de_contenido(test_db_env: Settings, dev_env: Settings) -> None:
@@ -462,7 +461,7 @@ async def test_el_reset_si_funciona_fuera_de_desarrollo(
 async def test_sembrar_dos_veces_informa_de_que_no_escribio_nada(
     test_db_env: Settings, dev_env: Settings
 ) -> None:
-    """La segunda ejecución no escribe nada, y lo dice (revisión de M6, R4).
+    """La segunda ejecución no escribe nada, y lo dice.
 
     El resumen imprimía `len(_TRACKS)` siempre, así que sembrar dos veces
     anunciaba "45 pistas sembradas" las dos veces. La idempotencia funcionaba;
@@ -483,7 +482,7 @@ async def test_sembrar_dos_veces_informa_de_que_no_escribio_nada(
 async def test_el_reset_se_niega_si_la_cascada_tocaria_filas_ajenas(
     test_db_env: Settings, dev_env: Settings
 ) -> None:
-    """Hallazgo D de la auditoría de seguridad de M6.
+    """El reset no borra pistas reales.
 
     El reset borra por marca, pero las relaciones caen por `ON DELETE CASCADE`.
     Una pista **real** colocada en un álbum de demostración perdía su fila de
@@ -552,7 +551,7 @@ async def test_el_reset_se_niega_si_la_cascada_tocaria_filas_ajenas(
 async def test_el_reset_se_niega_si_un_usuario_dio_like_guardo_o_siguio_algo_de_la_demo(
     test_db_env: Settings, dev_env: Settings, tabla: str, columna: str, entidad: uuid.UUID
 ) -> None:
-    """Auditoría H3 de M10: esas tablas referencian el catálogo con `RESTRICT`.
+    """Esas tablas referencian el catálogo con `RESTRICT`.
 
     Sin ellas en la guarda, el borrado saltaba con un `IntegrityError` genérico
     en mitad de la transacción en vez de con la negativa explicada.

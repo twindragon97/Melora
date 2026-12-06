@@ -1,4 +1,4 @@
-"""`LovedCaseStore` y `LovedItemStore.settle` contra PostgreSQL real (M22b I-S4a), con el motor del rol `api`.
+"""`LovedCaseStore` y `LovedItemStore.settle` contra PostgreSQL real, con el motor del rol `api`.
 
 Cubre lo que `test_lastfm_loved_item_store.py` dejo fuera: `resolved` (exige una fila `track` real) y
 `needs_pick` con un `match_resolution` real. El propietario siembra; los stores corren con `melora_app`.
@@ -353,7 +353,7 @@ async def test_expire_with_mapping_caduca_el_propio_y_la_segunda_vez_devuelve_fa
     assert await h.cases.expire_with_mapping(item, own.case_id, hit) is False
 
 
-# 4. expire_own_case y caducidad con fallo transitorio (R29/R30/R31) --------------------------------
+# 4. expire_own_case y caducidad con fallo transitorio --------------------------------
 
 
 async def _poner_en_fallo_transitorio(h: Harness, case_id: uuid.UUID) -> None:
@@ -429,7 +429,7 @@ async def test_caducar_con_el_case_id_de_otro_usuario_devuelve_false_y_no_lo_toc
     assert (await _fila_del_caso(h, source_reference, other_case.case_id))["state"] == "queued"
 
 
-# 5. R34: caso propio en needs_choice ----------------------------------------------------------------
+# 5. Caso propio en needs_choice ----------------------------------------------------------------
 
 
 async def _poner_en_needs_choice(h: Harness, case_id: uuid.UUID) -> None:

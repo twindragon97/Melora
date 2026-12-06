@@ -1,6 +1,6 @@
-"""La prioridad de un job (M24c-7 I9b, spec m24c §7.8) contra `melora_claim_jobs` en `melora_ci`.
+"""La prioridad de un job contra `melora_claim_jobs` en `melora_ci`.
 
-1. I7: con la prioridad puesta por la ruta de la API, la reserva admin reclama ese job
+1. Con la prioridad puesta por la ruta de la API, la reserva admin reclama ese job
    antes que la cabeza que elegiria la justicia por `V_u`; sin prioridad, gana la justicia.
 2. `download_next_available` de la ficha de cuenta coincide con la reserva admin de la
    funcion de reclamacion (misma formula `cap`/`admin_limit`, incluido el olvido perezoso

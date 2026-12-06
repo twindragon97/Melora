@@ -1,4 +1,4 @@
-"""`GET /api/v1/external/albums|artists/{browse_id}` (M7 T10, `m7-search.md` §3.1.1).
+"""`GET /api/v1/external/albums|artists/{browse_id}`.
 
 Contra PostgreSQL real (`melora_ci`) y con un proveedor doble sin red que cuenta
 llamadas. Siembra con el rol propietario; las peticiones van por HTTP con el rol
@@ -593,9 +593,9 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
         "name": "Grupo Externo",
         "monthly_listeners": listeners,
         "description": None,
-        # M23c E2: el canal del proveedor falso no está mapeado a ningún artista del catálogo.
+        # El canal del proveedor falso no está mapeado a ningún artista del catálogo.
         "catalog_artist_id": None,
-        "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
+        "artwork": None,  # siempre presente; sin imagen del proveedor, null.
     }
     assert body["top_tracks"] == []
     assert body["albums"] == [
@@ -604,7 +604,7 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
             "title": "Disco Uno",
             "artists": ["Grupo Externo"],
             "year": 2019,
-            "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
+            "artwork": None,  # siempre presente; sin imagen del proveedor, null.
         }
     ]
     assert body["singles"] == [
@@ -613,11 +613,11 @@ async def test_artista_devuelve_albums_singles_y_related_con_la_forma_del_contra
             "title": "Sencillo Uno",
             "artists": ["Grupo Externo"],
             "year": None,
-            "artwork": None,  # M27: siempre presente; sin imagen del proveedor, null.
+            "artwork": None,  # siempre presente; sin imagen del proveedor, null.
         }
     ]
     assert body["related"] == [
-        # M27: siempre presente; sin imagen del proveedor, null.
+        # Siempre presente; sin imagen del proveedor, null.
         {"browse_id": "UC" + "b" * 22, "name": "Parecido", "artwork": None}
     ]
 
@@ -635,7 +635,7 @@ async def test_album_devuelve_su_cabecera(test_db_env: Settings) -> None:
     assert body["album"]["title"] == "Disco Externo"
     assert body["album"]["artists"] == [{"id": None, "browse_id": None, "name": "Grupo Externo"}]
     assert body["album"]["year"] == 2020
-    assert body["album"]["artwork"] is None  # M27: siempre presente; sin imagen, null.
+    assert body["album"]["artwork"] is None  # siempre presente; sin imagen, null.
     assert body["external"]["status"] == "ok"
 
 
@@ -687,7 +687,7 @@ async def test_la_fila_local_trae_el_like_del_solicitante_y_la_externa_no_trae_e
         assert "user_state" not in mine[0]
 
 
-# --- S1b: `video_id` en las filas del catálogo -------------------------------
+# --- `video_id` en las filas del catálogo -------------------------------
 
 
 async def test_la_fila_del_catalogo_lleva_el_video_id_que_la_pagina_encontro(

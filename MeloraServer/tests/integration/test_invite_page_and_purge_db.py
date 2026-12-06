@@ -1,4 +1,4 @@
-"""Pagina `/invite/{code}`, rutas publicas sin sesion y purga del worker contra `melora_ci` (M24a-3 I-d).
+"""Pagina `/invite/{code}`, rutas publicas sin sesion y purga del worker contra `melora_ci`.
 
 Lo que los unitarios (motor doble) no ven: que `create_app` real deja pasar sin sesion las tres rutas publicas, que
 la pagina no escribe nada, y que el `DELETE` de la purga funciona con el grant `SELECT, DELETE` del rol worker.

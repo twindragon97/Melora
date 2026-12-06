@@ -1,7 +1,7 @@
-"""`GET /api/v1/genres/{genre}` (M7 T8, `m7-search.md` §3.1.3).
+"""`GET /api/v1/genres/{genre}`.
 
 Contra PostgreSQL real (`melora_ci`) y con un proveedor doble sin red que cuenta
-llamadas. Reutiliza la siembra y los ayudantes de T10 (`test_external_pages_route`).
+llamadas. Reutiliza la siembra y los ayudantes de `test_external_pages_route`.
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ async def test_los_tres_generos_llegan_al_proveedor_con_su_clave(
     assert provider.calls == [GenreKey.ROCK, GenreKey.METAL, GenreKey.CLASSICAL]
 
 
-# --- 3. D-151: del catálogo, una vez y en su posición -----------------------
+# --- 3. Del catálogo, una vez y en su posición -----------------------
 
 
 async def test_pista_disponible_sale_del_catalogo_una_vez_y_en_su_posicion(
@@ -163,7 +163,7 @@ async def test_pista_disponible_sale_del_catalogo_una_vez_y_en_su_posicion(
     assert rows[2]["video_id"] == "vid-ext-2"
 
 
-# --- 4. D-150: ajena sin audio ----------------------------------------------
+# --- 4. Ajena sin audio ----------------------------------------------
 
 
 async def test_pista_ajena_con_recording_y_sin_audio_sale_externa_sin_track_id(

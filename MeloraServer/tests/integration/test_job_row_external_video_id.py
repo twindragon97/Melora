@@ -1,4 +1,4 @@
-"""M15 X14 (X10 y X13): la fila del job conserva el `external_video_id` de su item.
+"""La fila del job conserva el `external_video_id` de su item.
 
 Contra PostgreSQL real, sin mocks del SQL. Cuando el drenador materializa un item
 externo, el item pasa a `active` y sale de la proyección; su job vivo debe seguir

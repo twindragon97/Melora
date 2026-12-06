@@ -1,7 +1,7 @@
-"""`delete_user_account(uuid, text, boolean)` con `p_reconciling` NULL (migración 0081, M25 P4 ronda dos, F2).
+"""`delete_user_account(uuid, text, boolean)` con `p_reconciling` NULL (migración 0081).
 
-Sin la guarda de la 0081, NULL desactivaba a la vez la comprobación de reconciliación reclamada (paso 0) y la exigencia de
-la entrada `users.delete` en la auditoría (paso 3, A2/N1). Todo corre como `melora_owner` en una transacción que se
+Sin la guarda de la 0081, NULL desactivaba a la vez la comprobación de reconciliación reclamada y la exigencia de la
+entrada `users.delete` en la auditoría. Todo corre como `melora_owner` en una transacción que se
 revierte siempre: `melora_ci` es compartida y no queda nada cambiado.
 """
 

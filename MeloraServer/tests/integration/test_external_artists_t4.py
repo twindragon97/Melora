@@ -1,4 +1,4 @@
-"""Artistas externos seguidos (M10 T4; S15/S16/S25/S17) contra PostgreSQL real (`melora_ci`).
+"""Artistas externos seguidos contra PostgreSQL real (`melora_ci`).
 
 Pila real de `create_app` con un proveedor doble sin red que cuenta llamadas.
 Siembra con el rol propietario; las peticiones van por HTTP con el rol de la app.
@@ -193,7 +193,7 @@ async def test_seguir_nuevo_guarda_el_nombre_del_proveedor_y_repetir_no_vuelve_a
     items = listed.json()["items"]
     assert [item["artist"]["name"] for item in items] == ["Nombre Del Proveedor"]
     artwork = items[0]["artist"].pop("artwork")
-    # M27 D-252: sin imagen del proveedor sale un `V` pendiente (v8) sin URL, no `null`.
+    # Sin imagen del proveedor sale un `V` pendiente (v8) sin URL, no `null`.
     assert uuid.UUID(artwork["artwork_id"]).version == 8
     assert (artwork["state"], artwork["url"], artwork["expires_at"]) == ("pending", None, None)
     assert items[0]["artist"] == {

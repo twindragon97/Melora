@@ -1,4 +1,4 @@
-"""Un turno de generación de punta a punta (M23b S12i) contra PostgreSQL real y con el rol del worker.
+"""Un turno de generación de punta a punta contra PostgreSQL real y con el rol del worker.
 
 Reales: el estado, el perfil, la fotografía, la memoria, la materialización, el presupuesto y el publicador, montados
 como en `build_generation_loop_parts`. Falsos: el proveedor de YouTube Music (sin red) y el comparador
@@ -244,7 +244,7 @@ async def test_los_turnos_posteriores_llenan_al_final_sin_tocar_generated_at(e: 
 
 
 async def test_regeneracion_publica_una_vez_y_despues_llena_por_el_final(e: E) -> None:  # noqa: F811
-    """H2: un mix vencido se regenera en un turno con 12 o más y en los siguientes crece por el final, con la misma
+    """Un mix vencido se regenera en un turno con 12 o más y en los siguientes crece por el final, con la misma
     generación y el mismo `generated_at`, sin publicar `N+2`."""
     guard = await _seed_user(e)
     runner = _runner(e, _Provider())
@@ -427,10 +427,10 @@ async def test_todo_publicado_y_lleno_cierra_la_demanda_sin_gastar_fichas(e: E) 
 
 
 async def test_las_muertas_frescas_no_acortan_la_regeneracion(e: E) -> None:  # noqa: F811
-    """DM-54: en una regeneración la rotación pone delante las frescas (las de fuera de las dos últimas generaciones),
+    """En una regeneración la rotación pone delante las frescas (las de fuera de las dos últimas generaciones),
     que son sobre todo las que fallaron. Sembrado, por cada uno de los 8 artistas del plan: ranks 0-2 en el Daily
     publicado (generación 1), ranks 3-5 `rejected` en la memoria (muertas, sin `track_id`, justo las frescas que van
-    delante) y ranks 6-8 en el catálogo sin publicar (válidas, `R2`). El tope por artista del Daily es 3, así que sin
+    delante) y ranks 6-8 en el catálogo sin publicar (válidas). El tope por artista del Daily es 3, así que sin
     descontar las muertas los 3 huecos de cada artista los ocupan ellas y la generación nueva sale vacía; con el
     descuento entran las 24 válidas de detrás (8 artistas x 3)."""
     guard = await _seed_user(e, demand="regeneration", tracks_per_artist=9)

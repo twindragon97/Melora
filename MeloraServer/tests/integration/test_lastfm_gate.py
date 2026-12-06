@@ -1,4 +1,4 @@
-"""M22 T-g (spec `m22-scrobbling.md` §4): el SQL de `PostgresGateStore` contra `melora_ci`.
+"""El SQL de `PostgresGateStore` contra `melora_ci`.
 
 La fila única `lastfm_instance_state` (`id = 1`) no está en el TRUNCATE de otras pruebas, así que se
 restablece con UPDATE antes y después de cada prueba.

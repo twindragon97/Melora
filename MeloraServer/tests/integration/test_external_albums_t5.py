@@ -1,4 +1,4 @@
-"""Albumes externos guardados (M10 T5; S19'; D-257) contra PostgreSQL real (`melora_ci`).
+"""Albumes externos guardados contra PostgreSQL real (`melora_ci`).
 
 Guardar un album nuevo crea su copia en el catalogo y un `saved_album`; quitarlo borra
 el `saved_album`, nunca la copia.
@@ -350,7 +350,7 @@ async def test_pagina_externa_guardado_y_no_guardado(test_db_env: Settings) -> N
 async def test_pagina_externa_degradada_lleva_el_estado_de_guardado_de_la_base(
     test_db_env: Settings,
 ) -> None:
-    # S-2 de la revisión de la vista única: con YouTube Music caído, el estado de guardado y
+    # Con YouTube Music caído, el estado de guardado y
     # las acciones se leen de la base, como en una página buena; nada se guardó aquí.
     app = _app(_Provider(error=UpstreamUnavailable("x")))
     _, headers = await _session(test_db_env, app)
@@ -408,7 +408,7 @@ async def test_guardar_escribe_la_copia_y_quitar_la_conserva(test_db_env: Settin
     assert audit[0][0] == 1
 
 
-# --- 6. La pagina servida desde la copia (S4a, D-257.3) -----------------------
+# --- 6. La pagina servida desde la copia -----------------------
 
 
 def _three_positions(browse_id: str) -> AlbumDetail:
@@ -531,7 +531,7 @@ async def test_copia_sin_fetched_at_se_sirve_desde_el_proveedor(test_db_env: Set
 
     await _copy_page(app, headers)
 
-    # Una llamada sirve la pagina en vivo y otra es el refresco en segundo plano (S5c); el
+    # Una llamada sirve la pagina en vivo y otra es el refresco en segundo plano; el
     # transporte ASGI espera a las tareas de fondo antes de devolver.
     assert len(provider.calls) == calls_before + 2
     (fetched_at,) = (await _owner(test_db_env, "SELECT fetched_at FROM album_provider_ref"))[0]
@@ -577,7 +577,7 @@ async def test_guardar_se_ofrece_con_copia_sin_downloads_request_y_sin_copia_no(
     assert "save_album" in with_copy["available_actions"]
 
 
-# --- 7. Descargar todo de un album externo con copia (S4c, T2e) ----------------
+# --- 7. Descargar todo de un album externo con copia ----------------
 
 _BULKS = "/api/v1/me/bulk-downloads"
 

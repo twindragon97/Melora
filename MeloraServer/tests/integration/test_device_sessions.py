@@ -1,8 +1,8 @@
-"""D-96: una sola sesión viva por usuario y aparato.
+"""Una sola sesión viva por usuario y aparato.
 
 El owner vio dos entradas de su mismo PC en la lista de dispositivos y pidió
 lo que hace Discord: una fila por aparato. Propuso la dirección MAC; se
-descartó por escrito (`docs/discovery/open-questions.md` D-96) y se eligió un
+descartó y se eligió un
 identificador que genera la propia app.
 
 **La prueba que más importa es la tercera.** La clave es
@@ -167,7 +167,7 @@ async def test_sin_identificador_de_aparato_no_se_revoca_nada(
     test_db_env: Settings,
 ) -> None:
     """Un cliente antiguo -- o uno que no pudo guardar su identificador --
-    sigue entrando, y acumula sesiones como antes de D-96. Es el precio de
+    sigue entrando, y acumula sesiones sin límite por aparato. Es el precio de
     que el campo sea opcional, y es obligatorio que lo sea.
     """
     cuenta = await _cuenta(test_db_env)
@@ -257,10 +257,8 @@ async def test_la_sesion_suplantada_se_lleva_su_familia_de_tokens(
     `status='active'` para siempre. No era un agujero de acceso -- el
     refresco comprueba que la sesión siga viva y la rechaza igual --, pero
     dejaba tokens vivos colgando de sesiones que ya no existen, y quien
-    confiara después en `status` como fuente de verdad (la auditoría de M5b,
+    confiara después en `status` como fuente de verdad (una auditoría,
     una limpieza, una consulta de operador) leería algo falso.
-
-    Encontrado en la revisión de M5.
     """
     cuenta = await _cuenta(test_db_env)
     app = create_app(settings=test_db_env)

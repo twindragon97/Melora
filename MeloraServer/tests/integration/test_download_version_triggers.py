@@ -1,4 +1,4 @@
-"""Disparadores de `acquisition_job` sobre el contador de version (M19 S1b-IT, parte A).
+"""Disparadores de `acquisition_job` sobre el contador de version.
 
 `test_migrations.py::test_0034_...` cubre catalogo, permisos y downgrade, y un caso
 basico. Aqui se prueba el comportamiento con avisos `LISTEN` y varios solicitantes:
@@ -160,7 +160,7 @@ async def test_latido_y_progreso_no_suben_el_contador_ni_avisan(
 async def test_commit_del_worker_y_borrado_a_medias_del_usuario_no_se_interbloquean(
     test_db_env: Settings,
 ) -> None:
-    """Orden inverso de R2-H1.
+    """Orden inverso: el borrado de un usuario frente al escritor.
 
     El borrado de U esta a mitad (cascada hecha, fila del contador bloqueada, sin
     confirmar). El worker cambia el estado de un job de U y confirma: su disparador

@@ -1,4 +1,4 @@
-"""`PostgresGenerationStateStore` contra PostgreSQL real (M23b S12c). Rol del worker; el propietario siembra."""
+"""`PostgresGenerationStateStore` contra PostgreSQL real. Rol del worker; el propietario siembra."""
 
 from __future__ import annotations
 
@@ -302,7 +302,7 @@ async def test_bootstrap_crea_fila_solo_para_ready_vinculado_sin_fila(e: E) -> N
 
 
 async def test_reset_cycle_reinicia_el_contador_con_la_demanda_viva(e: E) -> None:
-    """F7-3: el reintento tras `MIX_RETRY_AFTER` empieza un ciclo nuevo, no con un solo turno de relleno."""
+    """El reintento tras `MIX_RETRY_AFTER` empieza un ciclo nuevo, no con un solo turno de relleno."""
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     user_id = await candidate(e, demand="regeneration")
@@ -323,7 +323,7 @@ async def test_reset_cycle_reinicia_el_contador_con_la_demanda_viva(e: E) -> Non
 
 
 async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> None:
-    """F7-2: un mix vencido que no llegó a 12 se aplaza `MIX_RETRY_AFTER`; sin ello se promueve en bucle."""
+    """Un mix vencido que no llegó a 12 se aplaza `MIX_RETRY_AFTER`; sin ello se promueve en bucle."""
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     publisher = PostgresMixPublisherStore(e.worker)
@@ -352,7 +352,7 @@ async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> No
 
 
 async def test_bootstrap_espera_a_la_purga_y_no_crea_fila_huerfana(e: E) -> None:
-    """LOW-1: la purga toma `lastfm_link` en EXCLUSIVE; el barrido no puede ver el vínculo con una foto anterior."""
+    """La purga toma `lastfm_link` en EXCLUSIVE; el barrido no puede ver el vínculo con una foto anterior."""
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     ready = (await e.rdy(engine="ready")).user_id

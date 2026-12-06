@@ -1,7 +1,7 @@
 """Migración `0002_identity` contra `melora_ci`: esquema, invariantes y `GRANT`.
 
-M3 §5 y §7 paso 2: la migración aplica y es idempotente, sus índices imponen
-las reglas de negocio que ADR-0006 exige como restricción de base de datos
+La migración aplica y es idempotente, sus índices imponen
+las reglas de negocio que se exigen como restricción de base de datos
 (no solo como comprobación de código), y `melora_app` queda con el DML que
 necesita y sin nada más.
 """
@@ -81,11 +81,11 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
     assert app_user_column_names == {
         "id", "username", "email", "display_name", "password_hash",
         "role", "status", "created_at", "updated_at",
-        # M5 §2.1 (migración 0005_permissions).
+        # Migración 0005_permissions.
         "permissions_version",
-        # M24a-1a (migración 0055): digest del sujeto y versión de la clave que lo calculó.
+        # Migración 0055: digest del sujeto y versión de la clave que lo calculó.
         "subject_digest", "digest_key_version",
-        # M25 P6 (migración 0087, D-105): 'ok' o 'must_change'. La pone el break-glass y la reconciliación de
+        # Migración 0087: 'ok' o 'must_change'. La pone el break-glass y la reconciliación de
         # una restauración (que devuelve hashes antiguos); la limpia cualquier cambio real de contraseña.
         "credential_state",
     }
@@ -93,10 +93,10 @@ async def test_las_tablas_y_sus_columnas_existen(test_db_env: Settings) -> None:
         "id", "user_id", "access_token_hash", "access_token_expires_at",
         "device_name", "platform", "remember_device", "created_at",
         "last_seen_at", "revoked_at", "revoke_reason", "reauth_at",
-        # M4 §2.1 (migración 0004_sessions): cuándo muere la sesión entera
+        # Migración 0004_sessions: cuándo muere la sesión entera
         # (no solo el access token) y el tope duro fijado al iniciar sesión.
         "expires_at", "absolute_expires_at",
-        # M5 §2.3: el aparato que abrió la sesión, según lo que diga
+        # El aparato que abrió la sesión, según lo que diga
         # el cliente. Anulable: un cliente que no lo mande sigue entrando.
         "device_id",
     }
@@ -142,8 +142,7 @@ async def test_status_check_constraint_rechaza_un_estado_desconocido(
 async def test_solo_puede_existir_un_owner_independientemente_del_estado(
     test_db_env: Settings, first_status: str, second_status: str
 ) -> None:
-    """`ux_app_user_single_owner` (migración `0003`, revisión de código y
-    auditoría de seguridad de M3, A2/A7 punto 3): la invariante es "como
+    """`ux_app_user_single_owner` (migración `0003`): la invariante es "como
     máximo un Owner", no "como máximo un Owner activo".
 
     Antes de `0003`, el índice (`ux_app_user_single_active_owner`) solo

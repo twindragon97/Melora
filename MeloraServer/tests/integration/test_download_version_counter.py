@@ -1,4 +1,4 @@
-"""Contador de version de descargas (M19 S1a-IT, ADR-0027 §2): comportamiento real.
+"""Contador de version de descargas: comportamiento real.
 
 `test_migrations.py::test_0033_...` ya cubre relleno, alta a nivel de fila,
 existencia de funciones y downgrade. Aqui se prueba lo que solo se ve ejecutando:
@@ -311,7 +311,7 @@ async def test_un_rollback_no_sube_el_contador_ni_avisa(test_db_env: Settings) -
 async def test_borrar_al_usuario_mientras_un_escritor_espera_su_commit_no_interbloquea(
     test_db_env: Settings,
 ) -> None:
-    """R2-H1: el borrado de un usuario no toma la clave 10 del contador.
+    """El borrado de un usuario no toma la clave 10 del contador.
 
     El escritor ha insertado un `job_requester` del usuario y aun no confirma:
     su alta tiene un bloqueo de clave sobre `app_user`, asi que el borrado espera.
@@ -368,7 +368,7 @@ async def _write_requesters_insert_only(connection, seeded: _Seeded) -> None:
 async def test_un_memo_dv_lock_fijado_por_el_escritor_no_salta_la_clave_10(
     test_db_env: Settings,
 ) -> None:
-    """H2: el ajuste local `melora.dv_lock` lo puede fijar cualquier rol y no vale de memo.
+    """El ajuste local `melora.dv_lock` lo puede fijar cualquier rol y no vale de memo.
 
     Otra conexion tiene la clave 10; el COMMIT del escritor, que ha fijado el
     ajuste antes de escribir, debe esperarla igualmente.

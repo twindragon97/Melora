@@ -1,8 +1,8 @@
-"""Los caminos nuevos de M25 P9 medidos contra la base de pruebas, sin dobles de SQL.
+"""Los caminos de importar y de `leave_restore_pending` medidos contra la base de pruebas, sin dobles de SQL.
 
 Las pruebas unitarias de `restore_pending.py` y de `journal_import.py` usan un motor de pega que NO ejecuta el SQL, asi
 que la clausula `WHERE id = 1 AND state = 'idle'` no esta probada alli. Aqui se ejecuta de verdad, se recorre la
-cadena completa de la orden de importar (P2: orden -> compuerta real -> reconciliacion real) y se mide que el arranque
+cadena completa de la orden de importar (orden -> compuerta real -> reconciliacion real) y se mide que el arranque
 real se niega ante un punto de control contradictorio y NO ante uno ausente.
 
 La base la fija `MELORA_TEST_DB_NAME`; ningun nombre de base va escrito aqui. El fixture `engines` (y con el, el reseteo
@@ -51,7 +51,7 @@ async def _state_row(owner):
 async def _mirror_without_leftovers(engines):
     """Vacia el espejo antes de cada prueba, porque en la base de pruebas compartida un espejo CONTIGUO es inalcanzable.
 
-    Medido el 2026-11-30, y encontrado por la bateria completa (estas pruebas pasaban solas y fallaban dentro):
+    Se vio al correr la bateria completa (estas pruebas pasaban solas y fallaban dentro):
     47 pruebas de integracion hacen `TRUNCATE security_journal_entry` y ninguna baja el contador, asi que al llegar
     aqui el espejo tiene filas solo en la cola (medido: 127 y 128 con el contador en 128).
     `_cross_check_against_mirror` exige las filas anexadas contiguas `1..H_b`, y reponer las de abajo es imposible:
@@ -62,7 +62,7 @@ async def _mirror_without_leftovers(engines):
     `startup.py`), asi que la no-contiguidad es un artefacto de la base compartida.
 
     Lo que el espejo vacio deja de medir, dicho entero para que nadie crea que estas pruebas cubren mas de lo que
-    cubren (los dos puntos los encontro la revision del 2026-11-30, y el segundo lo confirme midiendo que la
+    cubren (el segundo punto se confirmo midiendo que la
     importacion NO marca `journaled_at`: solo lee las filas que ya lo tienen):
 
     - `H_b` es `None`, asi que el cuerpo byte a byte de `_cross_check_against_mirror` NO se recorre aqui. Lo cubren
@@ -81,7 +81,7 @@ async def _mirror_without_leftovers(engines):
     await seed_pending_row(owner)
 
 
-# --- P1: la clausula SQL de `leave_restore_pending` ---------------------------------------------------------------
+# --- La clausula SQL de `leave_restore_pending` ---------------------------------------------------------------
 
 
 async def test_leave_restore_pending_writes_pending_from_idle(engines) -> None:
@@ -149,7 +149,7 @@ async def test_leave_restore_pending_raises_when_the_single_row_is_missing(engin
     assert (await _state_row(owner)).state == "idle"
 
 
-# --- P2: importar cierra la compuerta, y la reconciliacion real la abre -------------------------------------------
+# --- Importar cierra la compuerta, y la reconciliacion real la abre -------------------------------------------
 
 
 async def _mirror(owner):
@@ -190,7 +190,7 @@ async def _gate(app, directory: Path):
 async def test_import_whose_tail_is_exactly_the_mirror_still_closes_the_gate_and_reconciliation_opens_it(
     engines, tmp_path: Path
 ) -> None:
-    """El caso que motivo la pieza: la exportacion llega EXACTAMENTE al contador del espejo, asi que S2 (que compara
+    """El caso clave: la exportacion llega EXACTAMENTE al contador del espejo, asi que S2 (que compara
     esos dos numeros) no dispara. Sin la marca de `pending` no queda ninguna senal, la compuerta abre y las sesiones
     de las cuentas resucitadas sobreviven.
 
@@ -251,11 +251,11 @@ async def test_a_rejected_import_leaves_the_gate_open(engines, tmp_path: Path) -
     assert (await _state_row(owner)).state == "idle"
     assert not journal_path(tmp_path).exists()
     # El nombre promete la COMPUERTA, asi que hay que evaluarla: que el estado siga en `idle` es la causa, no el
-    # efecto, y sin esta linea la prueba no media lo que dice (hallazgo de la revision del 2026-11-30).
+    # efecto, y sin esta linea la prueba no media lo que dice.
     assert (await _gate(app, tmp_path)).is_open
 
 
-# --- P3: punto de control contradictorio frente a ausente, con el arranque real -----------------------------------
+# --- Punto de control contradictorio frente a ausente, con el arranque real -----------------------------------
 
 _BEYOND_MIRROR = 3
 

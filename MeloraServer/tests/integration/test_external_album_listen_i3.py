@@ -1,4 +1,4 @@
-"""Contexto `external_album` en escuchas, historial y Recently played (M10 v2 S7, D-215) contra PostgreSQL real.
+"""Contexto `external_album` en escuchas, historial y Recently played contra PostgreSQL real.
 
 `POST /me/listens` con `context: {"kind": "external_album", "id": "MPREb_...", "title": "..."}`
 se guarda con el id y el titulo recortado; un id o un titulo invalido es

@@ -1,7 +1,7 @@
-"""Genre mix de punta a punta contra PostgreSQL (M23c I-S5): snapshot, plan y publicación con la forma real de
+"""Genre mix de punta a punta contra PostgreSQL: snapshot, plan y publicación con la forma real de
 `lastfm_artist_tag` (`tag_key` normalizada, `tag_name` con la grafía de Last.fm, `weight` = count).
 
-Siembra con las etiquetas del owner (INV §6): «Power metal», «heavy metal», «metal», «german», «80s», las dos
+Siembra con las etiquetas del owner: «Power metal», «heavy metal», «metal», «german», «80s», las dos
 grafías de «Neue Deutsche Härte», «hard rock», «metalcore», «post-hardcore». Seis semillas S0..S5:
 
 - Power metal {S0,S1,S2}; heavy metal {S0,S1,S2} (Jaccard 1); metal {S0..S3} (Jaccard 0,75): absorbidas por Power metal.
@@ -82,7 +82,7 @@ async def _seed_genres(e: E, guard, *, cache_tag_tracks: bool = True, known_trac
             )
     # Pistas conocidas de las semillas (señal `top_track`): sin ellas, y sin caché de etiqueta, el Genre no tiene
     # material y no se planifica.
-    # Sólo S0 (Power metal) y S3 (hard rock): con más, los géneros comparten pistas conocidas y el solape de §4.3 cede.
+    # Sólo S0 (Power metal) y S3 (hard rock): con más, los géneros comparten pistas conocidas y el solape cede.
     for n, seed in enumerate(seeds):
         if not known_tracks or n not in (0, 3):
             continue
@@ -179,7 +179,7 @@ async def test_con_la_demanda_filling_y_sin_la_bandera_se_piden_las_etiquetas_de
     )
 
     # Sin pistas de etiqueta cacheadas sólo se planifican Power metal y hard rock (material conocido propio), pero
-    # se piden también las de metalcore, candidato dentro del tope aunque aún sin material (S5-fix).
+    # se piden también las de metalcore, candidato dentro del tope aunque aún sin material.
     assert {tag_key for tag_key, _ in wanted} == {"power metal", "hard rock", "metalcore"}, wanted
     for tag_key in ("german", "80s", "heavy metal", "metal"):
         assert tag_key not in {k for k, _ in wanted}

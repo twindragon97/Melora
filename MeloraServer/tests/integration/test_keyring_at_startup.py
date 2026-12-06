@@ -1,9 +1,9 @@
 """El llavero se carga en el arranque, no la primera vez que hace falta.
 
-ADR-0006 §10: "si no existe ninguna en el primer arranque, el servidor genera
-una y la escribe ... avisando en el log de que debe respaldarse". Durante M5b su
-primer llamador en producción fue `melora delete-user`, así que la clave maestra
-nacía la primera vez que alguien borraba un usuario.
+Si no existe ninguna clave en el primer arranque, el servidor genera una y la
+escribe, avisando en el log de que debe respaldarse. Si el llavero se cargara
+solo al primer uso (por ejemplo, en `melora delete-user`), la clave maestra
+nacería la primera vez que alguien borrara un usuario.
 
 La diferencia no es cosmética: el aviso de respaldar la clave aparecía a mitad
 de un borrado en vez de en el primer arranque, y un llavero que simplemente no
@@ -33,7 +33,7 @@ from tests.integration.test_owner_bootstrap import _truncate_identity_tables
 async def _sin_valor_de_comprobacion(test_db_env: Settings):
     """Cada prueba trae su propio `tmp_path`, o sea su propia clave maestra.
 
-    El valor de comprobacion de SEC-F4 es por base de datos, y `melora_ci` la
+    El valor de comprobacion de la clave es por base de datos, y `melora_ci` la
     comparten todas: sin esto, la segunda prueba choca con la clave de la
     primera. En produccion el llavero es estable y ese choque seria justo lo
     que la comprobacion existe para detectar.
@@ -133,9 +133,9 @@ async def test_el_arranque_reutiliza_la_clave_existente(
 async def test_el_arranque_se_niega_con_una_clave_maestra_distinta(
     test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hallazgo SEC-F4: esto arrancaba en silencio con la clave equivocada.
+    """Arrancar con la clave equivocada no puede pasar en silencio.
 
-    El fallo cerrado de D-91 cubre la clave que **falta**. Restaurar un backup
+    El fallo cerrado ante una clave ausente cubre la que **falta**. Restaurar un backup
     en un anfitrion nuevo y poner cualquier base64 de 32 bytes en
     `MELORA_SECRET_KEY` pasaba: `key_versions_in_use - keyring.versions` es
     vacio mientras el llavero tenga la version 1, sin comprobar que sea *esa*.

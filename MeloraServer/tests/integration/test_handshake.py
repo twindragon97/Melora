@@ -67,7 +67,7 @@ async def test_handshake_returns_exactly_the_mandatory_fields(
 async def test_response_contains_no_statistics_or_catalog_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-23: la superficie pública no revela contenido ni actividad."""
+    """La superficie pública no revela contenido ni actividad."""
     _clear_handshake_env(monkeypatch)
     app = create_app()
 
@@ -137,10 +137,10 @@ async def test_request_id_header_is_always_present(monkeypatch: pytest.MonkeyPat
 async def test_request_id_is_always_generated_by_the_server(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A5: el servidor nunca deja que el llamante elija el `X-Request-Id`
+    """El servidor nunca deja que el llamante elija el `X-Request-Id`
     que correlaciona sus peticiones con el log -- si lo hiciera, un anónimo
     podría repetir el mismo valor en miles de peticiones distintas y el log
-    dejaría de atribuir unívocamente. Antes de A5, este valor se reflejaba
+    dejaría de atribuir unívocamente. Si no, este valor se reflejaría
     tal cual en la respuesta.
     """
     _clear_handshake_env(monkeypatch)
@@ -195,10 +195,10 @@ async def test_rate_limit_blocks_the_61st_request_within_a_minute(
     assert RETRY_AFTER_HEADER in blocked.headers
     assert blocked.headers[RATE_LIMIT_REMAINING_HEADER] == "0"
     assert RATE_LIMIT_RESET_HEADER in blocked.headers
-    # A4: RateLimitMiddleware queda dentro de la pila de middlewares de
+    # RateLimitMiddleware queda dentro de la pila de middlewares de
     # usuario, así que las cabeceras base también deben llegar en el 429.
     assert blocked.headers.get(REQUEST_ID_HEADER)
     assert blocked.headers.get("Cache-Control") == "private"
-    # A8: `retry_after_s` es parte fija de la forma de ADR-0011 §2 y el 429
+    # `retry_after_s` es parte fija de la forma del error y el 429
     # es su caso natural.
     assert blocked.json()["retry_after_s"] == int(blocked.headers[RETRY_AFTER_HEADER])
