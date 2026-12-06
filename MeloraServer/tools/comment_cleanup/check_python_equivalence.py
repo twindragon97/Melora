@@ -1,0 +1,172 @@
+"""Comprueba que dos versiones de un .py sólo difieren en comentarios y docstrings.
+
+Uso, desde cualquier directorio dentro del repositorio:
+
+    python check_python_equivalence.py --base <rev git> <ruta.py> [...]
+
+Las rutas se resuelven en este orden: absoluta, relativa al directorio actual,
+relativa a la raíz del repositorio y relativa a MeloraServer/.
+
+Código de salida: 0 todos idénticos, 1 alguno difiere, 2 error de uso, de git o de parseo.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import io
+import re
+import subprocess
+import sys
+import tokenize
+from pathlib import Path
+
+_DIRECTIVE_PATTERNS = (
+    re.compile(r"\bnoqa\b(?:\s*:\s*[A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*)?", re.IGNORECASE),
+    re.compile(r"\btype:\s*ignore(?:\[[^\]]*\])?"),
+    re.compile(r"\bpragma\b[^#]*"),
+    re.compile(r"\b(?:pylint|fmt|isort|pyright|mypy)\s*:[^#]*"),
+    re.compile(r"\bnosec\b[^#]*"),
+)
+_CODING_PATTERN = re.compile(r"coding[:=]\s*[-\w.]+")
+_DOCSTRING_NODES = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+class EquivalenceError(Exception):
+    """Fallo de uso, de git o de parseo (código de salida 2)."""
+
+
+def _strip_docstrings(tree: ast.AST) -> ast.AST:
+    for node in ast.walk(tree):
+        if isinstance(node, _DOCSTRING_NODES) and ast.get_docstring(node, clean=False) is not None:
+            node.body = node.body[1:]
+    return tree
+
+
+def _directives(source: str) -> list[str]:
+    found: list[str] = []
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type != tokenize.COMMENT:
+            continue
+        line_number = token.start[0]
+        text = token.string
+        if line_number == 1 and text.startswith("#!"):
+            found.append(text.rstrip())
+            continue
+        if line_number <= 2:
+            coding = _CODING_PATTERN.search(text)
+            if coding:
+                found.append(re.sub(r"\s+", " ", coding.group(0)))
+        for pattern in _DIRECTIVE_PATTERNS:
+            for match in pattern.finditer(text):
+                found.append(re.sub(r"\s+", " ", match.group(0)).strip())
+    return found
+
+
+def _first_ast_difference(base_tree: ast.AST, work_tree: ast.AST) -> str:
+    """Describe de forma corta el primer nodo distinto, recorriendo ambos árboles a la vez."""
+    pending = [(base_tree, work_tree)]
+    while pending:
+        left, right = pending.pop(0)
+        if type(left) is not type(right):
+            return f"nodo {type(left).__name__} frente a {type(right).__name__}"
+        if isinstance(left, ast.AST):
+            for field in left._fields:
+                left_value = getattr(left, field, None)
+                right_value = getattr(right, field, None)
+                if isinstance(left_value, list) and isinstance(right_value, list):
+                    if len(left_value) != len(right_value):
+                        return f"{type(left).__name__}.{field}: {len(left_value)} elementos frente a {len(right_value)}"
+                    pending.extend(zip(left_value, right_value))
+                elif isinstance(left_value, ast.AST) and isinstance(right_value, ast.AST):
+                    pending.append((left_value, right_value))
+                elif left_value != right_value:
+                    where = f" (línea {left.lineno})" if hasattr(left, "lineno") else ""
+                    return f"{type(left).__name__}.{field}{where}: {left_value!r:.60} frente a {right_value!r:.60}"
+    return "AST distinto"
+
+
+def compare_sources(base_source: str, work_source: str) -> str | None:
+    """Devuelve None si son equivalentes o el motivo breve de la diferencia."""
+    try:
+        base_tree = _strip_docstrings(ast.parse(base_source))
+        work_tree = _strip_docstrings(ast.parse(work_source))
+        base_directives = _directives(base_source)
+        work_directives = _directives(work_source)
+    except (SyntaxError, tokenize.TokenError) as error:
+        raise EquivalenceError(f"no se puede parsear: {error}") from error
+    if ast.dump(base_tree, include_attributes=False) != ast.dump(work_tree, include_attributes=False):
+        return "AST: " + _first_ast_difference(base_tree, work_tree)
+    if base_directives != work_directives:
+        return f"directivas: {base_directives!r:.120} frente a {work_directives!r:.120}"
+    return None
+
+
+def _git(repo_root: Path, *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(["git", "-C", str(repo_root), *arguments], capture_output=True, check=False)
+
+
+def find_repo_root(start: Path) -> Path:
+    result = _git(start, "rev-parse", "--show-toplevel")
+    if result.returncode != 0:
+        raise EquivalenceError("no es un repositorio git")
+    return Path(result.stdout.decode().strip())
+
+
+def _resolve(repo_root: Path, raw: str) -> Path:
+    candidate = Path(raw)
+    options = [candidate] if candidate.is_absolute() else [
+        Path.cwd() / candidate,
+        repo_root / candidate,
+        repo_root / "MeloraServer" / candidate,
+    ]
+    for option in options:
+        if option.is_file():
+            return option.resolve()
+    raise EquivalenceError(f"{raw}: fichero no encontrado en el árbol de trabajo")
+
+
+def check_file(repo_root: Path, base: str, raw_path: str) -> str | None:
+    work_path = _resolve(repo_root, raw_path)
+    relative = work_path.relative_to(repo_root.resolve()).as_posix()
+    shown = _git(repo_root, "show", f"{base}:{relative}")
+    if shown.returncode != 0:
+        raise EquivalenceError(f"{relative}: no existe en {base} (fichero nuevo)")
+    base_source = shown.stdout.decode("utf-8")
+    work_source = work_path.read_bytes().decode("utf-8")
+    return compare_sources(base_source.replace("\r\n", "\n"), work_source.replace("\r\n", "\n"))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--base", required=True, help="revisión git de referencia")
+    parser.add_argument("paths", nargs="+", help="ficheros .py a comparar")
+    arguments = parser.parse_args(argv)
+    try:
+        repo_root = find_repo_root(Path.cwd())
+    except EquivalenceError as error:
+        print(f"ERROR {error}", file=sys.stderr)
+        return 2
+    identical = different = 0
+    failed = False
+    for raw_path in arguments.paths:
+        try:
+            reason = check_file(repo_root, arguments.base, raw_path)
+        except (EquivalenceError, UnicodeDecodeError) as error:
+            print(f"ERROR {raw_path}: {error}", file=sys.stderr)
+            failed = True
+            continue
+        if reason is None:
+            identical += 1
+            print(f"IDENTICO {raw_path}")
+        else:
+            different += 1
+            print(f"DIFERENTE {raw_path}: {reason}")
+    print(f"{identical} idénticos, {different} diferentes")
+    if failed:
+        return 2
+    return 1 if different else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
