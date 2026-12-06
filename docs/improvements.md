@@ -7311,8 +7311,10 @@ aviso. Paridad pendiente.
 - La batería de unidad no corre en Linux en ningún sitio de forma habitual: no hay CI con pytest. Medida a mano en un
   contenedor (imagen e2e, uid 1000, pytest en un volumen aparte) sacó cinco rojas del llavero que Windows no veía
   (arregladas en `a178e011`). Repetirla antes de cada release o montar un CI Linux.
-- Si el borrado del temporal falla **después** de publicar la clave (`keyring.py`, `_generate_and_write_key` e
-  `install_key`), queda una segunda copia 0600 de la clave en el llavero y sólo un aviso en el log.
+- `_generate_and_write_key`: si el borrado del temporal falla **después** de publicar la clave (`os.link`), queda un
+  segundo enlace 0600 a la clave en el llavero y sólo un aviso en el log. En `install_key` la publicación es un
+  `os.replace` que consume el temporal; ahí el caso es que fallen el `replace` **y** el borrado, y queda un temporal
+  0600 con la clave nueva sin instalar.
 - `read_key_source`: si `os.fdopen` fallara tras el `S_ISREG` se perdería el descriptor (no ocurre con un fichero
   regular). `O_NOFOLLOW` sólo protege el último componente de `--key-file`; la ruta la da el operador.
 - La e2e elige la copia más reciente por orden de nombre (vale con un solo directorio de instancia) y deja las copias

@@ -91,12 +91,24 @@ def remove_key_volume(volume: str) -> None:
     Un `compose run` cortado por tiempo deja vivo su contenedor con el volumen montado, y `down -v` de la pila
     no lo retira porque no es un volumen del proyecto.
     """
-    holders = docker("ps", "-aq", "--filter", f"volume={volume}").stdout.split()
+    # Nada de aquí puede lanzar: corre en un `finally`, y una excepción saltaría el aviso.
+    def run(*args: str) -> subprocess.CompletedProcess[str] | None:
+        try:
+            return subprocess.run(
+                ["docker", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                timeout=120, check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    listed = run("ps", "-aq", "--filter", f"volume={volume}")
+    holders = listed.stdout.split() if listed else []
     if holders:
-        subprocess.run(["docker", "rm", "-f", *holders], capture_output=True, check=False)
-    removed = subprocess.run(["docker", "volume", "rm", "-f", volume], capture_output=True, text=True, check=False)
-    if removed.returncode != 0:
-        warnings.warn(f"No se pudo retirar el volumen {volume} con la clave de prueba: {removed.stderr.strip()}")
+        run("rm", "-f", *holders)
+    removed = run("volume", "rm", "-f", volume)
+    if removed is None or removed.returncode != 0:
+        detail = removed.stderr.strip() if removed else "docker no respondió"
+        warnings.warn(f"No se pudo retirar el volumen {volume} con la clave de prueba: {detail}")
 
 
 @pytest.fixture(scope="module")
