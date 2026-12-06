@@ -1,4 +1,4 @@
-"""Store de playlists (M9 S2, `0024_playlist`).
+"""Store de playlists (`0024_playlist`).
 
 Recibe una conexión y deja el `COMMIT` al llamador. Todo se hace por `user_id`
 (el de la sesión): una playlist ajena o borrada es `NOT_FOUND`, igual que una
@@ -65,7 +65,7 @@ _READ_LOCK_TIMEOUT_MS = 5000
 
 
 def _create_lock_objid(user_id: uuid.UUID) -> int:
-    """CRC32 del `user_id` como `int4` con signo; ver `advisory-lock-keys.md`."""
+    """CRC32 del `user_id` como `int4` con signo."""
     unsigned = zlib.crc32(user_id.bytes)
     return unsigned - 2**32 if unsigned >= 2**31 else unsigned
 
@@ -76,7 +76,7 @@ _COUNT_LIVE_PLAYLISTS = text(
 
 _TRACK_EXISTS = text("SELECT 1 FROM track WHERE id = :id")
 
-# `track_count` y `unresolved_count` se reparten las filas por tener pista (spec M20 [DM-2]).
+# `track_count` y `unresolved_count` se reparten las filas por tener pista.
 _SUMMARY_COLUMNS = (
     "p.id, p.name, p.description, p.created_at, p.updated_at, p.revision, "
     "p.origin_provider, p.origin_external_id, p.imported_at, "
@@ -205,7 +205,7 @@ _STATUS_BY_RESOLUTION_STATE = {
 
 
 def unresolved_status_of(resolution_state: str) -> UnresolvedItemStatus:
-    """Estado visible de una fila sin pista según su expediente (spec M20 §1.5).
+    """Estado visible de una fila sin pista según su expediente.
 
     Un estado desconocido (p. ej. un `resolved_*` sin pista, que no debería ocurrir) es
     `not_found` y se registra: mejor una fila inerte que un 500 en todo el detalle.
@@ -303,8 +303,8 @@ async def _track_exists(connection: AsyncConnection, track_id: uuid.UUID) -> boo
 async def append_item(
     connection: AsyncConnection, playlist_id: uuid.UUID, track_id: uuid.UUID, position: int
 ) -> uuid.UUID:
-    # M24d §4.6: con bloqueo y en la transacción de la escritura. Cubre `add_item` y la pista inicial; `mix_save`
-    # resuelve su lote por su cuenta y usa `append_locked_item`.
+    # Con bloqueo y en la transacción de la escritura. Cubre `add_item` y la pista inicial;
+    # `mix_save` resuelve su lote por su cuenta y usa `append_locked_item`.
     return await append_locked_item(
         connection, playlist_id, await lock_live_track_id(connection, track_id), position
     )

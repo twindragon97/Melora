@@ -1,4 +1,4 @@
-"""Reglas puras de playlists (M9 S2, spec §2.1 y §2.2).
+"""Reglas puras de playlists.
 
 Sin base de datos ni I/O. Las longitudes y topes coinciden con los CHECK de
 `0024_playlist` y con los valores por defecto de los ajustes; el servicio las

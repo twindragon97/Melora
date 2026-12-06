@@ -1,31 +1,30 @@
 """Umbrales y pesos del resolvedor: configuración, no constantes.
 
-**Invariante 5** del contrato, y no es una formalidad. Los valores de §6.3
-y §13.1 son *hipótesis de partida sin datos*: se eligieron razonando sobre fades,
+**No es una formalidad.** Los valores de los pesos y de los umbrales de
+duración son *hipótesis de partida sin datos*: se eligieron razonando sobre fades,
 silencios finales y radio edits, no midiendo. El corpus que los calibraría está
 aplazado por decisión del owner. Compilarlos como constantes convertiría
 una hipótesis en una verdad que nadie podría revisar sin tocar código.
 
-**El modo baseline, y hasta dónde llega de verdad.** ADR-0001 y §13 piden que
-todo añadido de Melora se pueda apagar para comparar con el baseline.
+**El modo baseline, y hasta dónde llega de verdad.** Todo
+añadido de Melora se puede apagar para comparar con el baseline.
 `baseline_mode` apaga **la capa de decisión**: el umbral de duración, las
 degradaciones, las bandas (todo pasa a Alta) y la guarda del segundo candidato.
 
 **No apaga la capa de texto**, y conviene saberlo antes de interpretar una
 medición: siguen activos la normalización laxa (NFKC, acentos, apóstrofes), el
 parser de etiquetas de versión, la partición de artistas invitados y el léxico
-negativo extendido y con frontera de palabra. Son los añadidos de §2.6 y §5.2
-[MEL], están entretejidos en `text.py` y revertirlos sería otro resolvedor, no
+negativo extendido y con frontera de palabra. Son añadidos de Melora,
+están entretejidos en `text.py` y revertirlos sería otro resolvedor, no
 una bandera.
 
 Así que con `baseline_mode` activo la comparación es **«Melora con decisiones de
-Downtify» frente a «Melora»**, no «Downtify» frente a «Melora». Lo señaló la
-revisión de M11 (CR-5) porque el docstring anterior prometía lo segundo. Para
+Downtify» frente a «Melora»**, no «Downtify» frente a «Melora». Para
 una calibración de umbrales sirve, que es para lo que existe; para medir
 el efecto de la normalización, no.
 
 Lo que **no** es configurable: la forma. Score acotado 0–100, por componentes,
-explicable y registrable. Eso es contrato, no ajuste.
+explicable y registrable. Eso es diseño, no ajuste.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ from dataclasses import dataclass, field
 
 @dataclass(frozen=True, slots=True)
 class DurationThresholds:
-    """§13.1. Δ en segundos entre la duración del objetivo y la del candidato.
+    """Δ en segundos entre la duración del objetivo y la del candidato.
 
     El baseline **no tiene umbral**: la duración solo puntúa, así que una versión
     de nueve minutos puede ganar frente a un objetivo de tres si es la única que
@@ -61,7 +60,7 @@ class DurationThresholds:
 
 @dataclass(frozen=True, slots=True)
 class ScoreWeights:
-    """§6.3. Máximos por componente; el total se recorta a 0–100.
+    """Máximos por componente; el total se recorta a 0–100.
 
     La ponderación es hipótesis. Lo que sí está razonado es el **orden**: título
     y artista pesan más que duración y álbum, porque son las dos señales que un
@@ -96,7 +95,7 @@ class ScoreWeights:
 
 @dataclass(frozen=True, slots=True)
 class BandThresholds:
-    """§13.2. Cortes del score para Alta y Media.
+    """Cortes del score para Alta y Media.
 
     El corte exacto «se fija en arquitectura y pruebas y podrá ajustarse
     después». Aquí está, ajustable.
@@ -114,8 +113,8 @@ class MatchingSettings:
     weights: ScoreWeights = field(default_factory=ScoreWeights)
     bands: BandThresholds = field(default_factory=BandThresholds)
 
-    #: Cuántos candidatos se conservan para enseñar. §13.3.3 pide «los 3–5
-    #: mejores»; se guardan 5 y M12 decide cuántos enseña.
+    #: Cuántos candidatos se conservan para enseñar: se guardan los 5
+    #: mejores y quien los muestra decide cuántos enseña.
     keep_candidates: int = 5
 
     #: Límites de las etapas de búsqueda. El baseline usa 5 en la
@@ -140,14 +139,12 @@ class MatchingSettings:
     #: El adaptador además recorta a 100 (`_MAX_ROWS`), así que un valor
     #: desmedido no puede convertirse en una respuesta desmedida.
     #:
-    #: Son configurables por la invariante 5, igual que los demás umbrales
-    #: elegidos sin corpus. No lo eran, que es el mismo hueco que la revisión de
-    #: M11 encontró con los pesos (CR-4).
+    #: Son configurables, igual que los demás umbrales elegidos sin corpus.
     search_limit_primary: int = 10
     search_limit_fallback: int = 20
     search_limit_albums: int = 20
 
-    #: §13.2: sin segundo candidato a menos de esto con etiqueta sustantiva
+    #: Sin segundo candidato a menos de esto con etiqueta sustantiva
     #: distinta. Evita dar por buena una elección cuando hay un empate real
     #: entre un estudio y un directo.
     runner_up_margin: int = 5
@@ -157,7 +154,7 @@ class MatchingSettings:
     #: filtros se considera banda Alta.
     baseline_mode: bool = False
 
-    #: D-108. Apagarlo devuelve la etapa E a su forma original: álbum aceptado
+    #: Apagarlo devuelve la etapa E a su forma original: álbum aceptado
     #: solo por título, primera pista cuyo título encaje, sin mirar artista,
     #: duración ni disponibilidad. Existe por el mismo motivo que
     #: `baseline_mode`: para poder medir qué cambia.

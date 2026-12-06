@@ -1,10 +1,10 @@
-"""El runner en segundo plano de la importación de playlists (M20 S5a, spec §2.4-§2.5 y [DM-3]).
+"""El runner en segundo plano de la importación de playlists.
 
 Un turno: (1) en el primer turno con la clave 12, marca `failed/interrupted` las `reading` de
 un arranque anterior; (2) lee las `reading` nuevas (`PlaylistImportService.run_reading`);
 (3) resuelve expedientes `queued` (y `transient_failure` pasados 10 min) con reparto por turnos
-entre usuarios a ~1 expediente/s global [DM-10]; (4) cierra las importaciones sin pendientes,
-caduca los fallos transitorios viejos y purga a los 30 días [DM-11].
+entre usuarios a ~1 expediente/s global; (4) cierra las importaciones sin pendientes,
+caduca los fallos transitorios viejos y purga a los 30 días.
 
 Mismo patrón que `acquisition/bulk_drainer.py`: la clave 12 de **sesión** se sostiene todo el
 turno en una conexión dedicada que sólo lee; cada escritura va en su propia transacción corta
@@ -55,7 +55,7 @@ class PlaylistImportRunnerSettings:
     interval_seconds: float = 5
     #: Expedientes por usuario y por turno, y tope de expedientes del turno entero.
     batch: int = 10
-    #: [DM-10] ~1 búsqueda/s global.
+    #: ~1 búsqueda/s global.
     resolve_min_interval_seconds: float = 1
     resolve_timeout_seconds: float = 60
     #: Plazo total de la lectura de una playlist; vencido => `failed/upstream_timeout`.
@@ -63,7 +63,7 @@ class PlaylistImportRunnerSettings:
     transient_retry_after_minutes: int = 10
     #: Pasado esto un fallo transitorio deja de reintentarse y caduca.
     transient_give_up_hours: int = 6
-    #: [DM-11]
+    #: Días tras los cuales se purgan los trabajos terminados o fallidos.
     purge_after_days: int = 30
     enabled: bool = True
 

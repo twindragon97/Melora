@@ -1,8 +1,8 @@
-"""Orquestación de la importación de playlists externas (M20 S4, spec §1.2-§1.4 y §2.3).
+"""Orquestación de la importación de playlists externas.
 
 Tres operaciones: `preview` (lee cabecera, no persiste), `start` (alta del trabajo en
 `reading`, sin red) y `run_reading` (lectura completa en memoria y, sólo si salió bien, UNA
-transacción que crea la copia; D-283.5). Quién llama a `run_reading` es el runner (S5); en
+transacción que crea la copia). Quién llama a `run_reading` es el runner; en
 las pruebas, la propia prueba.
 
 El mapeo de códigos del proveedor a HTTP y a `failure_class` vive aquí y en ningún otro sitio.
@@ -47,8 +47,7 @@ class ErrorMapping:
 
 
 #: Exhaustivo sobre `ImportErrorCode` (lo comprueba una prueba): un código nuevo sin entrada
-#: sería un 500. `too_large`, `incomplete_result` y `redirect_rejected` no tienen código en §1.8;
-#: la elección es de S4.
+#: sería un 500.
 ERROR_MAP: dict[ImportErrorCode, ErrorMapping] = {
     ImportErrorCode.URL_UNSUPPORTED: ErrorMapping(422, "url_unsupported", "provider_changed"),
     ImportErrorCode.NOT_FOUND: ErrorMapping(404, "not_found", "not_found"),
@@ -77,7 +76,7 @@ class WrongKindError(Exception):
 
 
 class DownloadForbiddenError(Exception):
-    """`download: true` sin el permiso `downloads.request` (D-282.4)."""
+    """`download: true` sin el permiso `downloads.request`."""
 
 
 class TooManyActiveError(Exception):
@@ -128,7 +127,7 @@ class PlaylistImportService:
         return PreviewResult(head=head, already_imported=existing)
 
     async def read_album_head(self, url: str) -> AlbumHead:
-        """Enlace de álbum (S7): valida el tipo y lee nombre y artistas; no persiste nada."""
+        """Enlace de álbum: valida el tipo y lee nombre y artistas; no persiste nada."""
         ref = parse_spotify_url(url)
         if ref.kind is not SpotifyKind.ALBUM:
             raise WrongKindError(ref.kind)
@@ -189,7 +188,7 @@ class PlaylistImportService:
     ) -> str | None:
         """Lee la playlist entera en memoria y la crea; devuelve el estado final (o None).
 
-        Lectura fallida => `failed` y NINGUNA escritura de playlist (D-283.5). La transacción
+        Lectura fallida => `failed` y NINGUNA escritura de playlist. La transacción
         de creación sólo se abre con el resultado completo ya en memoria.
         """
         async with self._engine.connect() as connection:

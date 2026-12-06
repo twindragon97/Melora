@@ -1,4 +1,4 @@
-"""Caché compartida de duraciones de Last.fm: `lastfm_track_duration` (M23b S3c-1, ADR-0036 punto 14, DM-59 a DM-64).
+"""Caché compartida de duraciones de Last.fm: `lastfm_track_duration`.
 
 Sin usuario: la duración de una pista no es dato privado. `duration_s` NULL quiere decir «Last.fm no la tiene»
 (TTL corto); «sin consultar» es no tener fila, y un error transitorio no deja fila. Sin registros: nada de aquí
@@ -32,7 +32,7 @@ _UPSERT_TRACK_INFO = text(
     "source = EXCLUDED.source, checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at"
 )
 
-# DM-64: la lista de una etiqueta nunca pisa una fila vigente; una vencida (o de otra versión del normalizador)
+# La lista de una etiqueta nunca pisa una fila vigente; una vencida (o de otra versión del normalizador)
 # sí se sustituye, para que no quede una duración muerta que sólo `track.getInfo` podría renovar.
 _INSERT_TAG_TOP_TRACK = text(
     "INSERT INTO lastfm_track_duration "
@@ -74,7 +74,10 @@ class PostgresTrackDurationStore:
 
 
 async def insert_tag_durations(connection: AsyncConnection, rows: Sequence[tuple[tuple[str, str], int | None]]) -> None:
-    """DM-64 dentro de la transacción de quien llama: `tag_cache_store` la usa junto a las filas de la etiqueta."""
+    """Guarda las duraciones de una etiqueta en la transacción de quien llama.
+
+    `tag_cache_store` la usa junto a las filas de la etiqueta.
+    """
     # Una clave repetida en el lote haría fallar `DO UPDATE` ("a second time"); manda la primera, la mejor ordenada.
     first_by_key = {key: duration_s for key, duration_s in reversed(rows) if duration_s is not None and duration_s > 0}
     params = [

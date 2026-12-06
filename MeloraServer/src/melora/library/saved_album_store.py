@@ -1,10 +1,10 @@
-"""Álbumes guardados (M10, `0027_library_saves`; `m10-saves.md` §2.2).
+"""Álbumes guardados (`0027_library_saves`).
 
 Misma forma que `like_store`: todo va por el `user_id` de la sesión, recibe una
 conexión y el commit es del llamador. No mira si el álbum existe ni si se ve:
-quién puede *guardar* lo decide la ruta (S9) antes de `put_saved_album`, y lo ya
+quién puede *guardar* lo decide la ruta antes de `put_saved_album`, y lo ya
 guardado se lista aunque haya dejado de verse. Devuelve sólo ids y
-fechas; los metadatos del álbum los compone la API (frontera 2 de ADR-0003).
+fechas; los metadatos del álbum los compone la API.
 
 No importa `playback` ni `catalog` y no registra nada: guardar un álbum es dato
 privado.

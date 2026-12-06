@@ -1,4 +1,4 @@
-"""Tipos del store de playlists (M9 S2)."""
+"""Tipos del store de playlists."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class PlaylistSummary:
     id: uuid.UUID
     name: str
     description: str | None
-    #: Sólo filas con pista (spec M20 [DM-2]); las otras van en `unresolved_count`.
+    #: Sólo filas con pista; las otras van en `unresolved_count`.
     track_count: int
     created_at: datetime
     updated_at: datetime
@@ -70,7 +70,7 @@ class PlaylistItemRecord:
 
 
 class UnresolvedItemStatus(StrEnum):
-    """Estado visible de una fila sin pista (spec M20 §1.5)."""
+    """Estado visible de una fila sin pista."""
 
     PENDING = "pending"
     NEEDS_PICK = "needs_pick"
@@ -136,7 +136,7 @@ class PlaylistImportState(StrEnum):
 
 
 class PlaylistImportFailure(StrEnum):
-    """Clase del fallo de una importación (`_PLAYLIST_IMPORT_FAILURES`, spec M20 §1.4)."""
+    """Clase del fallo de una importación (`_PLAYLIST_IMPORT_FAILURES`)."""
 
     NOT_FOUND = "not_found"
     UNAVAILABLE = "unavailable"

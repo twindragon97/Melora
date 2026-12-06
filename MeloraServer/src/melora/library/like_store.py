@@ -1,4 +1,4 @@
-"""Likes de pista (M10, `0027_library_saves`; `m10-saves.md` §2.2).
+"""Likes de pista (`0027_library_saves`).
 
 Todo va por el `user_id` de la sesión y recibe una conexión: el commit es del
 llamador. No mira la visibilidad de la pista: lo que ya es del usuario se lista
@@ -53,7 +53,7 @@ _SELECT_LIKED_AMONG = text(
     "SELECT track_id FROM track_like WHERE user_id = :user_id AND track_id = ANY(:track_ids)"
 )
 
-# Una consulta por página, sin unir con el catálogo (frontera 2 de ADR-0003).
+# Una consulta por página, sin unir con el catálogo.
 # `unnest` conserva las pistas sin like: salen con `liked_at` nulo.
 _SELECT_USER_STATE = text(
     "SELECT ids.id AS track_id, tl.liked_at, "
@@ -83,11 +83,11 @@ async def put_like(
 ) -> tuple[datetime, bool]:
     """Da like y devuelve `(liked_at, changed)`; si ya existía, la fecha **original** sin escribir.
 
-    `changed` es `True` solo si esta llamada insertó la fila (M22 §6: lo que decide encolar).
+    `changed` es `True` solo si esta llamada insertó la fila: es lo que decide encolar.
     `melora_app` no tiene `UPDATE` sobre `track_like`, así que volver a dar like
     no puede mover la pista en Liked.
     """
-    # M24d §4.6: con bloqueo y en esta transacción; un merge en curso espera a que acabemos o ya nos dio B.
+    # Con bloqueo y en esta transacción; un merge en curso espera a que acabemos o ya nos dio B.
     track_id = await lock_live_track_id(connection, track_id)
     params = {"user_id": user_id, "track_id": track_id}
     inserted = (await connection.execute(_INSERT_LIKE, params)).scalar_one_or_none()
@@ -111,7 +111,7 @@ async def delete_like(
     connection: AsyncConnection, user_id: uuid.UUID, track_id: uuid.UUID
 ) -> bool:
     """Quita el like y dice si había algo que quitar; si no, 204 igualmente."""
-    track_id = await lock_live_track_id(connection, track_id)  # M24d §4.6: el merge ya movió el like de A a B
+    track_id = await lock_live_track_id(connection, track_id)  # el merge ya movió el like de A a B
     result = await connection.execute(_DELETE_LIKE, {"user_id": user_id, "track_id": track_id})
     return result.rowcount > 0
 
@@ -155,7 +155,7 @@ async def list_all_liked_track_ids(
 async def liked_among(
     connection: AsyncConnection, user_id: uuid.UUID, track_ids: list[uuid.UUID]
 ) -> frozenset[uuid.UUID]:
-    """Subconjunto de `track_ids` que el usuario tiene en Liked (`contains`, §2.2.3)."""
+    """Subconjunto de `track_ids` que el usuario tiene en Liked (`contains`)."""
     if not track_ids:
         return frozenset()
     result = await connection.execute(

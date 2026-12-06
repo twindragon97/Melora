@@ -1,4 +1,4 @@
-"""SQL de la importación de playlists externas (M20 S4, ADR-0032 §4).
+"""SQL de la importación de playlists externas.
 
 Todo filtra por `user_id` en la propia sentencia: una importación ajena es
 indistinguible de una inexistente. Nada de lo que se guarda es el token ni la URL
@@ -100,7 +100,7 @@ _INSERT_QUEUED_RESOLUTION = text(
     " 'import', :user_id, 'queued')"
 )
 
-# Las cifras de D-30 se derivan: filas de la playlist + estado de su expediente
+# Las cifras se derivan: filas de la playlist + estado de su expediente
 # + ítems del lote. `already_on_server` = con pista disponible y sin ítem en el lote del trabajo.
 _IMPORT_SELECT = (
     "SELECT pi.id, pi.state, pi.failure_class, pi.origin_provider, pi.origin_external_id, "
@@ -241,7 +241,7 @@ async def count_active_imports(connection: AsyncConnection, user_id: uuid.UUID) 
 async def find_already_imported(
     connection: AsyncConnection, user_id: uuid.UUID, provider: str, external_id: str
 ) -> list[AlreadyImported]:
-    """Playlists vivas del propio usuario con el mismo origen (D-282.3); nunca las de otros."""
+    """Playlists vivas del propio usuario con el mismo origen; nunca las de otros."""
     result = await connection.execute(
         _ALREADY_IMPORTED,
         {"user_id": user_id, "provider": provider, "external_id": external_id},
@@ -353,7 +353,7 @@ async def create_imported_playlist(
     result: PlaylistImportResult,
     max_playlists: int,
 ) -> uuid.UUID:
-    """Crea playlist, filas y cierra la lectura en la transacción actual (spec §2.3).
+    """Crea playlist, filas y cierra la lectura en la transacción actual.
 
     `result` ya está entera en memoria: si algo de aquí falla, la transacción del llamante
     se deshace y no queda ni playlist ni expediente. Devuelve el id de la playlist.
@@ -379,7 +379,7 @@ async def create_imported_playlist(
             "revision": result.revision_id,
         },
     )
-    # M24d §4.6: el mapeo puede apuntar a una pista fusionada; se resuelve con bloqueo, en esta transacción.
+    # El mapeo puede apuntar a una pista fusionada; se resuelve con bloqueo, en esta transacción.
     live_ids = await lock_live_track_ids(
         connection, {track_id for _, track_id in per_source.values() if track_id is not None}
     )
@@ -416,7 +416,7 @@ async def create_imported_playlist(
     return playlist_id
 
 
-# --- Runner de fondo (M20 S5a, spec §2.4 y [DM-11]) -------------------------------------
+# --- Runner de fondo --------------------------------------------------------------------
 
 #: Una importación que sigue `reading` sin que nadie la lea desde antes del arranque del runner.
 INTERRUPTED_FAILURE_CLASS = "interrupted"
@@ -482,7 +482,7 @@ class DueResolution:
 
 
 async def interrupt_stale_readings(connection: AsyncConnection, cutoff: datetime) -> int:
-    """`reading` anteriores al arranque del runner => `failed/interrupted` (ADR-0032 §4 punto 4)."""
+    """`reading` anteriores al arranque del runner => `failed/interrupted`."""
     result = await connection.execute(
         _INTERRUPT_STALE_READINGS,
         {"failure_class": INTERRUPTED_FAILURE_CLASS, "cutoff": cutoff},
@@ -530,11 +530,11 @@ async def finish_idle_imports(connection: AsyncConnection) -> int:
 
 
 async def purge_old_imports(connection: AsyncConnection, cutoff: datetime) -> int:
-    """[DM-11] Sólo trabajos terminados o fallidos; la playlist y sus filas no se tocan."""
+    """Sólo trabajos terminados o fallidos; la playlist y sus filas no se tocan."""
     return (await connection.execute(_PURGE_OLD_IMPORTS, {"cutoff": cutoff})).rowcount
 
 
-# --- Relectura de los avisos de `melora_imports` (M20 S6) -------------------------------
+# --- Relectura de los avisos de `melora_imports` ----------------------------------------
 
 _READ_IMPORT_STATES = text(
     "SELECT id, user_id, playlist_id, state FROM playlist_import WHERE (user_id, id) IN ("
@@ -579,7 +579,7 @@ async def read_import_states(
 async def open_track_resolution(
     connection: AsyncConnection, user_id: uuid.UUID, track: ImportedTrack
 ) -> tuple[uuid.UUID, uuid.UUID | None]:
-    """Enlace de canción (S8): el expediente abierto propio de una pista, creándolo si falta.
+    """Enlace de canción: el expediente abierto propio de una pista, creándolo si falta.
 
     Mismo orden de preferencia que `_resolution_per_source`. Devuelve `(expediente, pista)`, con
     pista sólo si ya había un mapeo resuelto.

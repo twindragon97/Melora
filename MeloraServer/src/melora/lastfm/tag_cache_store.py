@@ -1,4 +1,4 @@
-"""Caché compartida de `tag.getTopTracks`: `lastfm_tag_cache` y `lastfm_tag_top_track` (M23b S3b-2, DM-58, DM-64).
+"""Caché compartida de `tag.getTopTracks`: `lastfm_tag_cache` y `lastfm_tag_top_track`.
 
 Sin usuario y sin guarda de vínculo: la lista de una etiqueta no es dato privado y no la dispara un dato privado
 (el nombre de la etiqueta sale de `lastfm_artist_tag`, que ya es compartida). Sin registros: nada de aquí sale a
@@ -91,7 +91,8 @@ class PostgresTagCacheStore:
     ) -> None:
         """Una lectura de la etiqueta, en una transacción. Un vacío sobre `ok` conserva las filas (como el grafo).
 
-        Las duraciones de las filas leídas (DM-64) se escriben aunque la lista previa se conserve: son datos válidos.
+        Las duraciones de las filas leídas se escriben aunque la lista previa se conserve:
+        son datos válidos.
         """
         async with self._engine.begin() as connection:
             previous = (await connection.execute(_SELECT_PREVIOUS_STATUS, {"tag_key": tag_key})).scalar_one_or_none()

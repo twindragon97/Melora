@@ -1,10 +1,10 @@
 """El resolvedor: etapas, fusión de candidatos y la decisión final.
 
-Invariante 6: **no conoce Spotify ni YouTube Music.** Recibe un objetivo y
+**No conoce Spotify ni YouTube Music.** Recibe un objetivo y
 un `MusicCatalogProvider`. Eso es lo que permite el banco de regresión sin red:
 el proveedor de las pruebas es una lista en memoria.
 
-**Dos diferencias de fondo con el baseline**, y las dos vienen de §4.3 y §7:
+**Dos diferencias de fondo con el baseline**:
 
 1. *Se fusionan las etapas en vez de cortocircuitar.* El baseline para en cuanto
    la etapa A produce algo aceptable, y **nunca mira B** -- así que puede ganar un
@@ -12,17 +12,11 @@ el proveedor de las pruebas es una lista en memoria.
    lanzan **las dos siempre**, se deduplican por vídeo y se puntúan juntas.
    Cuesta una llamada más por resolución, y ése es el precio de no elegir a
    ciegas.
-
-   Esto estuvo escrito aquí antes de ser verdad: la revisión de M11 (CR-3)
-   encontró que `_gather` cortocircuitaba igual que el baseline y que las dos
-   llamadas eran el mismo estante con distinto límite. Queda dicho porque un
-   docstring que promete lo que el código no hace es el patrón más caro de este
-   proyecto.
 2. *Se conserva más de uno.* El baseline devuelve un `videoId` y tira el resto;
    «Needs your pick» necesita una lista que enseñar.
 
-**Lo que no cambia:** los estantes, su orden y sus límites son los del baseline
-(D-60), incluida la etapa A **sin filtro** -- la única que incluye la tarjeta
+**Lo que no cambia:** los estantes, su orden y sus límites son los del baseline,
+incluida la etapa A **sin filtro** -- la única que incluye la tarjeta
 *Top result*, que el baseline documenta como hallazgo empírico porque a veces
 resuelve pistas que el estante de canciones omite por completo-- y la condición
 de la etapa C: se consulta solo si el estante de canciones no devolvió **nada**,
@@ -86,8 +80,8 @@ async def resolve(
 ) -> Resolution:
     """Resuelve un objetivo, o explica por qué no puede.
 
-    `occupied` son los `video_id` que ya pertenecen a otra pista (ADR-0020
-    §4.1.3). Vacio, el resultado es el de M11 sin cambios.
+    `occupied` son los `video_id` que ya pertenecen a otra pista.
+    Vacio, el resultado es el mismo que sin ellos.
     """
     settings = settings or MatchingSettings()
     outcome = await rank_candidates(target, provider, settings)
@@ -140,11 +134,11 @@ def decide(
 ) -> Resolution:
     """La decision sobre candidatos ya puntuados. **Pura**: sin proveedor ni red.
 
-    Es tambien el recalculo de S4 cuando un ocupado aparece a mitad de camino:
+    Es tambien el recalculo cuando un ocupado aparece a mitad de camino:
     se llama otra vez con `occupied | {video_id}` sobre el mismo `Ranking`.
 
-    `allow_auto=False` es la salida del segundo choque (ADR-0020 §4.1.3 punto
-    5): aunque quede un elegible en Alta que pase la guarda, el estado es
+    `allow_auto=False` es la salida del segundo choque:
+    aunque quede un elegible en Alta que pase la guarda, el estado es
     `NEEDS_CHOICE`. Con el valor por defecto nada cambia.
 
     Los ocupados se puntuan y ordenan con todos los demas, pero no pueden ser
@@ -198,7 +192,7 @@ def _passes_guard(
 
     Por encima, **todos** (por definicion son ocupados); por debajo, el
     inmediato, ocupado o no. Un solo par con duda basta. Sin ocupados `best`
-    es el primero y queda el par con el segundo, que es la guarda de M11.
+    es el primero y queda el par con el segundo, que es la guarda original.
     """
     if settings.baseline_mode or len(ranked) < 2:
         return True
@@ -213,12 +207,12 @@ async def _ask(call: Awaitable[_T], *, what: str) -> _T:
     `MusicCatalogProvider` documenta que sus métodos lanzan `ProviderError`. El
     resolvedor se fiaba de eso y capturaba solo esa clase, así que una
     implementación que lanzara otra cosa producía una excepción sin manejar: sin
-    estado, sin expediente y sin reintento -- la invariante 3 rota por el
-    proveedor y no por la red.
+    estado, sin expediente y sin reintento, por un fallo del
+    proveedor y no de la red.
 
     El adaptador de YouTube Music ya no puede hacerlo (tiene su propia red de
     traducción). Lo que no tenía defensa era esto, y va a haber más proveedores:
-    ADR-0002 §2.2 contempla un `LocalLibrarySource`, y cada doble de prueba es
+    puede haber una fuente como `LocalLibrarySource`, y cada doble de prueba es
     uno también.
 
     Envuelve **solo la llamada**, no la fase entera: un fallo en el filtrado o
@@ -249,17 +243,14 @@ async def _gather(
 
     Ese tercer valor no es un detalle de implementación que se escape: es lo que
     `_rank` necesita para degradar la etapa E cuando **no** se verificó, y
-    deducirlo de la bandera de configuración fue el hallazgo CR-2.
+    no se puede deducir de la bandera de configuración.
     """
     query = _query(target)
     # Una fila por vídeo, **la mejor conocida**, y la etapa que lo trajo primero.
     #
-    # Indexado por vídeo y no una lista (hallazgo CR-13): las mismas filas
-    # vuelven en varias etapas, y antes se añadían otra vez. Medido: 7
-    # candidatos malos producían 12 entradas descartadas. `store.save`
-    # deduplicaba al escribir, así que la base quedaba bien, pero el expediente
-    # que M12 va a enseñar llevaba repetidos y los contadores de §15.5
-    # contarían doble.
+    # Indexado por vídeo y no una lista: las mismas filas vuelven en varias
+    # etapas, y añadirlas otra vez dejaría repetidos en el expediente que se
+    # enseña y contaría doble en las métricas.
     rows: dict[str, CandidateTrack] = {}
     stages: dict[str, Stage] = {}
     songs_returned_rows = False
@@ -271,12 +262,10 @@ async def _gather(
                 rows[candidate.video_id] = candidate
                 stages[candidate.video_id] = stage
                 continue
-            # **Fusionar, no quedarse con la primera** (hallazgo S5). El estante
+            # **Fusionar, no quedarse con la primera**. El estante
             # `top` devuelve los mismos vídeos sin duración y sin álbum, y como
             # la etapa A corre primero, el candidato canónico era el
-            # empobrecido: la duración puntuaba 0 y degradaba la banda. Medido
-            # contra YouTube Music real, «Bohemian Rhapsody» dejó de resolver
-            # sola por esto.
+            # empobrecido: la duración puntuaba 0 y degradaba la banda.
             rows[candidate.video_id] = _enrich(known, candidate)
 
     def _judge() -> tuple[list[tuple[CandidateTrack, Stage]], list[DiscardedCandidate]]:
@@ -304,8 +293,8 @@ async def _gather(
 
     if query:
         # Etapas A y B, **las dos siempre**, y se fusionan. El baseline
-        # para en A y nunca mira B, con la consecuencia que él mismo documenta
-        # (§3.2): puede ganar un candidato peor que uno que existía y no se
+        # para en A y nunca mira B, con la consecuencia que él mismo documenta:
+        # puede ganar un candidato peor que uno que existía y no se
         # llegó a ver. Son dos llamadas en vez de una, y ése es el precio
         # consciente de no elegir a ciegas.
         _absorb(
@@ -346,7 +335,7 @@ async def _gather(
 
     passing, rejected = _judge()
 
-    # D-112: completar la duración de los que sobrevivieron, y **volver a
+    # Completar la duración de los que sobrevivieron, y **volver a
     # juzgarlos** con ella.
     #
     # Las dos mitades importan. Sin completar, un candidato del estante
@@ -356,9 +345,7 @@ async def _gather(
     # degradado en vez de rechazado, que es cambiar un fallo de precisión por un
     # agujero.
     #
-    # Es el mismo error que S5 y la misma corrección, escrita en esta misma
-    # sesión: completar un dato obliga a reevaluar lo que dependía de no
-    # tenerlo. Allí lo encontró una prueba; aquí, volver a medir.
+    # Completar un dato obliga a reevaluar lo que dependía de no tenerlo.
     if await _fill_missing_durations(rows, passing, provider, settings):
         passing, rejected = _judge()
 
@@ -394,7 +381,7 @@ def _enrich(known: CandidateTrack, extra: CandidateTrack) -> CandidateTrack:
     Solo rellena **ausencias**. Lo que la primera aparición ya dijo no se
     reescribe: un estante posterior puede traer más datos, no corregir los que
     ya había, y dejar que los sobrescriba haría que el resultado dependiera del
-    orden de las etapas, que es exactamente lo que §7.2 señala como el problema
+    orden de las etapas, que es exactamente el problema
     del baseline.
 
     `available` entra en la misma regla, y conviene verlo: un `False` explícito
@@ -423,12 +410,12 @@ async def _fill_missing_durations(
 
     **Por qué hace falta.** El estante del *Top result* no devuelve duración
     nunca -- medido: 11 de 11 filas en tres consultas --, y los de canciones y
-    vídeos la dan siempre. La fusión de S5 ya rellena la de un vídeo que aparece
+    vídeos la dan siempre. La fusión de estantes ya rellena la de un vídeo que aparece
     en varios estantes; lo que queda sin duración es lo que apareció **solo** en
     el destacado.
 
-    Y eso no es cosmético: «duración desconocida» es una degradación obligatoria
-    de §13.2, así que ese candidato **nunca puede llegar a banda Alta** y
+    Y eso no es cosmético: «duración desconocida» es una degradación obligatoria,
+    así que ese candidato **nunca puede llegar a banda Alta** y
     pregunta siempre aunque sea la grabación correcta. Además el filtro duro de
     duración no puede juzgarlo, de modo que sobrevive a una comprobación que
     quizá debería tumbarlo. `Clandestino` -- la única de las 30 medidas que
@@ -482,7 +469,7 @@ def _rank(
     *,
     album_was_verified: bool = True,
 ) -> list[ScoredCandidate]:
-    """§7.3: por score descendente, con desempate **determinista**.
+    """Por score descendente, con desempate **determinista**.
 
     El baseline desempata por «el orden en que lo devolvió el buscador», es
     decir, por la relevancia de YouTube Music, que es opaca y cambia con el
@@ -497,19 +484,17 @@ def _rank(
         extra: tuple[str, ...] = ()
         # La degradación por vídeo **ya no vive aquí**: la decide `band_of`
         # mirando `video_type` del candidato. Mientras dependía del estante, el
-        # mismo vídeo se degradaba por uno y se asociaba solo por otro (S1). La
-        # etapa se sigue guardando, porque es información útil para las métricas
-        # de §15.5, pero no decide nada.
+        # mismo vídeo se degradaba por uno y se asociaba solo por otro. La
+        # etapa se sigue guardando, porque es información útil para las métricas,
+        # pero no decide nada.
         if stage is Stage.ALBUM_RESCUE and not album_was_verified:
-            # §13.2: la ruta de álbum **sin verificación** degrada siempre.
+            # La ruta de álbum **sin verificación** degrada siempre.
             #
             # La condición mira si la verificación **ocurrió**, no si la bandera
-            # está puesta, y la diferencia era el hallazgo CR-2: con la bandera
-            # activa pero un objetivo sin artistas, `_pick_album` no tenía nada
-            # contra qué comparar, aceptaba el álbum por título solo -- el
-            # agujero exacto que D-108 cierra -- y esto no degradaba nada. Un
-            # álbum de tributo homónimo se resolvía **solo**, en banda Alta, por
-            # la vía que D-108 declaraba endurecida.
+            # está puesta: con la bandera activa pero un objetivo sin artistas,
+            # `_pick_album` no tiene nada contra qué comparar y acepta el álbum
+            # por título solo. Sin esta degradación, un álbum de tributo
+            # homónimo se resolvería **solo**, en banda Alta.
             extra = (Degradation.ALBUM_RESCUE_UNVERIFIED.value,)
         band, degradations = band_of(
             target, candidate, breakdown, settings, extra_degradations=extra
@@ -557,11 +542,11 @@ def _sort_key(
 
 
 def _wins_clearly(ranked: list[ScoredCandidate], settings: MatchingSettings) -> bool:
-    """§13.2: sin un segundo candidato pegado y con otra etiqueta sustantiva.
+    """Sin un segundo candidato pegado y con otra etiqueta sustantiva.
 
     El caso que esto evita es concreto: un estudio y un directo que puntúan casi
     igual. Elegir uno de los dos en silencio es apostar; preguntar cuesta una
-    pregunta. D-33 dice que ante una duda razonable Melora prefiere preguntar,
+    pregunta. Ante una duda razonable Melora prefiere preguntar,
     y dos candidatos a menos de cinco puntos que **no son la misma grabación**
     son exactamente una duda razonable.
 
@@ -569,7 +554,7 @@ def _wins_clearly(ranked: list[ScoredCandidate], settings: MatchingSettings) -> 
     filtro duro de título ya rechaza cualquier candidato cuyas etiquetas
     sustantivas no coincidan con las del objetivo, así que todos los
     supervivientes llegan con las mismas y esta comparación nunca dispara. Se
-    queda porque §5.3 contempla **no aplicar** el filtro de título con metadatos
+    queda porque el filtro de título puede **no aplicarse** con metadatos
     degradados, y en ese camino esto sería lo único que impediría elegir en
     silencio entre un estudio y un directo.
     `test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa` fija
@@ -588,12 +573,12 @@ def _wins_clearly(ranked: list[ScoredCandidate], settings: MatchingSettings) -> 
 
 
 def _query(target: MatchTarget) -> str:
-    """§3.1: artistas unidos por espacios, después el título.
+    """Artistas unidos por espacios, después el título.
 
     Se conserva la forma del baseline, incluido su defecto conocido -- los
     sufijos del título viajan dentro y degradan la relevancia --, porque cambiar
     la consulta cambia qué devuelve el buscador, y eso es comportamiento base
-    que D-60 no deja tocar sin datos.
+    que no se toca sin datos.
     """
     return " ".join([*target.artists, target.title]).strip()
 
@@ -648,7 +633,7 @@ def _pick_album(
     Devuelve también **si de verdad se verificó el artista**. No es lo mismo que
     tener la bandera puesta: con un objetivo sin artistas no hay contra qué
     comparar, y entonces el álbum se acepta por título solo. Quien llama necesita
-    saberlo para degradar la banda (CR-2).
+    saberlo para degradar la banda.
 
     La igualdad estricta es del baseline y se conserva: «X (Deluxe)» cuando se
     buscaba «X» no se acepta. Lo que se añade es el artista, porque sin él un

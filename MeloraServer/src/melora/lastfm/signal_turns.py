@@ -1,4 +1,4 @@
-"""Decisiones puras del bucle de señales de Last.fm (M23a S7, spec m23a-signals §3, §5.1 y §6).
+"""Decisiones puras del bucle de señales de Last.fm.
 
 Sin base de datos, red ni reloj propio: qué petición toca a cada señal, con qué clase de prioridad,
 cuándo vence la siguiente lectura y qué hacer con cada tipo de error. El SQL está en
@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from melora.lastfm.pacer import Priority
 from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 
-#: Todas las señales de `lastfm_signal_sync`, en el orden de §3.
+#: Todas las señales de `lastfm_signal_sync`.
 SIGNALS = (
     "top_artists_1month",
     "top_artists_overall",
@@ -29,7 +29,7 @@ LOVED_FULL = "loved_full"
 RECENT = "recent"
 
 PAGE_LIMIT = "200"
-RECENT_WINDOW = timedelta(days=30)  # DM-20
+RECENT_WINDOW = timedelta(days=30)
 
 #: `next_due_at` lleva jitter de hasta +10 %.
 MAX_DUE_JITTER_FRACTION = 0.10
@@ -99,7 +99,7 @@ def priority_for(signal: str) -> Priority:
 
 
 def request_for(signal: str, username: str, now: datetime, page: int = 1) -> SignalRequest:
-    """La petición de una señal. `user` y `from` no salen vacíos (DM-18)."""
+    """La petición de una señal. `user` y `from` no salen vacíos."""
     if signal in _TOP_METHODS:
         method, period = _TOP_METHODS[signal]
         return SignalRequest(method, {"user": username, "period": period, "limit": PAGE_LIMIT})
@@ -129,7 +129,10 @@ def failure_backoff(failures_including_this: int, jitter_fraction: float) -> tim
 def plan_read_error(
     error: LastFmReadError, *, now: datetime, consecutive_failures: int, jitter_fraction: float
 ) -> ErrorPlan:
-    """Tabla de §6 para `user.*`. `consecutive_failures` es el valor guardado antes de este error."""
+    """Qué hacer con cada error de `user.*`.
+
+    `consecutive_failures` es el valor guardado antes de este error.
+    """
     kind = error.kind
     if kind is LastFmReadErrorKind.UNKNOWN_USER:
         return ErrorPlan("unknown_user", now + UNKNOWN_USER_RETRY, False, None, False)

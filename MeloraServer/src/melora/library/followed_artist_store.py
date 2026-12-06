@@ -1,15 +1,14 @@
-"""Artistas seguidos (M10, `0027_library_saves`; `m10-saves.md` §2.2).
+"""Artistas seguidos (`0027_library_saves`).
 
 Misma forma que `like_store`: todo va por el `user_id` de la sesión, recibe una
 conexión y el commit es del llamador. No mira si el artista se ve: quién puede
-*seguir* (`artist_visible_sql`) lo decide la ruta (S9) antes de `put_follow`, y
+*seguir* (`artist_visible_sql`) lo decide la ruta antes de `put_follow`, y
 lo ya seguido se lista aunque haya dejado de verse.
 
 El listado trae `album_count` en la **misma consulta**: los álbumes cuyo
 `primary_artist_id` es el artista, la regla de la página del artista. Es
-la única lectura de una tabla del catálogo que hace `library`, y la pide la
-especificación para no hacer una consulta por artista. Los metadatos del
-artista los compone la API (frontera 2 de ADR-0003).
+la única lectura de una tabla del catálogo que hace `library`, y evita hacer
+una consulta por artista. Los metadatos del artista los compone la API.
 
 No importa `playback` ni `catalog` y no registra nada: seguir es dato privado.
 """

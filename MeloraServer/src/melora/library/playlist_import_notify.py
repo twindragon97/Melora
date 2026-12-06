@@ -1,4 +1,4 @@
-"""Único emisor de `NOTIFY melora_imports` (M20 S6, spec m20 §1.9).
+"""Único emisor de `NOTIFY melora_imports`.
 
 `pg_notify` entrega al confirmar la transacción de `connection`: se llama dentro de la misma
 que escribe el cambio, para no avisar de algo que luego se deshace. La carga son sólo dos ids,

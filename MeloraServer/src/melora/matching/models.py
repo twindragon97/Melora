@@ -2,11 +2,11 @@
 
 Lo que distingue este modelo del de Downtify es que aquí **una decisión se puede
 explicar**. El baseline devuelve un `videoId` y nada más: ni por qué, ni qué
-alternativas había, ni qué descartó. Eso hace imposibles las dos cosas que D-33
-exige -- «Needs your pick» y la corrección administrativa posterior --, porque las
+alternativas había, ni qué descartó. Eso hace imposibles dos cosas que
+se quieren -- «Needs your pick» y la corrección administrativa posterior --, porque las
 dos necesitan enseñar el razonamiento.
 
-Invariante 4 del contrato: *toda decisión automática debe ser reproducible
+Regla: *toda decisión automática debe ser reproducible
 a partir del desglose guardado*. Por eso el desglose no es un log, es parte del
 resultado.
 """
@@ -37,11 +37,11 @@ class ResolutionState(StrEnum):
     pregunta.
 
     `TRANSIENT_FAILURE` existe para que un fallo de proveedor **no** pueda
-    confundirse con `NO_CANDIDATES` (invariante 3). Son estados distintos
+    confundirse con `NO_CANDIDATES`. Son estados distintos
     porque el producto hace cosas distintas: uno reintenta, el otro pregunta.
     """
 
-    #: M20 (0042): el expediente de una fila de importación, creado antes de que el
+    #: Migración `0042`: el expediente de una fila de importación, creado antes de que el
     #: resolvedor lo procese. No es un resultado: `resolve()` nunca lo devuelve.
     QUEUED = "queued"
 
@@ -53,15 +53,12 @@ class ResolutionState(StrEnum):
     INSUFFICIENT_METADATA = "insufficient_metadata"
 
     #: Los tres a los que puede llegar un `NEEDS_CHOICE` después, y que
-    #: `resolve()` nunca devuelve. El `CHECK` de la migración `0011` los admitía
-    #: desde el principio, dejados preparados para M12; faltaban aquí, así que
-    #: M12 habría tenido que escribir cadenas sueltas para los estados a los que
-    #: él mismo lleva.
+    #: `resolve()` nunca devuelve. El `CHECK` de la migración `0011` los admite.
     #:
-    #: AT-11 no podía verlo: comprueba que Python no produzca nada que el
-    #: esquema rechace, no que el esquema no admita nada que Python ignore. Esa
-    #: dirección es la correcta -- una migración tiene que poder ir por delante
-    #: --, y la consecuencia es que lo de **este** lado hay que mirarlo a mano.
+    #: AT-11 comprueba que Python no produzca nada que el esquema rechace, no
+    #: que el esquema no admita nada que Python ignore. Esa dirección es la
+    #: correcta -- una migración tiene que poder ir por delante --, y la
+    #: consecuencia es que lo de **este** lado hay que mirarlo a mano.
     RESOLVED_MANUAL = "resolved_manual"
     DISMISSED = "dismissed"
     EXPIRED = "expired"
@@ -76,7 +73,7 @@ class RequestKind(StrEnum):
     hace fallar la operación entera.
     """
 
-    #: Alguien pulsó descargar o reproducir en la app. El de M12.
+    #: Alguien pulsó descargar o reproducir en la app.
     USER_PLAY = "user_play"
     #: Una importación de playlist. Puede no tener pista en el catálogo
     #: todavía, y entonces el expediente va sin `track_id`.
@@ -90,17 +87,17 @@ class RequestKind(StrEnum):
 class Stage(StrEnum):
     """Qué etapa resolvió. Se guarda porque explica la calidad del resultado.
 
-    `ALBUM_RESCUE` es la etapa E: la que D-108 endurece, y la que conviene poder
-    contar aparte en las métricas de §15.5.
+    `ALBUM_RESCUE` es la etapa E: la que conviene poder
+    contar aparte en las métricas.
     """
 
     SEARCH = "search"
     #: El estante de videos (etapa C). Se distingue del de canciones para
-    #: poder contarlo aparte en 15.5: es la etapa que mas candidatos malos
+    #: poder contarlo aparte en las métricas: es la etapa que mas candidatos malos
     #: aporta, y saber cuantos resultados vienen de ahi dice si merece la pena.
     #:
-    #: **No decide la degradacion de 13.2**, y suponer que si fue el hallazgo
-    #: S1: la etapa A es la busqueda sin filtro y devuelve videos mezclados
+    #: **No decide la degradacion**, y suponer que si era un error:
+    #: la etapa A es la busqueda sin filtro y devuelve videos mezclados
     #: con canciones, asi que el estante no dice que es el candidato.
     #: `video_type` si lo dice, y es quien la decide (`scoring.band_of`).
     VIDEO_SEARCH = "video_search"
@@ -119,8 +116,8 @@ class Degradation(StrEnum):
     viajaba como código y lo traducía el cliente. Dos vocabularios de la misma
     pantalla no pueden funcionar de forma distinta.
 
-    Y el tercero es que es mejor evidencia. El expediente sostiene la invariante
-    4 -- la decisión tiene que poder reconstruirse desde lo guardado --, y
+    Y el tercero es que es mejor evidencia. La decisión tiene que poder
+    reconstruirse desde lo guardado, y
     reescribir una frase no debe cambiar lo que significa una fila de hace seis
     meses.
     """
@@ -129,9 +126,9 @@ class Degradation(StrEnum):
     DURATION_UNKNOWN = "duration_unknown"
     #: Dentro del filtro duro, pero fuera del margen de exactitud.
     DURATION_NOT_EXACT = "duration_not_exact"
-    #: Nadie ha comprobado que sea de quien dice ser (§5.4, hallazgo CR-1).
+    #: Nadie ha comprobado que sea de quien dice ser.
     ARTIST_UNVERIFIED = "artist_unverified"
-    #: Es un vídeo, no la grabación de audio oficial (hallazgo S1).
+    #: Es un vídeo, no la grabación de audio oficial.
     NOT_OFFICIAL_AUDIO = "not_official_audio"
     #: Uno dice explicit y el otro clean.
     EXPLICITNESS_CONFLICT = "explicitness_conflict"
@@ -144,10 +141,10 @@ class Degradation(StrEnum):
 class DiscardReason(StrEnum):
     """Por qué se descartó un candidato.
 
-    Se guarda **con el candidato**, no en un log: §13.3.3 pide que «Needs your
-    pick» pueda enseñar los descartados con su motivo, y §5.2 pide expresamente
-    que un candidato bloqueado por palabra negativa siga siendo elegible a mano.
-    Descartar en silencio es lo que hace Downtify y lo que D-33 invierte.
+    Se guarda **con el candidato**, no en un log: «Needs your pick» tiene que
+    poder enseñar los descartados con su motivo, y un candidato bloqueado por
+    palabra negativa tiene que seguir siendo elegible a mano.
+    Descartar en silencio es lo que hace Downtify.
     """
 
     NO_VIDEO_ID = "no_video_id"
@@ -167,7 +164,7 @@ class MatchTarget:
 
     Invariante 6: el resolvedor no sabe si esto viene de Spotify, de Last.fm o
     de una importación. `external_ids` se conserva para trazabilidad, **no** se
-    usa para decidir: ADR-0001 deja verificado que en v1 no hay ningún
+    usa para decidir: en v1 no hay ningún
     identificador compartido entre fuentes.
     """
 
@@ -180,7 +177,7 @@ class MatchTarget:
 
     @property
     def has_enough_metadata(self) -> bool:
-        """§1.3: sin título no hay nada que buscar."""
+        """Sin título no hay nada que buscar."""
         return bool(self.title.strip())
 
 
@@ -217,7 +214,7 @@ class ScoreBreakdown:
         return max(0, min(100, raw))
 
     def as_dict(self) -> dict[str, int]:
-        """Para persistir el desglose junto a la decisión (invariante 4)."""
+        """Para persistir el desglose junto a la decisión."""
         return {
             "title_core": self.title_core,
             "artists": self.artists,
@@ -258,7 +255,7 @@ class DiscardedCandidate:
 
     `scored` va si y solo si el motivo es `TAKEN_BY_OTHER_TRACK`: los descartados
     por un filtro nunca se puntuaron, y el que estaba ocupado conserva la
-    puntuación para que la decisión sea reproducible (invariante 4).
+    puntuación para que la decisión sea reproducible.
     """
 
     candidate: CandidateTrack
@@ -281,10 +278,10 @@ class DiscardedCandidate:
 class Resolution:
     """El expediente completo de una decisión.
 
-    Es lo que se persiste y lo que M12 enseña. `chosen` solo viene relleno
+    Es lo que se persiste y lo que se enseña. `chosen` solo viene relleno
     cuando el estado es `RESOLVED_AUTO`: en `NEEDS_CHOICE` hay candidatos, pero
     **ninguno elegido**, porque elegir en banda distinta de Alta es exactamente
-    lo que la invariante 2 prohíbe.
+    lo que no se hace automáticamente.
     """
 
     state: ResolutionState
@@ -298,10 +295,10 @@ class Resolution:
     failure_kind: str | None = None
 
     def __post_init__(self) -> None:
-        # Las cuatro condiciones, y no dos (hallazgo CR-12). Seguían siendo
-        # construibles un `resolved_auto` **sin** elegido -- que `store.save`
+        # Las cuatro condiciones, y no dos: sin ellas serían construibles
+        # un `resolved_auto` **sin** elegido -- que `store.save`
         # escribiría como un expediente resuelto sin ninguna fila de candidato,
-        # dejando la invariante 4 sin nada que reproducir --, un `needs_choice`
+        # sin nada que reproducir --, un `needs_choice`
         # sin alternativas que enseñar, y un `failure_kind` en un estado que no
         # es un fallo, que la base sí prohíbe (`0011`) y el modelo no.
         if self.chosen is not None and self.state is not ResolutionState.RESOLVED_AUTO:

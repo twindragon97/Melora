@@ -1,8 +1,6 @@
-"""Pedir una identificación, leer el expediente, elegir. El servicio de M12.
+"""Pedir una identificación, leer el expediente, elegir. El servicio de identificación.
 
-M11 dejó el resolvedor y el expediente, y **nadie los llamaba**: no había ruta
-ni trabajo de fondo. Esto es lo que los conecta, y las tres decisiones que
-contiene son de D-110.
+Conecta el resolvedor y el expediente con las rutas y los trabajos de fondo.
 
 ### La resolución ocurre dentro de la petición, y se dice
 
@@ -10,16 +8,14 @@ Identificar una pista cuesta entre dos y seis llamadas a YouTube Music, con 15 s
 de *timeout* cada una. Esperarlas dentro de un `POST` puede dejar la petición
 en varios segundos, y en el peor caso bastantes más.
 
-Se acepta para M12 porque es lo que el prototipo dibuja -- se pulsa descargar y
+Se acepta porque es lo que el prototipo dibuja -- se pulsa descargar y
 la hoja aparece con los candidatos -- y porque la alternativa correcta a largo
 plazo arrastra la cola de trabajos y el canal de eventos para que el
 cliente se entere de que ya está.
 
 **Medido: 2,2 s** para una identificación completa por la ruta HTTP contra la
-instancia de desarrollo (`m12-findings-pending.md`). Es el único número que hay
-y es de una sola ejecución; aquí decía además que «ninguna llamada agotó su
-*timeout*», y eso no se podía rastrear a ningún artefacto porque
-`measure_ask_rate.py` cuenta salidas, no latencias (CR-8).
+instancia de desarrollo. Es el único número que hay y es de una sola
+ejecución; `measure_ask_rate.py` cuenta salidas, no latencias.
 
 Lo que **no** se acepta es que ese tiempo se pague con una transacción abierta.
 Las tres fases van separadas a propósito:
@@ -30,12 +26,12 @@ Las tres fases van separadas a propósito:
 
 Mantener la transacción durante la fase 2 habría tenido una conexión y sus
 bloqueos ocupados durante segundos por cada descarga pedida, y el *pool* de la
-aplicación no es infinito. Es el mismo razonamiento que M11-3 con los hilos.
+aplicación no es infinito.
 
 ### Elegir confirma la identidad; no descarga
 
-§13.3 punto 5 y D-110 punto 3: resolver identidad y descargar son dos pasos
-distintos, y el segundo es M13. La elección escribe `track_recording` -- la
+Resolver identidad y descargar son dos pasos
+distintos, y el segundo no ocurre aquí. La elección escribe `track_recording` -- la
 afirmación de que esta pista **es** esta grabación, sobre la pool global
 -- marca el expediente como resuelto a mano y deja rastro en la auditoría.
 
@@ -123,7 +119,7 @@ _AUTO_CONFIDENCE = "matched_auto"
 #: integridad que esta capa sabe interpretar; los demás son errores.
 _PENDING_INDEX = "uq_match_resolution_pending_per_track"
 
-#: ADR-0020 §4.1.3: como mucho dos intentos de confirmación automática.
+#: Como mucho dos intentos de confirmación automática.
 _MAX_AUTO_ATTEMPTS = 2
 
 #: Confianzas con las que una coincidencia confirmada identifica al artista.
@@ -173,7 +169,7 @@ _UPDATE_STATE_SQL = text(
 class ResolutionNotFoundError(MeloraError):
     """No existe, o no es de quien pregunta.
 
-    Las dos cosas producen el mismo error, y es deliberado: ADR-0011 §2 prohíbe
+    Las dos cosas producen el mismo error, y es deliberado: no se debe
     distinguir «no existe» de «no es tuya», porque la diferencia le diría a
     quien prueba identificadores que ha acertado con uno.
     """
@@ -286,7 +282,7 @@ class ResolutionService:
         self._target_source = target_source
         self._settings = settings
         #: Sólo lo necesitan las rutas que resuelven un expediente de importación: el lote
-        #: perezoso (M20 [DM-8]) y el tope diario de la elección manual sin pista. Sin ellos, esas
+        #: perezoso y el tope diario de la elección manual sin pista. Sin ellos, esas
         #: rutas no piden descargas ni materializan.
         self._acquisition = acquisition
         self._search_result_daily_cap = search_result_daily_cap
@@ -302,7 +298,7 @@ class ResolutionService:
         if self._acquisition is None or not targets:
             return
         # El permiso se pidió al importar, pero un `/track` que reutiliza el expediente llega aquí
-        # más tarde: quien lo perdió entretanto rellena las filas y no descarga (M20 SF6, H2).
+        # más tarde: quien lo perdió entretanto rellena las filas y no descarga.
         if not await self._may_request_downloads(connection, user_id):
             return
         await import_batch.request_resolved_downloads(
@@ -310,7 +306,7 @@ class ResolutionService:
         )
 
     async def _may_request_downloads(self, connection: AsyncConnection, user_id: uuid.UUID) -> bool:
-        """Cuenta activa que conserva `downloads.request` (mismo criterio que el drenador de M14)."""
+        """Cuenta activa que conserva `downloads.request` (mismo criterio que el drenador de lotes)."""
         standing = await bulk_store.read_user_standing(connection, user_id=user_id)
         if standing is None:
             return False
@@ -332,7 +328,7 @@ class ResolutionService:
         aplicación haría fallar al arrancar **toda** prueba que la levante.
 
         Y porque arrancar el proceso `api` no debe depender de un proveedor
-        externo: ADR-0002 §2 lo llama «API interna frágil», y que un fallo suyo
+        externo: es una «API interna frágil», y que un fallo suyo
         impidiera servir el *healthcheck* convertiría una degradación en una
         caída.
 
@@ -360,8 +356,8 @@ class ResolutionService:
     ) -> RequestedResolution:
         """Identifica la pista, guarda el expediente y dice en qué quedó.
 
-        `session_id` se pide porque la afirmación automática también se audita
-        (F1), y una entrada de auditoría sin sesión no permitiría saber desde
+        `session_id` se pide porque la afirmación automática también se audita,
+        y una entrada de auditoría sin sesión no permitiría saber desde
         qué dispositivo se escribió en la pool compartida. Solo es `None` para
         el drenador de lotes, cuyo lote puede haberse creado sin sesión
         (`audit_event.actor_session_id` admite NULL).
@@ -372,7 +368,7 @@ class ResolutionService:
                 existing = await store.find_pending_for_track(
                     connection, track_id=track_id, requested_by_user_id=user_id
                 )
-                # ADR-0020 §4.1.3: global, porque los candidatos no se conocen
+                # Global, porque los candidatos no se conocen
                 # antes de llamar al proveedor. Misma lectura corta, sin
                 # transacción.
                 occupied = await store.occupied_video_ids(
@@ -405,14 +401,14 @@ class ResolutionService:
                     "No se pudo caducar el expediente."
                 ) from exc
 
-        # Si la pista ya tiene identidad afirmada, no se vuelve a buscar
-        # (hallazgo F1). Antes sí, y eso costaba seis llamadas al proveedor para
-        # llegar al mismo sitio -- y en el peor caso **cambiaba** la identidad,
-        # degradando a `matched_auto` lo que una persona había elegido a mano.
+        # Si la pista ya tiene identidad afirmada, no se vuelve a buscar:
+        # costaría seis llamadas al proveedor para llegar al mismo sitio -- y en
+        # el peor caso **cambiaría** la identidad, degradando a `matched_auto`
+        # lo que una persona había elegido a mano.
         #
         # Re-identificar a propósito es otra operación: una corrección
-        # administrativa, y es M24a (§13.3 punto 6). No puede ser el efecto
-        # secundario de pulsar descargar dos veces.
+        # administrativa. No puede ser el efecto secundario de pulsar descargar
+        # dos veces.
         try:
             async with self._engine.connect() as connection:
                 already = await store.confirmed_identity_of(connection, track_id)
@@ -456,11 +452,9 @@ class ResolutionService:
                 )
                 if resolution.state is ResolutionState.RESOLVED_AUTO:
                     if asserted:
-                        # F1: este camino escribía en la pool global **sin
-                        # dejar ninguna entrada de auditoría**, y es el más
-                        # frecuente -- 28 de cada 30 pistas. El razonamiento de
-                        # `choose` («la evidencia es el punto») valía igual aquí
-                        # y no se había aplicado.
+                        # Este camino escribe en la pool global y es el más
+                        # frecuente, así que deja entrada de auditoría igual que
+                        # `choose` («la evidencia es el punto»).
                         #
                         # Solo si la afirmación quedó en pie: una rechazada por
                         # precedencia no afirmó nada, y decir que sí sería un
@@ -485,11 +479,10 @@ class ResolutionService:
                             ),
                         )
         except IntegrityError as exc:
-            # **Solo** la carrera del índice parcial de `0014` (hallazgo CR-10).
-            # Antes se trataba cualquier violación de integridad como esa
-            # carrera, y en ese bloque también escriben `store.save` (los CHECK
-            # de `0011`, la FK de `track_id`) y `record_confirmed_match`. Un
-            # fallo real de esos acababa saliendo como un `503 «la base de datos
+            # **Solo** la carrera del índice parcial de `0014`: en ese bloque
+            # también escriben `store.save` (los CHECK
+            # de `0011`, la FK de `track_id`) y `record_confirmed_match`, y un
+            # fallo real de esos saldría como un `503 «la base de datos
             # no está disponible»` con un `logger.info` que decía «carrera»:
             # el tipo de error que se diagnostica durante horas en el sitio
             # equivocado.
@@ -661,10 +654,10 @@ class ResolutionService:
         """Resuelve un expediente de importación sin pista.
 
         Con `system_actor` el alta la firma el sistema y no pasa por el tope diario
-        (loved de Last.fm, D-316 Q2); `cap` no se usa en ese modo.
+        (loved de Last.fm); `cap` no se usa en ese modo.
 
         Busca con `target_*` (la identidad sale del candidato de YouTube Music, nunca de
-        los nombres de Spotify: D-206). Confianza alta => materializa desde el `video_id`
+        los nombres de Spotify). Confianza alta => materializa desde el `video_id`
         y rellena las filas en la **misma transacción**; si no, deja `needs_choice` /
         `no_candidates` / `transient_failure`. Sin red dentro de la transacción.
         """
@@ -844,11 +837,11 @@ class ResolutionService:
         `identity/sessions.py`, que envuelve la suya porque «cerrar una sesión no
         falla porque falle su rastro». Revocar es una acción de seguridad que
         tiene que ocurrir; esto es lo contrario: afirmar una identidad sobre la
-        pool global es una acción cuya **evidencia es el punto** (la
-        invariante 4). Si el rastro no se puede escribir, la afirmación no debe
+        pool global es una acción cuya **evidencia es el punto**.
+        Si el rastro no se puede escribir, la afirmación no debe
         quedar en pie.
 
-        **Un expediente sin pista** (importación de Spotify, ADR-0032 §3.1) se confirma
+        **Un expediente sin pista** (importación de Spotify) se confirma
         materializando la pista desde el `video_id` elegido: el plan (red) se prepara antes de
         abrir la transacción, y ésta bloquea al usuario, materializa, cierra el expediente,
         rellena sus filas de playlist y pide las descargas, todo junto. Lanza además
@@ -885,13 +878,6 @@ class ResolutionService:
                 # carrera cambiando el estado por fuera entre la lectura y la
                 # escritura.
                 #
-                # Aqui habia una cifra -- «quitar la condicion del UPDATE rompe
-                # tres» -- que no sostenia lo que afirmaba (CR-6): aquella
-                # mutacion cambiaba el WHERE por uno siempre cierto, asi que el
-                # UPDATE tocaba **todas** las filas de la tabla y lo que rompia
-                # era ese efecto colateral, no la guarda. Tercera vez en esta
-                # sesion que el arnes de mutacion engaña, y la tercera por un
-                # motivo distinto.
                 if not store.is_pending(state):
                     raise ResolutionNotPendingError(state)
 
@@ -901,14 +887,13 @@ class ResolutionService:
                 else:
                     candidates = dossier["candidates"]
                     assert isinstance(candidates, list)
-                    # **Todas las del expediente, también las descartadas**
-                    # (hallazgo CR-2). §5.2 lo exige expresamente: «un candidato
-                    # bloqueado por palabra negativa sigue siendo elegible a
-                    # mano», y D-110 punto 4 lo repite. Filtrar por
-                    # `discard_reason is None` hacía que la pantalla pudiera
-                    # ofrecer una descartada y el servidor la rechazara con un
-                    # 422 -- y peor, dejaba sin salida el caso para el que el
-                    # desplegable existe: que el filtro se haya equivocado.
+                    # **Todas las del expediente, también las descartadas**:
+                    # un candidato bloqueado por palabra negativa sigue siendo
+                    # elegible a mano. Filtrar por `discard_reason is None`
+                    # haría que la pantalla pudiera ofrecer una descartada y el
+                    # servidor la rechazara con un 422 -- y peor, dejaría sin
+                    # salida el caso para el que el desplegable existe: que el
+                    # filtro se haya equivocado.
                     #
                     # La seguridad no se pierde: lo que la guarda protege es que
                     # nadie afirme un `video_id` **ajeno a su propio
@@ -973,7 +958,7 @@ class ResolutionService:
                         "id": resolution_id,
                         "state": new_state.value,
                         "pending": ResolutionState.NEEDS_CHOICE.value,
-                        # F3: **qué** eligió la persona, en la misma transacción
+                        # **Qué** eligió la persona, en la misma transacción
                         # y en una columna que `0015` dejó escribible aparte.
                         # Antes solo vivía en `track_recording.video_id`, que es
                         # mutable, así que una sobreescritura posterior borraba
@@ -1110,11 +1095,8 @@ class ResolutionService:
     ) -> NoReturn:
         """Lee el estado de verdad y lo lanza. **Nunca retorna.**
 
-        Tipado `NoReturn` porque antes decía `-> ChoiceOutcome` y no retornaba
-        nunca (hallazgo CR-11): quien llamaba escribía `return await ...` y eso
-        se leía como un camino de retorno que no existe. Y se llamaba
-        `_lost_the_race`, a una letra de la excepción `_LostTheRace`, que son
-        cosas distintas.
+        Tipado `NoReturn` porque no retorna nunca: un `return await ...` en
+        quien la llama se leería como un camino de retorno que no existe.
         """
         try:
             async with self._engine.connect() as connection:

@@ -1,4 +1,4 @@
-"""Artistas externos seguidos (M10 S15, `0029_external_library`; `m10-external-library.md` §7.3).
+"""Artistas externos seguidos (`0029_external_library`).
 
 Misma forma que `followed_artist_store`: todo va por el `user_id` de la sesión,
 recibe una conexión y el commit es del llamador. La clave natural es
