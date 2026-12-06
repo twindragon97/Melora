@@ -65,14 +65,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 
-# Defecto de contenedor: el usuario `melora` toma estos ids al arrancar. Sin
-# esto el punto de entrada usaria 999, y quien no los fije cambiaria de dueno
-# de sus volumenes.
+# Defecto de la imagen cuando no se fijan PUID/PGID: el usuario `melora` toma
+# estos ids al arrancar. Quien quiera otros los pasa como variables de entorno.
 ENV PUID=1000 \
     PGID=1000
 
-# UID/GID fijos a 999, que es el numero que ya tenian los contenedores
-# existentes, asi que no cambia nada en sus volumenes. Con un bind del anfitrion
+# UID/GID fijos a 999: es solo el id con que se crea `melora` en la construccion
+# (el punto de entrada lo ajusta a PUID/PGID al arrancar). Con un bind del anfitrion
 # como destino de copias (`MELORA_BACKUP_HOST_PATH`, ADR-0044 §3) los permisos
 # son los de la carpeta del anfitrion y `pg_dump` falla si no pertenece a este
 # UID: sin numero fijo no se puede ni escribir la instruccion al operador, y una

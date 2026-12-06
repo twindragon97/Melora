@@ -6,6 +6,7 @@
 set -eu
 
 PROGRAM=melora-entrypoint
+# Solo se usa si PUID/PGID llegan vacios.
 DEFAULT_ID=999
 MAX_ID=2147483647
 # Carpetas que solo se re-asignan si son un volumen con nombre de Docker: si son

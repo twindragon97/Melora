@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
+import yaml
 
 from tests.architecture._source_tree import SRC_ROOT
 
@@ -55,3 +56,17 @@ def test_el_dockerfile_trae_el_defecto_de_contenedor(stage: str, name: str, valu
     declared = _env_by_stage()[stage]
 
     assert declared.get(name) == value, f"{stage} no declara ENV {name}={value} (tiene {declared.get(name)!r})"
+
+
+_DEVELOPMENT_COMPOSE = SRC_ROOT.parents[1] / "docker-compose.yml"
+
+
+@pytest.mark.parametrize("service", ["api", "worker", "restore"])
+@pytest.mark.parametrize(("name", "expected"), [("PUID", "${PUID:-999}"), ("PGID", "${PGID:-999}")])
+def test_el_compose_de_desarrollo_conserva_999_para_puid_y_pgid(service: str, name: str, expected: str) -> None:
+    """La imagen trae 1000 por defecto; el desarrollo debe seguir en 999 para no cambiar de dueno sus volumenes."""
+    compose = yaml.safe_load(_DEVELOPMENT_COMPOSE.read_text(encoding="utf-8"))
+
+    environment = compose["services"][service]["environment"]
+
+    assert environment.get(name) == expected, f"{service} no fija {name}={expected} (tiene {environment.get(name)!r})"

@@ -83,6 +83,9 @@ services:
         condition: service_healthy
     environment:
       <<: *melora-database-env
+      # Sin PUID/PGID la imagen usaria 1000; el desarrollo conserva 999.
+      PUID: ${PUID:-999}
+      PGID: ${PGID:-999}
       # `api` migra como melora_owner y sirve como melora_app. No recibe la
       # contraseña de melora_worker. Recibe además la de melora_backup (solo
       # lectura, ADR-0044) para las copias de seguridad.
@@ -354,6 +357,8 @@ services:
         condition: service_healthy
     environment:
       <<: *melora-database-env
+      PUID: ${PUID:-999}
+      PGID: ${PGID:-999}
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
@@ -382,6 +387,8 @@ services:
         condition: service_healthy
     environment:
       <<: *melora-database-env
+      PUID: ${PUID:-999}
+      PGID: ${PGID:-999}
       # El worker solo recibe melora_worker: ni owner ni app. Si un día
       # necesitara otro rol, el reparto está mal (ADR-0010 §2.3).
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
