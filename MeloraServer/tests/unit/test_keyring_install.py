@@ -46,6 +46,7 @@ def _destination_with_old_key(tmp_path: Path) -> Path:
     keyring_dir.mkdir()
     destination = keyring_dir / "secret.key"
     destination.write_bytes(_encoded(_OLD_KEY))
+    destination.chmod(0o600)
     return destination
 
 

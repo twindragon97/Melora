@@ -470,7 +470,9 @@ def _generate_and_write_key(path: Path) -> bytes:
             f"o defina {SECRET_KEY_FILE_ENV} o {SECRET_KEY_ENV}."
         ) from exc
     finally:
-        temporary_path.unlink(missing_ok=True)
+        # Si el padre no es un directorio el borrado falla con ENOTDIR, y esa excepción
+        # taparía la `ConfigurationError` con el mensaje útil para el operador.
+        _remove_leftover(temporary_path)
 
     _logger.warning(
         "PRIMER ARRANQUE: se ha generado la clave maestra y se ha guardado en %s. "
@@ -640,6 +642,10 @@ def _refuse_unsafe_existing_destination(destination: Path) -> None:
     try:
         status = os.lstat(destination)
     except FileNotFoundError:
+        return
+    except NotADirectoryError:
+        # El padre es un fichero: no hay destino que inspeccionar y quien llama
+        # da el error del directorio del llavero.
         return
     except OSError as exc:
         raise ConfigurationError(
@@ -821,11 +827,18 @@ def read_key_source(source: Path) -> bytes:
             f"({exc.strerror or type(exc).__name__}); un enlace simbólico no se acepta."
         ) from exc
     try:
+        # `fstat` sobre el descriptor ya abierto: comprobar la ruta y abrirla
+        # después dejaría una ventana para cambiarla entre medias. Va antes de
+        # `fdopen`, que en Linux ya falla con un directorio.
+        try:
+            is_regular_file = stat.S_ISREG(os.fstat(file_descriptor).st_mode)
+        except OSError:
+            os.close(file_descriptor)
+            raise
+        if not is_regular_file:
+            os.close(file_descriptor)
+            raise ConfigurationError(f"{source} no es un fichero regular.")
         with os.fdopen(file_descriptor, "rb") as source_file:
-            # `fstat` sobre el descriptor ya abierto: comprobar la ruta y abrirla
-            # después dejaría una ventana para cambiarla entre medias.
-            if not stat.S_ISREG(os.fstat(source_file.fileno()).st_mode):
-                raise ConfigurationError(f"{source} no es un fichero regular.")
             raw_content = source_file.read(_MAX_KEY_SOURCE_BYTES + 1)
     except OSError as exc:
         raise ConfigurationError(
