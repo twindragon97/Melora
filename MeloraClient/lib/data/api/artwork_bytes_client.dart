@@ -1,7 +1,7 @@
-/// Petición de los bytes de una carátula (m27-artwork §2.6, C3).
+/// Petición de los bytes de una carátula.
 ///
-/// Vive en `lib/data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce el estado HTTP a un resultado tipado y lee el
+/// Vive en `lib/data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce el estado HTTP a un resultado tipado y lee el
 /// `Retry-After`; no guarda nada.
 library;
 

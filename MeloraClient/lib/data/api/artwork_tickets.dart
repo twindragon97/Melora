@@ -1,5 +1,4 @@
-/// Renovación en lote de tickets de carátula con `POST /api/v1/media/tickets`
-/// (m27-artwork §1.8, §2.5, C2b).
+/// Renovación en lote de tickets de carátula con `POST /api/v1/media/tickets`.
 ///
 /// Mismo patrón que `media_tickets_repository.dart`: reutiliza el `Dio` de
 /// sesión, así que `SessionInterceptor` adjunta el `Bearer` y refresca la
@@ -16,7 +15,7 @@ import 'package:dio/dio.dart';
 
 import '../../domain/server_artwork.dart';
 
-/// Tope de ids por petición (§1.8: de 1 a 200).
+/// Tope de ids por petición (de 1 a 200).
 const int kArtworkRenewalBatchSize = 200;
 
 enum ArtworkRenewalErrorCode {

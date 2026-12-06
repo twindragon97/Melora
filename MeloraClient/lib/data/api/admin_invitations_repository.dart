@@ -1,9 +1,8 @@
 /// Invitaciones pendientes: `GET /api/v1/admin/invitations` y
 /// `DELETE /api/v1/admin/invitations/{id}` (permiso `invitations.manage`),
-/// M24a-3 C1. Contrato en `docs/specifications/m24a-users.md` §4.3.
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza.
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados y nunca lanza.
 library;
 
 import 'package:dio/dio.dart';

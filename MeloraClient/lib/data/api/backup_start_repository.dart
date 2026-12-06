@@ -1,4 +1,4 @@
-/// Repositorio de `POST /api/v1/admin/backups` (M25 P8, plan §2.3).
+/// Repositorio de `POST /api/v1/admin/backups`.
 ///
 /// Sin cuerpo de petición. 202 es «arrancó» y el cliente sondea el estado; las
 /// negativas llevan un `code` y de él depende si la pantalla puede ofrecer
@@ -55,7 +55,7 @@ sealed class BackupStartResult {
 /// 202: la pasada arrancó. [startedAt] es el instante que devuelve la respuesta,
 /// o `null` si no vino o no se pudo leer.
 ///
-/// **Y la pantalla lo usa para identificar la pasada** (D-402): el servidor
+/// **Y la pantalla lo usa para identificar la pasada**: el servidor
 /// repite ese mismo instante en `last_manual_result_in_memory`, que es el único
 /// sitio donde se ve que una pasada acabó **saltada** después de los 3 s en que
 /// el `POST` ya respondió 202. La comparación es por **igualdad de instante**,

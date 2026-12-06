@@ -40,8 +40,8 @@ abstract final class AppGradients {
   // Portadas por artista (`const G` del prototipo, M:L880-889).
   //
   // El prototipo no tiene imágenes: cada portada es uno de estos degradados
-  // con dos iniciales encima. Por decisión del owner (2026-09-21), M0 las
-  // reproduce tal cual; las carátulas reales llegan con el servidor (`D-41`).
+  // con dos iniciales encima. Se reproducen tal cual; las carátulas reales
+  // llegan con el servidor.
   // -------------------------------------------------------------------------
 
   static final LinearGradient coverThunder = cssLinear(140, const <Color>[

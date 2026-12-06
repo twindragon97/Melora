@@ -1,5 +1,4 @@
-/// Nombres estables de ruta de toda la app (`m0-client-architecture.md`
-/// §10). Nadie escribe una ruta a mano en un widget: siempre una constante
+/// Nombres estables de ruta de toda la app. Nadie escribe una ruta a mano en un widget: siempre una constante
 /// de aquí, o uno de los helpers para las rutas con parámetro.
 library;
 
@@ -11,11 +10,11 @@ abstract final class Routes {
   static const String connect = '/connect';
   static const String login = '/login';
 
-  /// Aceptar invitación sin sesión (M24a-3 C3). No es `/invite/:code`: esa
+  /// Aceptar invitación sin sesión. No es `/invite/:code`: esa
   /// ruta es la página web del servidor, no de la app.
   static const String acceptInvite = '/accept-invite';
 
-  /// Canjear un reset de credencial sin sesión (M24a-4 C2). No es `/reset`:
+  /// Canjear un reset de credencial sin sesión. No es `/reset`:
   /// esa es la página web del servidor.
   static const String resetPassword = '/reset-password';
 
@@ -25,7 +24,7 @@ abstract final class Routes {
   static const String library = '/library';
   static const String downloads = '/downloads';
 
-  /// Solo existe en móvil (`D-20`): en escritorio el avatar lleva a
+  /// Solo existe en móvil: en escritorio el avatar lleva a
   /// [settings] directamente y esta ruta no se registra en
   /// `desktop_router.dart`.
   static const String profile = '/profile';
@@ -52,18 +51,18 @@ abstract final class Routes {
   static const String mixPattern = '/mix/:id';
   static String mix(String id) => '/mix/${Uri.encodeComponent(id)}';
 
-  // M6 §6.1: el catálogo real vive fuera de `/artist/:id` y `/album/:id` a
-  // propósito -- esas siguen sirviendo al mock hasta su propio milestone.
-  // D-189: no hay índice `/catalog`; se entra por la búsqueda y por las páginas
+  // El catálogo real vive fuera de `/artist/:id` y `/album/:id` a
+  // propósito -- esas siguen sirviendo al mock.
+  // No hay índice `/catalog`; se entra por la búsqueda y por las páginas
   // de artista y álbum (el álbum es `Routes.albumPage`).
   static const String catalogArtistPattern = '/catalog/artist/:id';
   static String catalogArtist(String id) => '/catalog/artist/$id';
 
-  /// M7 C11: artista del proveedor externo, por `browse_id`.
+  /// Artista del proveedor externo, por `browse_id`.
   static const String externalArtistPattern = '/external/artist/:id';
   static String externalArtist(String browseId) => '/external/artist/$browseId';
 
-  /// M7 C7: página de género (`rock`, `metal`, `classical`).
+  /// Página de género (`rock`, `metal`, `classical`).
   static const String genrePattern = '/genre/:genre';
   static String genre(String genre) => '/genre/$genre';
 
@@ -110,7 +109,7 @@ abstract final class Routes {
   ).toString();
 
   /// Solo visible con permisos. En escritorio es una entrada propia del
-  /// sidebar (`D-19`); en móvil se llega desde Profile.
+  /// sidebar; en móvil se llega desde Profile.
   static const String admin = '/admin';
 
   static const String adminSectionPattern = '/admin/:section';

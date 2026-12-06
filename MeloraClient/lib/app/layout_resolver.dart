@@ -1,5 +1,5 @@
 /// Único punto de toda la aplicación donde se decide el shell visual
-/// (`D-22`) y, dentro de escritorio, la densidad de layout según el ancho
+/// y, dentro de escritorio, la densidad de layout según el ancho
 /// de ventana.
 ///
 /// REGLA DURA: ningún otro fichero de `lib/` puede consultar `Platform.` ni
@@ -31,7 +31,7 @@ final Provider<MeloraShell> meloraShellProvider = Provider<MeloraShell>(
   (Ref ref) => LayoutResolver.shellOf(ref),
 );
 
-/// Densidad del layout de escritorio, según el ancho disponible (`D-22`).
+/// Densidad del layout de escritorio, según el ancho disponible.
 /// No aplica a móvil.
 enum DesktopDensity {
   /// <1100 px: sidebar compacto a iconos (y panel derecho en overlay).
@@ -77,8 +77,7 @@ abstract final class LayoutResolver {
   }
 
   /// Nombre de plataforma para `X-Melora-Client`
-  /// (`docs/decisions/0011-api-contract-and-versioning.md` §1). `lib/data/
-  /// api/` consume este valor ya resuelto: sigue siendo cierto que ningún
+  /// `lib/data/api/` consume este valor ya resuelto: sigue siendo cierto que ningún
   /// otro fichero de `lib/` consulta `Platform.` directamente.
   static String platformName() {
     if (Platform.isAndroid) {

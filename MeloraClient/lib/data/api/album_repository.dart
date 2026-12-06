@@ -1,4 +1,4 @@
-/// `GET /api/v1/albums/{ref}` (vista única de álbum, §2.1).
+/// `GET /api/v1/albums/{ref}` (vista única de álbum).
 ///
 /// Los fallos usan los tipos de [ExternalPageRepository]: `404` (ref inválida
 /// o álbum inexistente) es `notFound` y ambos códigos acaban en el mismo

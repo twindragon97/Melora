@@ -1,4 +1,4 @@
-/// Cuerpo de `GET /api/v1/albums/{ref}` (vista única de álbum, §2.3).
+/// Cuerpo de `GET /api/v1/albums/{ref}` (vista única de álbum).
 ///
 /// Las filas de `items` son la unión de la página externa: la del catálogo
 /// lleva la clave `track`, la del proveedor no. Hay **un solo parser de filas**
@@ -172,13 +172,13 @@ class AlbumPage {
   final bool supportsBulkDownload;
   final ActiveBulk? activeBulk;
 
-  /// Resumen de descargas **del servidor** (§2.3); `null` si falta o está roto.
+  /// Resumen de descargas **del servidor**; `null` si falta o está roto.
   final DownloadSummaryResponse? downloadSummary;
 
   /// Versión de «mis descargas»: la compara el sondeo de filas vivas.
   final int? version;
 
-  /// El servidor decide la acción (D257 §3.2.5); el cliente sólo la lee.
+  /// El servidor decide la acción; el cliente sólo la lee.
   bool get canSaveAlbum => availableActions.contains('save_album');
 }
 

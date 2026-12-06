@@ -1,9 +1,8 @@
 /// Cola de descargas del servidor para administradores:
 /// `GET /api/v1/admin/downloads/queue` (permiso `downloads.queue.read`),
-/// M24c-1a. Contrato en `docs/specifications/m24c-downloads.md` §1.3.
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza.
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados y nunca lanza.
 library;
 
 import 'package:dio/dio.dart';
@@ -380,7 +379,7 @@ class AdminJobPriorityFailure extends AdminJobPriorityResult {
   const AdminJobPriorityFailure();
 }
 
-/// La cuenta mirada en la ficha (`account` del cuerpo de §4.2).
+/// La cuenta mirada en la ficha (`account` del cuerpo).
 class AdminAccountQueueOwner {
   const AdminAccountQueueOwner({
     required this.userId,
@@ -504,7 +503,7 @@ class AdminAccountQueue {
   final DateTime generatedAt;
 
   /// Si la reserva de admin es mayor que 0. Con concurrencia 1 o con el freno en vigor es falso, y
-  /// «Download next» no tendría efecto (D-345 Q2, D-355).
+  /// «Download next» no tendría efecto.
   final bool downloadNextAvailable;
 }
 

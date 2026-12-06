@@ -1,8 +1,8 @@
 /// Registro de auditoría: `GET /api/v1/admin/audit` (requiere `audit.read`),
-/// M24a-2 C4. Solo lectura.
+/// Solo lectura.
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza.
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados y nunca lanza.
 library;
 
 import 'package:dio/dio.dart';

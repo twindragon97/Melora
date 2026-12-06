@@ -1,7 +1,7 @@
 /// Repositorio del login (`POST /api/v1/auth/login`,
-/// `docs/specifications/m3-login.md` §3 y §6.1). Traduce HTTP y
+/// Traduce HTTP y
 /// `problem+json` a [LoginResult]; no decide ninguna fase de sesión ni
-/// ninguna otra regla de negocio (ADR-0016 punto 3), eso es
+/// ninguna otra regla de negocio, eso es
 /// `SessionController`.
 library;
 
@@ -34,11 +34,11 @@ abstract class AuthRepository {
     String? deviceName,
     String? platform,
 
-    /// D-96. Opcional: un cliente que no pueda guardarlo sigue entrando.
+    /// Opcional: un cliente que no pueda guardarlo sigue entrando.
     String? deviceId,
   });
 
-  /// `POST /api/v1/auth/register` (`docs/specifications/m24a-users.md` §4.3),
+  /// `POST /api/v1/auth/register`,
   /// público. Éxito con el mismo cuerpo que el login. Nunca lanza.
   Future<RegisterResult> register({
     required String baseUrl,
@@ -51,10 +51,9 @@ abstract class AuthRepository {
     String? deviceId,
   });
 
-  /// `POST /api/v1/auth/refresh` (`docs/specifications/m4-sessions.md`
-  /// §7.2), **público**: no lleva `Authorization`. Es la llamada que
+  /// `POST /api/v1/auth/refresh`, **público**: no lleva `Authorization`. Es la llamada que
   /// `SessionInterceptor` dispara una sola vez bajo varios `401`
-  /// concurrentes (R-C1); esta capa solo la traduce, no decide cuándo
+  /// concurrentes; esta capa solo la traduce, no decide cuándo
   /// llamarla.
   Future<RefreshResult> refresh({
     required String baseUrl,
@@ -126,7 +125,7 @@ const Duration kDefaultLoginRetryAfter = Duration(seconds: 1);
 
 class DioAuthRepository implements AuthRepository {
   /// [loginDio], si se pasa, es el `Dio` que usa `login` -- **sin**
-  /// `SessionInterceptor` en producción (M4 paso 8: el login es público y su
+  /// `SessionInterceptor` en producción (el login es público y su
   /// `401 auth.invalid_credentials` no es una sesión muerta; atarlo al mismo
   /// `Dio` que el interceptor vigila le habría hecho tratar esa credencial
   /// incorrecta como el fin de una sesión que nunca llegó a existir). Por
@@ -162,8 +161,7 @@ class DioAuthRepository implements AuthRepository {
         ),
       );
     } catch (_) {
-      // Catch de último recurso (B1, revisión M2, capa 2, reproducido aquí
-      // para el login): un fallo de parseo que escapara a las comprobaciones
+      // Catch de último recurso: un fallo de parseo que escapara a las comprobaciones
       // de tipo de abajo no puede dejar `SessionController.signIn` colgado a
       // medias, ni relanzar y sacar al usuario de la pantalla de login.
       return const LoginServerError();
@@ -270,7 +268,7 @@ class DioAuthRepository implements AuthRepository {
         request: RefreshRequest(refreshToken: refreshToken),
       );
     } catch (_) {
-      // Mismo catch de último recurso que `login` (B1, revisión M2, capa 2):
+      // Mismo catch de último recurso que `login`:
       // un fallo de parseo que escapara a las comprobaciones de abajo no
       // puede dejar al interceptor esperando para siempre, ni puede
       // interpretarse como sesión muerta -- eso solo lo dice un `401` de
@@ -310,7 +308,7 @@ class DioAuthRepository implements AuthRepository {
   }
 
   /// Solo distingue `401` (sesión muerta, de cualquiera de las tres formas
-  /// de §4.4) de todo lo demás (§7.2: `422`, `426`, `429`, `503`, sin
+  /// posibles) de todo lo demás (`422`, `426`, `429`, `503`, sin
   /// respuesta). No hay más granularidad que traducir: el interceptor trata
   /// los tres códigos de `401` igual, así que esta capa no necesita
   /// leer `code` salvo para `auth.account_disabled`, que tiene texto propio.
@@ -331,7 +329,7 @@ class DioAuthRepository implements AuthRepository {
     try {
       await _dio.post<dynamic>(_logoutUrl(baseUrl));
     } catch (_) {
-      // §7.3: un `401` (sesión ya muerta) se trata como éxito, y ningún otro
+      // Un `401` (sesión ya muerta) se trata como éxito, y ningún otro
       // fallo -- red, `5xx` -- debe impedir que quien llama complete el
       // cierre de sesión local, que es el objetivo real de esta llamada.
     }
@@ -535,7 +533,7 @@ class DioAuthRepository implements AuthRepository {
     final Object? code = body?['code'];
     if (body == null || code is! String) {
       // Respuesta de error sin `problem+json` interpretable: fallo de
-      // servidor genérico, nunca un éxito silencioso (ADR-0016 punto 4).
+      // servidor genérico, nunca un éxito silencioso.
       return const LoginServerError();
     }
 
@@ -552,13 +550,13 @@ class DioAuthRepository implements AuthRepository {
       default:
         // `validation_error` (422), `unavailable` (503) o cualquier código
         // que este cliente no reconozca todavía: fallo de servidor genérico,
-        // nunca un cubo inventado (ADR-0011 §5, evolución aditiva).
+        // nunca un cubo inventado (el servidor puede añadir códigos).
         return const LoginServerError();
     }
   }
 
   /// `Retry-After` en segundos, tal y como lo manda el servidor
-  /// (`docs/specifications/m3-login.md` §3.3). Un valor ausente o
+  /// Un valor ausente o
   /// ilegible no puede tirar la traducción entera: cae a
   /// [kDefaultLoginRetryAfter].
   Duration _retryAfter(Response<dynamic> response) {
@@ -581,23 +579,23 @@ class DioAuthRepository implements AuthRepository {
   }
 }
 
-/// `Dio` de las peticiones de sesión: refresh, logout y `/me/sessions`. M4
-/// paso 8 le instala `SessionInterceptor` desde
+/// `Dio` de las peticiones de sesión: refresh, logout y `/me/sessions`.
+/// Se le instala `SessionInterceptor` desde
 /// `state/session_controller.dart` (`SessionController` es quien implementa
-/// `SessionAuthenticator`; esa dirección -- `state/` conoce `data/api/`,
-/// nunca al revés -- es la que ya exige ADR-0016 punto 3). Expuesto aparte
+/// `SessionAuthenticator`; `state/` conoce `data/api/`, nunca al revés).
+/// Expuesto aparte
 /// de [authRepositoryProvider] para que quien instale el interceptor no
 /// tenga que reconstruir el `Dio` que el repositorio ya usa.
 final Provider<Dio> sessionDioProvider = Provider<Dio>((Ref ref) {
   return createMeloraDio(platformName: LayoutResolver.platformName());
 });
 
-/// `Dio` exclusivo de `POST /auth/login` (M4 paso 8): **nunca** lleva
+/// `Dio` exclusivo de `POST /auth/login`: **nunca** lleva
 /// `SessionInterceptor`. El login es público y su `401
 /// auth.invalid_credentials` no es un `auth.token_expired`; conectarlo al
 /// mismo `Dio` que el interceptor vigila le haría llamar a
 /// `onSessionEnded()` sobre un usuario que solo escribió mal la contraseña
-/// -- exactamente lo que M4 paso 7 dejó pendiente de resolver a propósito.
+/// -- exactamente lo que este `Dio` aparte evita.
 final Provider<Dio> loginDioProvider = Provider<Dio>((Ref ref) {
   return createMeloraDio(platformName: LayoutResolver.platformName());
 });

@@ -1,5 +1,4 @@
-/// Repositorio de `/api/v1/me/bulk-downloads…` (M14 C1,
-/// `m14-download-all.md` §4 y ADR-0011 §10.8 con la enmienda M14).
+/// Repositorio de `/api/v1/me/bulk-downloads…`.
 ///
 /// Solo capa de API: crear (o unirse a) un lote, previsualizarlo sin efectos,
 /// leer los lotes propios y cancelar. Nada de controlador ni de interfaz.
@@ -11,7 +10,7 @@
 /// un lote sin `id`.
 ///
 /// El id de la fuente viaja en el **cuerpo** JSON, y el `bulk_id` en la ruta
-/// va escapado (`Uri.encodeComponent`), como pide el contrato del §4.
+/// va escapado (`Uri.encodeComponent`), como pide el contrato.
 library;
 
 import 'package:dio/dio.dart';
@@ -97,7 +96,7 @@ class BulkCreated extends StartBulkOutcome {
 }
 
 /// `200 joined`: había un lote activo de la misma lista y el usuario se unió
-/// a él (mismo `bulk.id`, D-217).
+/// a él (mismo `bulk.id`).
 class BulkJoined extends StartBulkOutcome {
   const BulkJoined(this.bulk);
 
@@ -113,8 +112,8 @@ class BulkNothingMissing extends StartBulkOutcome {
 
 /// `200` de `POST /me/bulk-downloads/preview`, sin efectos.
 ///
-/// [fitsToday] y [later] solo los calcula el servidor para álbumes externos
-/// (D-219); en las demás fuentes pueden venir `null`.
+/// [fitsToday] y [later] solo los calcula el servidor para álbumes externos;
+/// en las demás fuentes pueden venir `null`.
 class BulkPreview {
   const BulkPreview({
     required this.wouldJoin,
@@ -336,8 +335,8 @@ class DioBulkDownloadsRepository implements BulkDownloadsRepository {
     );
   }
 
-  /// `item_order` va siempre `null`: el orden lo da el servidor y arrastrar
-  /// es M15 (cualquier otro valor da 422). `null` si [source] no se puede
+  /// `item_order` va siempre `null`: el orden lo da el servidor
+  /// (cualquier otro valor da 422). `null` si [source] no se puede
   /// enviar (`kind` desconocido o id vacío).
   Map<String, Object?>? _requestBody(
     BulkSource source,
@@ -373,7 +372,7 @@ class DioBulkDownloadsRepository implements BulkDownloadsRepository {
     version: _optionalInt(body['version']),
   );
 
-  /// `{bulk: {...}}` según el §4; si el servidor devolviera el lote desnudo
+  /// `{bulk: {...}}` según el contrato; si el servidor devolviera el lote desnudo
   /// (`{id, ...}`) también se acepta.
   BulkSummary _parseBulkEnvelope(Map<String, dynamic> body) {
     final Object? nested = body['bulk'];

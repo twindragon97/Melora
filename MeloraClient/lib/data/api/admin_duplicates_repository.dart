@@ -1,9 +1,9 @@
-/// Candidatos a duplicado del catálogo (M24d C1): `GET
+/// Candidatos a duplicado del catálogo: `GET
 /// /api/v1/admin/catalog/duplicates` y `POST .../duplicates/dismiss|undismiss`
-/// (spec `m24d-merge.md` §2.1 y §2.5). Requiere `catalog.correct`.
+/// Requiere `catalog.correct`.
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza.
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados y nunca lanza.
 library;
 
 import 'package:dio/dio.dart';
@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/server_artwork.dart';
 import 'auth_repository.dart' show sessionDioProvider;
 
-/// Un lado del par (`Summary` de pista). Solo catálogo: nada privado (D-363.4).
+/// Un lado del par (`Summary` de pista). Solo catálogo: nada privado.
 class DuplicateTrackSummary {
   const DuplicateTrackSummary({
     required this.id,
@@ -214,7 +214,7 @@ enum DuplicateChangeResult {
 }
 
 /// Qué pasa con el audio al fusionar, **tal como lo calcula el servidor**
-/// (spec §4.3). El cliente lo enseña y no lo deriva.
+/// El cliente lo enseña y no lo deriva.
 enum MergeAudioOutcome {
   keepSurvivor,
   takeAbsorbed,
@@ -244,7 +244,7 @@ enum MergeAudioState {
 /// Avisos de la vista previa (`warnings`). Los que no se conocen se ignoran.
 enum MergeWarning { variantDiffers, durationOver3s }
 
-/// `Detail` de una pista en la vista previa. Solo catálogo (D-363.4).
+/// `Detail` de una pista en la vista previa. Solo catálogo.
 class MergeTrackDetail {
   const MergeTrackDetail({
     required this.id,
@@ -348,7 +348,7 @@ class MergePreview {
   final bool blocked;
 }
 
-/// `Detail` de un artista en la vista previa. Solo catálogo (D-363.4).
+/// `Detail` de un artista en la vista previa. Solo catálogo.
 class MergeArtistDetail {
   const MergeArtistDetail({
     required this.id,
@@ -467,7 +467,7 @@ class ArtistMergePreviewFailure extends ArtistMergePreviewResult {
   const ArtistMergePreviewFailure();
 }
 
-/// Por qué falló un merge (spec §2.3 y 06).
+/// Por qué falló un merge.
 enum MergeFailure {
   /// `409 merge.stale`: el par cambió.
   stale,
@@ -511,8 +511,8 @@ class MergeFailed extends MergeResult {
   final MergeFailure failure;
 }
 
-/// Por qué el servidor dice que un merge no se puede deshacer (spec §2.4 y
-/// §2.7). `unknown` cubre un valor que este cliente no conoce.
+/// Por qué el servidor dice que un merge no se puede deshacer.
+/// `unknown` cubre un valor que este cliente no conoce.
 enum MergeUndoBlock {
   laterMerge,
   audioChanged,
@@ -528,7 +528,7 @@ enum MergeUndoBlock {
 }
 
 /// Una fila del registro (`GET .../merges`). Solo catálogo y el nombre público
-/// del admin que fusionó (D-363.4).
+/// del admin que fusionó.
 class MergeHistoryEntry {
   const MergeHistoryEntry({
     required this.mergeId,
@@ -892,7 +892,7 @@ class AdminDuplicatesRepository {
     }
   }
 
-  /// Vista previa de fusionar [absorbedId] en [survivorId] (spec §2.2).
+  /// Vista previa de fusionar [absorbedId] en [survivorId].
   Future<MergePreviewResult> fetchTrackMergePreview({
     required String baseUrl,
     required String absorbedId,
@@ -946,7 +946,7 @@ class AdminDuplicatesRepository {
     }
   }
 
-  /// Fusiona [absorbedId] en [survivorId] (spec §2.3).
+  /// Fusiona [absorbedId] en [survivorId].
   Future<MergeResult> mergeTracks({
     required String baseUrl,
     required String absorbedId,
@@ -1000,7 +1000,7 @@ class AdminDuplicatesRepository {
     }
   }
 
-  /// Registro de merges de pistas, el más reciente primero (spec §2.4).
+  /// Registro de merges de pistas, el más reciente primero.
   Future<MergeHistoryPageResult> fetchTrackMerges({
     required String baseUrl,
     String? cursor,
@@ -1066,7 +1066,7 @@ class AdminDuplicatesRepository {
     }
   }
 
-  /// Deshace [mergeId] (spec §2.7). Nunca lanza.
+  /// Deshace [mergeId]. Nunca lanza.
   Future<MergeUndoResult> undoMerge({
     required String baseUrl,
     required String mergeId,

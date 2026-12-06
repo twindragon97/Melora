@@ -1,8 +1,8 @@
-/// Repositorio de `GET /api/v1/admin/status/backup` (M25 P8, plan §2.1).
+/// Repositorio de `GET /api/v1/admin/status/backup`.
 ///
 /// Solo lo pide quien tiene `server.status.read`. El modelo expone los campos
 /// tal cual; quien decide si la copia terminó es [BackupHealthState], nunca una
-/// comparación de `lastBackupAt` con `attemptStartedAt` (plan §4.1: la marca
+/// comparación de `lastBackupAt` con `attemptStartedAt` (la marca
 /// lleva microsegundos y el nombre de la copia está truncado a segundos).
 library;
 

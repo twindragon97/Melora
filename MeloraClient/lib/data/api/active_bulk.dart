@@ -1,5 +1,5 @@
 /// Estado de un lote de descargas y el `active_bulk` que las listas traen
-/// (M14, `m14-download-all.md` §4). Aparte del repositorio porque lo leen
+/// Aparte del repositorio porque lo leen
 /// los parsers de las cuatro listas, que no deben depender de él.
 library;
 
@@ -11,7 +11,7 @@ export '../../domain/bulk.dart' show ActiveBulk, BulkState;
 
 
 /// Lee `active_bulk` de un cuerpo de lista. Acepta la clave en la raíz o
-/// dentro de `track_list`: el §4 la nombra junto a ambos y no fija cuál.
+/// dentro de `track_list`: el contrato no fija cuál.
 ActiveBulk? activeBulkFromListBody(Map<String, dynamic> body) {
   final ActiveBulk? atRoot = ActiveBulk.tryParse(body['active_bulk']);
   if (atRoot != null) {

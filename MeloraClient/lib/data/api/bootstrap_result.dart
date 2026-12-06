@@ -1,15 +1,13 @@
 /// Resultado de dominio de `GET /api/v1/me/bootstrap`
-/// (`docs/specifications/m5-bootstrap-permissions.md` §4.4).
 ///
 /// Solo dos casos, y esa escasez es la decisión: **o sabemos quién eres, o no
 /// lo sabemos**. No hay un tercer estado de "más o menos", porque el tercer
-/// estado era precisamente el fallo que M5 vino a corregir: hasta M4, ocho
-/// pantallas interpretaban un conjunto de permisos vacío como "finge que es
-/// un Listener", así que un bootstrap fallido producía una app que funciona,
+/// estado sería interpretar un conjunto de permisos vacío como "finge que es
+/// un Listener", y un bootstrap fallido produciría una app que funciona,
 /// se ve bien y esconde la administración sin decir por qué.
 ///
-/// El owner lo decidió el 2026-09-28: error visible con reintentar,
-/// y no se entra hasta resolverlo.
+/// Ante el fallo: error visible con reintentar, y no se entra hasta
+/// resolverlo.
 library;
 
 import 'bootstrap_response.dart';

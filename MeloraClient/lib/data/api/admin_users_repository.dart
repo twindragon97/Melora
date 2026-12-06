@@ -1,8 +1,8 @@
 /// Administración de cuentas: `GET /api/v1/admin/users` (requiere
-/// `users.read`) y la foto ajena `GET /api/v1/users/{id}/avatar`, M24a-2 C1.
+/// `users.read`) y la foto ajena `GET /api/v1/users/{id}/avatar`.
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados y nunca lanza, salvo
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados y nunca lanza, salvo
 /// [AdminUsersRepository.fetchAvatar], que deja pasar lo que no sea 404 para
 /// que no se cachee como «sin foto».
 library;

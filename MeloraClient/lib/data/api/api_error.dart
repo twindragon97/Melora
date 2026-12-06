@@ -1,5 +1,4 @@
-/// Error de dominio traducido desde HTTP (`docs/decisions/0016-…` puntos 3 y
-/// 4). La UI decide el texto a partir de [code], nunca de [detail]: `detail`
+/// Error de dominio traducido desde HTTP. La UI decide el texto a partir de [code], nunca de [detail]: `detail`
 /// es solo diagnóstico neutro, tal y como llega del `problem+json` del
 /// servidor.
 library;

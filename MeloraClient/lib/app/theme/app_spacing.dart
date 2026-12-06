@@ -1,5 +1,5 @@
 /// Espaciados, radios, alturas de componentes y duraciones de animación
-/// únicos de Melora (`m0-client-architecture.md` §4).
+/// únicos de Melora.
 ///
 /// Ningún widget declara un tamaño o radio literal: todo sale de aquí.
 abstract final class AppSpacing {
@@ -64,7 +64,7 @@ abstract final class AppSpacing {
 
   // Bloque B4a: primitivas del design system. Tokens usados por los
   // widgets de `lib/ui/`; se añaden aquí en vez de dejar un literal en el
-  // widget (`m0-client-architecture.md` §11).
+  // widget.
 
   /// Grosor por defecto de un separador (`Divider`) dentro de una tarjeta.
   static const double dividerThickness = 1;
@@ -154,7 +154,7 @@ abstract final class AppSpacing {
   /// validación del owner.
   static const double quickShortcutHeight = 56;
 
-  // Bloque B5: cortes de ancho de desktop (`D-22`), únicos de todo el
+  // Bloque B5: cortes de ancho de desktop, únicos de todo el
   // proyecto. `LayoutResolver` es el único fichero que los lee.
   //
   // <1100          -> sidebar compacto a iconos (implica también overlay).
@@ -164,7 +164,7 @@ abstract final class AppSpacing {
   static const double desktopFullBreakpoint = 1280;
 
   /// Tamaño mínimo de ventana de escritorio exigido por la especificación.
-  /// Documentado aquí aunque M0 no pueda imponerlo desde Dart (se aplica,
+  /// Documentado aquí aunque no pueda imponerse desde Dart (se aplica,
   /// si es posible, en `windows/runner/main.cpp`).
   static const double desktopMinWidth = 960;
   static const double desktopMinHeight = 600;

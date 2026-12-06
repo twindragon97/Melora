@@ -3,8 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../domain/track.dart';
 import 'app_palette.dart';
 
-/// Paleta de color única de Melora, tomada de `ui-map.md` §4
-/// (ver `docs/specifications/m0-client-architecture.md` §4).
+/// Paleta de color única de Melora, tomada del diseño.
 ///
 /// Ningún widget declara un color literal: todo color visible en la app
 /// sale de aquí.
@@ -240,7 +239,7 @@ abstract final class AppColors {
   /// (D:L722) y la tarjeta "Playing from" (D:L748): `rgba(255,255,255,.03)`.
   static Color get panelCardFill => _active.panelCardFill;
 
-  /// Menú de fila de «Duplicates» (`.menu` de `docs/design/m24d-mobile.html`).
+  /// Menú de fila de «Duplicates».
   static Color get rowMenuSurface => _active.rowMenuSurface;
 
   /// Aviso con «Undo» de «Duplicates» (`.toast` de `m24d-mobile.html`).

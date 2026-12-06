@@ -1,8 +1,8 @@
 /// Router móvil: `StatefulShellRoute.indexedStack` con cinco ramas (Home,
 /// Search, Library, Downloads, Profile), cada una con su propia pila y
-/// posición de scroll (`D-17`). `splash`, `connect` y `login` viven fuera
+/// posición de scroll. `splash`, `connect` y `login` viven fuera
 /// del shell, a pantalla completa. `/player` y `/queue` son pantallas
-/// completas por encima del shell (`m0-client-architecture.md` §10).
+/// completas por encima del shell.
 library;
 
 import 'package:flutter/widgets.dart';
@@ -44,7 +44,7 @@ import 'routes.dart';
 
 /// Construye las cuatro rutas de detalle (`album/:id`, `artist/:id`,
 /// `playlist/:id`, `mix/:id`) que cada rama con navegación profunda
-/// necesita para conservar su propia pila (`D-17`): duplicarlas por rama
+/// necesita para conservar su propia pila: duplicarlas por rama
 /// es la forma estándar de dar a cada pestaña un historial independiente
 /// con `StatefulShellRoute.indexedStack`.
 List<RouteBase> _detailRoutes() => <RouteBase>[
@@ -85,8 +85,7 @@ List<RouteBase> _detailRoutes() => <RouteBase>[
   ),
 ];
 
-/// Página real de artista del catálogo (M6 §6.1, D-100; sin índice,
-/// D-189). Viven solo en la rama de Biblioteca y no en `_detailRoutes()`
+/// Página real de artista del catálogo (sin índice). Viven solo en la rama de Biblioteca y no en `_detailRoutes()`
 /// (que las cuatro ramas duplican).
 List<RouteBase> _catalogRoutes() => <RouteBase>[
   GoRoute(

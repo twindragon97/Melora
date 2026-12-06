@@ -1,8 +1,8 @@
-/// Repositorio de catálogo (M6 §4, §7 paso 7): `GET /api/v1/artists`,
+/// Repositorio de catálogo: `GET /api/v1/artists`,
 /// `GET /api/v1/artists/{artist_id}`, `GET /api/v1/albums/{album_id}`.
 ///
-/// Los tres son **session-only** (m6-catalog.md §4: ningún permiso
-/// `catalog.*` existe en el catálogo congelado de ADR-0006 §1), así que
+/// Los tres son **session-only** (ningún permiso
+/// `catalog.*` rige estas lecturas), así que
 /// reutilizan el mismo `Dio` de sesión que `auth_repository.dart`
 /// (`sessionDioProvider`): `SessionInterceptor` ya les adjunta el `Bearer`
 /// y ya refresca el token si hace falta, sin nada adicional aquí.

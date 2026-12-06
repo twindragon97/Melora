@@ -1,10 +1,9 @@
-/// Router de escritorio: una pila global tipo navegador (`m0-client-
-/// architecture.md` §9.2, `D-17`), con historial propio para poder ofrecer
+/// Router de escritorio: una pila global tipo navegador, con historial propio para poder ofrecer
 /// atrás/adelante (algo que `go_router` no da de fábrica: hacer `pop`
 /// descarta la página, no la deja disponible para "adelante").
 ///
-/// `connect` y `login` sí existen en escritorio (`D-19`), fuera del shell.
-/// **No existe** la ruta `/profile` (`D-20`): el avatar de la barra de
+/// `connect` y `login` sí existen en escritorio, fuera del shell.
+/// **No existe** la ruta `/profile`: el avatar de la barra de
 /// título lleva a `/settings`. `/player` y `/queue` no son rutas: son el
 /// panel derecho de `DesktopShell`.
 library;

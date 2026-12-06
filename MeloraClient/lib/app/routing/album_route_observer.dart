@@ -1,5 +1,5 @@
 /// Observadores de navegación para las pilas donde vive `AlbumScreen`
-/// (ADR-0009 §1, defecto "Queued eterno" reportado por el owner).
+/// (evita el defecto "Queued eterno").
 ///
 /// Sirven para una sola cosa: que un álbum ya construido se entere de que ha
 /// vuelto a ser el visible tras desecharse la pantalla que lo tapaba (un

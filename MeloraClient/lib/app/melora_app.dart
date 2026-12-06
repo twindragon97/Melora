@@ -56,7 +56,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
   @override
   void initState() {
     super.initState();
-    // M18 no cablea pausa/stop todavía, así que cerrar la ventana es
+    // Aún no hay pausa/stop cableados, así que cerrar la ventana es
     // la única forma que tiene el usuario de parar el audio. Sin este
     // enganche, cerrar mientras suena destruye el motor nativo (libmpv en
     // Windows, ExoPlayer en Android) sin pasar por `RealAudioPlayback`, y un
@@ -66,7 +66,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     // que llega después de que el motor nativo ya se destruyó.
     _lifecycleListener = AppLifecycleListener(
       onExitRequested: () async {
-        // ADR-0047 §9.2: la sesión del sistema se vacía ANTES de liberar el
+        // La sesión del sistema se vacía ANTES de liberar el
         // motor; el plugin de Windows no desmonta su lado nativo al parar el
         // servicio, y un comando del sistema que llegase con el motor ya
         // destruido tocaría un reproductor muerto.
@@ -98,11 +98,11 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     final MeloraShell shell = ref.watch(meloraShellProvider);
     final GoRouter router = ref.watch(_routerProvider);
     // Lo observa la raíz: mientras haya sesión escucha `artwork.changed` y relee
-    // las carátulas pendientes al abrir el canal (m27-artwork §3.6, C7).
+    // las carátulas pendientes al abrir el canal.
     ref.watch(artworkRealtimeSyncProvider);
-    // M20 C5: importaciones en segundo plano (avisos, recuperación al arrancar).
+    // Importaciones en segundo plano (avisos, recuperación al arrancar).
     ref.read(importNavigationProvider).go = router.go;
-    // M29 CF-16 (m4-sessions R-C5): si la sesión muere con la app abierta (otro
+    // Si la sesión muere con la app abierta (otro
     // aparato la cerró, el refresh falló) hay que ir al login desde donde
     // esté el usuario. Solo `authenticated -> authRequired`: `signOut` y
     // `revokeAllSessions` ya navegan al mismo sitio (ir dos veces no duplica
@@ -119,13 +119,13 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
     );
     // `select` constante: lo mantiene vivo sin reconstruir la app en cada aviso.
     ref.watch(importSyncProvider.select((ImportSyncState _) => 0));
-    // M21 C4: refresco del vínculo de Last.fm por tiempo real.
+    // Refresco del vínculo de Last.fm por tiempo real.
     ref.watch(lastFmSyncProvider);
-    // M23b C7: relectura de mixes y recomendaciones por tiempo real.
+    // Relectura de mixes y recomendaciones por tiempo real.
     ref.watch(personalizationSyncProvider);
-    // M24a-2 C3: permisos, desactivación y revocación por tiempo real.
+    // Permisos, desactivación y revocación por tiempo real.
     ref.watch(accountEventsSyncProvider);
-    // M31: controles de reproducción del sistema.
+    // Controles de reproducción del sistema.
     ref.watch(mediaSessionBridgeProvider);
 
     final AppThemeMode themeMode = ref.watch(themeModeProvider);
@@ -141,7 +141,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
         AppThemeMode.light => ThemeMode.light,
         AppThemeMode.system => ThemeMode.system,
       },
-      // `null` sigue al idioma del sistema (D-408.4); si el usuario fuerza uno,
+      // `null` sigue al idioma del sistema; si el usuario fuerza uno,
       // se resuelve ese.
       locale: switch (ref.watch(languageProvider)) {
         AppLanguage.system => null,

@@ -1,14 +1,12 @@
 /// Modelo del cuerpo `200` de `GET /api/v1/me/bootstrap`
-/// (`docs/specifications/m5-bootstrap-permissions.md` §4, ADR-0011 §5).
 ///
-/// Es la llamada que sustituye a la suposición: hasta M4 la app copiaba el
-/// usuario de demostración de M0 y le cambiaba tres campos, así que cualquiera
-/// que iniciase sesión se convertía en Owner **dentro de la aplicación**.
+/// Es la llamada que dice quién es el usuario y qué permisos tiene, en vez de
+/// suponerlo.
 ///
-/// Parseo tolerante a mano, como el resto de `data/api/` (ADR-0016 punto 9,
-/// sin generación de código): un campo que este modelo no lee se ignora, y uno
-/// con tipo inesperado cae a un valor por defecto seguro en vez de lanzar
-/// (ADR-0011 §1). Quien decide si el cuerpo sirve es [isWellFormed], no el
+/// Parseo tolerante a mano, como el resto de `data/api/` (sin generación de
+/// código): un campo que este modelo no lee se ignora, y uno
+/// con tipo inesperado cae a un valor por defecto seguro en vez de lanzar.
+/// Quien decide si el cuerpo sirve es [isWellFormed], no el
 /// parseo.
 library;
 

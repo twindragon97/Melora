@@ -83,9 +83,8 @@ class AppPalette {
   /// La paleta de hoy.
   static const AppPalette dark = AppPalette();
 
-  /// La paleta clara oficial (M30 A2c), generada por el owner en su proyecto de
-  /// diseño: `docs/design/melora-claude-design/tema-claro/extraido/Melora App.dc.html`,
-  /// líneas 17-24 (`.mel-root.mel-light`).
+  /// La paleta clara oficial, generada por el owner en su proyecto de diseño
+  /// (`.mel-root.mel-light`).
   ///
   /// Lo que viene **del diseño**: fondos (`--page`, `--bg`, `--surf`), los cinco
   /// textos (`--tx1..5`), los acentos legibles (`--blue`, `--violet`, `--green`,
@@ -172,7 +171,7 @@ class AppPalette {
   );
 
   /// Claro u oscuro, para que `ThemeData` y `ColorScheme` lo hereden de la
-  /// paleta en vez de estar fijados (M30 A2b).
+  /// paleta en vez de estar fijados.
   final Brightness brightness;
 
   /// Tinta con la que se construyen las veladuras por alfa (`--ink` del

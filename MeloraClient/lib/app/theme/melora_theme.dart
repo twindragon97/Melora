@@ -9,7 +9,7 @@ import 'melora_shell.dart';
 ///
 /// Los colores salen de la [AppPalette] que se pasa, no de la activa: así
 /// `MaterialApp` puede tener a la vez el tema claro y el oscuro. Sin
-/// argumentos significa oscuro (ADR-0045, decisión 4), que es lo que dan por
+/// argumentos significa oscuro, que es lo que dan por
 /// supuesto las pruebas.
 abstract final class MeloraTheme {
   MeloraTheme._();
@@ -102,7 +102,7 @@ abstract final class MeloraTheme {
 
   static ColorScheme _colorScheme(AppPalette palette) {
     // `onAccent` y no `textPrimary`: en claro el acento se oscurece para ganar
-    // contraste con el fondo, así que encima va blanco (M30 A2b).
+    // contraste con el fondo, así que encima va blanco.
     return ColorScheme(
       brightness: palette.brightness,
       primary: palette.blue,

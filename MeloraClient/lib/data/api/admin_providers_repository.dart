@@ -1,5 +1,4 @@
-/// Repositorio de `GET /api/v1/admin/providers` (M24b S3/C3, spec
-/// `m24b-instance.md` §2.3): el estado de los tres proveedores de la instancia,
+/// Repositorio de `GET /api/v1/admin/providers`: el estado de los tres proveedores de la instancia,
 /// en orden fijo. Pide `server.status.read`.
 ///
 /// `brake` ya llega `null` si ha vencido, así que el cliente no compara fechas
@@ -163,7 +162,7 @@ class AdminProvidersForbidden extends AdminProvidersResult {
   const AdminProvidersForbidden();
 }
 
-/// Veredicto de `POST /admin/providers/{id}/test` (spec §2.4). `notRun` es un
+/// Veredicto de `POST /admin/providers/{id}/test`. `notRun` es un
 /// 200: el servidor no llamó al proveedor porque su estado ya lo impedía.
 enum ProviderTestVerdict { ok, failed, notRun }
 

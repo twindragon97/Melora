@@ -11,7 +11,7 @@ import 'melora_shell.dart';
 /// Flutter es directamente `letterSpacing`.
 ///
 /// La fuente es Plus Jakarta Sans, empaquetada en `assets/fonts/` (SIL OFL 1.1,
-/// aprobada por el owner el 2026-09-21). Ningún otro fichero de la app declara
+/// aprobada por el owner). Ningún otro fichero de la app declara
 /// `fontFamily`.
 ///
 /// Los estilos son getters y no constantes porque llevan color, y el color se
