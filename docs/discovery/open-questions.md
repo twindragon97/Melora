@@ -4699,6 +4699,23 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-453 · M26: el compose de desarrollo fija PUID/PGID 999 (2026-12-06, decidida)
+
+P18a puso `PUID=1000` en la imagen; el compose de desarrollo (el del stack del owner) no fijaba PUID, así que al
+reconstruir pasaría de 999 a 1000 y una carpeta del anfitrión de 999 dejaría de admitir escritura. El owner elige, con
+la opción recomendada, que **el compose de desarrollo pase `PUID: ${PUID:-999}` y `PGID: ${PGID:-999}`**: su stack no
+cambia al reconstruir. El publicado sigue en 1000. Se descartó pasar desarrollo a 1000.
+
+### D-452 · M26: el compose mínimo conserva un bloque de «ajustes habituales» (2026-12-06, decidida)
+
+La revisión de P18b (`f87abf19`) bloqueó: las variables retiradas que un `.env` fije dejan de llegar sin aviso
+(`MELORA_NIGHTLY_BACKUP_ENABLED=false` ya no apaga la copia, `MELORA_BACKUP_TIMEZONE` vuelve a UTC,
+`MELORA_TRUSTED_PROXIES` deja de funcionar y rompe su e2e), y en ZimaOS sólo se editan desde la interfaz las variables
+que lista el compose. El owner elige, con la opción recomendada, **un bloque opcional de ajustes habituales en el
+compose publicado**: `MELORA_TRUSTED_PROXIES`, `MELORA_NIGHTLY_BACKUP_ENABLED` (`:-true`), `MELORA_BACKUP_TIMEZONE` y
+`MELORA_WORKER_SLOTS` (`:-4`). El resto va a `PARAMETERS.md`, que explica cómo añadirlas. Matiza D-432.2. Se descartó
+el mínimo estricto.
+
 ### D-451 · M26: `PUID`/`PGID` se quedan en el compose mínimo (2026-12-06, decidida)
 
 P18a (`5c318957`) puso en la imagen `PUID=1000`/`PGID=1000` como defecto. Para P18b, el owner elige, con la opción
