@@ -1,14 +1,14 @@
-"""`POST /api/v1/admin/providers/{provider_id}/test` (M24b S4, `m24b-instance.md` §2.4).
+"""`POST /api/v1/admin/providers/{provider_id}/test`.
 
-Exige `server.maintenance.run`, sin reautenticación: no cambia configuración. No guarda ni audita nada
-(D-359.3): solo un log estructurado con proveedor, resultado, motivo y latencia. Un proveedor caído no es un 5xx:
+Exige `server.maintenance.run`, sin reautenticación: no cambia configuración. No guarda ni audita nada:
+solo un log estructurado con proveedor, resultado, motivo y latencia. Un proveedor caído no es un 5xx:
 el Test funcionó y su resultado es `failed`. La respuesta nunca lleva URL, cuerpo del proveedor ni secretos.
 
 Límite: un Test por proveedor cada 60 s en toda la instancia. `api` es un solo proceso de uvicorn (sin
 `workers`, `api_entrypoint.py`), así que el limitador vive en memoria. La ventana empieza al entrar la petición.
 
-Last.fm (S5): sin credenciales `not_run / not_configured`; con parada `not_run / stopped`; con el disyuntor
-abierto `not_run / breaker_open`. Ninguno llama ni consume la ventana. La sonda escribe en la puerta (D-359.5).
+Last.fm: sin credenciales `not_run / not_configured`; con parada `not_run / stopped`; con el disyuntor
+abierto `not_run / breaker_open`. Ninguno llama ni consume la ventana. La sonda escribe en la puerta.
 """
 
 from __future__ import annotations
@@ -77,7 +77,7 @@ def _body(
 def _not_run_reason(provider_id: str, reading: ProviderStatusReading, at: datetime) -> str | None:
     """Motivo por el que el Test no llama: freno de YouTube Music, o parada/disyuntor de Last.fm.
 
-    El disyuntor se lee como en la puerta (`rate_limited_until IS NOT NULL`, sin reloj, DM-6).
+    El disyuntor se lee como en la puerta (`rate_limited_until IS NOT NULL`, sin reloj).
     """
     if provider_id == "youtube_music":
         return "brake_active" if active_brake(reading, at) is not None else None

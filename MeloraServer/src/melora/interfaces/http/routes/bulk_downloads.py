@@ -1,10 +1,10 @@
-"""`/api/v1/me/bulk-downloads` (M14 S6, `docs/specifications/m14-download-all.md` §4 y §15).
+"""`/api/v1/me/bulk-downloads`.
 
 Traduce HTTP sobre `BulkDownloadService` (escrituras) y `BulkReader` (lecturas);
 esta capa no abre transacciones. Dos decisiones propias:
 
 1. **Álbum externo.** La foto del proveedor se pide aquí, antes de llamar al
-   servicio y fuera de toda transacción (§3.1 paso 4). Se queda con las pistas
+   servicio y fuera de toda transacción. Se queda con las pistas
    de `ALLOWED_VIDEO_TYPES` en el orden del álbum. Proveedor caído es `503 provider_unavailable`, álbum sin
    datos `404`; el cupo de búsqueda agotado es `429`.
 2. **Permisos.** `POST` y `preview` exigen `downloads.request`, `cancel` `downloads.manage.own`; los
@@ -55,7 +55,7 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 _EXTERNAL_RATE_LIMITED_RETRY_AFTER_SECONDS = 60
 
 #: Las fuentes que el contrato admite en el cuerpo (el resto de `BulkSourceKind`
-#: no se crea por HTTP en M14).
+#: no se crea por HTTP).
 _SourceKindName = Literal["playlist", "album", "liked", "external_album", "mix"]
 
 
@@ -67,8 +67,8 @@ class BulkSourceBody(BaseModel):
 
 
 class BulkRequestBody(BaseModel):
-    """`item_order` solo admite `null` (el orden lo da el servidor, arrastrar es
-    M15) y `scope` solo `"missing"`: cualquier otro valor es `422`.
+    """`item_order` solo admite `null` (el orden lo da el servidor) y `scope`
+    solo `"missing"`: cualquier otro valor es `422`.
     """
 
     model_config = {"extra": "forbid"}
@@ -148,7 +148,7 @@ def _unsupported_source_response(request_id: str | None) -> JSONResponse:
 def _deferral_not_acknowledged_response(
     exc: BulkDeferralNotAcknowledgedError, request_id: str | None
 ) -> JSONResponse:
-    """`fits_today` y `later` van en la raíz del cuerpo (m14 §15)."""
+    """`fits_today` y `later` van en la raíz del cuerpo."""
     return problem_response(
         status_code=409,
         title="Descarga diferida sin confirmar",
@@ -185,7 +185,7 @@ def _external_track(candidate: CandidateTrack, artwork_id: uuid.UUID | None) -> 
     """`thumbnail` es `null`: el proveedor no da carátula por pista del álbum.
 
     `artwork_id` es la carátula del álbum, registrada por el servidor a partir de las
-    imágenes que leyó del proveedor (M27 S9c); nunca viene del cliente.
+    imágenes que leyó del proveedor; nunca viene del cliente.
     """
     return ExternalBulkTrack(
         video_id=candidate.video_id,
@@ -244,7 +244,7 @@ def build_bulk_downloads_router(
         body: BulkRequestBody, *, user_id: uuid.UUID, request_id: str | None
     ) -> _SourceArguments | JSONResponse:
         """`kind`, `source_ref` y, para `external_album`, la foto: la copia del
-        catálogo si la hay (S4c, sin llamar al proveedor) o la del proveedor.
+        catálogo si la hay (sin llamar al proveedor) o la del proveedor.
         """
         kind = BulkSourceKind(body.source.kind)
         if kind is not BulkSourceKind.EXTERNAL_ALBUM:

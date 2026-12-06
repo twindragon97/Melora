@@ -1,12 +1,12 @@
-"""Candidatos a duplicado y su descarte (M24d S6a/S6b, spec m24d-merge §2.1 y §2.5).
+"""Candidatos a duplicado y su descarte.
 
 `GET /api/v1/admin/catalog/duplicates`, `POST .../duplicates/dismiss` y `.../undismiss`. Exigen
 `catalog.correct`; van `no-store` por el prefijo `/api/v1/admin/catalog/`.
 
-`GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` (S6c, §2.2) es la vista previa de la pantalla de
+`GET /api/v1/admin/catalog/{kind}/{id}/merge-preview?into={id}` es la vista previa de la pantalla de
 comparar; comparte permiso y la respuesta de `kind=artist`.
 
-`kind=artist` lista candidatos (M24d-2 S12-1), compara (S12-4), fusiona (S12-3b) y descarta (S12-5) con el mismo
+`kind=artist` lista candidatos, compara, fusiona y descarta con el mismo
 flujo que `kind=track`; no queda ninguna puerta cerrada por `kind`.
 """
 

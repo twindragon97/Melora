@@ -1,4 +1,4 @@
-"""`413` para cuerpos de petición por encima del tope (hallazgo H3, M7).
+"""`413` para cuerpos de petición por encima del tope.
 
 FastAPI lee y parsea el cuerpo **antes** de resolver las dependencias, o sea
 antes de `require_session`: sin tope, un anónimo podía mandar cientos de MB a
@@ -33,7 +33,7 @@ _BODYLESS_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "DELETE"})
 
 @dataclass(frozen=True, slots=True)
 class RaisedRouteLimit:
-    """Tope de una ruta exacta que **sube** el global (M24a-1b S4: la foto de perfil, 2 MiB).
+    """Tope de una ruta exacta que **sube** el global (la foto de perfil, 2 MiB).
 
     `code` es el que lleva el `413`, para que el cliente distinga «avatar demasiado grande» de un
     cuerpo cualquiera demasiado grande.
@@ -45,7 +45,7 @@ class RaisedRouteLimit:
 
 class RequestBodyLimitMiddleware:
     """`route_limits` baja el tope para las escrituras bajo un prefijo de ruta
-    (M9: 8 KiB en `/api/v1/me/playlists`). Nunca lo sube por encima del global.
+    (p. ej. 8 KiB en `/api/v1/me/playlists`). Nunca lo sube por encima del global.
 
     `raised_limits` es la única vía para subirlo, y sólo para una ruta exacta y un método."""
 

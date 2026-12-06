@@ -1,11 +1,10 @@
-"""Ajuste de retención de la auditoría (M5b §6 paso 7, ADR-0006 §13.5).
+"""Ajuste de retención de la auditoría.
 
 - `GET /api/v1/admin/settings/audit-retention`: `server.settings.read`.
 - `PUT /api/v1/admin/settings/audit-retention`: `server.settings.manage`,
   reautenticación reciente y queda auditado con `record`, el modo estricto
   (`audit/store.py`): si el rastro no se puede escribir, el valor no cambia.
 
-Es la **única** operación crítica de M5b; las demás de §8 llegan con M24a y M24b.
 Cada operación declara su permiso con la forma que le corresponde
 (`requires_permission` la lectura, `requires_recent_reauth` el cambio), así que
 AT-4 y AT-7 las ven sin excepciones.

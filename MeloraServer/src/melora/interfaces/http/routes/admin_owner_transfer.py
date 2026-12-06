@@ -1,8 +1,8 @@
-"""`POST /api/v1/admin/users/{id}/owner-transfer` (M24a-6 S1b, spec m24a-users §7.1).
+"""`POST /api/v1/admin/users/{id}/owner-transfer`.
 
 Exige `owner.transfer` **sin** `requires_recent_reauth`: la contraseña del cuerpo ya es la reautenticación. Se
 verifica y sella `reauth_at` con `ReauthService` (el mismo código que `POST /auth/reauth`) **antes** de llamar al
-servicio y fuera de su transacción (N5); un intento erróneo cuenta en el mismo limitador por usuario que reauth.
+servicio y fuera de su transacción; un intento erróneo cuenta en el mismo limitador por usuario que reauth.
 La lógica del traspaso vive en `identity/owner_transfer.py`; aquí sólo se traduce HTTP:
 
 - `204` con `no-store`: el destino es el nuevo Owner y el actor es Admin.

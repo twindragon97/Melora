@@ -1,11 +1,11 @@
-"""`POST /api/v1/auth/register` (M24a-3 S5b): alta por invitación y sesión abierta.
+"""`POST /api/v1/auth/register`: alta por invitación y sesión abierta.
 
 Vive aparte de `routes/auth.py` para no mezclar el login con un alta que muta
 estado, pero reutiliza de él los límites del cuerpo y `_login_success_body`: la
 respuesta de éxito es exactamente la de un login (el cliente la lee igual).
 
 Ruta pública (`public_endpoints.py`): quien llega no tiene cuenta. El cupo por
-IP (5/h, N2) lo aplica el servicio solo a intentos con código no canjeable; la
+IP (5/h) lo aplica el servicio solo a intentos con código no canjeable; la
 ruta le pasa la clave de cliente (la del `RateLimitMiddleware`) y traduce a 429.
 
 Registro seguro: nunca se loguea el código, la contraseña ni el cuerpo. En éxito

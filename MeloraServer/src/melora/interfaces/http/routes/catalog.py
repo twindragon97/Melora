@@ -1,28 +1,26 @@
 """`GET /api/v1/artists` y `GET /api/v1/artists/{artist_id}`.
 `GET /api/v1/albums/{ref}` ya no vive aquí: lo sirve `routes/albums.py` (vista única).
 
-Los tres son **session-only** (`requires_session_only()`): ADR-0006 §1 no
-tiene ningún permiso `catalog.*` en su catálogo congelado de 25, y M6 no
-inventa uno paralelo (m6-catalog.md §4). `AuthenticatedSession` solo sirve
-aquí para exigir sesión -- ninguna ruta exige un permiso del catálogo para
-responder.
+Los dos son **session-only** (`requires_session_only()`): ninguna ruta de
+lectura del catálogo exige un permiso para responder, y `AuthenticatedSession`
+solo sirve aquí para exigir sesión.
 
-Eso no quiere decir que las tres respuestas sean idénticas para cualquier
-sesión. Desde M13, el detalle de álbum (hoy `GET /albums/{ref}`, `routes/albums.py`) sí personaliza cada fila en dos
-sentidos, cada uno resuelto **una vez por petición, nunca una vez por fila**:
-los permisos efectivos del solicitante (`PermissionStore`, igual que
-`routes/me.py`), que deciden qué acciones anunciar (D-05: sin
+Eso no quiere decir que las respuestas sean idénticas para cualquier sesión.
+El detalle de álbum (hoy `GET /albums/{ref}`, `routes/albums.py`) personaliza
+cada fila en dos sentidos, cada uno resuelto **una vez por petición, nunca
+una vez por fila**: los permisos efectivos del solicitante (`PermissionStore`,
+igual que `routes/me.py`), que deciden qué acciones anunciar (sin
 `downloads.request` no aparece `download`); y su propio estado de descarga
 (`read_own_track_acquisition_states_on`, con los `track_id`
 de todas las pistas del álbum a la vez), que decide si la fila está
 `queued`/`downloading`/`failed` en vez de `not_available` para *ese* usuario
-(ADR-0011 §10.2, pasos 3 y 4; D-83: nunca por el job de otro). `list_artists`
+(nunca por el job de otro). `list_artists`
 y `get_artist` no llevan filas con acciones ni con estado de descarga y no
 pagan ninguna de las dos consultas.
 
 Traduce HTTP puro: parseo de query/ruta, mapeo de `CatalogStore` (lecturas
-de dominio) y `track_row.py` (proyección por fila) a la forma exacta de
-ADR-0011, y los cuatro errores de dominio a `problem+json`. Ninguna lógica
+de dominio) y `track_row.py` (proyección por fila) a la forma exacta del
+contrato, y los cuatro errores de dominio a `problem+json`. Ninguna lógica
 de disponibilidad ni de acciones vive aquí -- ambas ya llegan resueltas de
 `catalog/availability.py` y de `track_row.py`.
 """
@@ -106,11 +104,10 @@ logger = logging.getLogger(__name__)
 # datos, y las tres rutas comparten el mismo valor que el resto del servidor.
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
-# M13: `SERVED_ACTIONS` ya no está vacío (`"download"`, `"cancel_own_request"`),
-# así que el segundo candado de `available_actions()` -- los permisos reales
-# del solicitante -- ya puede decidir algo, y hay que resolverlo de verdad
-# (`PermissionStore`, como hace `routes/me.py`). Lo que M6 decidió aquí sigue
-# en pie: **una consulta por petición, no una por fila**. Un álbum tiene N
+# `SERVED_ACTIONS` incluye `"download"` y `"cancel_own_request"`, así que el
+# segundo candado de `available_actions()` -- los permisos reales del
+# solicitante -- decide algo y hay que resolverlo de verdad (`PermissionStore`,
+# como hace `routes/me.py`): **una consulta por petición, no una por fila**. Un álbum tiene N
 # pistas y cada una pasa por `_track_list_item_body`; cargar los permisos ahí
 # dentro repetiría la misma consulta N veces para la misma sesión. Por eso se
 # resuelve una sola vez en el endpoint (`get_album`) y se pasa hacia abajo
@@ -135,8 +132,8 @@ def _database_unavailable_response(request_id: str | None) -> JSONResponse:
 
 
 def _not_found_response(request_id: str | None, detail: str) -> JSONResponse:
-    # Mismo `code` que `routes/sessions.py:_not_found_response` (ADR-0011
-    # §2): un catálogo con id inexistente y una sesión con id inexistente son
+    # Mismo `code` que `routes/sessions.py:_not_found_response`:
+    # un catálogo con id inexistente y una sesión con id inexistente son
     # el mismo tipo de error de contrato, y no hace falta un segundo nombre.
     return problem_response(
         status_code=404,
@@ -148,8 +145,8 @@ def _not_found_response(request_id: str | None, detail: str) -> JSONResponse:
 
 
 def _invalid_cursor_response(request_id: str | None) -> JSONResponse:
-    # Un cursor manipulado es entrada del cliente, no un fallo del servidor
-    # (ADR-0011 §3): `400`, nunca `500` ni un escaneo completo silencioso.
+    # Un cursor manipulado es entrada del cliente, no un fallo del servidor:
+    # `400`, nunca `500` ni un escaneo completo silencioso.
     return problem_response(
         status_code=400,
         title="Solicitud incorrecta",
@@ -179,8 +176,8 @@ class ListArtistsQuery(BaseModel):
 def artist_summary_body(
     artist: ArtistSummary, artwork: dict[str, object] | None = None
 ) -> dict[str, object]:
-    # `artwork` es el objeto de M27 §2.1 ya firmado para el solicitante, o `None`
-    # (sin carátula, o quien llama aún no resuelve carátulas: páginas externas, S9a).
+    # `artwork` es el objeto de carátula ya firmado para el solicitante, o `None`
+    # (sin carátula, o quien llama aún no resuelve carátulas: páginas externas).
     return {
         "id": str(artist.id),
         "name": artist.name,
@@ -227,12 +224,12 @@ def _artist_detail_body(
         "name": detail.name,
         "disambiguation": detail.disambiguation,
         "artwork": None if artwork is None else artwork.artist_artwork(detail.id),
-        # M10 v2 S2: el canal de YouTube Music del artista, o `null` si no tiene.
+        # El canal de YouTube Music del artista, o `null` si no tiene.
         "youtube_music_browse_id": youtube_music_browse_id,
         "albums": _album_summaries(detail.albums, artwork),
-        # M10 v2 S4b: lo mismo que la sección de la página externa del artista.
+        # Lo mismo que la sección de la página externa del artista.
         "on_your_server": on_your_server,
-        # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
+        # Una sola acción para las dos direcciones; el sentido lo
         # decide `user_state.is_followed`.
         "user_state": {
             "is_followed": followed_at is not None,
@@ -244,7 +241,7 @@ def _artist_detail_body(
             ["follow_artist"] if Permission.LIBRARY_MANAGE_OWN in permissions else []
         ),
     }
-    # M24d §2.6: la clave sólo aparece si hubo redirección (200, no 301).
+    # La clave sólo aparece si hubo redirección (200, no 301).
     if redirected_from is not None:
         body["redirected_from"] = str(redirected_from)
     return body
@@ -289,16 +286,17 @@ class _BuiltRow(NamedTuple):
     anterior devolvía solo el cuerpo, así que `_album_detail_body` volvía a
     derivar la disponibilidad de cada pista en un segundo bloque para poder
     contar el resumen. Los dos literales eran idénticos y el resultado era
-    correcto, pero ADR-0011 §10.5 define el resumen como la agregación de las
+    correcto, pero el resumen es la agregación de las
     filas **tal como las ve ese usuario**, y el docstring de `download_summary`
     se apoya en que no tiene otra fuente que la fila.
 
-    Con dos sitios de construcción sí la tenía. El día que M13 rellene
+    Con dos sitios de construcción sí la tenía: rellenar
     `own_active_job_phase` donde se construye la fila -- que es el sitio obvio
-    -- y se deje el segundo bloque, las filas dirían `downloading` mientras el
-    contador dijera `0`, y la garantía de punto único sobre la que descansa
-    D-83 desaparecería sin que nada fallara. Una derivación por fila, y el
-    resumen no puede discrepar porque no tiene de dónde.
+    -- y dejar el segundo bloque haría que las filas dijeran `downloading`
+    mientras el contador dijera `0`, y la garantía de punto único (el estado de
+    descarga nunca sale del job de otro usuario) desaparecería sin que nada
+    fallara. Con una derivación por fila, el resumen no puede discrepar porque
+    no tiene de dónde.
     """
 
     body: dict[str, object]
@@ -323,7 +321,7 @@ def _track_list_item_body(
     row_inputs = RowAvailabilityInputs(
         shared_availability=track.availability,
         # Mismas fuentes que `load_track_projections` (pick de identidad abierto e
-        # item de lote propios, M14 S7a), cargadas una vez por petición.
+        # item de lote propios), cargadas una vez por petición.
         has_own_pending_pick=track.id in pending_pick_track_ids,
         own_active_job_phase=own_active_job_phase,
         own_last_attempt_failed=own_acquisition_states.previous_attempt_failed_for(
@@ -346,18 +344,17 @@ def _track_list_item_body(
         ),
     )
     body = track_list_item_body(
-        # ADR-0011 §10.1 dice literalmente "posición estable, **no el
-        # track_id**", y se respeta al pie de la letra aunque en un álbum el
-        # id de la pista serviría: `album_track` no tiene clave sustituta y
-        # una grabación aparece a lo sumo una vez por álbum.
+        # El contrato pide una "posición estable, **no el track_id**", y se
+        # respeta al pie de la letra aunque en un álbum el id de la pista
+        # serviría: `album_track` no tiene clave sustituta y una grabación
+        # aparece a lo sumo una vez por álbum.
         #
-        # El motivo de la regla se ve en M9. Playlist, mix y liked songs
-        # comparten este mismo tipo de fila, y una playlist **sí** puede
-        # contener dos veces la misma pista. Si M6 publicara
-        # `item_id == track_id`, cualquier cliente que use `item_id` como
-        # clave de fila -- o para deduplicar -- funcionaría durante tres
-        # milestones y se rompería en silencio el día que apareciera la
-        # primera playlist con un duplicado. La posición dentro del álbum es
+        # El motivo de la regla: playlist, mix y liked songs comparten este
+        # mismo tipo de fila, y una playlist **sí** puede contener dos veces
+        # la misma pista. Si aquí se publicara `item_id == track_id`,
+        # cualquier cliente que use `item_id` como clave de fila -- o para
+        # deduplicar -- funcionaría con los álbumes y se rompería en silencio
+        # con la primera playlist con un duplicado. La posición dentro del álbum es
         # estable, es la identidad de la fila, y no es el id de nada más.
         item_id=f"{track.disc_no}-{track.track_no}",
         position=position,
@@ -412,7 +409,7 @@ def _album_detail_body(
         "edition": detail.edition,
         "total_tracks": detail.total_tracks,
         "artwork": None if artwork is None else artwork.album_artwork(detail.id),
-        # M10 §2.2.5: una sola acción para las dos direcciones; el sentido lo
+        # Una sola acción para las dos direcciones; el sentido lo
         # decide `user_state.is_saved`.
         "user_state": {
             "is_saved": saved_at is not None,
@@ -533,9 +530,8 @@ async def serve_catalog_album(
             user_states = await load_user_states(connection, session.user_id, album_track_ids)
             saved_at = await saved_at_of_album(connection, session.user_id, album_id)
         # Todo lo que decide la disponibilidad de las filas, con la versión
-        # de «mis descargas», en una transacción nueva (spec m19 §1.2,
-        # ADR-0027 §4). Una sola consulta por lote (pasos 3 y 4 de
-        # ADR-0011 §10.2) con los `track_id` de **todas** las pistas del
+        # de «mis descargas», en una transacción nueva.
+        # Una sola consulta por lote con los `track_id` de **todas** las pistas del
         # álbum, no una por fila; sin ella el servidor olvidaba la descarga
         # propia en cuanto el cliente volvía a pedir el álbum.
         async with versioned_read(engine, user_id=session.user_id) as (
@@ -548,7 +544,7 @@ async def serve_catalog_album(
                 track_ids=album_track_ids,
                 progress_cache=progress_cache_of(request),
             )
-            # M14: pick de identidad e items de lote propios de las pistas del
+            # Pick de identidad e items de lote propios de las pistas del
             # álbum, y el lote del usuario sobre este álbum.
             pending_pick_track_ids = await find_pending_track_ids(
                 versioned_connection, user_id=session.user_id, track_ids=album_track_ids
@@ -613,7 +609,7 @@ def build_catalog_router(
     *,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`artwork` (M27 S8b): sin él las carátulas siguen saliendo a `null`."""
+    """`artwork`: sin él las carátulas siguen saliendo a `null`."""
     router = APIRouter()
 
     async def load_artwork(
@@ -692,7 +688,7 @@ def build_catalog_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = _request_id(request)
-        # M24d-2 S10a: se resuelve una sola vez, arriba, y `artist_id` pasa a ser el
+        # Se resuelve una sola vez, arriba, y `artist_id` pasa a ser el
         # vivo para todo lo que sigue; si un sitio usara el pedido, la respuesta
         # mezclaría datos del artista fusionado y del superviviente.
         requested_artist_id = artist_id

@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/lastfm-cache` (M24b S2b, `m24b-instance.md` §2.2).
+"""`GET /api/v1/admin/status/lastfm-cache`.
 
 Bloque de caché de Last.fm para la pantalla Storage. Exige `server.status.read`. Solo agregados de
 instancia: `loved` y `profile` salen de fuentes privadas de usuario, así que nunca se publican por

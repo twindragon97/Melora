@@ -1,6 +1,6 @@
-"""`PUT /api/v1/admin/users/{id}/role` y `/permissions` (M24a-2 S4, spec m24a-users §3.3).
+"""`PUT /api/v1/admin/users/{id}/role` y `/permissions`.
 
-La lógica (bloqueo N5, reglas de objetivo, auditoría, diario) vive en `identity/user_access_change.py`. Aquí sólo
+La lógica (bloqueo, reglas de objetivo, auditoría, diario) vive en `identity/user_access_change.py`. Aquí sólo
 se traduce HTTP:
 
 - id mal formado, desconocido, o un objetivo que el actor no podría ver: el mismo `404 users.not_found`.

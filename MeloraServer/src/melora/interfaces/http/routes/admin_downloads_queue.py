@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/downloads/queue` (M24c-1 S1, spec m24c-downloads §1.3).
+"""`GET /api/v1/admin/downloads/queue`.
 
 Solo lectura; exige `downloads.queue.read`. Devuelve agregados (cifras, cuentas con su
 número de jobs, pausa, freno), nunca jobs ni pistas. Todas las respuestas van `no-store`:
@@ -34,7 +34,7 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 async def _recheck_permission_after_noting(
     request: Request, session: AuthenticatedSession
 ) -> None:
-    """Relee el permiso tras anotar el interés (spec m24c-downloads §1.6.1).
+    """Relee el permiso tras anotar el interés.
 
     Entre la lectura de la guarda y `register` hay viajes a la base: si en ese hueco se confirma la
     retirada del permiso y se procesa `account.permissions_changed`, `forget_user` no encontró nada

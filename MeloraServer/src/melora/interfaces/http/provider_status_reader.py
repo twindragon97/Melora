@@ -1,6 +1,6 @@
-"""Lectura del estado de los proveedores (M24b S3, `m24b-instance.md` §3). Solo el lado API.
+"""Lectura del estado de los proveedores. Solo el lado API.
 
-No se sondea nada (D-358.1): todo sale de filas que ya existen y que `melora_app` puede leer (0069). Solo
+No se sondea nada: todo sale de filas que ya existen y que `melora_app` puede leer (0069). Solo
 salen clases y marcas de tiempo: ni `failure_reason`, ni ids de job o de importación, ni pistas ni usuarios.
 """
 
@@ -13,7 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 #: Clases de `acquisition_job.failure_class` que son del proveedor. `transient` (red local o reintento
-#: automático, D-359.6), `unavailable` suelto (lo recoge el freno `unavailable_streak`), `not_found`,
+#: automático), `unavailable` suelto (lo recoge el freno `unavailable_streak`), `not_found`,
 #: `validation` y `poison` son de la pista y no cuentan.
 YOUTUBE_FAILURE_CLASSES = ("upstream_changed", "forbidden", "rate_limited")
 

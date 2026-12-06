@@ -1,9 +1,8 @@
-"""`GET /api/v1/admin/audit` (M5b §6 paso 8, ADR-0006 §13.6, ADR-0011 §3).
+"""`GET /api/v1/admin/audit`.
 
-Es la **primera ruta de producción que declara un permiso real** del catálogo
-congelado de ADR-0006 §1 (`audit.read`, Admin y Owner). Lo declara con
-`requires_permission`, que entrega la declaración y la guarda juntas, así que
-AT-7 ve por primera vez su caso positivo contra código de producción.
+Declara el permiso `audit.read` (Admin y Owner) con `requires_permission`,
+que entrega la declaración y la guarda juntas, así que AT-7 la ve contra
+código de producción.
 
 Es de **solo lectura**: no hay ni habrá aquí un `POST`, `PUT`, `PATCH` ni
 `DELETE`, tampoco para el Owner. Las únicas modificaciones de la
@@ -186,8 +185,7 @@ def build_admin_audit_router(audit_reader: AuditReader) -> APIRouter:
                 filters=params.to_filters(), limit=params.limit, cursor=params.cursor
             )
         except InvalidAuditCursorError:
-            # Un cursor manipulado es entrada del cliente: `400`, nunca `500`
-            # (ADR-0011 §3).
+            # Un cursor manipulado es entrada del cliente: `400`, nunca `500`.
             return problem_response(
                 status_code=400,
                 title="Solicitud incorrecta",

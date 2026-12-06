@@ -1,4 +1,4 @@
-"""`PUT|DELETE /api/v1/admin/downloads/jobs/{job_id}/priority` (M24c-7 S8d, spec m24c-downloads §7.3).
+"""`PUT|DELETE /api/v1/admin/downloads/jobs/{job_id}/priority`.
 
 Exige `downloads.queue.manage`. La respuesta va `no-store` por el prefijo `/api/v1/admin/downloads/`
 de `ResponseHeadersMiddleware`. Un `job_id` que no es un UUID sale como el mismo 404 que un job
@@ -85,7 +85,7 @@ def build_admin_downloads_job_priority_router(
                 getattr(getattr(cause, "orig", None), "sqlstate", None),
             )
             return _database_unavailable_response(request_id)
-        # El trigger de M19 no vigila `admin_priority`: se marca el hub tras el COMMIT del servicio.
+        # El trigger no vigila `admin_priority`: se marca el hub tras el COMMIT del servicio.
         if on_changed is not None:
             on_changed()
         return JSONResponse(

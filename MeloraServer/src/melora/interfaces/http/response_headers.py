@@ -8,16 +8,14 @@ del contrato, no dos responsabilidades separadas.
 `Cache-Control: no-store`, sobrescribiendo lo que fije la ruta; fuera de esos
 prefijos `private` es solo un valor por defecto y se conserva el de la ruta.
 
-**`X-Request-Id` lo genera siempre el servidor** (revisión de seguridad de
-M2, A5). Antes se reutilizaba el valor entrante si pasaba `_is_acceptable`
-—sin inyección de cabecera ni de log, pero sin garantía de unicidad tampoco:
-quien llama elige el identificador que correlaciona sus propias peticiones
-con el log, y nada le impedía repetir el mismo valor en miles de peticiones
-distintas, momento en el que deja de identificar una petición. Un valor
-entrante aceptable se registra aparte, en `scope["state"]["client_request_id"]`
-y en el log, pero nunca sustituye al generado por el servidor.
-`docs/specifications/m2-handshake.md` §2.2 decía lo contrario; se corrigió
-ahí, no aquí.
+**`X-Request-Id` lo genera siempre el servidor.** Reutilizar el valor entrante
+aunque pasara `_is_acceptable` evitaría la inyección de cabecera y de log, pero
+no garantizaría unicidad: quien llama elige el identificador que correlaciona
+sus propias peticiones con el log, y nada le impediría repetir el mismo valor
+en miles de peticiones distintas, momento en el que deja de identificar una
+petición. Un valor entrante aceptable se registra aparte, en
+`scope["state"]["client_request_id"]` y en el log, pero nunca sustituye al
+generado por el servidor.
 
 Este middleware se añade **último** en `app.py` (`add_middleware` antepone
 cada llamada: la última añadida queda más externa), de forma deliberada:
@@ -27,12 +25,11 @@ tiene que envolver también las respuestas `429`/`426`/`4xx` que generan
 `scope["state"]["request_id"]` tiene que existir ya cuando esos construyan
 su cuerpo `problem+json`.
 
-**El `500` de una excepción no controlada es la excepción a esa regla**
-(revisión de seguridad y de código de M2, A4): Starlette trata el manejador
-de `Exception` a secas como el `error_handler` de `ServerErrorMiddleware`,
-que queda **por fuera** de toda esta pila de middlewares de usuario, así que
-su respuesta nunca pasa por `send_with_base_headers`. Este middleware no
-puede arreglar eso desde aquí -- no hay forma de envolver algo que está por
+**El `500` de una excepción no controlada es la excepción a esa regla**:
+Starlette trata el manejador de `Exception` a secas como el
+`error_handler` de `ServerErrorMiddleware`, que queda **por fuera** de toda
+esta pila de middlewares de usuario, así que su respuesta nunca pasa por
+`send_with_base_headers`. Este middleware no puede arreglar eso desde aquí -- no hay forma de envolver algo que está por
 fuera de uno mismo --, así que `error_handlers.py:_handle_unexpected_exception`
 replica a mano las dos cabeceras de este módulo para ese único caso.
 
@@ -69,7 +66,7 @@ _MAX_ACCEPTABLE_LENGTH = 200
 # Rutas cuyas respuestas, éxito o error, van `no-store`. Las dependencias
 # y el enrutado rechazan antes de llegar al handler de la ruta, así que la cabecera
 # solo puede decidirse aquí. No se generaliza a todas las rutas: el `private` del
-# resto tiene pruebas que lo comprueban. M24b §0.2 añade el estado de administración
+# resto tiene pruebas que lo comprueban. Se añade el estado de administración
 # (`storage`, `security-journal`, `lastfm-cache`: ninguna prueba fija su `private`) y
 # las estadísticas del servidor, que son del instante de la consulta.
 _NO_STORE_PREFIXES = (
@@ -113,7 +110,7 @@ class ResponseHeadersMiddleware:
             await self.app(scope, receive, send)
             return
 
-        # El servidor genera siempre su propio `X-Request-Id` (A5): quien
+        # El servidor genera siempre su propio `X-Request-Id`: quien
         # llama no elige el identificador que correlaciona su petición con
         # el log. Un valor entrante aceptable se guarda aparte, nunca
         # sustituye al generado aquí.

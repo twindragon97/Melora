@@ -1,9 +1,8 @@
-"""`GET /api/v1/admin/downloads/queue/accounts/{user_id}` (M24c-4 S5a, spec m24c-downloads §4.2).
+"""`GET /api/v1/admin/downloads/queue/accounts/{user_id}`.
 
 Ficha de una cuenta en la cola de admin: sus jobs vivos (Downloading y Queued) con carátula
 firmada para la sesión del admin. Exige `downloads.queue.read`; va `no-store` por prefijo.
-`?register` (por defecto verdadero) anota el interés de la sesión en esa cuenta (S5b); los
-eventos en tiempo real son otra pieza (S5c).
+`?register` (por defecto verdadero) anota el interés de la sesión en esa cuenta.
 """
 
 from __future__ import annotations
@@ -53,7 +52,7 @@ def build_admin_downloads_queue_account_router(
     interest: AdminAccountInterest | None = None,
     on_noted: Callable[[], None] | None = None,
 ) -> APIRouter:
-    """`on_noted` avisa al hub de cuentas tras anotar un interés, para la primera foto (S5c)."""
+    """`on_noted` avisa al hub de cuentas tras anotar un interés, para la primera foto."""
     router = APIRouter()
 
     @router.get(

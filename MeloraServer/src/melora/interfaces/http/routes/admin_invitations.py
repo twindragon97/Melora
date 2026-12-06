@@ -1,4 +1,4 @@
-"""`/api/v1/admin/invitations` (M24a-3 S3a/S3b, spec m24a-users §4.3).
+"""`/api/v1/admin/invitations`.
 
 Exige `invitations.manage`; la lógica vive en `identity/invitation_create.py` e `invitation_manage.py`.
 Aquí sólo se traduce HTTP. `GET` lista las pendientes (`no-store`, sin código) y `DELETE /{id}` las revoca:

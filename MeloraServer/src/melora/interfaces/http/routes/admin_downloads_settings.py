@@ -1,4 +1,4 @@
-"""`PUT /api/v1/admin/downloads/settings/max-parallel-jobs` (M24c-3 S4a, spec m24c-downloads §3.3).
+"""`PUT /api/v1/admin/downloads/settings/max-parallel-jobs`.
 
 Exige `downloads.settings.manage` (no `downloads.queue.manage`). La respuesta va `no-store` por
 el prefijo `/api/v1/admin/downloads/` de `ResponseHeadersMiddleware`.

@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/credential-reset/redeem` (M24a-4 S2, ADR-0039 §3): pública, sin sesión.
+"""`POST /api/v1/auth/credential-reset/redeem`: pública, sin sesión.
 
 Cualquier fallo es el mismo 400 `auth.reset_invalid`; el éxito es 204 y **no abre sesión**. Nunca se loguea el
 código, la contraseña ni el cuerpo.

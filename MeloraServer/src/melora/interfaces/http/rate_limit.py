@@ -1,8 +1,7 @@
 """Límite de peticiones en memoria del proceso, por IP y por ruta.
 
-**Limitación conocida**, documentada también en
-`docs/specifications/m2-handshake.md` §5: el contador vive en la memoria de
-un único proceso `api`. No hay varias instancias hoy, así que un almacén
+**Limitación conocida**: el contador vive en la memoria de un único proceso
+`api`. No hay varias instancias hoy, así que un almacén
 compartido (Redis u otro) sería complejidad sin problema que resolver
 todavía; cuando la haya, cambia la implementación y no el contrato.
 
@@ -35,11 +34,11 @@ error que comete en el borde de la ventana (permitir una ráfaga doble justo
 al cambiar de minuto) es aceptable para un límite anti-abuso, no una
 garantía exacta de facturación.
 
-**Purga y tope duro de memoria** (revisión de seguridad de M2, A2): sin
-esto, `_windows` no purgaba nunca y una IP nueva por petición —o un `/64`
-IPv6, que son ilimitados en la práctica— hacía crecer el diccionario sin
-límite (medido: 200 000 IPs -> 200 000 entradas, +47,4 MiB) mientras esas
-mismas peticiones, al no repetir IP, nunca se limitaban. Dos mecanismos
+**Purga y tope duro de memoria**: sin esto, `_windows` no purgaba nunca y una
+IP nueva por petición —o un `/64` IPv6, que son ilimitados en la práctica—
+hacía crecer el diccionario sin límite (medido: 200 000 IPs -> 200 000
+entradas, +47,4 MiB) mientras esas mismas peticiones, al no repetir IP, nunca
+se limitaban. Dos mecanismos
 independientes, porque cada uno cierra un hueco que el otro no cierra:
 
 1. **Purga de ventanas caducadas**, disparada como mucho una vez por
@@ -82,7 +81,7 @@ RETRY_AFTER_HEADER = "Retry-After"
 
 _WINDOW_SECONDS = 60.0
 
-# Con ~250 bytes/entrada (medido en la auditoría de seguridad de M2), 100 000
+# Con ~250 bytes/entrada (medido), 100 000
 # entradas son ~24 MiB en el peor caso: acotado y muy por encima de lo que
 # genera tráfico legítimo en un despliegue de un solo self-hoster.
 _MAX_WINDOW_ENTRIES = 100_000

@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/downloads/failed-jobs/retry` (M24c-6 S7f, spec m24c-downloads §6.2 y §6.3.1).
+"""`POST /api/v1/admin/downloads/failed-jobs/retry`.
 
 Exige `downloads.queue.manage`. La respuesta va `no-store` por el prefijo `/api/v1/admin/downloads/`
 de `ResponseHeadersMiddleware`. Perder la carrera de creacion sin job vivo (transitorio) sale como

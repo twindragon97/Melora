@@ -1,4 +1,4 @@
-"""Registro de merges y deshacer un merge (M24d S8 y S7b, spec m24d-merge §2.4 y §2.7).
+"""Registro de merges y deshacer un merge.
 
 `GET /api/v1/admin/catalog/merges` y `POST /api/v1/admin/catalog/merges/{merge_id}/undo`. Exigen `catalog.correct`;
 van `no-store` por el prefijo `/api/v1/admin/catalog/`. El registro sirve `kind=track` y `kind=artist` con el mismo

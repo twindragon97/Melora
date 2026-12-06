@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/users/{id}/credential-reset` (M24a-4 S1b, spec m24a-users §5.3).
+"""`POST /api/v1/admin/users/{id}/credential-reset`.
 
 Exige `users.manage` y reautenticación reciente (en ese orden: `auth.permission_denied`, luego
 `auth.reauth_required`); la lógica vive en `identity/credential_reset_issue.py`. Aquí sólo se traduce HTTP:

@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/backup` (M25 P7, `m25-p7-plan.md` §4 quinquies.1).
+"""`GET /api/v1/admin/status/backup`.
 
 Estado de las copias de seguridad para la pantalla de administracion. Hermana de
 `/api/v1/admin/status/security-journal`: exige `server.status.read` y, si no se puede leer, responde
@@ -190,9 +190,8 @@ def _timezone_name(zone: tzinfo) -> str:
     return key if isinstance(key, str) else (zone.tzname(None) or "UTC")
 
 
-#: Intervalo minimo entre el ultimo INTENTO de copia y una pulsacion manual aceptada (D-397, decision del owner
-#: 2026-11-25). Con la retencion de 7, un intervalo de 1 h obliga a un atacante con una sesion robada a tardar mas de
-#: 6 h en expulsar los puntos de recuperacion anteriores (con la nocturna de por medio), y a un operador legitimo le
+#: Intervalo minimo entre el ultimo INTENTO de copia y una pulsacion manual aceptada. Con la retencion de 7,
+#: un intervalo de 1 h obliga a un atacante con una sesion robada a tardar mas de 6 h en expulsar los puntos de recuperacion anteriores (con la nocturna de por medio), y a un operador legitimo le
 #: cubre «copia antes de tocar algo» y «copia despues» sin esperar.
 #:
 #: Se mide desde el ultimo intento, haya salido bien o mal, y es una sola regla sin excepciones. CONSECUENCIA ACEPTADA:
@@ -362,7 +361,7 @@ LAST_NIGHTLY_RESULT_FIELD = "last_nightly_result_in_memory"
 
 
 class ManualBackupRunner:
-    """Ejecuta «Back up now» en una tarea de fondo, una sola a la vez (M25 P7, `m25-p7-plan.md` §4 quinquies.2).
+    """Ejecuta «Back up now» en una tarea de fondo, una sola a la vez.
 
     - Una sola tarea: una segunda pulsacion con la primera viva responde `BUSY` SIN crear tarea (la clave 15 la
       habria rechazado igual, pero habriamos abierto una conexion y un hilo para nada).
@@ -501,7 +500,7 @@ def build_admin_backup_router(
     cambiado nada. OJO: `backup.not_configured` NO se arregla esperando, asi que la pantalla no debe ofrecer
     «reintentar» para ese.
 
-    D-397, orden de las comprobaciones (cada una antes de la siguiente): `not_configured`/`busy` (en memoria) ->
+    Orden de las comprobaciones (cada una antes de la siguiente): `not_configured`/`busy` (en memoria) ->
     intervalo minimo -> apunte de auditoria -> `runner.start()`. Por eso el apunte solo existe para pulsaciones
     ACEPTADAS (quien la pidio); una negativa no se audita. Con dos pulsaciones simultaneas la segunda puede quedar
     auditada y luego recibir `backup.busy` del `start()`: el apunte dice «la pidio», que es cierto.
@@ -679,7 +678,7 @@ def build_admin_backup_router(
                 return None, interval_unverifiable(request_id, detail=_volume_unverifiable_detail(_BACKUPS_VOLUME))
 
         async def interval_refusal(request_id: str | None) -> JSONResponse | None:
-            # La marca es la referencia principal (D-397: el intervalo cuenta desde el ULTIMO INTENTO) y su fallo de
+            # La marca es la referencia principal (el intervalo cuenta desde el ULTIMO INTENTO) y su fallo de
             # E/S niega siempre: un intento fallido no deja copia buena, asi que la copia buena no acota los
             # intentos. La copia buena es solo respaldo para cuando la marca se perdio: si ella falla y la marca es
             # legible, se usa la marca; si falla y no hay marca utilizable, ausente + ciego no se distingue de

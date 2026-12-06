@@ -1,6 +1,6 @@
 """Límite de 60/min por sesión en `POST /api/v1/auth/refresh`.
 
-ADR-0011 §6 fija el límite del endpoint en 60/min **por sesión**; la clave
+El límite del endpoint es de 60/min **por sesión**; la clave
 del contador es el prefijo `session_id` (sin guiones) de la cadena
 presentada, porque hace falta saber de qué sesión se trata **antes**
 de validar el hash completo -- el propio motivo por el que el `session_id`
@@ -9,9 +9,8 @@ hash de la cadena completa no coincidiría con ningún `refresh_token`), así
 que esta clave es solo de conteo, nunca de autorización.
 
 Es un límite **distinto** del que aplica `RateLimitMiddleware` (`rate_limit.py`)
-para el 60/min por IP que la propia especificación añade en el mismo §7.2:
-ese va por IP de conexión, sobre el `scope` ASGI, antes de leer el cuerpo;
-este va por sesión, y su clave solo se conoce tras parsear el cuerpo, así
+para el 60/min por IP que se añade además: ese va por IP de conexión, sobre
+el `scope` ASGI, antes de leer el cuerpo; este va por sesión, y su clave solo se conoce tras parsear el cuerpo, así
 que vive en la capa de ruta (`routes/refresh.py`), no en un middleware ASGI
 genérico. Misma técnica de ventana fija que `rate_limit.py` (purga periódica
 + tope duro de entradas): ver ese módulo para el razonamiento completo, que

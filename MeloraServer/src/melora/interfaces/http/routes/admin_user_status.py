@@ -1,6 +1,6 @@
-"""`POST /api/v1/admin/users/{id}/disable` y `/enable` (M24a-2 S3, spec m24a-users §3.3).
+"""`POST /api/v1/admin/users/{id}/disable` y `/enable`.
 
-Exigen `users.manage`; la lógica (bloqueo N5, reglas de objetivo, sesiones, auditoría, diario) vive en
+Exigen `users.manage`; la lógica (bloqueo, reglas de objetivo, sesiones, auditoría, diario) vive en
 `identity/user_status_change.py`. Aquí sólo se traduce HTTP:
 
 - id mal formado o desconocido, o un objetivo que el actor no podría ver: el mismo `404 users.not_found`.

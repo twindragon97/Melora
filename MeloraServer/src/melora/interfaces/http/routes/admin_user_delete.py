@@ -1,4 +1,4 @@
-"""`DELETE /api/v1/admin/users/{id}` (M24a-5 S3b, spec m24a-users §6.3).
+"""`DELETE /api/v1/admin/users/{id}`.
 
 Exige `users.delete` y reautenticación reciente (en ese orden: `auth.permission_denied`, luego
 `auth.reauth_required`); la lógica vive en `identity/user_account_deletion.py`. Aquí sólo se traduce HTTP:

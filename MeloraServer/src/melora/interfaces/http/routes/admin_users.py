@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/users` y `GET /api/v1/admin/users/{id}` (M24a-2 S2, spec m24a-users §3.3).
+"""`GET /api/v1/admin/users` y `GET /api/v1/admin/users/{id}`.
 
 Solo lectura; ambas exigen `users.read`. La ficha trae la tabla `actions` ya
 calculada con las reglas de `identity/permissions.py`, para que el cliente

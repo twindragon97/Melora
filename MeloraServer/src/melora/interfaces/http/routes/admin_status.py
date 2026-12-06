@@ -1,11 +1,11 @@
-"""`GET /api/v1/admin/status/storage` (M16 S3, `m16-progress.md` §2).
+"""`GET /api/v1/admin/status/storage`.
 
 Espacio libre y total del volumen de medios del proceso API, para la tarjeta
 «Server free space» del escritorio. Exige `server.status.read` (Admin y Owner).
 
 El valor es agregado de la instancia y no viaja en `summary` ni en `/me/*`. Esta
 ruta es de administración; la tarjeta del servidor que ve cualquier sesión
-(D-357.3) vive en `GET /api/v1/server/stats` y comparte la medición
+vive en `GET /api/v1/server/stats` y comparte la medición
 (`volume_measurement.py`). No hay caché: `statvfs` es barato. Si no se puede
 medir (la ruta no existe o falla el `stat`) responde `503 storage_unavailable`;
 nunca un número inventado.
@@ -43,7 +43,7 @@ def build_admin_status_router(
 ) -> APIRouter:
     """`media_root` es el volumen de medios que usa el proceso API (no se fija aquí).
 
-    `read_journal_health` (M24a-1a S6) añade la alarma del diario de seguridad. Va aquí y no en `/healthz`:
+    `read_journal_health` añade la alarma del diario de seguridad. Va aquí y no en `/healthz`:
     `/healthz` es público y lo sondea el HEALTHCHECK de Docker cada 10 s, así que no debe revelar el estado
     interno del diario ni volverse 503 por él (reiniciar `api` no arregla un volumen sin escritura).
     """

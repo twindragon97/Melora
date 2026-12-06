@@ -8,10 +8,10 @@ Toda la lógica de negocio -- verificación de contraseña, coste de
 verificación equivalente, retardo progresivo por cuenta y emisión de la
 sesión -- vive en `identity/login.py`, que no importa nada de FastAPI. Este
 módulo solo traduce HTTP: parseo del cuerpo con Pydantic, un único
-`401 auth.invalid_credentials` para las tres causas de fallo (R1/R2 de
-§3.4, ya indistinguibles en `LoginResult`) y `Cache-Control: no-store` en
-toda respuesta de esta ruta -- el cuerpo lleva una credencial y ADR-0011 §1
-solo fija `private` como valor por defecto, no como techo.
+`401 auth.invalid_credentials` para las tres causas de fallo (ya
+indistinguibles en `LoginResult`) y `Cache-Control: no-store` en toda
+respuesta de esta ruta -- el cuerpo lleva una credencial, y `private` es solo
+el valor por defecto, no un techo.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ _DEVICE_NAME_MAX_LENGTH = 64
 # el caso "sin identificador" -- lo ignora y sigue.
 _DEVICE_ID_BODY_MAX_LENGTH = 4096
 
-# §3.3: la especificación fija el código y el `code`, no un valor de
+# El contrato fija el código y el `code`, no un valor de
 # `Retry-After` concreto para "base de datos no disponible". Se elige un
 # margen corto; es una decisión de esta implementación, no del contrato.
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
@@ -71,10 +71,10 @@ class LoginRequestBody(BaseModel):
     remember_device: bool = False
     device_name: str | None = Field(default=None, max_length=_DEVICE_NAME_MAX_LENGTH)
     platform: str | None = None
-    # D-96: lo genera el cliente en su primer arranque. **Opcional por
-    # obligación**, no por comodidad: ADR-0011 §5 prohíbe convertir un campo
-    # opcional en obligatorio dentro de una mayor, así que un cliente que no
-    # lo mande tiene que seguir entrando.
+    # Lo genera el cliente en su primer arranque. **Opcional por
+    # obligación**, no por comodidad: el contrato no permite convertir un campo
+    # opcional en obligatorio dentro de una misma versión mayor, así que un
+    # cliente que no lo mande tiene que seguir entrando.
     device_id: str | None = Field(
         default=None, max_length=_DEVICE_ID_BODY_MAX_LENGTH
     )
@@ -96,8 +96,8 @@ def _request_id(request: Request) -> str | None:
 
 
 def _login_success_body(result: LoginSuccess) -> dict[str, object]:
-    """M4 §7.1: cambio aditivo sobre M3 -- `refresh_token`/`refresh_expires_in`
-    son nuevos, el resto del cuerpo no cambia.
+    """Cuerpo de éxito: los campos de acceso más `refresh_token` y
+    `refresh_expires_in`.
     """
     return {
         "access_token": result.session.access_token,
@@ -162,14 +162,14 @@ def build_auth_router(login_service: LoginService) -> APIRouter:
         except DatabaseUnavailableError:
             # Mensaje fijo, nunca `str(exc)`: un error de SQLAlchemy puede
             # llevar el DSN, y el DSN lleva la contraseña del rol de base de
-            # datos (`.claude/rules/security.md`).
+            # datos.
             logger.error(
                 "auth.login: base de datos no disponible (request_id=%s)", request_id
             )
             return _database_unavailable_response(request_id)
 
         if isinstance(result, LoginSuccess):
-            # R6: el username enviado es diagnóstico útil para el operador;
+            # El username enviado es diagnóstico útil para el operador;
             # nunca la contraseña, el hash ni el access token.
             logger.info("auth.login: sesión iniciada username=%s", credentials.username)
             response = JSONResponse(status_code=200, content=_login_success_body(result))

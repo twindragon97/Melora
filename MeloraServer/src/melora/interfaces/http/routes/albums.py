@@ -1,4 +1,4 @@
-"""`GET /api/v1/albums/{ref}`: la vista única de álbum (D-262/D-263, `unified-album-view.md` §2).
+"""`GET /api/v1/albums/{ref}`: la vista única de álbum.
 
 Una referencia es un UUID del catálogo o `ytm:{browse_id}` de YouTube Music. El servidor
 elige la fuente y devuelve siempre la misma forma:
@@ -70,7 +70,7 @@ def canonical_ref_of_browse_id(browse_id: str) -> str:
 
 
 def catalog_album_view(content: dict[str, object]) -> dict[str, object]:
-    """Viste el cuerpo de un álbum sólo del servidor con la forma de §2.3."""
+    """Viste el cuerpo de un álbum sólo del servidor con la forma común de la vista."""
     album_id = str(content["id"])
     release_date = content["release_date"]
     year = int(str(release_date)[:4]) if release_date else None
@@ -103,7 +103,7 @@ def catalog_album_view(content: dict[str, object]) -> dict[str, object]:
 
 
 def external_album_view(page: AlbumPage, browse_id: str) -> dict[str, object]:
-    """Viste el cuerpo de la página externa (copia o viva) con la forma de §2.3.
+    """Viste el cuerpo de la página externa (copia o viva) con la forma común de la vista.
 
     La página viva que no se pudo leer (`album` nulo) conserva su `external.status`, sin
     `version`: no hubo lectura de «mis descargas» (como la página externa de hoy).
