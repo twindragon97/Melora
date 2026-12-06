@@ -1,51 +1,44 @@
 """El pipeline único de admisión, `EnsureAvailability`, y la
 retirada de la solicitud propia.
 
-Punto de entrada único para pedir disponibilidad de audio. M13 implementa las
-etapas E1-E3 que le tocan a la admisión -- identidad confirmada y vigente,
-pool, cuota, política ante un `failed` previo, convergencia, creación -- y
-**nada más**: ni el "si no hay identidad, lánzala" de E1 (el pick de
-identidad sin job, ADR-0001 §5 -- aquí la ausencia de identidad se rechaza,
-no se resuelve), ni E4 (pick de fuente, del worker), ni lote, ni
-`NOTIFY` hacia un worker que todavía no existe (ver el docstring de
+Punto de entrada único para pedir disponibilidad de audio. Implementa las
+etapas de la admisión -- identidad confirmada y vigente, pool, cuota,
+política ante un `failed` previo, convergencia, creación -- y **nada más**:
+ni el "si no hay identidad, lánzala" (el pick de identidad sin job: aquí la
+ausencia de identidad se rechaza, no se resuelve), ni la elección de fuente
+(del worker), ni lote, ni `NOTIFY` hacia un worker (ver el docstring de
 `ensure_playable` sobre esto último). `withdraw_request` añade la mitad
-inversa -- reglas 1-4 de §7, que cancelar el interés de un usuario pide --
-sin tocar la cancelación administrativa global (regla 5, M24c), la
-devolución de coste (regla 6, M15) ni los lotes (reglas 7-8, M14).
+inversa -- cancelar el interés de un usuario -- sin tocar la cancelación
+administrativa global, la devolución de coste ni los lotes.
 
-### Por qué el orden de código no es literalmente el orden de pasos del ADR
+### Por qué el orden de código no es literalmente el orden de las etapas
 
-ADR-0005 §3 numera: 1 autorización, 2 pool, 3 cuota, 4 política ante `failed`,
-5 convergencia, 6 crear si no había, 7 lote, 8 `NOTIFY`. Este módulo no hace
+Las etapas, en orden lógico, son: autorización, pool, cuota, política ante
+`failed`, convergencia, crear si no había, lote, `NOTIFY`. Este módulo no hace
 la autorización (la hace la ruta HTTP) ni el lote, toma el advisory
 lock de la clave 5 (`store.lock_active_request_quota`) como primera sentencia
-de la transacción -- antes incluso del paso 2, para que la serialización por
+de la transacción -- antes incluso de la pool, para que la serialización por
 usuario cubra la decisión entera --, y antepone una
-comprobación que el ADR no numera por separado: **si este usuario ya es
+comprobación que no es una etapa por separado: **si este usuario ya es
 solicitante `active` del job que hay para esta variante, se devuelve ese job
 sin mirar cuota ni política de fallo**. Un solicitante `paused` queda fuera
 de este atajo a propósito: no es la misma petición repetida, es una
 reanudación, y tiene que atravesar la cuota como cualquier otra admisión.
 
-Dentro de los pasos que sí numera el ADR, el paso 4 (política ante un
-`failed` previo de *este* usuario) se evalúa **antes** del paso 5
-(convergencia), aunque haya o no un job vivo de otro usuario para la misma
+La política ante un `failed` previo de *este* usuario se evalúa **antes** de
+la convergencia, aunque haya o no un job vivo de otro usuario para la misma
 variante: un job vivo ajeno no es "este usuario ya está dentro" -- eso ya lo
 filtró el atajo de arriba --, así que no puede saltarse la política de
 `on_failed` de este usuario. Sin este orden, `on_failed = skip` se ignoraría
 en silencio cada vez que alguien más ya hubiera reencolado la misma variante,
 adjuntando a este usuario a un reintento que su propia política decía evitar.
 
-Es necesario para que la **idempotencia** que el propio §3 exige como
-invariante del pipeline entero ("repetir la misma petición devuelve siempre
-el mismo `job_id` y no añade filas") se sostenga también para un usuario que
-ya está en su cuota: sin este atajo, repetir una petición que ya tenía
-concedida se rechazaría por cuota la segunda vez, que es exactamente el
-defecto que D-84 ya corrigió una vez (pool antes que cuota, por el mismo
-motivo). Dicho de otro modo: la cuota tiene que gatear **peticiones nuevas**,
-no la lectura repetida de una que ya existe. Es una decisión de este
-implementador, no una cita literal del ADR, y se señala en el informe de M13
-para que se revise.
+Es necesario para que la **idempotencia** del pipeline entero ("repetir la
+misma petición devuelve siempre el mismo `job_id` y no añade filas") se
+sostenga también para un usuario que ya está en su cuota: sin este atajo,
+repetir una petición que ya tenía concedida se rechazaría por cuota la
+segunda vez. Dicho de otro modo: la cuota tiene que gatear **peticiones
+nuevas**, no la lectura repetida de una que ya existe.
 """
 
 from __future__ import annotations
@@ -80,44 +73,38 @@ class TrackNotFoundError(MeloraError):
 class VariantKeyMismatchError(MeloraError):
     """El `variant_key` pedido no es el de la pista.
 
-    ADR-0001 §3: cada `Track` **es** una variante, así que su `variant_key`
+    Cada `Track` **es** una variante, así que su `variant_key`
     está fijado desde que se creó. Un valor distinto no es "otra variante
     válida de la misma pista" -- eso sería otra fila de `Track` con su propio
     `track_id` -- es una llamada con datos que no concuerdan entre sí.
 
-    No es una etapa del pipeline (no es E1, ni ninguna otra): es una
-    comprobación de coherencia de los propios argumentos de la llamada,
-    independiente de si hay o no identidad confirmada. Antes el docstring de
-    `ensure_playable` la llamaba "E1 (validación)", y esa etiqueta es
-    precisamente lo que tapaba que la E1 real -- identidad confirmada y
-    vigente, ADR-0005 §3 -- no existiera. Ver `TrackIdentityNotConfirmedError`.
+    No es una etapa del pipeline: es una comprobación de coherencia de los
+    propios argumentos de la llamada, independiente de si hay o no identidad
+    confirmada. Ver `TrackIdentityNotConfirmedError`.
     """
 
 
 class TrackIdentityNotConfirmedError(MeloraError):
-    """E1: esta pista no tiene todavía un mapeo confirmado.
+    """Esta pista no tiene todavía un mapeo confirmado.
 
     La identidad confirmada vive en `track_recording`; un
     `CandidateMatch` sin resolver vive en `match_candidate`, que es otra
-    tabla y **no** es identidad -- el ADR dice expresamente que "un
-    `CandidateMatch` no puede entrar en el pipeline". Sin esta comprobación
-    se admitiría un job sin ningún `video_id` que el worker pudiera
-    descargar, y en M13 no hay ningún camino que ejecute la escalera de
-    identidad desde dentro de un job ya admitido.
+    tabla y **no** es identidad: no puede entrar en el pipeline. Sin esta
+    comprobación se admitiría un job sin ningún `video_id` que el worker
+    pudiera descargar, y ningún camino ejecuta la escalera de identidad desde
+    dentro de un job ya admitido.
 
-    M13 no implementa la rama contraria del ADR ("si no hay identidad,
-    lánzala": el pick de identidad sin job, `NEEDS_PICK`) -- eso pertenece a
-    ADR-0001 §5 y queda fuera de este arreglo. Por ahora, rechazar de forma
-    explícita es preferible a admitir un job que nace roto.
+    No se implementa la rama contraria ("si no hay identidad, lánzala": el
+    pick de identidad sin job, `NEEDS_PICK`). Rechazar de forma explícita es
+    preferible a admitir un job que nace roto.
     """
 
 
 class ActiveRequestQuotaExceededError(MeloraError):
     """El usuario ya está en su límite de solicitudes activas.
 
-    Lleva el límite y el recuento porque ADR-0005 §5.7 exige "un rechazo
-    explícito con motivo y con el número de huecos libres", nunca un rechazo
-    mudo.
+    Lleva el límite y el recuento porque el rechazo ha de ser explícito, con
+    motivo y con el número de huecos libres, nunca mudo.
     """
 
     def __init__(self, *, limit: int, active: int) -> None:
@@ -131,7 +118,7 @@ class ActiveRequestQuotaExceededError(MeloraError):
 class OnFailedPolicy(StrEnum):
     """Qué hacer si esta variante ya tiene, para este usuario, un job `failed`.
 
-    ADR-0005 §3 paso 4 y §8. `SKIP` es el valor por defecto de la admisión
+    `SKIP` es el valor por defecto de la admisión
     normal; `RETRY` es el reintento explícito ("Try again").
     """
 
@@ -156,11 +143,11 @@ class EnsureOutcome(StrEnum):
 
 
 class WithdrawOutcome(StrEnum):
-    """En qué quedó una retirada (`withdraw_request`, D-35, ADR-0005 §7).
+    """En qué quedó una retirada (`withdraw_request`).
 
     Solo dos valores, y a propósito **no** distinguen "esto no era tuyo" de
-    "esto no existe" de "ya lo habías retirado antes": D-83 exige que esas
-    tres situaciones sean indistinguibles para quien llama, y separarlas aquí
+    "esto no existe" de "ya lo habías retirado antes": esas
+    tres situaciones tienen que ser indistinguibles para quien llama, y separarlas aquí
     -- aunque fuera solo para que `service.py` las devolviera iguales después
     -- dejaría la puerta abierta a que una capa futura (la ruta HTTP) las
     tratara distinto sin darse cuenta. Ver el docstring de `withdraw_request`.
@@ -168,7 +155,7 @@ class WithdrawOutcome(StrEnum):
 
     #: Había una relación viva (`active`/`paused`) de este usuario con el job,
     #: y se cerró. El job pudo seguir vivo (para otros), pasar a `cancelled`,
-    #: o quedarse igual (`cancel_requested` o sin tocar, según la regla 3).
+    #: o quedarse igual (`cancel_requested` o sin tocar, según su estado).
     WITHDRAWN = "withdrawn"
     #: Nada que retirar: el job no existe, no es de este usuario, o este
     #: usuario ya lo había retirado. Las tres colapsan en el mismo resultado.
@@ -179,7 +166,7 @@ class WithdrawOutcome(StrEnum):
 class EnsuredAvailability:
     """El resultado de `ensure_playable`.
 
-    `track_id` es la identidad **vigente** que E1 resolvió, no
+    `track_id` es la identidad **vigente** que resolvió el pipeline, no
     necesariamente el `track_id` que se pasó como argumento: si esa pista
     estaba fusionada (`merged_into_id`), aquí se devuelve la superviviente, y
     `job_id`/`job_state` son los de **su** job -- la petición convergió ahí,
@@ -194,19 +181,15 @@ class EnsuredAvailability:
     #: `None` solo cuando `outcome` es `ALREADY_IN_POOL`.
     job_id: uuid.UUID | None
     job_state: JobState | None
-    #: **Añadido para la ruta HTTP de M13** (no estaba en la versión que
-    #: entregó la revisión anterior de este módulo). `EnsureOutcome.ACCEPTED`
-    #: por sí solo no basta para que `routes/downloads.py` elija entre `200`
-    #: y `201`: cubre a la vez "se creó una fila nueva",
-    #: "nos adjuntamos al job vivo de otro", "repetimos sobre nuestro propio
-    #: job ya admitido" y "creamos un job nuevo tras un `failed` con `on_failed=retry`", y
-    #: las cuatro devuelven el mismo `job_state` posible (`REQUESTED`, con un
-    #: worker que todavía no reclama nada, todo se queda ahí). Sin esta
-    #: bandera la ruta HTTP tendría que adivinar, y adivinar es justo lo que
-    #: `.claude/rules/code-style.md` prohíbe. `True` en dos ramas únicamente:
+    #: Para la ruta HTTP: `EnsureOutcome.ACCEPTED` por sí solo no basta para
+    #: que `routes/downloads.py` elija entre `200` y `201`: cubre a la vez
+    #: "se creó una fila nueva", "nos adjuntamos al job vivo de otro",
+    #: "repetimos sobre nuestro propio job ya admitido" y "creamos un job nuevo
+    #: tras un `failed` con `on_failed=retry`". Sin esta bandera la ruta HTTP
+    #: tendría que adivinar. `True` en dos ramas únicamente:
     #: `store.create_job_if_absent` devolvió una fila de verdad (también tras
     #: un `failed` propio con `on_failed=retry`, donde se cierra el fallo
-    #: viejo y se crea un job nuevo: ADR-0005, enmienda 2026-11-11).
+    #: viejo y se crea un job nuevo).
     #: `False` en cualquier otro caso: ya estaba en la pool, ya éramos
     #: solicitante activo, `failed` con `skip`, o convergencia sobre un job
     #: vivo (propio o ajeno, incluida la carrera perdida).
@@ -215,7 +198,7 @@ class EnsuredAvailability:
 
 @dataclass(frozen=True, slots=True)
 class OwnDownloadSources:
-    """Las cuatro fuentes de `GET /me/downloads` (M14 S8), todas filtradas por
+    """Las cuatro fuentes de `GET /me/downloads`, todas filtradas por
     el usuario que pregunta. Quien las fusiona es
     `interfaces/http/download_rows.py::merge_download_rows`.
     """
@@ -232,7 +215,7 @@ class OwnDownloadSources:
     wait_state: store.InstanceWaitState = field(default_factory=store.InstanceWaitState)
     #: `user_scheduler_state.paused_at IS NOT NULL`; sin fila, `False`. Misma foto.
     paused_by_you: bool = False
-    #: Vid de los items propios con pista, también `active`/`fulfilled` (X10).
+    #: Vid de los items propios con pista, también `active`/`fulfilled`.
     video_ids_by_track: Mapping[tuple[uuid.UUID, str | None], str] = field(default_factory=dict)
 
 
@@ -255,14 +238,14 @@ class VersionedOwnDownload:
 @dataclass(frozen=True, slots=True)
 class OwnTrackAcquisitionStates:
     """Lo que `routes/catalog.py` necesita de adquisición, por pista, para
-    proyectar un `TrackList` entero (ADR-0011 §10.2, pasos 3 y 4) en **una
+    proyectar un `TrackList` entero en **una
     sola consulta de cada clase por petición**, no una por fila.
 
     Los dos campos son deliberadamente ralos (solo traen entrada para las
     pistas con algo que contar): la ausencia de `track_id` en
     `active_job_states` significa "sin job activo propio" -- que incluye
-    tanto "no hay ningún job" como "hay uno, pero de otro usuario" (D-83,
-    docstring de `store.find_own_active_jobs`) -- y la ausencia en
+    tanto "no hay ningún job" como "hay uno, pero de otro usuario" (ver
+    el docstring de `store.find_own_active_jobs`) -- y la ausencia en
     `previously_failed_track_ids` significa "sin `failed` previo sin
     retirar". `RowAvailabilityInputs` ya trata ambas ausencias como su valor
     "ninguna" (`None` / `False`), así que no hace falta normalizar aquí a una
@@ -273,7 +256,7 @@ class OwnTrackAcquisitionStates:
     previously_failed_track_ids: frozenset[uuid.UUID]
     #: Bytes del mismo job propio que `active_job_states` (misma consulta).
     active_job_progress: Mapping[uuid.UUID, OwnJobProgress] = field(default_factory=dict)
-    #: Pistas cuyo job propio está en un lote y rotar el lote lo mueve (S7b1).
+    #: Pistas cuyo job propio está en un lote y rotar el lote lo mueve.
     rotatable_track_ids: frozenset[uuid.UUID] = frozenset()
 
     def is_rotatable(self, track_id: uuid.UUID) -> bool:
@@ -296,9 +279,9 @@ async def read_own_track_acquisition_states_on(
     track_ids: Sequence[uuid.UUID],
     progress_cache: ProgressCache | None = None,
 ) -> OwnTrackAcquisitionStates:
-    """Las dos lecturas de pasos 3 y 4 para un lote de pistas
-    sobre una conexión ya abierta, para quien necesita leerlas en la misma
-    transacción que la versión (`versioned_read`, spec m19 §1.2).
+    """Las dos lecturas de adquisición (job activo propio y `failed` previo)
+    para un lote de pistas sobre una conexión ya abierta, para quien necesita
+    leerlas en la misma transacción que la versión (`versioned_read`).
     """
     active_jobs = await store.find_own_active_jobs(
         connection, user_id=user_id, track_ids=track_ids
@@ -318,7 +301,7 @@ async def read_own_track_acquisition_states_on(
     )
 
 
-#: Regla 3 de ADR-0005 §7: job "no reclamado". En cualquiera de estos estados
+#: Job "no reclamado". En cualquiera de estos estados
 #: no hay trabajo en curso que un worker tenga que abortar ni temporales que
 #: limpiar, así que quedarse sin solicitantes cierra el job de inmediato, sin
 #: pasar por la señal cooperativa de `cancel_requested`. Vive aquí (decisión
@@ -340,7 +323,7 @@ _UNCLAIMED_JOB_STATES = frozenset(
 async def close_job_if_no_requesters(
     connection: AsyncConnection, locked_job: store.LockedJob
 ) -> None:
-    """Reglas 2 y 3 de ADR-0005 §7, tras retirar a un solicitante.
+    """Qué hacer con el job tras retirar a un solicitante.
 
     Quien llama tiene la fila del job bloqueada (`store.lock_job`) y acaba de
     marcar `cancelled` a un solicitante. La comparten `withdraw_request` y la
@@ -349,10 +332,10 @@ async def close_job_if_no_requesters(
     """
     job_id = locked_job.id
     if await store.has_live_requesters(connection, job_id=job_id):
-        # Regla 2: queda alguien más. El job sigue para ellos.
+        # Queda alguien más. El job sigue para ellos.
         return
 
-    # Regla 3: no queda nadie. Tres ramas sobre el estado que vimos al
+    # No queda nadie. Tres ramas sobre el estado que vimos al
     # bloquear la fila -- no puede haber cambiado bajo nuestros pies, porque
     # lo tenemos bloqueado desde entonces.
     if locked_job.state in _UNCLAIMED_JOB_STATES:
@@ -374,7 +357,7 @@ async def close_job_if_no_requesters(
             to_state=locked_job.state,
         )
     # `validating` y los tres terminales: deliberadamente sin tocar.
-    # `validating` lo cierra el worker al terminar (regla 3); un terminal ya
+    # `validating` lo cierra el worker al terminar; un terminal ya
     # está cerrado y no hay nada que hacer.
 
 
@@ -392,20 +375,16 @@ class AcquisitionService:
         origin: RequesterOrigin,
         on_failed: OnFailedPolicy = OnFailedPolicy.SKIP,
     ) -> EnsuredAvailability:
-        """`EnsureAvailability`, etapas E1 (identidad)-E3.
+        """`EnsureAvailability`: identidad, pool, cuota, política de fallo y
+        convergencia.
 
-        Todo en una transacción, como exige el ADR para E1-E3: la resolución
-        de identidad, la lectura de la pool, la cuota, la política de fallo y
-        la convergencia tienen que ver el mismo estado y confirmar juntas, o
-        ninguna.
+        Todo en una transacción: la resolución de identidad, la lectura de la
+        pool, la cuota, la política de fallo y la convergencia tienen que ver
+        el mismo estado y confirmar juntas, o ninguna.
 
-        **`NOTIFY` (paso 8) no se emite.** No existe todavía ningún worker
-        que haga `LISTEN`, ni una convención de nombre de canal registrada
-        (el equivalente, para canales, de `docs/specifications/
-        advisory-lock-keys.md` para claves advisory). Emitirlo ahora sería
-        inventar una convención que la tarea del worker tendría que adivinar
-        o descartar; se deja para quien implemente esa tarea, y se señala en
-        el informe de M13 en vez de resolverse aquí en silencio.
+        **No se emite `NOTIFY`.** No hay una convención de nombre de canal
+        registrada para ello; emitirlo inventaría una que quien haga `LISTEN`
+        tendría que adivinar o descartar.
         """
         try:
             async with self._engine.begin() as connection:
@@ -455,11 +434,8 @@ class AcquisitionService:
         transacción y decide si abortarla.
         """
         # Comprobación de coherencia de argumentos, no una etapa del
-        # pipeline (ni E1 ni ninguna otra): que el `track_id` exista y
-        # que el `variant_key` que mandó la llamada sea el suyo. Antes
-        # el docstring de arriba la llamaba "E1 (validación)", y esa
-        # etiqueta es justo lo que tapaba que la E1 real -- la de
-        # abajo -- no existiera.
+        # pipeline: que el `track_id` exista y que el `variant_key` que
+        # mandó la llamada sea el suyo.
         existing_variant_key = await store.track_variant_key(
             connection, track_id
         )
@@ -471,14 +447,14 @@ class AcquisitionService:
                 f"pista ({existing_variant_key!r})."
             )
 
-        # E1: identidad confirmada y vigente, antes de
+        # Identidad confirmada y vigente, antes de
         # tocar la pool o la cuota. Primero "vigente" (seguir
         # `merged_into_id` hasta la superviviente), luego
         # "confirmada" sobre esa identidad -- en ese orden, porque
         # preguntar por la confirmación de una pista ya retirada
         # contestaría sobre la identidad equivocada.
-        # M24d §4.6: con bloqueo (`FOR KEY SHARE`) y en la transaccion de la admision; sin el, un merge en curso
-        # deja el job colgado de una pista que ya no existe para el catalogo.
+        # Con bloqueo (`FOR KEY SHARE`) y en la transaccion de la admision;
+        # sin el, un merge en curso deja el job colgado de una pista que ya no existe para el catalogo.
         effective_track_id = await lock_live_track_id(connection, track_id)
         if effective_track_id == track_id:
             effective_variant_key = existing_variant_key
@@ -508,7 +484,7 @@ class AcquisitionService:
                 "descarga."
             )
 
-        # Paso 2: la pool primero, antes que la cuota.
+        # La pool primero, antes que la cuota.
         # Sobre la identidad **vigente**: si `track_id` venía
         # fusionado, es la pool de la superviviente la que decide si
         # ya hay audio disponible, no la de la pista retirada.
@@ -542,7 +518,7 @@ class AcquisitionService:
             live_requester_state is RequesterState.PAUSED
             and origin not in store.LOOSE_ORIGINS
         ):
-            # D-239: «Pausar todo» sigue en pie ante una petición que no
+            # «Pausar todo» sigue en pie ante una petición que no
             # es de esta pista en concreto (un «Descargar todo», una
             # importación). Se responde como el atajo idempotente de
             # abajo: sin escritura, sin cuota, sin política de fallo.
@@ -557,13 +533,13 @@ class AcquisitionService:
         if live_requester_state is RequesterState.ACTIVE:
             # Idempotencia: la misma petición, otra vez. Ni cuota ni
             # política de fallo ni escritura -- no hay nada nuevo que
-            # admitir. Se queda tal cual la aprobó la revisión.
+            # admitir.
             #
-            # H5: `paused` queda **fuera** de este atajo. La pausa
-            # propia sí escribe `paused` (S7a). Un usuario pausado que
+            # `paused` queda **fuera** de este atajo. La pausa
+            # propia sí escribe `paused`. Un usuario pausado que
             # vuelve a pedir *esa pista* (origen suelto: pulsar
             # Descargar, o reproducir y confirmar) está reanudando
-            # (D-239, como «Reintentar» en D-238): atraviesa la cuota y
+            # (como «Reintentar»): atraviesa la cuota y
             # llega a `attach_requester`, que lo reactiva
             # (`DO UPDATE SET state = 'active'`). Con origen no suelto
             # lo atiende el bloque de arriba y sigue pausado.
@@ -571,10 +547,10 @@ class AcquisitionService:
             # Excepción: una petición suelta (`LOOSE_ORIGINS`) sí
             # escribe, aunque el usuario ya sea solicitante vivo. Si
             # ya lo era a través de un lote, la suelta fija
-            # `loose_requested_at` y adelanta lo que estaba en el lote
-            # (ADR-0028 §5.2, D-228). `attach_requester` es
-            # idempotente (conserva la primera marca) y no es una
-            # solicitud nueva: ni cuota ni política de fallo.
+            # `loose_requested_at` y adelanta lo que estaba en el lote.
+            # `attach_requester` es idempotente (conserva la primera
+            # marca) y no es una solicitud nueva: ni cuota ni política
+            # de fallo.
             if origin in store.LOOSE_ORIGINS:
                 await store.attach_requester(
                     connection,
@@ -590,7 +566,7 @@ class AcquisitionService:
                 created=False,
             )
 
-        # Paso 4, antes que el paso 5 de convergencia:
+        # Antes de la convergencia:
         # la política ante un `failed` previo de *este* usuario se
         # decide haya o no un job vivo de otro usuario para la misma
         # variante. Un job vivo ajeno no exime a este usuario de su
@@ -617,11 +593,11 @@ class AcquisitionService:
             )
 
         # A partir de aquí se admite una solicitud nueva de verdad:
-        # cuota primero, como pide el paso 3, y antes de escribir nada.
+        # cuota primero, y antes de escribir nada.
         await self._enforce_quota(connection, user_id=user_id)
 
         if live_job is not None:
-            # Convergencia (paso 5): el job ajeno ya vivo es el
+            # Convergencia: el job ajeno ya vivo es el
             # destino, tanto si no había `failed` previo como si había
             # uno y la política es `retry` -- no hay nada que
             # crear, el job vivo ya representa el intento en curso.
@@ -660,7 +636,7 @@ class AcquisitionService:
         if previous_failure is not None:
             # on_failed = RETRY: el `failed` viejo no se reencola; se
             # cierran todas las solicitudes propias sobre él y se crea
-            # un job nuevo (ADR-0005, enmienda 2026-11-11, §5.2.1).
+            # un job nuevo.
             # Solo se llega aquí sin job vivo (si lo hubiera, la rama
             # de arriba ya habría convergido en él).
             await store.close_own_failed_requests(
@@ -677,16 +653,15 @@ class AcquisitionService:
         )
         if created_id is not None:
             job_id = created_id
-            # El job nace en `queued`, no en `requested`
-            # (m13-download.md §2.2): informar lo que la fila
-            # recién insertada dice de verdad.
+            # El job nace en `queued`, no en `requested`:
+            # informar lo que la fila recién insertada dice de verdad.
             job_state = JobState.QUEUED
             created = True
         else:
             # Perdimos la carrera: otra petición concurrente creó
             # el job entre nuestra lectura y el INSERT. Es la
-            # convergencia bajo contención real de ADR-0005 §15
-            # (I1): nos adjuntamos al que ganó, no reintentamos
+            # convergencia bajo contención real:
+            # nos adjuntamos al que ganó, no reintentamos
             # la creación.
             concurrent_job = await store.find_live_job(
                 connection,
@@ -700,7 +675,7 @@ class AcquisitionService:
                 # ajeno a este pipeline la movió a un terminal en
                 # el instante exacto entre el choque y esta
                 # lectura -- una ventana real pero sin camino
-                # conocido en M13 (no hay worker todavía). Un
+                # conocido. Un
                 # error explícito es más honesto que inventar un
                 # job.
                 raise DatabaseUnavailableError(
@@ -737,7 +712,7 @@ class AcquisitionService:
 
         Es la misma comprobación (`_enforce_quota`) que `ensure_playable` hace
         antes de admitir; existe para que `POST .../search-result` pueda cortar
-        antes de llamar al proveedor (ADR-0020 §6, paso 4). No toma el advisory
+        antes de llamar al proveedor. No toma el advisory
         lock: es una pista previa, y `ensure_playable` la repite bajo el lock.
         """
         try:
@@ -759,18 +734,16 @@ class AcquisitionService:
     ) -> WithdrawOutcome:
         """Retira la solicitud propia de un job.
 
-        Cubre solo las reglas 1-4 de §7: cancelar es cerrar la relación de
-        *este* usuario y nunca la de los demás (regla 1); si queda alguien
-        más, el job sigue (regla 2); si no queda nadie, las tres ramas según
-        el estado del job -- `cancelled` inmediato si no estaba reclamado,
-        `cancel_requested` cooperativo si estaba `downloading`, y **nada** si
-        estaba `validating` (los bytes ya están, y el asset beneficia a toda
-        la pool, D-03 -- este método no lo cierra; lo cierra el worker al
-        terminar de validar) (regla 3); repetir la retirada no hace nada la
-        segunda vez (regla 4). Fuera de alcance a propósito: la cancelación
-        administrativa global (regla 5, `downloads.queue.manage`, M24c), la
-        devolución de coste al reloj virtual (regla 6, M15) y los lotes
-        (reglas 7-8, M14).
+        Cancelar es cerrar la relación de *este* usuario y nunca la de los
+        demás; si queda alguien más, el job sigue; si no queda nadie, las
+        tres ramas según el estado del job -- `cancelled` inmediato si no
+        estaba reclamado, `cancel_requested` cooperativo si estaba
+        `downloading`, y **nada** si estaba `validating` (los bytes ya están,
+        y el asset beneficia a toda la pool -- este método no lo cierra; lo
+        cierra el worker al terminar de validar); repetir la retirada no hace
+        nada la segunda vez. Fuera de alcance a propósito: la cancelación
+        administrativa global (`downloads.queue.manage`) y la devolución de
+        coste al reloj virtual.
 
         **Enmascaramiento.** Un job inexistente y un job ajeno tienen
         que dar el mismo resultado observable -- si no, alguien sin relación
@@ -781,9 +754,9 @@ class AcquisitionService:
 
         Todo en una transacción, con la fila del job bloqueada desde la
         primera lectura (`store.lock_job`): marcar al solicitante, contar
-        cuántos quedan y decidir la rama de la regla 3 tienen que ver el mismo
-        estado y confirmar juntos, igual que exige `ensure_playable` para
-        E1-E3 y por el mismo motivo.
+        cuántos quedan y decidir la rama del job tienen que ver el mismo
+        estado y confirmar juntos, igual que `ensure_playable` y por el mismo
+        motivo.
         """
         try:
             async with self._engine.begin() as connection:
@@ -794,7 +767,7 @@ class AcquisitionService:
                 await store.lock_active_request_quota(connection, user_id=user_id)
                 locked_job = await store.lock_job(connection, job_id=job_id)
                 if locked_job is None:
-                    # D-83: un job inexistente se trata exactamente igual que
+                    # Un job inexistente se trata exactamente igual que
                     # uno ajeno -- ver más abajo, la misma rama de salida.
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
 
@@ -803,11 +776,11 @@ class AcquisitionService:
                 )
                 if not withdrew:
                     # Ni relación con este job, ni nada que no estuviera ya
-                    # retirado (regla 4): nada que hacer, y da el mismo
+                    # retirado: nada que hacer, y da el mismo
                     # resultado que un job inexistente.
                     return WithdrawOutcome.NOTHING_TO_WITHDRAW
 
-                # M14 §3.3: los items vivos del propio usuario sobre este job
+                # Los items vivos del propio usuario sobre este job
                 # se cierran en la misma transacción, para que la proyección
                 # y los items no se contradigan. Solo si de verdad se retiró
                 # su petición; filtra por usuario.
@@ -828,7 +801,7 @@ class AcquisitionService:
 
         Lectura corta sin transacción, mismo patrón que
         `matching/service.py::read`: un `GET` no necesita la atomicidad que sí
-        exige E1-E3. `user_id` es obligatorio: `store.read_own_download`
+        exige la admisión. `user_id` es obligatorio: `store.read_own_download`
         comprueba pertenencia por construcción (ver su docstring), así que
         esta capa no puede olvidarlo ni confiar en que quien llama ya la
         estableció.
@@ -876,7 +849,7 @@ class AcquisitionService:
             ) from exc
 
     async def list_own_downloads(self, *, user_id: uuid.UUID) -> OwnDownloadList:
-        """La colección de "mis descargas" (D-83: nunca las de otro usuario)."""
+        """La colección de "mis descargas" (nunca las de otro usuario)."""
         try:
             async with versioned_read(self._engine, user_id=user_id) as (connection, version):
                 jobs = await store.list_own_downloads(connection, user_id=user_id)
@@ -931,7 +904,7 @@ class AcquisitionService:
     ) -> None:
         limit = self._settings.max_active_requests_per_user
         if limit is None:
-            # D-57 vía ADR-0005 §5.7: sin ajuste, sin cuota. No se inventa un
+            # Sin ajuste, sin cuota. No se inventa un
             # límite por no tener uno configurado.
             return
         active = await store.count_active_requests(connection, user_id=user_id)

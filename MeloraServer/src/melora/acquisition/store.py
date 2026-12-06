@@ -8,8 +8,7 @@ cada SQL por sí solo, como hace `test_matching_store.py`.
 
 La comprobación de la pool **no** vive aquí: la hace
 `melora.catalog.availability.load_track_availability`, que ya existe y ya
-está probada. Repetirla sería la misma lógica escrita dos veces, y el
-`.claude/rules/code-style.md` lo prohíbe sin un motivo real.
+está probada. Repetirla sería la misma lógica escrita dos veces.
 """
 
 from __future__ import annotations
@@ -45,11 +44,9 @@ from melora.platform.errors import DatabaseUnavailableError
 TERMINAL_STATES_SQL = "'available', 'failed', 'cancelled'"
 
 
-# El registro central (regla 4) propone 5 s como techo de arranque para todo
-# advisory lock del proyecto. `AcquisitionSettings` no tiene todavía un
-# ajuste propio para esto -- M13 no lo pedía --, así que se usa aquí el valor
-# ya documentado en vez de abrir una ruta de configuración nueva fuera del
-# alcance de este arreglo.
+# Techo de arranque de 5 s para todo advisory lock del proyecto.
+# `AcquisitionSettings` no tiene un ajuste propio para esto, así que se usa
+# aquí ese valor en vez de abrir una ruta de configuración nueva.
 _ACTIVE_REQUEST_QUOTA_LOCK_TIMEOUT_MS = 5000
 
 
@@ -90,7 +87,7 @@ async def lock_active_request_quota(
 ) -> None:
     """Advisory lock por usuario (clave 5), antes de tocar la cuota.
 
-    ADR-0005 §5.7: bajo `READ COMMITTED`, contar-comparar-insertar sin este
+    Bajo `READ COMMITTED`, contar-comparar-insertar sin este
     lock es una carrera real -- dos peticiones simultáneas del mismo usuario
     pueden contar las dos por debajo del límite antes de que cualquiera
     escriba, y las dos pasan, superando el límite entre ambas. Quien llama
@@ -101,10 +98,7 @@ async def lock_active_request_quota(
     Delega en `data.advisory_lock.acquire_active_request_quota_lock`, el
     envoltorio público con nombre de la clave 5 -- mismo patrón que
     `acquire_migrations_lock`/`acquire_owner_bootstrap_lock` para las claves 1
-    y 2. Antes esta función llamaba directamente a la mecánica privada
-    (`_acquire_advisory_xact_lock`) importada desde aquí, una excepción al
-    patrón del módulo que quedó anotada para corregirse; ya no hay ninguna
-    excepción: `acquisition/store.py` solo deriva el `objid` (que es su
+    y 2. `acquisition/store.py` solo deriva el `objid` (que es su
     responsabilidad, ver `_active_request_quota_lock_objid`) y pide el lock
     a través del envoltorio, igual que cualquier otra clave.
     """
@@ -130,8 +124,8 @@ class PreviousFailure:
     """El job `failed` más reciente con el que este usuario tuvo relación.
 
     No incluye los que el propio usuario canceló (`job_requester.state =
-    'cancelled'`): cancelar es decir "ya no me interesa", y la política del
-    §8 ("Try again") es sobre lo que sigue abierto para él, no sobre lo que
+    'cancelled'`): cancelar es decir "ya no me interesa", y la política de
+    «Try again» es sobre lo que sigue abierto para él, no sobre lo que
     él mismo cerró.
     """
 
@@ -144,7 +138,7 @@ async def track_variant_key(
     """El `variant_key` propio de esta pista, o `None` si la pista no existe.
 
     Existe para que el pipeline pueda rechazar una llamada cuyo `variant_key`
-    no es el de la pista (ADR-0001 §3: cada `Track` **es** una variante) antes
+    no es el de la pista (cada `Track` **es** una variante) antes
     de escribir nada. La migración `0016` no impone esta coincidencia con una
     clave ajena -- ver su docstring --, así que sin esta comprobación un
     `variant_key` ajeno crearía un job que no corresponde a ninguna variante
@@ -171,11 +165,10 @@ _SELECT_MERGED_INTO_SQL = text("SELECT merged_into_id FROM track WHERE id = :tra
 async def resolve_live_track_id(
     connection: AsyncConnection, track_id: uuid.UUID
 ) -> uuid.UUID:
-    """E1: la identidad **vigente**, siguiendo `merged_into_id`.
+    """La identidad **vigente**, siguiendo `merged_into_id`.
 
-    ADR-0001 §9 describe la vigencia como "sigue `merged_into_id`, y también
-    `TrackAlias` si existe". `TrackAlias` **no** está implementada todavía
-    (no es una tabla del esquema actual), así que en M13 "vigente" se reduce
+    La vigencia podría seguir también un `TrackAlias`, pero esa tabla no
+    existe en el esquema actual, así que "vigente" se reduce
     a esta cadena -- no hay nada más que seguir.
 
     El caso normal (sin fusión) no toca la base más que una vez y devuelve
@@ -279,16 +272,16 @@ async def find_live_job(
     A lo sumo una fila: lo impone el índice único parcial de `0016`, no esta
     consulta.
 
-    `FOR UPDATE` (H3, ADR-0005 §7.4: *"la inserción de un solicitante toma el
-    bloqueo de la fila del job. No hay estado intermedio observable donde una
-    petición se pierda"*). Sin el bloqueo, esta lectura y una cancelación
+    `FOR UPDATE`: la inserción de un solicitante toma el bloqueo de la fila del
+    job, y no hay estado intermedio observable donde una petición se pierda.
+    Sin el bloqueo, esta lectura y una cancelación
     concurrente del último solicitante (que también tendría que tomar este
     mismo bloqueo antes de decidir si el job se queda sin nadie) pueden
     entrelazarse así: A lee el job como vivo y decide adjuntarse: *mientras*,
     la cancelación de B lo pasa a terminal y confirma; luego A confirma su
     `attach_requester` sobre un job que ya está muerto -- la petición de A se
     pierde en silencio, sin error y sin job, que es exactamente el agujero
-    que el ADR prohíbe.
+    que hay que evitar.
 
     Con `FOR UPDATE`, si la fila está bloqueada por la transacción de
     cancelación, esta consulta espera a que esa transacción confirme (o
@@ -320,17 +313,15 @@ async def find_live_requester_state(
     """El estado (`active`/`paused`) de la relación viva de este usuario con
     este job, o `None` si no tiene ninguna.
 
-    H5: antes esto se exponía como `has_live_requester` (un `bool`), y
-    `service.py` lo usaba para un atajo único -- "ya es solicitante vivo,
-    repetir la petición no escribe nada". Eso funde dos casos que no son lo
-    mismo: un usuario `active` que repite la petición es, en efecto, la
-    misma petición otra vez (idempotencia, ADR-0005 §3); un usuario `paused`
-    que la repite está **reanudando** ("Pause my downloads" es de D-57, y la
-    reanudación es pedir otra vez). Devolver solo `bool` trataba a los dos
-    igual y dejaba la rama `DO UPDATE SET state = 'active'` de
-    `attach_requester` -- escrita justo para la reanudación -- sin ningún
-    camino del pipeline que la alcanzara. Quien llama decide qué hacer con
-    cada estado; esta función solo informa cuál es.
+    Devuelve el estado y no un `bool` porque son dos casos distintos: un
+    usuario `active` que repite la petición es, en efecto, la misma petición
+    otra vez (idempotencia); un usuario `paused` que la repite está
+    **reanudando** («Pause my downloads», y la reanudación es pedir otra vez).
+    Un `bool` trataría a los dos igual y dejaría la rama
+    `DO UPDATE SET state = 'active'` de `attach_requester` -- escrita justo
+    para la reanudación -- sin ningún camino del pipeline que la alcanzara.
+    Quien llama decide qué hacer con cada estado; esta función solo informa
+    cuál es.
     """
     row = (
         await connection.execute(
@@ -351,8 +342,7 @@ _COUNT_ACTIVE_REQUESTS_SQL = text(
 async def count_active_requests(connection: AsyncConnection, *, user_id: uuid.UUID) -> int:
     """Cuántas solicitudes **activas** tiene ya este usuario.
 
-    Ni diferidas (M14, no existen todavía) ni históricas (`cancelled`, o un
-    job ya terminal) cuentan: la tabla de §5.7 las excluye explícitamente.
+    Ni diferidas ni históricas (`cancelled`, o un job ya terminal) cuentan.
     """
     return (
         await connection.execute(_COUNT_ACTIVE_REQUESTS_SQL, {"user_id": user_id})
@@ -379,7 +369,7 @@ async def find_previous_failure(
     """El `failed` más reciente de este usuario para esta variante, si hay uno.
 
     `service.py` la consulta siempre, haya o no un job vivo para esta
-    variante (ADR-0005 §3, paso 4 antes que el paso 5 de convergencia): un
+    variante (antes de converger en un job): un
     job vivo puede ser de otro usuario, y la política `on_failed` de este
     usuario sobre su propio `failed` previo no depende de lo que otro esté
     haciendo ahora mismo. Lo único que se salta esta consulta es el atajo de
@@ -393,7 +383,7 @@ async def find_previous_failure(
     return None if job_id is None else PreviousFailure(job_id=job_id)
 
 
-#: Convergencia (ADR-0005 §3, paso 5): `INSERT ... ON CONFLICT` contra el
+#: Convergencia: `INSERT ... ON CONFLICT` contra el
 #: único parcial `ux_acquisition_job_active_per_variant`. El `WHERE` de aquí
 #: tiene que coincidir con el predicado del índice para que Postgres lo
 #: infiera -- es un índice **parcial**, así que sin el predicado explícito en
@@ -401,15 +391,12 @@ async def find_previous_failure(
 #: sentencia con "no unique or exclusion constraint matching the ON CONFLICT
 #: specification".
 #:
-#: El estado inicial es `queued`, no `requested` (m13-download.md §2.2).
-#: ADR-0005 §2 define `requested -> resolving -> queued`, con `resolving`
-#: como el hueco donde un worker elegiría la fuente. Pero en M13 no hay
-#: elección de fuente (§2.1: una sola fuente, un stream siempre domina por
-#: D-70), así que `resolving` no tiene nada que hacer -- y antes de este
-#: cambio nada escribía `queued` para un job recién creado, con lo que
-#: ninguna descarga arrancaba nunca (medido). Saltar a un estado vacío no es
-#: fidelidad al ADR, es una cola que no avanza. Se escribe aquí, en el propio
-#: `INSERT` de la convergencia, y no con un `UPDATE` aparte al final de la
+#: El estado inicial es `queued`, no `requested`. El ciclo previsto es
+#: `requested -> resolving -> queued`, con `resolving` como el hueco donde un
+#: worker elegiría la fuente. Pero no hay elección de fuente (hay una sola
+#: fuente), así que `resolving` no tiene nada que hacer; saltar a un estado
+#: vacío no es fidelidad al ciclo, es una cola que no avanza. Se escribe aquí,
+#: en el propio `INSERT` de la convergencia, y no con un `UPDATE` aparte al final de la
 #: transacción de admisión: la identidad ya quedó resuelta antes de
 #: llegar a este `INSERT`, así que no hay ningún trabajo pendiente que
 #: justifique que la fila pase, ni que sea observable, por `requested` dentro
@@ -418,7 +405,7 @@ async def find_previous_failure(
 #:
 #: Cuando exista la elección de fuente, este `INSERT` volverá a dejar
 #: `requested` y un worker hará la transición a `resolving` y luego a
-#: `queued` -- ese día esto se lee como recuperar el salto que M13 se salta
+#: `queued` -- ese día esto se lee como recuperar el salto que hoy se omite
 #: a propósito, no como inventar uno nuevo.
 _CREATE_JOB_SQL = text(
     "INSERT INTO acquisition_job (id, track_id, variant_key, state) "
@@ -433,14 +420,14 @@ _CREATE_JOB_SQL = text(
 async def create_job_if_absent(
     connection: AsyncConnection, *, track_id: uuid.UUID, variant_key: str
 ) -> uuid.UUID | None:
-    """Crea el job en `queued` (M13: sin pick de fuente, ver el comentario de
+    """Crea el job en `queued` (sin elección de fuente, ver el comentario de
     `_CREATE_JOB_SQL`), o `None` si otra transacción ganó la carrera.
 
     `None` no es un error: significa que entre la lectura de `find_live_job`
     y este `INSERT` otra petición concurrente creó el job primero -- es
-    exactamente la convergencia bajo contención real que ADR-0005 §15 (I1)
-    exige, y quien llama debe volver a `find_live_job` para adjuntarse al que
-    ganó, no reintentar la creación.
+    exactamente la convergencia bajo contención real, y quien llama debe
+    volver a `find_live_job` para adjuntarse al que ganó, no reintentar la
+    creación.
     """
     new_id = uuid.uuid4()
     row = (
@@ -452,25 +439,23 @@ async def create_job_if_absent(
     return None if row is None else row.id
 
 
-# --- Reencolado de un job a `queued` (M2, revisión posterior a M13) --------
+# --- Reencolado de un job a `queued` ----------------------------------------
 #
 # Dos rutas devuelven un job a `queued`: el reintento automático tras un fallo
 # clasificado como reintentable, y el reaper tras un lease vencido todavía
 # por debajo de `max_lease_recoveries`. El "Try again" manual ya no reencola:
-# crea un job nuevo (ADR-0005, enmienda 2026-11-11) y cierra antes las
+# crea un job nuevo y cierra antes las
 # solicitudes propias del `failed` con `close_own_failed_requests`; el
 # reintento masivo de admin tampoco reencola: mueve los solicitantes con
 # `move_requesters_to_job`. Ningún camino reencola un `failed`. Las dos
 # rutas que quedan limpian el progreso (`bytes_done`, `bytes_total`,
-# `progress_updated_at`) del intento muerto -- D-37 prohíbe un dato que miente
-# sin parecer roto, aquí un porcentaje de una descarga que ya no corre.
+# `progress_updated_at`) del intento muerto, para no dejar un porcentaje de una
+# descarga que ya no corre.
 #
 # `worker.py` conserva el resto de su SQL (reclamación, lease, progreso,
-# `job_attempt`) por la decisión ya documentada en su docstring de módulo:
-# sólo se mueven aquí las sentencias de reencolado, que son las que
-# divergieron.
+# `job_attempt`): sólo se mueven aquí las sentencias de reencolado.
 
-# §5.2.1 punto 1: un "Try again" abre un job nuevo, así que las solicitudes
+# Un "Try again" abre un job nuevo, así que las solicitudes
 # del usuario sobre el `failed` viejo se cierran de una vez; si no, ese job
 # seguiría listado como fallo suyo junto al nuevo. Solo las filas de este
 # usuario: las de otros siguen ligadas a su propio fallo.
@@ -501,7 +486,7 @@ async def close_own_failed_requests(
     return result.rowcount
 
 
-# §6.3.1 Decisión 1: el reintento masivo de admin mueve los solicitantes de un
+# El reintento masivo de admin mueve los solicitantes de un
 # `failed` F a su job destino T conservando su estado (`active`/`paused`).
 # `attach_requester` no sirve: fija `active` y su `DO UPDATE` pisaría la pausa.
 # Estados de `job_requester`: active, paused, cancelled, fulfilled. Sólo
@@ -561,14 +546,14 @@ async def move_requesters_to_job(
     )
 
 
-#: H-4 (auditoría de seguridad M13): fencing. A diferencia de
+#: Fencing. A diferencia de
 #: `requeue_job_after_lease_expiry` (abajo), que es la sentencia del
 #: *reaper* y no lleva `locked_by` -- el reaper es justamente quien le quita
 #: el job a un worker zombi, así que exigirle su propio `locked_by` no tendría
 #: sentido --, esta sentencia la ejecuta el *propio worker* que cree seguir
 #: siendo dueño del intento tras un fallo clasificado como reintentable. Sin
 #: `locked_by = :worker_id AND state = 'downloading'`, un worker con el lease
-#: ya vencido (H-5 es justo lo que hace probable ese escenario) reencolaría
+#: ya vencido (escenario probable) reencolaría
 #: un job que el reaper ya reencoló o que otro worker ya reclamó, pisando su
 #: intento. `rowcount == 0` es la señal de que eso pasó: quien llama
 #: (`worker.py::_finish_failure`) debe tratarlo como "me quitaron el job" y no
@@ -597,7 +582,7 @@ async def retry_job_after_transient_failure(
     failure_reason: str,
 ) -> bool:
     """Reencola tras un fallo que `decide_failure_disposition` (`worker.py`)
-    clasificó como reintentable y con cupo (`RetryDisposition`, ADR-0005 §8).
+    clasificó como reintentable y con cupo (`RetryDisposition`).
 
     A diferencia del reencolado de un `failed` (que ya no existe: ahora se
     crea un job nuevo), `attempts` **no** se pone a 0: ya
@@ -605,7 +590,7 @@ async def retry_job_after_transient_failure(
     contador de presupuesto, que aquí avanza en vez de reiniciarse.
 
     Devuelve si el `UPDATE` fenced tocó la fila (`True`) o si el job ya no
-    era de `worker_id` (`False`, H-4) -- quien llama decide qué hacer con
+    era de `worker_id` (`False`) -- quien llama decide qué hacer con
     cada caso, esta función solo informa cuál fue.
     """
     result = await connection.execute(
@@ -663,7 +648,7 @@ async def requeue_job_after_lease_expiry(
     )
 
 
-#: Adjuntar o reactivar un solicitante (ADR-0005 §3, paso 5/6). El predicado
+#: Adjuntar o reactivar un solicitante. El predicado
 #: del `ON CONFLICT` tiene que coincidir con `ux_job_requester_live` (`0016`),
 #: por el mismo motivo que `_CREATE_JOB_SQL`.
 #:
@@ -689,10 +674,9 @@ _ATTACH_REQUESTER_SQL = text(
     "RETURNING id"
 )
 
-#: Orígenes que ADR-0028 §5.2 llama «suelta». Es la excepción
-#: declarada a «el origen no es una rama de comportamiento» (ADR-0003 frontera
-#: 12): el ADR de M15 define el rango por origen, y la migración 0035 rellenó
-#: `loose_requested_at` con el mismo criterio.
+#: Orígenes que se llaman «suelta». Es la excepción a que el origen no sea
+#: una rama de comportamiento: el rango se define por origen, y la migración
+#: 0035 rellenó `loose_requested_at` con el mismo criterio.
 LOOSE_ORIGINS = frozenset({RequesterOrigin.PLAY_CONFIRM, RequesterOrigin.EXPLICIT_DOWNLOAD})
 
 #: Derivación única de `eff_*`. Espejo en
@@ -756,7 +740,7 @@ async def recompute_effective_rank(
         {"user_id": user_id, "job_ids": list(set(job_ids))},
     )
 
-#: H3: si el job estaba `downloading` con `cancel_requested
+#: Si el job estaba `downloading` con `cancel_requested
 #: = true` -- el último solicitante pidió cancelar y el worker todavía no
 #: llegó a su punto de control -- y *antes* de eso llega alguien que sí lo
 #: quiere, la bandera deja de significar lo que significaba cuando se puso:
@@ -786,19 +770,14 @@ async def attach_requester(
     Si el usuario tenía una fila `cancelled` para este mismo job -- un
     interés anterior que ya se cerró --, el `ON CONFLICT` no la cubre (está
     fuera del índice parcial) y esto inserta una fila **nueva**: es un
-    interés distinto, no la reactivación del viejo (ADR-0005 §7,
-    "cancelar/volver a pedir").
+    interés distinto, no la reactivación del viejo.
 
     También limpia `cancel_requested` si estaba puesto: adjuntar a un
     solicitante nuevo es la prueba de que, ahora, alguien sí quiere este job,
     así que una cancelación pedida por quien ya no está no puede seguir en
-    pie. Es una decisión de este arreglo, no una cita literal del ADR -- el
-    §7.4 solo exige que la petición nueva no se pierda, no dice qué hacer con
-    una cancelación cooperativa ya en vuelo -- y se señala aquí para que se
-    revise: la alternativa (dejar que el worker aborte y que el solicitante
-    nuevo reciba un job que pasa a `cancelled` bajo él) contradice la lectura
-    más simple de "no hay estado intermedio observable donde una petición se
-    pierda".
+    pie. La alternativa (dejar que el worker aborte y que el solicitante
+    nuevo reciba un job que pasa a `cancelled` bajo él) dejaría perderse una
+    petición nueva.
     """
     row = (
         await connection.execute(
@@ -825,7 +804,7 @@ class LockedJob:
     """Un job tal y como lo ve `withdraw_request`, con su fila ya bloqueada.
 
     A diferencia de `LiveJob`, esto se obtiene por `id` y admite **cualquier**
-    estado, incluidos los tres terminales: §7.3 necesita distinguir
+    estado, incluidos los tres terminales: la retirada necesita distinguir
     `validating` de los terminales (no hace nada en ninguno de los dos, pero
     por motivos distintos -- ver `withdraw_request`), así que filtrar aquí los
     terminales como hace `find_live_job` escondería esa distinción detrás de
@@ -842,7 +821,7 @@ _LOCK_JOB_SQL = text("SELECT id, state FROM acquisition_job WHERE id = :job_id F
 async def lock_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> LockedJob | None:
     """Bloquea la fila del job (si existe) para toda la operación de retirada.
 
-    `None` si el job no existe -- caso legítimo bajo D-83 (enmascaramiento):
+    `None` si el job no existe -- caso legítimo bajo el enmascaramiento:
     quien llama no puede, a partir de esto, distinguir "no existe" de "existe
     y no es mío", así que `withdraw_request` tiene que tratar ambos igual.
 
@@ -866,7 +845,7 @@ _MARK_REQUESTER_CANCELLED_SQL = text(
     "WHERE jr.job_id = :job_id AND jr.user_id = :user_id "
     "  AND jr.state IN ('active', 'paused') "
     "  AND j.id = jr.job_id "
-    # M14 §3.3: cancelar un lote solo retira las solicitudes que el propio lote
+    # Cancelar un lote solo retira las solicitudes que el propio lote
     # hizo (`origin = download_all`). `NULL` = sin filtro (la retirada suelta).
     # Una solicitud que el usuario también pidió suelta no es sólo del
     # lote: cancelar el lote no la retira, aunque su `origin` sea el del lote.
@@ -895,16 +874,16 @@ async def mark_requester_cancelled(
 ) -> bool:
     """Marca `cancelled` la relación viva de este usuario con el job, si hay una.
 
-    Regla 1: cancelar es poner `job_requester.state = 'cancelled'` **del que
+    Cancelar es poner `job_requester.state = 'cancelled'` **del que
     cancela**, y nunca toca a los demás -- por eso el `WHERE` lleva tanto
     `job_id` como `user_id`.
 
     Devuelve si había algo que marcar. `False` cubre, sin distinguirlas a
     propósito, tres situaciones: el usuario nunca fue solicitante de este job,
-    ya estaba `cancelled` de una retirada anterior (regla 4, idempotencia), o
-    el job ya es `available` (ver más abajo). D-83 exige además que "job
-    ajeno" / "job inexistente, si `job_id` no se pudo bloquear en
-    `lock_job`" no se pueda separar de las otras.
+    ya estaba `cancelled` de una retirada anterior (idempotencia), o
+    el job ya es `available` (ver más abajo). Además, "job ajeno" / "job
+    inexistente, si `job_id` no se pudo bloquear en `lock_job`" no se puede
+    separar de las otras.
 
     **El job `available` es un caso aparte, no más idempotencia:** `jr.state`
     sigue siendo `active`/`paused` de verdad (nada escribe
@@ -915,8 +894,7 @@ async def mark_requester_cancelled(
     eso el `AND j.state <> 'available'` no es una condición de idempotencia
     como las otras dos: es la que hace que esta función se niegue a mentir.
 
-    **Cerrado solo en parte (revisión de código, M13; este arreglo):** esto
-    deja de "cancelar" un job `available`. Lo que sigue sin existir es la
+    Esto no "cancela" un job `available`. Lo que no existe es la
     escritura de `RequesterState.FULFILLED` en sí -- el worker publica sin
     tocar `job_requester` (`worker.py::_MARK_AVAILABLE_SQL`), así que la fila
     de este solicitante se queda `active` para siempre en vez de pasar a un
@@ -925,15 +903,11 @@ async def mark_requester_cancelled(
     compensa por su lado filtrando también el estado del job
     (`_LIST_OWN_DOWNLOADS_SQL`).
 
-    **Y no se cierra desde el worker**, aunque la primera versión de este
-    párrafo decía que hacía falta "la transacción de publicación del worker,
-    con su propio fencing". La auditoría de M13 lo corrigió: la migración
-    `0016` **no concede al worker ningún privilegio sobre `job_requester`**,
-    deliberadamente y con el motivo escrito ahí mismo -- la atribución es dato
-    privado y el worker no necesita saber quién espera --, y ADR-0003 frontera
-    7 lo prohíbe. Quien implementara esa frase al pie de la letra tendría que
-    añadir un `GRANT` que rompe la frontera. Si se cierra algún día, es desde
-    el lado de la API.
+    **Y no se cierra desde el worker**: la migración `0016` **no concede al
+    worker ningún privilegio sobre `job_requester`**, deliberadamente -- la
+    atribución es dato privado y el worker no necesita saber quién espera --.
+    Cerrarlo desde el worker exigiría un `GRANT` que rompe esa frontera. Si se
+    cierra algún día, es desde el lado de la API.
     """
     row = (
         await connection.execute(
@@ -976,7 +950,7 @@ _CANCEL_UNCLAIMED_JOB_SQL = text(
 
 
 async def cancel_unclaimed_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> None:
-    """Regla 3, rama "no reclamado": cierra el job sin solicitantes de inmediato.
+    """Rama "no reclamado": cierra el job sin solicitantes de inmediato.
 
     Quien llama (`service.py::withdraw_request`) ya comprobó, bajo la fila
     bloqueada por `lock_job`, que el estado es "no reclamado" y que no queda
@@ -994,7 +968,7 @@ _REQUEST_JOB_CANCELLATION_SQL = text(
 async def request_job_cancellation(
     connection: AsyncConnection, *, job_id: uuid.UUID
 ) -> None:
-    """Regla 3, rama `downloading`: solo levanta la bandera cooperativa.
+    """Rama `downloading`: solo levanta la bandera cooperativa.
 
     **No** pone el job en `cancelled` -- eso lo decide el worker, que es quien
     tiene los temporales (`/data/tmp/jobs/<job_id>`) que borrar antes de poder
@@ -1049,8 +1023,7 @@ class OwnDownloadSnapshot:
     """Un job tal y como lo puede ver **uno de sus solicitantes**.
 
     Solo columnas que ya son seguras de mostrar a ese usuario sobre su propia
-    relación: ni `requested_by`, ni cuántos solicitantes más tiene el job (D-34,
-    D-46, D-83). Quien construye la respuesta HTTP (`routes/downloads.py`) no
+    relación: ni `requested_by`, ni cuántos solicitantes más tiene el job. Quien construye la respuesta HTTP (`routes/downloads.py`) no
     tiene que acordarse de omitirlos -- esta proyección ya no los trae.
     """
 
@@ -1122,15 +1095,13 @@ async def read_own_download(
     vivos**, o `None` en cualquier otro caso.
 
     `user_id` es obligatorio y sin valor por defecto a propósito (mismo
-    patrón que el hallazgo M11-7 en `matching/store.read_dossier` y
-    `read_state`): la versión anterior de esta función confiaba en que quien
-    llamara ya había comprobado la pertenencia, y eso es exactamente lo que
-    la convertía en un primitivo de IDOR en cuanto alguien la reutilizara con
-    un `job_id` que viniera del cliente sin repetir esa comprobación. Pedirlo
-    en la firma hace que olvidarlo sea un error de tipos, no un descuido.
+    patrón que `matching/store.read_dossier` y `read_state`): confiar en que
+    quien llame ya haya comprobado la pertenencia sería un primitivo de IDOR
+    en cuanto alguien la reutilizara con un `job_id` que viniera del cliente
+    sin repetir esa comprobación. Pedirlo en la firma hace que olvidarlo sea un error de tipos, no un descuido.
 
     El `JOIN` con `job_requester` filtrando por `(job_id, user_id)` con
-    estado `active`/`paused` es la relación "viva" (m13-download.md §6.2):
+    estado `active`/`paused` es la relación "viva":
     así "no es mío" y "no existe" quedan indistinguibles **por construcción**
     -- ambos devuelven `None` -- y no por disciplina de quien llama.
     """
@@ -1171,11 +1142,9 @@ async def list_own_downloads(
     `_FIND_OWN_ACTIVE_JOB_STATES_SQL`, y por el mismo motivo: nada escribe hoy
     `RequesterState.FULFILLED` cuando el worker publica (ver el comentario de
     `RequesterState` en `models.py`), así que sin este segundo filtro una
-    descarga ya terminada se quedaría listada **para siempre** -- justo lo
-    que este docstring, antes de este arreglo, afirmaba que no pasaba sin que
-    la consulta lo garantizara. Esta colección es la de polling de lo que
-    todavía importa seguir mirando, no un historial (fuera de alcance de M13;
-    ver `m13-download.md` §2).
+    descarga ya terminada se quedaría listada **para siempre**. Esta
+    colección es la de polling de lo que todavía importa seguir mirando, no
+    un historial.
     """
     rows = (
         await connection.execute(_LIST_OWN_DOWNLOADS_SQL, {"user_id": user_id})
@@ -1207,11 +1176,11 @@ async def read_job_attempts(
 ) -> dict[uuid.UUID, JobAttempts]:
     """Los intentos de cada job; sin entrada si no tiene ninguno. Es estado de
     la base: quien lo usa para validar un aviso de progreso en memoria lo lee
-    en la misma foto que el resto (M19 S7a1, SA-1).
+    en la misma foto que el resto.
 
     El intento **abierto** es el que el worker está ejecutando: entre el claim
     (`state = 'downloading'`) y el `INSERT` del intento nuevo el `MAX` todavía
-    sería el del intento anterior (R8-1). Un intento que el reaper dejó sin
+    sería el del intento anterior. Un intento que el reaper dejó sin
     cerrar (no escribe `ended_at`) sigue contando como abierto, pero el nuevo
     tiene un `attempt_no` mayor y gana.
     """
@@ -1258,7 +1227,7 @@ async def list_own_failed_jobs(
 ) -> list[FailedJob]:
     """Los fallos propios de este usuario que `list_own_downloads` no trae.
 
-    El filtro `jr.user_id = :user_id` es la frontera de D-83, igual que allí.
+    El filtro `jr.user_id = :user_id` es la frontera entre usuarios, igual que allí.
     """
     rows = (
         await connection.execute(_LIST_OWN_FAILED_JOBS_SQL, {"user_id": user_id})
@@ -1271,10 +1240,10 @@ async def list_own_failed_jobs(
 
 # --- Lecturas por lote para la proyección de catálogo -
 #
-# `routes/catalog.py::_track_list_item_body` necesita, por pista, el paso 3
-# (`own_active_job_phase`) y el paso 4 (`own_last_attempt_failed`) de la
-# escalera de precedencia. Un álbum tiene N pistas, así que estas dos
-# funciones se piden **una vez por petición**, con los `track_id` de todas
+# `routes/catalog.py::_track_list_item_body` necesita, por pista, el job
+# activo propio (`own_active_job_phase`) y el último intento fallido
+# (`own_last_attempt_failed`) de la escalera de precedencia. Un álbum tiene
+# N pistas, así que estas dos funciones se piden **una vez por petición**, con los `track_id` de todas
 # las pistas del álbum a la vez -- nunca una vez por fila -- siguiendo el
 # mismo criterio que ya aplica la consulta de permisos de esa misma ruta
 # (commit `0cf276e`) y el mismo patrón de lote que
@@ -1341,9 +1310,9 @@ async def find_own_active_jobs(
 
     A lo sumo una fila por `track_id`: lo impone el único parcial
     `ux_acquisition_job_active_per_variant` (como ya aprovecha `find_live_job`)
-    combinado con que, en M13, el `variant_key` de cualquier job de una pista
-    es siempre el propio de esa pista (`track_variant_key`) -- no hay pick de
-    fuente todavía que permita más de un job vivo por pista.
+    combinado con que el `variant_key` de cualquier job de una pista
+    es siempre el propio de esa pista (`track_variant_key`), así que no hay
+    más de un job vivo por pista.
     """
     if not track_ids:
         return {}
@@ -1380,15 +1349,15 @@ async def find_own_previous_failures(
     """Qué pistas de un lote tienen, para este usuario, un `failed` previo sin retirar.
 
     Versión por lote de `find_previous_failure`, con la misma exclusión de
-    `jr.state = 'cancelled'` (regla del §8: cancelar es "ya no me interesa",
+    `jr.state = 'cancelled'` (cancelar es "ya no me interesa",
     y la política de `on_failed` de este usuario es sobre lo que sigue
     abierto para él). Un reintento ("Try again") crea un job nuevo y cierra
     antes las solicitudes propias del `failed` (`close_own_failed_requests`),
     así que ese fallo deja de contarse por la exclusión de `cancelled`.
 
-    No filtra por `variant_key`: en M13 el `variant_key` de cualquier job de
-    un `track_id` es siempre el propio de esa pista (no hay pick de fuente
-    todavía, igual que en `find_own_active_jobs`), así que acotar solo
+    No filtra por `variant_key`: el `variant_key` de cualquier job de
+    un `track_id` es siempre el propio de esa pista (igual que en
+    `find_own_active_jobs`), así que acotar solo
     por `track_id` es equivalente a acotar por `(track_id, variant_key)` y
     evita tener que mandar también los `variant_key` de cada pista del lote.
     """
@@ -1403,7 +1372,7 @@ async def find_own_previous_failures(
     return frozenset(row.track_id for row in rows)
 
 
-# --- Texto de espera de Downloads (M15 S8b, ADR-0028 §5 U10) ---------------
+# --- Texto de espera de Downloads -------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -1430,8 +1399,8 @@ class InstanceWaitState:
         return self.own_in_flight >= self.per_user_cap
 
 
-# Replica de `0037_download_scheduler_claim`: el olvido perezoso de la escalada
-# (paso 2), la pausa de instancia y el freno activo (paso 3) y `per_user_cap`.
+# Replica de `0037_download_scheduler_claim`: el olvido perezoso de la escalada,
+# la pausa de instancia, el freno activo y `per_user_cap`.
 # Si el olvido ya procede pero nadie ha reclamado aún, el freno cuenta como
 # apagado, igual que haría el planificador al reclamar. Reloj: `now()` de la base.
 _READ_INSTANCE_WAIT_STATE_SQL = text(

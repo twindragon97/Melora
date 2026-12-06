@@ -1,4 +1,4 @@
-"""Rotación de la cola de un lote (M15 S6b1; ADR-0028 §5.1 y §6, D-227).
+"""Rotación de la cola de un lote.
 
 Tocar un item `x` de la cola `Q` de un lote lo pone el primero del orden de
 descarga: `[a, b, x, c, d]` pasa a `[x, c, d, a, b]`. Se reasigna a la secuencia
@@ -7,9 +7,9 @@ de `Q` no se mueve. Tocar el primero de `Q` no escribe nada.
 
 Dos entradas: por item del lote (`bulk_id` + `track_id`) y por fila de descargas
 (`job_id`), que resuelve el lote que gobierna su rango (`eff_bulk_id`). Toda
-rotación que escribe va bajo la clave 5 y en el orden de bloqueos de ADR-0028
-§2.5: items -> solicitudes -> lote; tocar el primero se resuelve antes, sin clave
-ni bloqueos (R-L2). Sin HTTP ni limitador: son S6b2.
+rotación que escribe va bajo la clave 5 y en el orden de bloqueos
+items -> solicitudes -> lote; tocar el primero se resuelve antes, sin clave
+ni bloqueos. Sin HTTP ni limitador.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ _LOCK_OWN_REQUESTERS_SQL = text(
 )
 
 #: `Q`: items `active` con job `queued` y solicitud propia `active`, o
-#: `deferred` (también los de «Matching…», D-243: el drenador identifica por
+#: `deferred` (también los de «Matching…»: el drenador identifica por
 #: `position`, así que rotarlos los identifica y admite antes) cuyo usuario no
 #: esté en pausa. Una solicitud propia `paused` deja el item fuera, decida lo
 #: que decida el job.
@@ -179,8 +179,8 @@ async def read_active_bulk_revision(
 async def lock_bulk_rows(
     connection: AsyncConnection, *, user_id: uuid.UUID, bulk_id: uuid.UUID
 ) -> None:
-    """Items del lote por `position` y luego las solicitudes propias por `job_id`
-    (ADR-0028 §2.5); el lote se bloquea al escribir `revision`.
+    """Items del lote por `position` y luego las solicitudes propias por `job_id`;
+    el lote se bloquea al escribir `revision`.
     """
     await connection.execute(_LOCK_BULK_ITEMS_SQL, {"bulk_id": bulk_id})
     await connection.execute(_LOCK_OWN_REQUESTERS_SQL, {"bulk_id": bulk_id, "user_id": user_id})
@@ -281,7 +281,7 @@ class QueueRotationService:
         """Rota el lote activo poniendo primero el item de `track_id` o, si es una
         externa aún sin pista, el de `external_video_id`: exactamente uno.
 
-        Errores en el orden de ADR-0028 §6: `BulkNotFoundError` (lote ajeno o no
+        Errores, en este orden: `BulkNotFoundError` (lote ajeno o no
         activo, o referencia que no es item del lote), `NotQueuedError`,
         `DatabaseUnavailableError`.
         """
@@ -317,7 +317,7 @@ class QueueRotationService:
     ) -> RotationResult:
         """Rota el lote que gobierna la fila de descargas `job_id`.
 
-        Errores en el orden de ADR-0028 §6: `DownloadRequestNotFoundError`
+        Errores, en este orden: `DownloadRequestNotFoundError`
         (sin solicitud viva propia, sea cual sea el estado del job),
         `NotInBulkError` (suelta), `NotQueuedError` (pausada por el usuario o
         fuera de `Q`), `DatabaseUnavailableError`.
@@ -362,8 +362,8 @@ class QueueRotationService:
     ) -> tuple[int, bool]:
         """Aplica la rotación y devuelve la `revision` resultante y si escribió.
 
-        Tocar el primero de `Q` no escribe ni toma la clave 5 ni bloquea filas
-        (ADR-0028 §5.1, §6): se decide con una lectura sin bloqueos. Si no es el
+        Tocar el primero de `Q` no escribe ni toma la clave 5 ni bloquea filas:
+        se decide con una lectura sin bloqueos. Si no es el
         primero, se toma la clave 5 y se vuelve a resolver y leer bajo ella,
         porque el estado pudo cambiar; ahí el tocado aún puede haber pasado a ser
         el primero y entonces tampoco se escribe.

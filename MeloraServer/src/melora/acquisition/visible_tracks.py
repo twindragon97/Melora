@@ -1,7 +1,7 @@
 """Pistas del catálogo «visibles» para un usuario, en el dominio.
 
 Vivía en `interfaces/http/` porque lo usaba el filtro de resultados externos;
-el servicio de lotes (m14 §3.1, álbum externo) necesita la misma regla y el
+el servicio de lotes (álbum externo) necesita la misma regla y el
 dominio no puede importar la capa HTTP, así que se movió aquí tal cual.
 """
 
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.acquisition.store import TERMINAL_STATES_SQL
 
-# D-150 en un solo sitio. Espera el alias `t` para `track` y el parámetro
+# La regla en un solo sitio. Espera el alias `t` para `track` y el parámetro
 # `:user_id`: una pista sale solo si tiene audio `available` o el usuario tiene
 # una solicitud propia viva sobre un job no terminal.
 ON_YOUR_SERVER_CONDITION_SQL = (
@@ -45,8 +45,8 @@ async def find_visible_catalog_tracks(
 ) -> dict[str, UUID]:
     """`video_id` -> `track_id` de las pistas del catálogo visibles para el usuario.
 
-    Es la regla 2 del filtro de resultados externos (identidad confirmada y
-    visible), sin la regla del `videoType`, que necesita datos del proveedor.
+    Es la regla del filtro de resultados externos sobre identidad confirmada y
+    visible, sin la regla del `videoType`, que necesita datos del proveedor.
     """
     rows = (
         await connection.execute(
