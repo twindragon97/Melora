@@ -3,13 +3,13 @@
 `variant_key` es la clave de convergencia de las descargas y parte pública del
 contrato: **no puede cambiar nunca** para la misma
 variante. `normalize_title` y `normalize_name`, en cambio, apuntan a la versión
-vigente del normalizador y **van a cambiar** en M11 (extracción de variante,
-separación de `feat.`, léxico negativo, `NORMALIZER_VERSION = 2`).
+vigente del normalizador y **pueden cambiar** (extracción de variante,
+separación de `feat.`, léxico negativo, `NORMALIZER_VERSION`).
 
-Si `catalog/variant.py` llamara a la versión vigente, el día que M11 la cambie
+Si `catalog/variant.py` llamara a la versión vigente, el día que se cambie
 cambiarían todas las claves ya emitidas para las etiquetas afectadas: la misma
 grabación tendría dos identidades de variante y dos jobs que no convergen,
-en silencio, y ninguna prueba de M11 tendría motivo para mirar aquí.
+en silencio, y ninguna prueba del normalizador tendría motivo para mirar aquí.
 
 ### Por qué estática y no de comportamiento
 
@@ -23,7 +23,7 @@ para cazar. El análisis estático sí ve la referencia.
 
 ### La segunda ronda: la versión estática también era demasiado estrecha
 
-La revisión de código y la auditoría de seguridad de M6 dieron **por separado**
+La revisión de código y la auditoría de seguridad dieron **por separado**
 con el mismo hueco. La versión anterior recorría solo `ast.Name` y las alias de
 `ast.ImportFrom`, así que esto la burlaba entera:
 

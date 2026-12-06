@@ -1,4 +1,4 @@
-"""A-P: lo específico de Spotify sólo vive en `providers/spotify_import*.py` (M20 spec §2.1).
+"""A-P: lo específico de Spotify sólo vive en `providers/spotify_import*.py`.
 
 Mismo método que AT-10 (`test_provider_confinement.py`): se lee el texto, no se importa.
 """
@@ -10,7 +10,7 @@ from pathlib import Path
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 PROVIDERS_ROOT = SRC_ROOT / "providers"
-#: Por nombre y de una en una (la exención por patrón fue por donde la auditoría de M4 burló AT-4).
+#: Por nombre y de una en una (la exención por patrón fue por donde una auditoría burló AT-4).
 _SPOTIFY_MARKERS = ("spotify.com", "pathfinder", "__NEXT_DATA__")
 
 

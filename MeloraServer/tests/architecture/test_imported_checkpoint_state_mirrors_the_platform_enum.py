@@ -1,6 +1,6 @@
 """El enum del apunte de auditoria cubre los mismos valores que el del punto de control.
 
-Nace de una lectura del diff de P9, no de un fallo. `_record_journal_import_audit` convierte el estado del punto
+Nace de una lectura del diff, no de un fallo. `_record_journal_import_audit` convierte el estado del punto
 de control **por valor** --`ImportedCheckpointState(result.checkpoint_state.value)`-- porque `ChangeSummary` solo
 admite enums registrados en su propio `_ALLOWED_ENUMS`, asi que el de `platform.security_journal.checkpoint` no
 puede viajar al apunte tal cual. La conversion es correcta hoy: los dos enums tienen los mismos tres valores.
@@ -13,8 +13,8 @@ que acaba de reconocer. El coste de separar las dos listas es asimetrico: en Pyt
 en el peor momento posible del unico camino que existe para desatascar una instancia.
 
 **Por que de arquitectura y no de unidad.** Una de unidad probaria los tres valores de hoy y seguiria verde el dia
-en que alguien anada el cuarto, que es exactamente el dia que importa. Lo que no puede volver a pasar --van SEIS
-veces en esta pieza-- es que **dos sitios que deciden lo mismo se separen en silencio**. Aqui se comparan los dos
+en que alguien anada el cuarto, que es exactamente el dia que importa. Lo que no puede volver a pasar es que
+**dos sitios que deciden lo mismo se separen en silencio**. Aqui se comparan los dos
 conjuntos directamente, asi que anadir un miembro a uno sin tocar el otro es un fallo de esta prueba y no un fallo
 en produccion el dia de una restauracion.
 

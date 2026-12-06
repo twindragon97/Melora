@@ -1,4 +1,4 @@
-"""M24a-1b S3: la 0059 cuelga de la 0058, crea `user_avatar` con el mismo `file_key` que valida el codigo."""
+"""La 0059 cuelga de la 0058, crea `user_avatar` con el mismo `file_key` que valida el codigo."""
 
 from __future__ import annotations
 

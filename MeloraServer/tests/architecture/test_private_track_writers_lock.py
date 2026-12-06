@@ -1,6 +1,6 @@
-"""AT-M24d-S5: solo los escritores conocidos de `track_like`, `playlist_item` y `lastfm_love_queue` existen (spec §4.6).
+"""AT: solo los escritores conocidos de `track_like`, `playlist_item` y `lastfm_love_queue` existen.
 
-Escribir en esas tablas con un `track_id` obtenido por un `SELECT` normal es la carrera de S5: el merge tiene las
+Escribir en esas tablas con un `track_id` obtenido por un `SELECT` normal es una carrera: el merge tiene las
 dos pistas `FOR UPDATE`, el `SELECT` no espera, y el dato queda sobre la absorbida sin ningun error. Todo escritor
 de esas tablas tiene que resolver la pista con `melora.platform.live_track.lock_live_track_id(s)` (`FOR KEY SHARE`,
 en la misma transaccion) o estar en `_ALLOWED` diciendo por que no lo necesita.
@@ -8,7 +8,7 @@ en la misma transaccion) o estar en `_ALLOWED` diciendo por que no lo necesita.
 Alcance, dicho: busca literales de cadena `INSERT INTO` / `UPDATE` / `MERGE INTO` / `DELETE FROM` sobre esas tres
 tablas en `src/melora` **sin** `migrations/` (historia inmutable), con `ast`, sin docstrings, y cuenta apariciones
 por fichero (un segundo escritor en un fichero ya permitido tambien hay que justificarlo). `DELETE` cuenta porque
-un borrado con el id de A tras el merge no quita nada y el `204` miente (S5, `delete_like`).
+un borrado con el id de A tras el merge no quita nada y el `204` miente (`delete_like`).
 
 Lo que NO cubre, para que el proximo lo sepa:
 - SQL armado con la API de SQLAlchemy (`insert(tabla)`, `delete(Modelo)`): no se ve. Basta hoy porque la
@@ -16,8 +16,8 @@ Lo que NO cubre, para que el proximo lo sepa:
 - Que un fichero de la lista llame de verdad al helper **en la sentencia que escribe**: `test_files_that_write_a_track_id_name_the_lock_helper`
   solo exige que el fichero nombre `lock_live_track_id(s)`. Si alguien quita la llamada de un escritor y deja otra
   en el mismo fichero, no lo ve; eso lo miden las pruebas de integracion de `test_merged_track_writers_lock.py`.
-- Otras tablas con `track_id` privado (`lastfm_love_sent`, `lastfm_loved_item`, `match_resolution`): ver la
-  lista de pendientes en el informe de S5; no estan en el alcance de esta prueba.
+- Otras tablas con `track_id` privado (`lastfm_love_sent`, `lastfm_loved_item`, `match_resolution`): no estan
+  en el alcance de esta prueba.
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ _MUST_NAME_THE_HELPER = (
 # no bloquea, asi que tiene que resolver su lote con el helper igualmente.
 _LOCKED_APPENDERS_MUST_NAME_THE_HELPER = ("personalization/mix_save.py",)
 
-# La admision de descarga (spec §4.6) crea el job mediante `acquisition/store.py`, no con SQL propio sobre las tres
+# La admision de descarga crea el job mediante `acquisition/store.py`, no con SQL propio sobre las tres
 # tablas, asi que no esta en `_ALLOWED`; pero tiene que resolver la pista con bloqueo igualmente.
 _ADMISSION_MUST_NAME_THE_HELPER = ("acquisition/service.py",)
 

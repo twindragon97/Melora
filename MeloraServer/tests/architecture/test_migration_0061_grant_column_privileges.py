@@ -1,4 +1,4 @@
-"""M24a-2 auditoria F1: la 0061 deja a la API insertar solo (user_id, permission, created_at) en `user_permission_grant`."""
+"""La 0061 deja a la API insertar solo (user_id, permission, created_at) en `user_permission_grant`."""
 
 from __future__ import annotations
 

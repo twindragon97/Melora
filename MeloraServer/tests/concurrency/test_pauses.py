@@ -1,5 +1,5 @@
-"""Scheduler Concurrency Gate, piezas G-c2a y G-c2b: I18 (la matriz de pausas y la pausa
-concurrente R-H1), topologías B y A.
+"""Scheduler Concurrency Gate: I18 (la matriz de pausas y la pausa
+concurrente), topologías B y A.
 
 Las tres pausas son independientes:
 
@@ -14,7 +14,7 @@ algún intento** con selectores reales corriendo, nunca un estado intermedio: un
 acaba bien en milisegundos (proveedor falso), así que «reclamado» es «tiene `job_attempt`».
 Para afirmar que algo **no** se reclama se deja pasar `QUIET_SECONDS` con los selectores vivos.
 
-La pausa concurrente (R-H1, G-c2b) cuenta los `40P01` con `pg_stat_database.deadlocks` antes
+La pausa concurrente cuenta los `40P01` con `pg_stat_database.deadlocks` antes
 y después, porque el worker los trata como «vacío» sin registrarlos.
 """
 
@@ -337,7 +337,7 @@ def test_i18_a_paused_users_job_that_fails_back_to_queued_is_not_claimed(
 
 
 # ---------------------------------------------------------------------------
-# R-L1
+# Solicitudes pausadas de un job
 # ---------------------------------------------------------------------------
 
 
@@ -345,7 +345,7 @@ def test_i18_a_paused_users_job_that_fails_back_to_queued_is_not_claimed(
 def test_i18_rl1_a_job_whose_only_active_requester_pauses_is_not_claimed(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """R-L1: un job con una única solicitud, pausada, no se reclama ni se cobra a nadie."""
+    """Un job con una única solicitud, pausada, no se reclama ni se cobra a nadie."""
     run = scheduler_repetition
     run.configure_brake()
     run.seed_videos([VIDEO_A], users=1)
@@ -376,7 +376,7 @@ def _charges(run: SchedulerRepetition) -> dict[int, tuple[float, int]]:
 def test_i18_rl1_a_job_shared_by_a_paused_and_an_active_requester_is_claimed_and_charges_only_the_active_one(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """R-L1: el job `cc-a-0` lo piden A (pausado) y C (activo). Se reclama y el cobro
+    """El job `cc-a-0` lo piden A (pausado) y C (activo). Se reclama y el cobro
     (`virtual_time` y `claims_charged`) es sólo para C; A queda con sus valores de partida."""
     run = scheduler_repetition
     run.configure_brake()
@@ -421,7 +421,7 @@ VIDEO_NEW = "cc-new-0"
 def test_i18_d234_a_new_request_during_the_pause_is_born_active_and_is_claimed(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """D-234: con A pausado, una petición nueva (`ensure_playable` real) nace `active` y se
+    """Con A pausado, una petición nueva (`ensure_playable` real) nace `active` y se
     reclama; la solicitud anterior, pausada, sigue sin reclamarse."""
     run = scheduler_repetition
     run.configure_brake()
@@ -462,7 +462,7 @@ def _requester_states_by_video(run: SchedulerRepetition) -> dict[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# R-H1: pausa concurrente con la reclamación (cero 40P01)
+# Pausa concurrente con la reclamación (cero 40P01)
 # ---------------------------------------------------------------------------
 
 CONCURRENT_USERS = 3
@@ -529,7 +529,7 @@ async def _pause_and_resume_at_random(
 def test_i18_rh1_concurrent_pauses_while_selectors_claim_cause_no_deadlock(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """R-H1: selectores reclamando en bucle mientras varias tareas pausan y reanudan al azar.
+    """Selectores reclamando en bucle mientras varias tareas pausan y reanudan al azar.
 
     Cero `40P01` en ambos lados (contador del servidor), ninguna pausa ni reanudación falla, la
     bandera `paused_at` coincide con el estado de las solicitudes, y al final (todos reanudados)

@@ -5,7 +5,7 @@ pruebas sale de `MELORA_TEST_DB_NAME` (leída de `.env`, que git ignora);
 las credenciales nunca se imprimen ni se incluyen en mensajes de omisión.
 Si la base no está configurada o no es alcanzable, las pruebas que la
 necesitan se **omiten** con un motivo claro: nunca fallan en falso por un
-entorno incompleto (`.claude/rules/testing.md`).
+entorno incompleto.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ def test_settings(tmp_path: Path) -> Settings:
 
 
 def _refuse_production_database(test_db_name: str, production_db_name: str) -> None:
-    """Aborta si la base de pruebas es la de producción (A51) o no lleva sufijo de pruebas.
+    """Aborta si la base de pruebas es la de producción o no lleva sufijo de pruebas.
 
     El sufijo `_ci`/`_test` se exige aunque `MELORA_DB_NAME` sea otra: así un
     `MELORA_DB_NAME` mal puesto no basta para que la comparación deje pasar la
@@ -121,7 +121,7 @@ async def require_test_database(test_settings: Settings) -> Settings:
     **sí** la configuró, así que no poder conectar es un entorno roto, no un
     entorno incompleto.
 
-    El caso real que lo motivó (2026-09-25): el stack se levantó sin la
+    El caso real que lo motivó: el stack se levantó sin la
     superposición `docker-compose.dev.yml`, que es la que publica el puerto de
     PostgreSQL en el host. El contenedor estaba sano, la base era inalcanzable
     desde fuera, y **70 pruebas de integración se omitieron** mientras la
@@ -174,7 +174,7 @@ def test_db_env(
 
 @pytest.fixture(autouse=True)
 def _bulk_drainer_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ninguna prueba que monte `create_app` arranca el bucle del drenador (S5c).
+    """Ninguna prueba que monte `create_app` arranca el bucle del drenador.
 
     Con `enabled`, el `lifespan` (que ejecuta `TestClient` usado como contexto)
     lanzaría turnos reales contra la base de pruebas y el proveedor, en paralelo
@@ -188,7 +188,7 @@ def _bulk_drainer_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _realtime_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ninguna prueba que monte `create_app` deja viva una conexión `LISTEN` (S6b).
+    """Ninguna prueba que monte `create_app` deja viva una conexión `LISTEN`.
 
     El `lifespan` arrancaría el listener contra la base de pruebas; las pruebas
     que lo comprueban lo activan a propósito con `monkeypatch.setenv`.
@@ -261,7 +261,7 @@ _UNPACED_SCHEDULER_COLUMNS = {
 
 @pytest.fixture
 async def unpaced_scheduler(test_db_env: Settings):
-    """Quita el ritmo y el freno del planificador mientras dura la prueba (S3a).
+    """Quita el ritmo y el freno del planificador mientras dura la prueba.
 
     Desde que el worker reclama con `melora_claim_jobs`, el ritmo por defecto
     (20 s entre arranques) y el estado que dejó la prueba anterior hacen que una

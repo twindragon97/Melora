@@ -1,4 +1,4 @@
-"""M25 P9 S2c: solo la consola y la reconciliacion escriben el fichero del diario a mano.
+"""Solo la consola y la reconciliacion escriben el fichero del diario a mano.
 
 `append_lines_to_journal` y `append_overridden_to_journal` anexan al FICHERO sin pasar por el espejo: el segundo anula
 borrados de cuentas. Que solo la orden `restore-historical` lo haga (con bandera, `instance_id` y servicios parados)

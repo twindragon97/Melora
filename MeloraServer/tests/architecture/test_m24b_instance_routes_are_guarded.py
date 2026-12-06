@@ -1,4 +1,4 @@
-"""Las rutas de M24b están en el registro de AT-4/6/7 con la protección que declara la spec §0."""
+"""Las rutas de instancia están en el registro de AT-4/6/7 con la protección que declaran."""
 
 from __future__ import annotations
 

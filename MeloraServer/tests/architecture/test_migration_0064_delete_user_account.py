@@ -1,4 +1,4 @@
-"""M24a-5 S1a: la 0064 crea `delete_user_account` con las defensas de ADR-0039 §1 (leidas del fuente, sin base)."""
+"""La 0064 crea `delete_user_account` con sus defensas (leidas del fuente, sin base)."""
 
 from __future__ import annotations
 
@@ -9,11 +9,11 @@ from pathlib import Path
 _VERSIONS = Path(__file__).resolve().parents[2] / "src" / "melora" / "migrations" / "versions"
 _MIGRATION = _VERSIONS / "0064_delete_user_account.py"
 
-#: Tablas que la funcion nombra; todas deben ir calificadas con `public.` (A1).
+#: Tablas que la funcion nombra; todas deben ir calificadas con `public.`.
 _TABLES = ("app_user", "audit_event", "user_tombstone", "security_journal_state", "security_journal_entry")
 
 #: Segundo escritor del espejo del diario, admitido de forma NOMBRADA (el primero es `platform/security_journal`).
-#: La 0079 repite el cuerpo de la 0064 con el modo reconciliacion (M25 P4-7); en ese modo no inserta en el espejo.
+#: La 0079 repite el cuerpo de la 0064 con el modo reconciliacion; en ese modo no inserta en el espejo.
 _JOURNAL_MIRROR_WRITER_MIGRATIONS = frozenset(
     {"0064_delete_user_account.py", "0079_delete_user_reconciling.py"}
 )
@@ -74,7 +74,7 @@ def test_el_contador_se_bloquea_despues_de_borrar_al_usuario() -> None:
     delete_at = body.index("DELETE FROM public.app_user")
     lock_at = body.index("FROM public.security_journal_state AS s")
     assert body.index("FOR UPDATE", lock_at) > lock_at > delete_at
-    # N5: ningun bloqueo del contador antes del borrado.
+    # Ningun bloqueo del contador antes del borrado.
     assert "public.security_journal_state" not in body[:delete_at]
 
 

@@ -1,4 +1,4 @@
-"""M24a-3 S1b: la 0062 crea `invitation` con los CHECK, las FK y los permisos que fija ADR-0039 §2."""
+"""La 0062 crea `invitation` con los CHECK, las FK y los permisos esperados."""
 
 from __future__ import annotations
 
@@ -65,5 +65,5 @@ def test_el_downgrade_borra_indices_y_tabla() -> None:
 
 
 def test_invitation_no_esta_entre_las_tablas_de_usuario() -> None:
-    # Excepcion de ADR-0039 §2: no tiene columna `user_id` (dos FK con otros nombres).
+    # Excepcion: no tiene columna `user_id` (dos FK con otros nombres).
     assert "invitation" not in USER_SCOPED_TABLES

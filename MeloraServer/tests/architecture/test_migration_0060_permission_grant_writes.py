@@ -1,4 +1,4 @@
-"""M24a-2 S4: la 0060 cuelga de la 0059 y solo concede INSERT/DELETE sobre `user_permission_grant` al rol de la API."""
+"""La 0060 cuelga de la 0059 y solo concede INSERT/DELETE sobre `user_permission_grant` al rol de la API."""
 
 from __future__ import annotations
 

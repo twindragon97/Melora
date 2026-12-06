@@ -1,6 +1,6 @@
-"""M24d §2.6: el campo de redireccion de un artista fusionado se llama exactamente `redirected_from`.
+"""El campo de redireccion de un artista fusionado se llama exactamente `redirected_from`.
 
-Las piezas S10a-2..5 y el cliente heredan el nombre; una variante en el servidor
+Las rutas y el cliente heredan el nombre; una variante en el servidor
 (`redirectedFrom`, `redirected_from_id`, `redirected-from`, `REDIRECTED_FROM`...)
 partiria el contrato en dos. Los candidatos se buscan sin atender a la caja, pero
 la clave exacta se compara CON caja (por eso `REDIRECTED_FROM` cuenta como variante);

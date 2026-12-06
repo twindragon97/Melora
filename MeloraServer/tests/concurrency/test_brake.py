@@ -1,9 +1,9 @@
-"""Scheduler Concurrency Gate, pieza G-c1a: I17 parte 1 (el freno), topologías B y A.
+"""Scheduler Concurrency Gate: I17 parte 1 (el freno), topologías B y A.
 
 Topologías B (4 procesos × 1 slot) y A (1 proceso × 4 slots), fixture `topology`. Cada caso corre `REPETITIONS` veces con los valores del
 freno a segundos de `BRAKE_CONFIGURATION` (base 2, bot 3, máximo 8, 3 limpias, olvido grande).
 
-G-c1b (más abajo): el olvido, `MLR02` bajo carga y la racha de `unavailable`.
+Más abajo: el olvido, `MLR02` bajo carga y la racha de `unavailable`.
 
 Los casos se apoyan en `next_attempt_at` para **apartar** jobs (`hold_jobs`) y soltarlos justo
 cuando hace falta, en vez de depender de qué job reclama primero cada proceso. El reloj que
@@ -240,7 +240,7 @@ def test_i17_signal_in_recovery_from_another_job_brakes_at_a_higher_level(
 def test_i17_repeated_job_only_brakes_at_base_level_without_escalating(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """Una señal del **mismo** job (D2-5) frena a nivel base y no escala.
+    """Una señal del **mismo** job frena a nivel base y no escala.
 
     Un solo job que siempre da `rate_limited`, con reintento rápido: tres intentos, cada
     uno tras el freno del anterior. Con la escalada puesta, el segundo hueco sería de 4 s.
@@ -276,7 +276,7 @@ def test_i17_repeated_job_only_brakes_at_base_level_without_escalating(
 
 
 # ---------------------------------------------------------------------------
-# G-c1b: olvido, MLR02 bajo carga y racha de `unavailable`
+# Olvido, MLR02 bajo carga y racha de `unavailable`
 # ---------------------------------------------------------------------------
 
 NOT_FOUND = "not_found"
@@ -295,7 +295,7 @@ CLEAN_QUICK = VideoBehaviour(delay_seconds=0.05)
 def test_i17_forgetting_waits_for_the_end_of_the_brake_and_then_returns_to_the_base_pause(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """D-236: el nivel no se olvida con el freno activo, y la cuenta sale del fin del freno.
+    """El nivel no se olvida con el freno activo, y la cuenta sale del fin del freno.
 
     Freno base 4 s y olvido 2 s. Un job da la señal (nivel 1, freno de 4 s). A mitad del
     freno, con la última señal ya a más de 2 s, el nivel sigue en 1; 1 s después del fin

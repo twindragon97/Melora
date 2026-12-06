@@ -1,4 +1,4 @@
-"""Pacer real para las integraciones de Last.fm: `PostgresPacerStore` y reloj inyectable (M23a S5i).
+"""Pacer real para las integraciones de Last.fm: `PostgresPacerStore` y reloj inyectable.
 
 Las cubetas del pacer arrancan vacías y se llenan con el reloj. Aquí el reloj es un doble:
 

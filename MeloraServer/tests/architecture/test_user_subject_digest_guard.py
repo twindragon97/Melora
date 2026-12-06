@@ -1,6 +1,7 @@
-"""M24a-1a S1: la función del disparador de la 0055 sigue la norma de las `SECURITY DEFINER`.
+"""La función del disparador de la 0055 sigue la norma de las `SECURITY DEFINER`.
 
-Estática, sobre el texto de la función. El comportamiento (cada rama, concurrencia) se ve contra la base real en I1.
+Estática, sobre el texto de la función. El comportamiento (cada rama, concurrencia) se ve contra la base real en las
+pruebas de integración.
 """
 
 from __future__ import annotations

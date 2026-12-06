@@ -1,11 +1,11 @@
-"""Scheduler Concurrency Gate, pieza G-b: I6 (cobro), topologías B y A.
+"""Scheduler Concurrency Gate: I6 (cobro), topologías B y A.
 
 I6: para cada usuario, `claims_charged` = número de reclamaciones
 confirmadas (filas de `job_attempt`) de jobs que lo tenían como solicitante en la
 instantánea. En estos casos los solicitantes no cambian durante la ejecución, así que la
 instantánea es el conjunto sembrado por la fixture (cada job tiene un único solicitante,
 que se cuenta sea cual sea su `state` posterior: al terminar el job pasa a `available`).
-`virtual_time` no se afirma aquí. La reserva admin no cobra, pero en M15 no hay ninguna.
+`virtual_time` no se afirma aquí. La reserva admin no cobra.
 
 Inyecciones: rollback tras el cobro, vencimiento de la lease (2 s) y muerte del proceso a
 mitad (selector trampa con la transacción abierta y ociosa, muerto con `Process.kill()`).

@@ -1,18 +1,16 @@
-"""Scheduler Concurrency Gate, pieza G-g1: I7, I8, I9, I10 e I11, topologías B y A.
-
-Textos: ADR-0005 §15 (tabla de invariantes) adaptados por ADR-0028 §8.
+"""Scheduler Concurrency Gate: I7, I8, I9, I10 e I11, topologías B y A.
 
 - **I7** un job compartido cobra exactamente una vez a cada solicitante `active` en el momento del
   claim. Dos casos: (a) los solicitantes se suman a jobs *retenidos* mientras los selectores
   reclaman otros (siembra en tubería, así la instantánea de cada job es conocida y la
-  afirmación es exacta) y (b) un solicitante que se suma a un job ya en vuelo no paga (ADR-0005
-  §5.3, corolario). Lo que ADR-0028 §8 (fila I6) deja a «una unitaria SQL de 0036» es la
-  semántica de la instantánea con cambios *durante* el claim; aquí no se intenta atribuirla.
+  afirmación es exacta) y (b) un solicitante que se suma a un job ya en vuelo no paga. La
+  semántica de la instantánea con cambios *durante* el claim queda para una unitaria SQL de 0036;
+  aquí no se intenta atribuirla.
   `virtual_time` se afirma en **diferencias** respecto del mínimo: la renormalización
-  (`A = ∅`, ADR-0028 §3.3) resta el mínimo a todos al final y es legítima.
+  (`A = ∅`) resta el mínimo a todos al final y es legítima.
 - **I8** pausar y reanudar en bucle no mejora la cuota. El usuario 0 empieza `HEAD_START` por
   delante; si re-anclarse pudiera *bajar* su reloj, saldría antes de que el usuario 1 le alcance.
-- **I9** la cuota `max_active_requests_per_user` es un ajuste de Python (D-231: no hay cuota en
+- **I9** la cuota `max_active_requests_per_user` es un ajuste de Python (no hay cuota en
   producción), así que se fija en `AcquisitionSettings`. No hay selectores: la topología no
   interviene y la fixture repite igualmente el caso en B y A.
 - **I10** un selector que muere con el advisory lock de la clave 4 tomado no detiene la cola. La
@@ -223,7 +221,7 @@ def test_i7_every_active_requester_is_charged_exactly_once_while_others_join(
 def test_i7_a_requester_who_joins_a_job_in_flight_does_not_pay(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """ADR-0005 §5.3, corolario: quien se suma a un job ya en `downloading` no paga; los tres
+    """Quien se suma a un job ya en `downloading` no paga; los tres
     solicitantes del momento del claim pagan una vez cada uno y a la par."""
     run = scheduler_repetition
     run.configure(per_user_slot_share=1.0)
@@ -543,7 +541,7 @@ def test_i11_lease_expiry_recovered_by_racing_reapers_charges_each_claim_once(
 
 
 # ---------------------------------------------------------------------------
-# G-g2: `per_user_slot_share` en la pasada de envejecidos (X3) y `claim_scan_limit`
+# `per_user_slot_share` en la pasada de envejecidos (X3) y `claim_scan_limit`
 # ---------------------------------------------------------------------------
 
 X3_AGED_USER_JOBS = 20
@@ -568,7 +566,7 @@ def test_x3_per_user_cap_also_holds_on_the_aged_pass(
     que cualquier `V_u`, así que sin el tope sobre ellas el usuario 0 ocuparía los 4 slots y
     el 1 esperaría. Se reconstruyen por intervalos los intentos en vuelo (como I4) y la
     afirmación es la misma: sólo se supera el tope si ningún otro usuario tenía cabeza bajo
-    tope (relajación, ADR-0005 §5.10). Además se exige que el envejecido sea el primero en
+    tope (relajación). Además se exige que el envejecido sea el primero en
     arrancar (la pasada de envejecidos se ejerció) y que el usuario 1 arranque antes de que
     el 0 agote su cola.
     """

@@ -1,4 +1,4 @@
-"""Scheduler Concurrency Gate, pieza G-d1: I12 (identidad de lote) e I13 (cancelar, D-237).
+"""Scheduler Concurrency Gate: I12 (identidad de lote) e I13 (cancelar).
 
 Las dos topologías (B = 4 procesos x 1 slot, A = 1 proceso x 4 slots). Los selectores reales
 reclaman mientras el proceso de pytest hace de API: crea lotes, se une a ellos, los cancela y
@@ -421,7 +421,7 @@ def test_i12_concurrent_download_all_keeps_one_item_per_track_and_one_job_each(
 def test_i13_cancelling_a_loose_request_leaves_the_other_users_batch_and_job_alone(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """I13 / D-237: el usuario 1 pide suelta una pista que también está en su lote, el usuario 2
+    """I13: el usuario 1 pide suelta una pista que también está en su lote, el usuario 2
     la tiene en el suyo, y el usuario 1 la cancela desde la fila (varias veces a la vez).
 
     Su solicitud queda cancelada y sus items en lotes, cancelados; el lote del usuario 2, su

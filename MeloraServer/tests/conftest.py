@@ -65,7 +65,7 @@ def _instance_volume_is_never_the_real_one(
     `platform/config.py::security_journal_directory()`, que devuelve `_INSTANCE_ROOT`.
     En Windows `/data/instance` no existe y el descuido es invisible; en Linux, dentro
     del contenedor, existe y es escribible, y una prueba escribio ahi un `backup-attempt`
-    real en el servidor del owner (2026-11-24). Se redirige la constante a un temporal
+    real en el servidor del owner. Se redirige la constante a un temporal
     durante TODA la bateria para que el accidente sea imposible, no detectado despues.
 
     ESTA GUARDA PROTEGE LOS DATOS DEL OWNER; NO SUSTITUYE A INYECTAR EL DIRECTORIO.
@@ -123,9 +123,8 @@ def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     traía de vuelta desde el fichero real, y la prueba pasó a validar la
     configuración del owner en vez de la que ella misma construye -- un
     verde falso que dependía de cómo tuviera montada su instancia quien
-    ejecutara la suite. Misma familia de fallo, documentada en
-    `docs/quality/milestones.md`, que el `.env` de mentira colándose *hacia
-    fuera* de una prueba (arriba); esta es la fuga *hacia dentro*.
+    ejecutara la suite. Misma familia de fallo que el `.env`
+    de mentira colándose *hacia fuera* de una prueba (arriba); esta es la fuga *hacia dentro*.
 
     Apuntar `MELORA_ENV_FILE` a una ruta que no existe hace que
     `_find_dotenv` no encuentre nada que leer (`platform/config.py`), así

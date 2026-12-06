@@ -1,12 +1,12 @@
 """AT-10: ninguna biblioteca de proveedor se usa fuera de su adaptador.
 
-ADR-0002 §2.1 y §5: *ningún tipo, campo crudo ni excepción del proveedor cruza
+*Ningún tipo, campo crudo ni excepción del proveedor cruza
 la frontera*. Eso es fácil de escribir y fácil de erosionar -- basta un `import
 ytmusicapi` en un caso de uso «solo para esta cosa rápida» y la sustitución del
 proveedor deja de ser posible sin tocar medio servidor.
 
 La frontera importa aquí más que en otros sitios porque `ytmusicapi` reconstruye
-una API interna por ingeniería inversa (ADR-0002 §2, «API interna frágil»):
+una API interna por ingeniería inversa:
 cuando cambie -- no si --, lo que haya que arreglar tiene que caber en un módulo.
 
 Se analiza con `ast` y no importando, por el mismo motivo que AT-1..AT-3
@@ -29,8 +29,8 @@ from tests.architecture._source_tree import (
 PROVIDERS_ROOT = SRC_ROOT / "providers"
 
 #: Bibliotecas que solo pueden aparecer dentro de `providers/`. Por nombre y una
-#: a una, nunca por patrón: la exención por patrón fue por donde la auditoría de
-#: M4 burló AT-4.
+#: a una, nunca por patrón: la exención por patrón fue por donde una
+#: auditoría burló AT-4.
 _PROVIDER_LIBRARIES = frozenset({"ytmusicapi"})
 
 
@@ -77,10 +77,8 @@ def test_la_comprobacion_ve_de_verdad_los_modulos() -> None:
 def test_el_adaptador_si_puede_usar_su_biblioteca() -> None:
     """La contraprueba: la regla exime a `providers/`, no prohíbe la biblioteca.
 
-    Hoy el adaptador recibe el cliente ya construido y no importa `ytmusicapi`
-    en absoluto, que es aún mejor: las pruebas corren sin el paquete instalado.
-    Cuando el arranque lo construya, ese import vivirá dentro de `providers/` y
-    esta regla seguirá cumpliéndose.
+    El import de `ytmusicapi` vive dentro de `providers/`, donde la regla lo
+    permite.
     """
     assert not _offending_files("ytmusicapi"), (
         "alguien fuera de providers/ ya importa la biblioteca"

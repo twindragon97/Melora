@@ -1,4 +1,4 @@
-"""Scheduler Concurrency Gate, pieza G-d2: I14 (rotaciones concurrentes) e I15 (diferidas con
+"""Scheduler Concurrency Gate: I14 (rotaciones concurrentes) e I15 (diferidas con
 cuota de prueba).
 
 Las dos topologías (B = 4 procesos x 1 slot, A = 1 proceso x 4 slots). Los selectores reales
@@ -7,12 +7,12 @@ más se reclama, así que `Q` es estable mientras el proceso de pytest, que hace
 con `asyncio.gather` y una conexión física por llamada.
 
 I14 afirma, sobre el estado y con una derivación escrita aparte de la de producción:
-`eff_*` = ADR-0028 §5.2 en todas las filas, orden total, multiconjunto de `position` de `Q`
+`eff_*` = su derivación en todas las filas, orden total, multiconjunto de `position` de `Q`
 conservado (y el orden de `Q` sigue siendo una rotación cíclica del inicial), items fuera de `Q`
 intactos, `revision` +1 por rotación efectiva (sin huecos) y rotar el primero de `Q` sin cambiar
 `revision` ni `user_download_version`.
 
-I15 fija una cuota de prueba por ajuste (no hay cuota en producción, D-231), rota el lote mientras
+I15 fija una cuota de prueba por ajuste (no hay cuota en producción), rota el lote mientras
 espera y después drena con `BulkDrainer.run_turn()` **sin llamar nunca a `wake()`**: sólo cuenta el
 sondeo, que es el disparador por evento desactivado.
 """

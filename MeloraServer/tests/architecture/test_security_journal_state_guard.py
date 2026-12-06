@@ -1,4 +1,4 @@
-"""M24a-1a F4: la función del disparador de la 0057 sigue la norma de las `SECURITY DEFINER` y la 0057 retira el INSERT.
+"""La función del disparador de la 0057 sigue la norma de las `SECURITY DEFINER` y la 0057 retira el INSERT.
 
 Estática, sobre el texto de la migración. El comportamiento se ve contra la base real en `test_migration_0057.py`.
 """

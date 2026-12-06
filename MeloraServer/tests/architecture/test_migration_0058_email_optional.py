@@ -1,4 +1,4 @@
-"""M24a-1b S1: la 0058 cuelga de la 0057 y solo quita/pone `NOT NULL` en `app_user.email` (el indice unico es de la 0002)."""
+"""La 0058 cuelga de la 0057 y solo quita/pone `NOT NULL` en `app_user.email` (el indice unico es de la 0002)."""
 
 from __future__ import annotations
 

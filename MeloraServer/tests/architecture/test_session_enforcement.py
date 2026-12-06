@@ -39,13 +39,13 @@ def _app() -> FastAPI:
     `/docs`, `/redoc` y `/openapi.json`; `create_app` las desactiva. Mientras
     las pruebas usaron el constructor desnudo, la comprobación tuvo que cargar
     una exención para esas cuatro rutas -- y esa exención, que no eximía nada
-    en la app real, fue justo por donde la auditoría de M4 la burló. El
+    en la app real, fue justo por donde una auditoría la burló. El
     andamiaje se adapta a producción, no al revés.
     """
     return FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
 def test_at6_the_real_app_has_no_unprotected_routes() -> None:
-    """La app real de M4 solo registra rutas públicas: AT-6 no debe encontrar nada."""
+    """La app real no tiene rutas sin guarda de sesión: AT-6 no debe encontrar nada."""
     app = create_app()
     assert find_routes_without_session_guard(app) == []
 
@@ -196,7 +196,7 @@ def test_at6_an_opaque_mount_is_a_violation() -> None:
 
 
 def test_at6_no_se_puede_fingir_procedencia_de_fastapi_escribiendo_module() -> None:
-    """Regresión del bypass verificado en la auditoría de seguridad de M4.
+    """Regresión del bypass verificado en una auditoría de seguridad.
 
     AT-6 heredaba de AT-4 una exención para las rutas de documentación que
     comparaba `endpoint.__module__` con `"fastapi.applications"`. Como
@@ -243,8 +243,8 @@ def test_at6_un_host_es_montaje_no_auditable() -> None:
 def test_la_lista_publica_contiene_solo_endpoints_que_existen() -> None:
     """Fija el conjunto exacto, y por qué es corto.
 
-    AT-4 y AT-6 eximen **por pertenencia** a esta lista. Tres caminos que aún
-    no existen estuvieron ahí por adelantado, copiados del ADR: el día que
+    AT-4 y AT-6 eximen **por pertenencia** a esta lista. Tres caminos que no
+    existían estuvieron ahí por adelantado: el día que
     alguien registrara una ruta en cualquiera de ellos habría quedado exenta
     de declarar capacidad y de exigir sesión, sin que nadie lo decidiera y
     sin que ninguna comprobación protestara.

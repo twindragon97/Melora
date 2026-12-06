@@ -1,18 +1,17 @@
-"""Sembrado compartido de artistas fusionados (M24d-2, S10a-S10b).
+"""Sembrado compartido de artistas fusionados.
 
-AVISO: esta siembra es una suposicion sobre una funcion que todavia no existe
-(el merge de artistas, 0074). La prueba de que coincide con la realidad la dara
-I6, reproduciendo estas rutas contra la salida real de 0074. Hasta entonces,
-cualquier prueba que dependa de estas formas prueba la ruta, no el merge.
+AVISO: esta siembra construye a mano la forma que deja el merge de artistas
+(0074); no ejecuta el merge. Cualquier prueba que dependa de estas formas
+prueba la ruta, no el merge.
 
-Las piezas S10a-2..5 y S10b importan de aqui, asi que la interfaz es pequena:
+Varias pruebas importan de aqui, asi que la interfaz es pequena:
 
 - `insertar_artista`, `insertar_pista_de`, `insertar_referencia`: ladrillos.
 - `sembrar_forma_post_merge`: A fusionado en B con las cuatro columnas que
-  §4.4 reescribira ya reescritas (A se queda sin ninguna fila de `track_artist`).
+  el merge reescribe ya reescritas (A se queda sin ninguna fila de `track_artist`).
 - `sembrar_forma_52`: A fusionado en B pero **conservando** una fila de
-  `track_artist` (el agujero de `docs/improvements.md` §52: el worker puede
-  insertar filas de catalogo ya redirigidas). La usara el filtro de visibilidad.
+  `track_artist` (el worker puede insertar filas de catalogo ya redirigidas).
+  La usa el filtro de visibilidad.
 - `sembrar`: abre el motor del propietario y ejecuta una funcion de relleno.
 
 Todo va con el motor del propietario (`melora_app` no escribe catalogo) y se
@@ -126,7 +125,7 @@ async def sembrar_forma_post_merge(
     canal: str | None = None,
     seguido_por: uuid.UUID | None = None,
 ) -> ArtistasFusionados:
-    """A fusionado en B con las cuatro columnas de §4.4 ya apuntando a B.
+    """A fusionado en B con las cuatro columnas que reescribe el merge ya apuntando a B.
 
     `track.primary_artist_id`, `track_artist.artist_id`,
     `artist_provider_ref.artist_id` (si hay `canal`) y
@@ -152,7 +151,7 @@ async def sembrar_forma_post_merge(
 
 
 async def sembrar_forma_52(connection: AsyncConnection) -> ArtistasFusionados:
-    """A fusionado en B **pero con dos columnas de §4.4 sin reescribir** (§52).
+    """A fusionado en B **pero con dos columnas del merge sin reescribir**.
 
     Es lo que dejaria el worker insertando catalogo ya redirigido: A es un
     artista fusionado que sigue apareciendo como artista de una pista. Al pasar
@@ -162,7 +161,7 @@ async def sembrar_forma_52(connection: AsyncConnection) -> ArtistasFusionados:
     B tiene **pista propia** a proposito (medido: sin ella B era invisible bajo
     `artist_visible_sql`, porque la visibilidad cuelga de `track_artist`). Asi la
     forma varia una sola cosa, que A este redirigido y conserve una pista, y la
-    prueba del filtro de visibilidad (S10a-5) no pasa ni falla porque B no se vea.
+    prueba del filtro de visibilidad no pasa ni falla porque B no se vea.
     No la quites por parecer sobrante. `pista` sigue siendo la de A.
     """
     await exigir_base_de_pruebas(connection)

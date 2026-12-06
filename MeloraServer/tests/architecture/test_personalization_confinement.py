@@ -1,4 +1,4 @@
-"""AT M23b (generation §10): confinamiento del paquete `melora.personalization`.
+"""AT: confinamiento del paquete `melora.personalization`.
 
 1. No importa `melora.acquisition` (ni submódulos) ni `melora.providers.lastfm_client`.
 2. No escribe en `match_resolution`: ningún literal SQL de INSERT/UPDATE/DELETE.

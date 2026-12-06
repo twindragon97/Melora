@@ -5,8 +5,8 @@ pública depende de `require_session`. Ninguna de las dos mira si lo declarado
 y lo comprobado coinciden, y esa es la grieta que esta prueba cierra: una ruta
 podría declarar `users.read` y comprobar `library.read`, o no comprobar nada.
 
-**Por qué la comprobación es por identidad y no por nombre.** La auditoría de
-seguridad de M4 burló la exención de AT-4 escribiendo `__module__` en un
+**Por qué la comprobación es por identidad y no por nombre.** Una auditoría de
+seguridad burló la exención de AT-4 escribiendo `__module__` en un
 endpoint propio: cualquier comprobación que compare una cadena que el código
 puede asignar tiene ese mismo agujero. Aquí se busca la guarda concreta que
 devolvió `authorization.require_permission` -- por el objeto, no por su
@@ -38,7 +38,7 @@ def _app() -> FastAPI:
 
 
 def test_at7_la_app_real_no_declara_ningun_permiso_sin_exigirlo() -> None:
-    """Desde M5b paso 8 ya no pasa en vacío: `GET /api/v1/admin/audit` declara
+    """No pasa en vacío: `GET /api/v1/admin/audit` declara
     `audit.read` (`test_admin_audit_route_is_guarded.py` lo nombra). Esta
     prueba sigue siendo la red general: el día que otra ruta declare una cosa y
     compruebe otra, falla aquí.
@@ -115,7 +115,7 @@ def test_at7_comprobar_un_permiso_distinto_del_declarado_es_una_violacion() -> N
 
 
 def test_at7_una_guarda_que_finge_serlo_no_cuela() -> None:
-    """El intento que burló a AT-4 en M4, aplicado aquí.
+    """El intento que burló a AT-4, aplicado aquí.
 
     Un invocable cualquiera al que se le escribe un atributo con nombre de
     permiso **no** es una guarda. El registro se llena solo desde
@@ -149,10 +149,10 @@ def test_at7_una_guarda_que_finge_serlo_no_cuela() -> None:
 
 
 def test_at7_declarar_un_identificador_fuera_del_catalogo_es_una_violacion() -> None:
-    """El vocabulario paralelo que M5 retiró, y que no debe volver.
+    """El vocabulario paralelo que se retiró, y que no debe volver.
 
-    Hasta M4 las rutas declaraban `session.list` y compañía, nombres que no
-    existen en el catálogo congelado de ADR-0006 §1. Mientras nadie
+    Antes las rutas declaraban `session.list` y compañía, nombres que no
+    existen en el catálogo congelado. Mientras nadie
     autorizaba con ellos no hacían daño; con permisos reales, dos
     vocabularios obligan a una tabla de traducción, y una tabla de traducción
     de permisos es donde se cuelan los fallos de autorización.
@@ -177,10 +177,10 @@ def test_at7_declarar_un_identificador_fuera_del_catalogo_es_una_violacion() -> 
 
 
 def test_at7_session_only_no_es_un_permiso_y_no_se_le_exige_guarda() -> None:
-    """La autogestión de lo tuyo no es ninguno de los 25 permisos.
+    """La autogestión de lo tuyo no es ninguno de los permisos del catálogo.
 
     Si AT-7 tratara `session-only` como un identificador desconocido, las
-    cuatro rutas de sesión de M4 y `/me/bootstrap` serían violaciones, y el
+    rutas de sesión y `/me/bootstrap` serían violaciones, y el
     arreglo tentador sería inventarles un permiso -- que es exactamente lo
     que el catálogo congelado no debe crecer para acomodar.
     """
@@ -197,7 +197,7 @@ def test_at7_session_only_no_es_un_permiso_y_no_se_le_exige_guarda() -> None:
 
 
 def test_at7_dos_rutas_en_el_mismo_camino_son_una_violacion() -> None:
-    """El bypass que la auditoría de M5 demostró ejecutando.
+    """El bypass que una auditoría demostró ejecutando.
 
     Se registran dos rutas en el mismo camino: la primera declara
     `session-only` y la segunda declara **y exige** `users.read`. Starlette

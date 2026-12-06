@@ -1,6 +1,6 @@
 """AT-9: todo ajuste que el proceso lee tiene que llegarle en el despliegue.
 
-El fallo que la motiva, encontrado por el owner el 2026-09-30: M6 añadió
+El fallo que la motiva: se añadió
 `MELORA_ENVIRONMENT` al código y **no** a `docker-compose.yml`. Compose lee
 `.env` solo para sustituir dentro de su propio fichero; lo que el proceso recibe
 es exactamente lo que diga su bloque `environment:`. Así que la variable no
@@ -9,7 +9,7 @@ llegaba nunca, el entorno declarado era siempre `production`, y el subcomando
 hacía lo correcto con la información que tenía; la información no llegaba.
 
 Al comprobar el resto aparecieron **trece más en el mismo estado**: todos los
-ajustes añadidos desde M1 -- TTL del access token, ventanas de refresco,
+ajustes añadidos hasta entonces -- TTL del access token, ventanas de refresco,
 parámetros de Argon2, nombre del servidor, versión mínima de cliente --
 documentados en `README.md` y silenciosamente inconfigurables. No se notaba
 porque todos tienen valor por defecto en el código: la configuración *parecía*
@@ -24,13 +24,13 @@ vez de insinuar una cobertura total que no tiene: la lección de las nueve
 comprobaciones ciegas de este proyecto es que una comprobación vale lo que
 cubre, no lo que promete su nombre.
 
-Y el límite no era teórico. La revisión de M5b (CR-F2) encontró que
+Y el límite no era teórico. Una revisión encontró que
 `identity/bootstrap.py` era ya ese tercer módulo: lee seis variables -- las tres
 `MELORA_OWNER_*` de la cuenta Owner y la variante `_FILE` de cada una, que
 `_read_secret` deriva como `f"{variable_name}_FILE"` --, no declara
 `_ENV_PREFIX`, y de las seis compose pasaba tres. La vía `_FILE` es justo la
 que usa un despliegue con secretos de Docker para que la contraseña del Owner
-no esté en el entorno (ADR-0006 §7, `docs/specifications/m3-login.md`), y en
+no esté en el entorno, y en
 Docker no hacía nada. Dos cosas hacían falta: que esta prueba lo mire, y que
 compose las pase.
 
@@ -61,8 +61,8 @@ _SETTINGS_MODULES = (
 #: `identity/bootstrap.py::_read_secret` admite para cada variable su variante
 #: `<NOMBRE>_FILE`, construida con `f"{variable_name}_FILE"`. Un
 #: lector de literales no la ve, así que se declara aquí: por su nombre y una a
-#: una, nunca por patrón -- la exención por patrón fue por donde la auditoría de
-#: M4 burló AT-4.
+#: una, nunca por patrón -- la exención por patrón fue por donde una
+#: auditoría burló AT-4.
 _DERIVED_FROM_ANOTHER_NAME = frozenset(
     {
         "MELORA_OWNER_USERNAME_FILE",
@@ -76,7 +76,7 @@ _DERIVED_FROM_ANOTHER_NAME = frozenset(
 #: `MELORA_ENV_FILE` solo se menciona en un comentario de `config.py` (describe
 #: una ruta alternativa de `.env` que el código no implementa). Se exime por su
 #: nombre y con su motivo, nunca con un comodín: la exención por patrón fue por
-#: donde la auditoría de M4 burló AT-4.
+#: donde una auditoría burló AT-4.
 _NOT_READ_FROM_ENVIRONMENT = frozenset({"MELORA_ENV_FILE"})
 
 
@@ -144,8 +144,8 @@ def test_la_comprobacion_ve_de_verdad_los_nombres() -> None:
         "MELORA_ENVIRONMENT",
         "MELORA_DB_HOST",
         "MELORA_PASSWORD_ARGON2_MEMORY_KIB",
-        # Uno por cada módulo, y uno derivado: los dos casos que CR-F2
-        # encontró invisibles.
+        # Uno por cada módulo, y uno derivado: los dos casos que
+        # estaban invisibles.
         "MELORA_OWNER_USERNAME",
         "MELORA_OWNER_PASSWORD_FILE",
     ):

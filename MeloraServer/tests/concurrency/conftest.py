@@ -1,4 +1,4 @@
-"""Arnés del Scheduler Concurrency Gate (ADR-0028 §8, spec m15-queue.md §4), pieza G-a.
+"""Arnés del Scheduler Concurrency Gate.
 
 Selectores = procesos del sistema operativo (`multiprocessing`, `spawn`) que ejecutan el
 bucle real del worker contra `melora_ci`. Estas pruebas:
@@ -9,7 +9,7 @@ bucle real del worker contra `melora_ci`. Estas pruebas:
   y el estado global de `acquisition_scheduler`;
 - no aceptan `pytest-xdist` (`-n`).
 
-**Ningún proceso huérfano, como mecanismo** (`.claude/rules/background-tasks.md`):
+**Ningún proceso huérfano, como mecanismo**:
 1. los selectores son `daemon=True`;
 2. cada hijo se asigna a un Job Object de Windows con `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
    (vía `ctypes`; el venv no tiene `pywin32` ni `psutil`): si el proceso de pytest muere,
@@ -70,7 +70,7 @@ _TRUNCATE = (
     "track_artist, artist_provider_ref, album_provider_ref, album_track, track, album, artist"
 )
 
-# Lista del ADR §8: columnas de ejecución de acquisition_scheduler que se reinician.
+# Columnas de ejecución de acquisition_scheduler que se reinician.
 _RESET_EXECUTION_STATE = (
     "UPDATE acquisition_scheduler SET next_start_not_before = NULL, brake_level = 0, "
     "brake_until = NULL, brake_reason = NULL, clean_since_brake = 0, last_signal_at = NULL, "
@@ -87,7 +87,7 @@ _CASE_CONFIGURATION = {
     "claim_scan_limit": 16,
 }
 
-#: Valores del freno a segundos (I17, G-c1); `SchedulerRepetition.configure_brake` los fija y la
+#: Valores del freno a segundos (I17); `SchedulerRepetition.configure_brake` los fija y la
 #: fixture de sesión los restaura con el resto de la configuración.
 BRAKE_CONFIGURATION = {
     "brake_base_s": 2,
@@ -905,7 +905,7 @@ def scheduler_repetition(
 
 
 def assert_effective_rank_is_the_derivation(run: SchedulerRepetition) -> None:
-    """`eff_*` de toda solicitud viva = derivación de ADR-0028 §5.2, calculada aquí aparte:
+    """`eff_*` de toda solicitud viva = su derivación, calculada aquí aparte:
     suelta => (-1, NULL, NULL); si no, el item vivo de menor `position` (a igualdad, el lote más
     reciente y luego el de menor id) en un lote activo del propio usuario."""
     requesters = query_rows(

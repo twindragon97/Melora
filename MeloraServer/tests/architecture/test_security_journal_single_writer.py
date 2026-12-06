@@ -1,4 +1,4 @@
-"""M24a-1a S4: solo `platform/security_journal/` toca el espejo y el fichero del diario.
+"""Solo `platform/security_journal/` toca el espejo y el fichero del diario.
 
 Las migraciones no quedan fuera: solo pueden nombrar el espejo las de `ALLOWED_MIGRATIONS`, cada una con su motivo.
 `tests/` no se recorre.

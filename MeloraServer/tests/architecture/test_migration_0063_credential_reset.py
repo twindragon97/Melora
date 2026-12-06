@@ -1,4 +1,4 @@
-"""M24a-4 S1a: la 0063 crea `credential_reset` con los CHECK, las FK, el indice de un token vivo y los permisos de ADR-0039 §3."""
+"""La 0063 crea `credential_reset` con los CHECK, las FK, el indice de un token vivo y los permisos esperados."""
 
 from __future__ import annotations
 

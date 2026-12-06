@@ -1,4 +1,4 @@
-"""M24b S2a: la 0069 concede a `melora_app` SELECT solo sobre `lastfm_cache_usage.measured_at`."""
+"""La 0069 concede a `melora_app` SELECT solo sobre `lastfm_cache_usage.measured_at`."""
 
 from __future__ import annotations
 

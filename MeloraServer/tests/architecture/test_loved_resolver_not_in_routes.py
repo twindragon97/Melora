@@ -1,4 +1,4 @@
-"""AT M22b A14: ninguna ruta HTTP resuelve en nombre del sistema ni usa `LovedResolver`.
+"""AT: ninguna ruta HTTP resuelve en nombre del sistema ni usa `LovedResolver`.
 
 `system_actor=True` salta el tope diario del usuario (`matching/service.py`); sólo el runner de loved,
 dentro del proceso `api` pero fuera de las rutas, puede usarlo. Se lee con `ast`, sin importar nada.

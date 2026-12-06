@@ -1,4 +1,4 @@
-"""M24c-7 S8a: la 0068 concede a `melora_app` UPDATE solo sobre `acquisition_job.admin_priority`."""
+"""La 0068 concede a `melora_app` UPDATE solo sobre `acquisition_job.admin_priority`."""
 
 from __future__ import annotations
 

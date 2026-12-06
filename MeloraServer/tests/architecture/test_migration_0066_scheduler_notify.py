@@ -1,4 +1,4 @@
-"""M24c-1b S2a: la 0066 avisa por `melora_scheduler` solo cuando cambian las cinco columnas de admin."""
+"""La 0066 avisa por `melora_scheduler` solo cuando cambian las cinco columnas de admin."""
 
 from __future__ import annotations
 

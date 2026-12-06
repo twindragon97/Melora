@@ -1,4 +1,4 @@
-"""AT: `melora.library` no importa `melora.playback` (M9 §2.1, M10 S2).
+"""AT: `melora.library` no importa `melora.playback`.
 
 El store de likes vive en `library` y pagina con el cursor de
 `platform/pagination.py`. Si `library` importara `playback`, el cursor tendría

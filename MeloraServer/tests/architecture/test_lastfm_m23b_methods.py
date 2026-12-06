@@ -1,4 +1,4 @@
-"""AT M23b (generation §10): métodos de Last.fm y rutas prohibidas.
+"""AT: métodos de Last.fm y rutas prohibidas.
 
 3. `track.getSimilar` y `/player/station` no aparecen en `src/`, ni como texto
    ni en comentarios.

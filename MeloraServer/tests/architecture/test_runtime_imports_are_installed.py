@@ -2,8 +2,8 @@
 
 La imagen de Docker instala `[project] dependencies` y no el grupo `dev`. Un
 `import` de un paquete que sólo está en `dev` pasa todas las pruebas -- el
-entorno de pruebas sí lo tiene -- y rompe el contenedor al arrancar. Pasó el
-2026-10-17 con `httpx` en el adaptador de MusicBrainz: el worker entró en bucle
+entorno de pruebas sí lo tiene -- y rompe el contenedor al arrancar. Pasó con
+`httpx` en el adaptador de MusicBrainz: el worker entró en bucle
 de reinicios con `ModuleNotFoundError` y ninguna prueba lo vio.
 """
 

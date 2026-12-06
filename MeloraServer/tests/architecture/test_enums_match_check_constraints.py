@@ -1,15 +1,15 @@
 """AT-11: cada enum del dominio cabe en el `CHECK` que lo guarda.
 
-Nace de un defecto real de M11, encontrado **al empezar M12** y no por ninguno
-de sus tres gates. La revisión (CR-3) añadió la etapa C -- el estante de vídeos
--- y con ella `Stage.VIDEO_SEARCH`. La migración `0011` ya estaba escrita, y su
+Nace de un defecto real que no encontró ninguna revisión. Se añadió la etapa C
+-- el estante de vídeos -- y con ella `Stage.VIDEO_SEARCH`. La migración
+`0011` ya estaba escrita, y su
 `_STAGES` seguía siendo `("search", "album_rescue")`.
 
 Resultado: **cualquier expediente con un candidato del estante de vídeos falla
 al guardarse**, con una violación de `CHECK`, y como `store.save` va a propósito
 en la misma transacción que la operación que lo motivó, se cae la operación
-entera. No había datos mal porque nada en producción llamaba todavía a
-`resolve()`; habría estallado en cuanto M12 lo conectara.
+entera. No había datos mal porque nada en producción llamaba entonces a
+`resolve()`; habría estallado en cuanto se conectara.
 
 **Por qué ninguna prueba lo vio.** La del resolvedor afirma
 `resultado.chosen.stage is Stage.VIDEO_SEARCH` y es correcta -- pero corre sin
@@ -19,11 +19,11 @@ y no existía en el esquema, y nadie comparaba las dos listas.
 
 **Por qué una prueba de arquitectura y no una de integración.** Una de
 integración cerraría el caso de `video_search` y dejaría abierto el siguiente,
-que llega ya: M12 añade `dismissed` y `expired` a los estados y va a tocar
-`request_kind`. Lo que no puede volver a pasar es que las dos listas se separen
+que llega con cualquier ampliación de los estados o de `request_kind`. Lo que
+no puede volver a pasar es que las dos listas se separen
 **en silencio**. Así que se comparan directamente, y añadir un miembro a un enum
-sin tocar su migración es un fallo de esta prueba, no un fallo en producción tres
-milestones después.
+sin tocar su migración es un fallo de esta prueba, no un fallo en producción mucho
+después.
 
 Se lee el fuente con `ast` y no se importa la migración, por el mismo motivo que
 AT-1..AT-3 y AT-10 (`_source_tree.py`): las migraciones ejecutan
@@ -33,8 +33,8 @@ AT-1..AT-3 y AT-10 (`_source_tree.py`): las migraciones ejecutan
 `outcome`, `actor_kind` y los dos roles, y la migración `0007` los escribe como
 literales **dentro de cadenas SQL** (`"outcome IN ('succeeded', …)"`), no como
 tuplas de Python, así que `ast.literal_eval` no los alcanza. Cubrirlos exigiría
-parsear el fragmento de SQL, y no se hace: los tres son conjuntos congelados por
-ADR-0006 -- tres salidas, dos clases de actor, tres roles -- mientras que los de
+parsear el fragmento de SQL, y no se hace: los tres son conjuntos congelados
+-- tres salidas, dos clases de actor, tres roles -- mientras que los de
 aquí crecen con el algoritmo, que es de donde vino el defecto. Si alguno de
 aquéllos llega a crecer, ése es el momento de escribir el parser, no antes.
 
@@ -82,7 +82,7 @@ MIGRATIONS_ROOT = SRC_ROOT / "migrations" / "versions"
 #:
 #: El sentido de la comparación **no** es la igualdad, y la diferencia importa:
 #: el esquema puede admitir valores que Python todavía no produce -- `0011` ya
-#: dejó `resolved_manual`, `dismissed` y `expired` preparados para M12 --, pero
+#: dejó `resolved_manual`, `dismissed` y `expired` preparados de antemano --, pero
 #: Python **no** puede producir ninguno que el esquema rechace. Exigir igualdad
 #: prohibiría preparar el esquema por adelantado, que es justo lo que hay que
 #: poder hacer en una migración.
@@ -92,8 +92,8 @@ _PINNED = (
     (Band, "_BANDS"),
     (DiscardReason, "_DISCARD_REASONS"),
     (RequestKind, "_REQUEST_KINDS"),
-    # M13. Los cinco de la adquisición, y aquí la prueba vale doble: la máquina
-    # de estados de ADR-0005 §2 tiene diez estados y el `CHECK` de `0016` los
+    # Los cinco de la adquisición, y aquí la prueba vale doble: la máquina
+    # de estados tiene diez estados y el `CHECK` de `0016` los
     # escribe a mano, así que la ocasión de que las dos listas se separen es la
     # misma que produjo el defecto de `video_search`.
     (JobState, "_JOB_STATES"),
@@ -101,28 +101,28 @@ _PINNED = (
     (RequesterOrigin, "_REQUESTER_ORIGINS"),
     (RequesterState, "_REQUESTER_STATES"),
     (FailureClass, "_FAILURE_CLASSES"),
-    # M8 S2. Los contextos de una escucha (`0023`, `0025`, `0028`).
+    # Los contextos de una escucha (`0023`, `0025`, `0028`).
     (ListenContextKind, "_LISTEN_CONTEXT_KINDS"),
-    # M14 S2. Descargas masivas (`0032`).
+    # Descargas masivas (`0032`).
     (BulkSourceKind, "_BULK_SOURCE_KINDS"),
     (BulkState, "_BULK_STATES"),
     (BulkItemState, "_BULK_ITEM_STATES"),
     (BulkDeferredReason, "_BULK_DEFERRED_REASONS"),
     (BulkFailureClass, "_BULK_FAILURE_CLASSES"),
-    # M15 S1. El planificador de descargas (`0035`).
+    # El planificador de descargas (`0035`).
     (BrakeReason, "_BRAKE_REASONS"),
     (SchedulerOutcome, "_SCHEDULER_OUTCOMES"),
-    # M27 S2. Carátulas (`0039`).
+    # Carátulas (`0039`).
     (ArtworkKind, "_ARTWORK_KINDS"),
     (ArtworkPersistence, "_ARTWORK_PERSISTENCE"),
     (ArtworkState, "_ARTWORK_STATES"),
-    # M20 S1. Importar de Spotify (`0042`).
+    # Importar de Spotify (`0042`).
     (PlaylistImportState, "_PLAYLIST_IMPORT_STATES"),
     (PlaylistImportFailure, "_PLAYLIST_IMPORT_FAILURES"),
-    # M21 S3. Vincular Last.fm (`0044`).
+    # Vincular Last.fm (`0044`).
     (LastFmLinkStatus, "_LASTFM_LINK_STATUSES"),
     (LastFmPendingOutcome, "_LASTFM_PENDING_OUTCOMES"),
-    # M23c S1. Mixes de artista, género y radio (`0051`).
+    # Mixes de artista, género y radio (`0051`).
     (MixKind, "_MIX_KINDS"),
     (MixSeedKind, "_MIX_SEED_KINDS"),
     (MixOrigin, "_MIX_ORIGINS"),
@@ -143,7 +143,7 @@ def _literal_tuple(name: str) -> tuple[str, ...]:
     «Más reciente» es el orden del nombre del archivo, que es la convención de
     numeración del proyecto (`0011_`, `0012_`, `0013_`) y coincide con la cadena
     de revisiones de Alembic. Si eso dejara de ser cierto habría que leer
-    `down_revision`; se deja dicho aquí en vez de implementarlo porque hoy
+    `down_revision`; se deja dicho aquí en vez de implementarlo porque
     añadiría un grafo que nada necesita.
     """
     encontrado: tuple[str, ...] | None = None
@@ -206,14 +206,13 @@ def test_la_prueba_encuentra_la_tupla_y_no_pasa_por_vacuidad() -> None:
 
 
 def test_listen_context_kinds_es_tupla_literal_con_los_ocho_contextos() -> None:
-    """M10 v2 S7a: `0031` añade `external_album`.
+    """`0031` añade `external_album`.
 
-    M10 S12: `0028` redefine el CHECK de `listen.context_kind` con `liked_songs`
-    (m10-saves §2.3); `0025` había añadido `playlist`.
+    `0028` redefine el CHECK de `listen.context_kind` con `liked_songs`;
+    `0025` había añadido `playlist`.
 
     `_literal_tuple` lee la última migración que define el nombre; el enum del
-    dominio se ata a ella con `_PINNED`. Esta prueba fija además el valor exacto
-    de la especificación (m9-playlists §2.3).
+    dominio se ata a ella con `_PINNED`. Esta prueba fija además el valor exacto.
     """
     assert _literal_tuple("_LISTEN_CONTEXT_KINDS") == (
         "album",
@@ -228,7 +227,7 @@ def test_listen_context_kinds_es_tupla_literal_con_los_ocho_contextos() -> None:
 
 
 def test_tuplas_de_mixes_son_literales_con_los_valores_de_m23c() -> None:
-    """M23c S1 (`0051`, m23c-mixes §2.1): `_MIX_KINDS` se redefine con los seis tipos."""
+    """`0051`: `_MIX_KINDS` se redefine con los seis tipos."""
     assert _literal_tuple("_MIX_KINDS") == (
         "daily",
         "discovery",
@@ -243,10 +242,9 @@ def test_tuplas_de_mixes_son_literales_con_los_valores_de_m23c() -> None:
 
 
 def test_estados_de_restore_reconciliation_son_tupla_literal_atada_al_check() -> None:
-    """M25 P4-0 (`0077`, ADR-0004 §8.3): los cuatro estados de la reconciliacion.
+    """`0077`: los cuatro estados de la reconciliacion.
 
-    Todavia no hay enum de dominio (llega con la logica de reconciliacion): hasta
-    entonces se fija el valor exacto y se exige que el `CHECK` se construya con esa
+    Se fija el valor exacto y se exige que el `CHECK` se construya con esa
     tupla y no con una lista escrita aparte.
     """
     assert _literal_tuple("_RESTORE_RECONCILIATION_STATES") == (
@@ -260,10 +258,9 @@ def test_estados_de_restore_reconciliation_son_tupla_literal_atada_al_check() ->
 
 
 def test_tuplas_de_descarga_masiva_son_literales_con_los_valores_de_m14() -> None:
-    """M14 S1 (`0032`, m14-download-all §2 y §13.1).
+    """`0032`: las tuplas de la descarga masiva.
 
-    Todavía no hay enums de dominio (los trae el store, S2): hasta entonces esta
-    prueba fija los valores exactos, y S2 los añade a `_PINNED`. Los nombres son
+    Esta prueba fija los valores exactos. Los nombres son
     distintos de `_FAILURE_CLASSES` (`0016`) a propósito: `_literal_tuple` toma la
     definición más reciente de cada nombre.
     """

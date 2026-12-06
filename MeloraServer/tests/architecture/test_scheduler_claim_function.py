@@ -1,10 +1,10 @@
-"""M15 S2b: la reclamación de la 0037 siguen la plantilla de 0033.
+"""La reclamación de la 0037 sigue la plantilla de 0033.
 
 Estática, sobre el texto de la migración: que existan, sean `SECURITY DEFINER` con
 `search_path` fijo, quiten `EXECUTE` a `PUBLIC`, lo concedan **sólo** a
 `melora_worker` y no usen SQL dinámico. El comportamiento (propietario real,
-`has_function_privilege`, el freno) se ve contra `melora_ci` en la prueba de
-integración S2-IT1.
+`has_function_privilege`, el freno) se ve contra `melora_ci` en las pruebas de
+integración.
 """
 
 from __future__ import annotations

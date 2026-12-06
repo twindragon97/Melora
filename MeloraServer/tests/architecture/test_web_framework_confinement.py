@@ -1,4 +1,4 @@
-"""AT-1, AT-2 y AT-3 de ADR-0010 §1.5: confinamiento de FastAPI a `interfaces/http/`.
+"""AT-1, AT-2 y AT-3: confinamiento de FastAPI a `interfaces/http/`.
 
 Análisis estático puro con `ast`, recorriendo los ficheros de
 `src/melora` en disco: nunca se importa el código bajo prueba, porque
@@ -22,16 +22,16 @@ from tests.architecture._source_tree import (
     referenced_identifiers,
 )
 
-# ADR-0010 §1.4.1: lo único que puede importar el framework web es
+# Lo único que puede importar el framework web es
 # `interfaces/http/`, con la única excepción explícita de `uvicorn` en
-# `entrypoints/api_entrypoint.py` (es el punto de arranque, §2.1). La
+# `entrypoints/api_entrypoint.py` (es el punto de arranque). La
 # excepción es de ese fichero, no de todo el directorio `entrypoints/`: el
 # resto de entrypoints (`cli.py`, `worker_entrypoint.py`) arrancan el worker,
-# que no debe cargar Uvicorn (F4 de la revisión de M1).
+# que no debe cargar Uvicorn.
 FORBIDDEN_WEB_FRAMEWORK_MODULES = {"fastapi", "starlette", "pydantic", "uvicorn"}
 API_ENTRYPOINT_FILE = ENTRYPOINTS_ROOT / "api_entrypoint.py"
 
-# ADR-0010 §1.5, AT-3: "HTTPException y los tipos de petición/respuesta del
+# AT-3: "HTTPException y los tipos de petición/respuesta del
 # framework". Se buscan por nombre de símbolo, no por origen del import,
 # para no depender de que AT-1 ya haya atrapado la importación.
 FORBIDDEN_TRANSPORT_SYMBOLS = {
@@ -50,7 +50,7 @@ FORBIDDEN_TRANSPORT_SYMBOLS = {
 
 # `status` a secas no se puede prohibir como símbolo suelto: `job.status`,
 # `download.status` y compañía son de dominio inevitable y darían falsos
-# positivos constantes. Lo que ADR-0010 §1.4.1 quiere excluir es
+# positivos constantes. Lo que se quiere excluir es
 # `fastapi.status.HTTP_xxx_*`; sus identificadores siguen todos este patrón,
 # que ningún atributo de dominio reproduce por casualidad.
 _FASTAPI_STATUS_CODE_PATTERN = re.compile(r"^HTTP_[0-9]{3}_")
@@ -79,7 +79,7 @@ def test_at2_worker_tree_has_no_web_framework_imports() -> None:
     través de `entrypoints/cli.py`, que a su vez llama a
     `entrypoints/worker_entrypoint.py`. Ninguno de los dos está bajo
     `worker/`, pero un import de nivel de módulo en cualquiera de ellos lo
-    carga igual (F4 de la revisión de M1: `cli.py` importaba
+    carga igual (el caso real fue que `cli.py` importaba
     `api_entrypoint`, y ese importaba Uvicorn, en el mismo proceso que
     arranca el worker).
     """
@@ -106,8 +106,8 @@ def test_at2b_worker_process_never_loads_uvicorn_or_fastapi() -> None:
 
     AT-2 solo mira los imports que aparecen por su nombre en el propio
     fichero; no ve una importación transitiva a través de otro módulo
-    (exactamente el caso de F4: ningún fichero de `worker/` ni
-    `worker_entrypoint.py` menciona `uvicorn`, pero antes de F4 el proceso
+    (exactamente aquel caso: ningún fichero de `worker/` ni
+    `worker_entrypoint.py` menciona `uvicorn`, pero el proceso
     `melora worker` lo cargaba igual a través de `cli.py`). Se importa en un
     subproceso limpio el módulo que arranca ambos subcomandos y se comprueba
     `sys.modules` después de importarlo, sin invocar `main()` — el worker

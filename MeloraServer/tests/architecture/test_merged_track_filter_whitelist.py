@@ -1,9 +1,9 @@
-"""AT-M24d: `merged_into_id IS NULL` solo aparece donde ocultar la absorbida es lo correcto (spec m24d §4.7).
+"""AT: `merged_into_id IS NULL` solo aparece donde ocultar la absorbida es lo correcto.
 
 Al fusionar, la pista absorbida (A) conserva sus filas de usuario (`listen`, `mix_item`, memoria de candidatos...)
 y apunta a la superviviente (B). Un filtro `merged_into_id IS NULL` sobre **datos del usuario** descarta lo de A
 en silencio: el historial pierde escuchas, la memoria de candidatos deja de casar, el perfil cuenta de menos.
-Eso paso en S4a/S4b con dos consultas (`candidate_memory_store`, `loved_free_stages`) y se repetiria con la
+Eso paso con dos consultas (`candidate_memory_store`, `loved_free_stages`) y se repetiria con la
 siguiente que alguien escriba por copia de un listado.
 
 La prueba falla si el texto aparece en un fichero que no esta en `_ALLOWED`, o aparece un numero distinto de
@@ -30,7 +30,7 @@ from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 _MIGRATIONS_ROOT = SRC_ROOT / "migrations"
 _FILTER = re.compile(r"merged_into_id\s+is\s+null", re.IGNORECASE)
 # Nombres que componen el filtro en otro fichero: `NOT_MERGED_CONDITION_SQL` (pistas) y la funcion
-# `artist_visible_sql` (artistas, S10a-5), cuyo resultado lleva `merged_into_id IS NULL`. Cada
+# `artist_visible_sql` (artistas), cuyo resultado lleva `merged_into_id IS NULL`. Cada
 # llamador es, de hecho, un sitio con filtro de fusion y tiene que justificarse como el resto.
 _FILTER_NAMES = frozenset({"NOT_MERGED_CONDITION_SQL", "artist_visible_sql"})
 

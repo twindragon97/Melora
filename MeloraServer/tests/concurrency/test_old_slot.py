@@ -1,10 +1,10 @@
-"""Scheduler Concurrency Gate, pieza G-e1: I19 (slot viejo vivo), topología A.
+"""Scheduler Concurrency Gate: I19 (slot viejo vivo), topología A.
 
 Topología A = 1 proceso × 4 slots, con el mismo `worker_id` para los cuatro. Es el caso en
 que el fencing por `worker_id` no basta: el slot viejo y el nuevo son el mismo worker, y sólo
 el `attempt_no` distingue un intento del otro.
 
-Guion (ADR-0028 §8, I19). Un job J:
+Guion (I19). Un job J:
 1. el slot 1 lo reclama (intento 1) y lo retiene más que su lease sin morir: el proveedor
    falso no acaba y su latido no empieza (`stalled_heartbeats`);
 2. el reaper real del proceso vence la lease, cierra el intento 1 y reencola;
@@ -196,7 +196,7 @@ def test_i19_old_slot_cannot_report_renew_or_close_the_new_attempt(
             STEP_TIMEOUT_SECONDS,
         )
 
-        # 4b. El slot viejo despierta. Con F8 su latido ya cancela el intento sin informe ni
+        # 4b. El slot viejo despierta. Su latido ya cancela el intento sin informe ni
         # cierre (camino habitual); si el informe se adelantara al latido, recibiría MLR02.
         # Los dos caminos valen; lo que no vale es que cierre o publique algo.
         release_old_attempt.set()

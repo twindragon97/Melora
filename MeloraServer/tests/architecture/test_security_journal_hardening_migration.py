@@ -1,4 +1,4 @@
-"""M25 P1: la 0075 endurece el espejo del diario sin excepciones por rol y sigue la norma de las `SECURITY DEFINER`.
+"""La 0075 endurece el espejo del diario sin excepciones por rol y sigue la norma de las `SECURITY DEFINER`.
 
 Estática, sobre el texto de la migración. El comportamiento se ve contra la base real en
 `tests/integration/test_migration_0075_journal_hardening.py`.

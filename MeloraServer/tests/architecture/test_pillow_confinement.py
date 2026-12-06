@@ -1,9 +1,9 @@
 """AT: Pillow solo lo importan `media/image_decode.py` y `media/image_cpu.py`.
 
-m27-artwork §1.4 y [DA-7]: «nadie llama a Pillow directamente», para que toda
-operacion pase por `image_cpu`. Tambien cubre la condicion de ADR-0029 §1.4 sobre
-GHSA-654x-cwwv-5j9c: nada usa la exportacion Arrow de Pillow ni fija
-`PILLOW_ALIGNMENT`. Con `ast`, sin importar, como el resto (`_source_tree.py`).
+Nadie llama a Pillow directamente, para que toda operacion pase por `image_cpu`.
+Tambien cubre la condicion sobre GHSA-654x-cwwv-5j9c: nada usa la exportacion
+Arrow de Pillow ni fija `PILLOW_ALIGNMENT`. Con `ast`, sin importar, como el
+resto (`_source_tree.py`).
 """
 
 from __future__ import annotations

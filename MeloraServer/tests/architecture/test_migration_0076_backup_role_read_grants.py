@@ -1,4 +1,4 @@
-"""M25 P2: la 0076 concede a `melora_backup` solo lectura, sobre lo existente y sobre lo futuro.
+"""La 0076 concede a `melora_backup` solo lectura, sobre lo existente y sobre lo futuro.
 
 La prueba de integracion de los permisos no vuelve a ejecutar la migracion (`melora_ci` ya esta en cabeza), asi
 que no detecta que se borre una sentencia. Esta lee el fuente: es la red que falta, y no necesita base.

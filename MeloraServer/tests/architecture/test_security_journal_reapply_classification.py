@@ -1,4 +1,4 @@
-"""M25 P4 BAJA-2: todo tipo del catalogo del diario esta clasificado a proposito en el plan de reaplicacion.
+"""Todo tipo del catalogo del diario esta clasificado a proposito en el plan de reaplicacion.
 
 Sin esta prueba, un tipo nuevo en `JOURNAL_KINDS` que nadie contemple en `reapply_plan.py` haria que una
 restauracion dejara ese cambio sin reaplicar, en silencio. La lista de aqui es independiente del plan a proposito:
@@ -24,7 +24,7 @@ KIND_CLASSIFICATION = {
     "role_changed": REAPPLIED,
     "permissions_changed": REAPPLIED,
     "owner_transferred": REAPPLIED,
-    "credential_changed": REAPPLIED,  # D-88 impide restaurar el hash: se marca al sujeto `must_change`
+    "credential_changed": REAPPLIED,  # el hash no se restaura: se marca al sujeto `must_change`
     "tombstones_overridden": IGNORED,
     "external_account_unlinked": REAPPLIED,  # fail safe: se vuelve a eliminar la credencial restaurada
 }

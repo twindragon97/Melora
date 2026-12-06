@@ -1,4 +1,4 @@
-"""M24a-1a S3 / M25 P6: los tipos del diario son tuplas literales y coinciden con el formato.
+"""Los tipos del diario son tuplas literales y coinciden con el formato.
 
 La 0056 creo el CHECK con nueve valores; la 0087 lo amplia al decimo (`external_account_unlinked`). El formato
 coincide con la ultima.

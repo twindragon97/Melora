@@ -1,4 +1,4 @@
-"""M24a-5: la 0065 concede DELETE a `melora_app` sobre seis tablas, y a nadie mas."""
+"""La 0065 concede DELETE a `melora_app` sobre seis tablas, y a nadie mas."""
 
 from __future__ import annotations
 

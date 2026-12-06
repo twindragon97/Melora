@@ -6,7 +6,7 @@ Ejecuta el camino de producción (`AcquisitionWorker.run_forever`, que reclama c
 `melora_claim_jobs`) con un proveedor de audio falso que tarda 5-200 ms.
 
 Dos salvaguardas contra el huérfano, además del Job Object y el `daemon=True` del
-padre (`.claude/rules/background-tasks.md`): el hijo sale cuando el padre activa
+padre: el hijo sale cuando el padre activa
 `stop_event`, y sale solo pasado `max_lifetime_seconds` aunque nadie se lo pida.
 """
 
@@ -260,7 +260,7 @@ def selector_main(
 
 
 # ---------------------------------------------------------------------------
-# Selector trampa (G-b, I6 con muerte a mitad)
+# Selector trampa (I6 con muerte a mitad)
 # ---------------------------------------------------------------------------
 
 

@@ -48,7 +48,7 @@ _COMPARED_NAME = re.compile(
 
 
 def _filters_by_normalized_name(sql: str) -> bool:
-    # Leerlo en la lista del SELECT está permitido (la salvaguarda de §7.12 lo
+    # Leerlo en la lista del SELECT está permitido (la salvaguarda lo
     # compara en Python tras decidir por id); compararlo en SQL, en cualquier
     # sitio, es buscar un artista por nombre.
     return _COMPARED_NAME.search(sql.lower()) is not None

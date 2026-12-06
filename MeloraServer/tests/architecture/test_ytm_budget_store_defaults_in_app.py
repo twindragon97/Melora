@@ -1,4 +1,4 @@
-"""AT M22b A7: el `api` construye `PostgresYtmBudgetStore` sin argumentos con nombre.
+"""AT: el `api` construye `PostgresYtmBudgetStore` sin argumentos con nombre.
 
 El presupuesto de YouTube Music es compartido con el `worker`: si `app.py` pasara ritmo o capacidad
 propios, `api` y `worker` dejarían de tener el mismo. Se lee con `ast`, sin importar nada.

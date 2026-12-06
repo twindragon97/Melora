@@ -1,7 +1,7 @@
-"""M15 S3d: la 0038 revoca antes de conceder y comprueba por lista permitida.
+"""La 0038 revoca antes de conceder y comprueba por lista permitida.
 
 Estática, sobre el texto de la migración. El comportamiento (`permission denied`
-columna a columna, `MLR03` en vivo) lo ve la prueba de integración S3d-IT.
+columna a columna, `MLR03` en vivo) lo ve la prueba de integración.
 """
 
 from __future__ import annotations

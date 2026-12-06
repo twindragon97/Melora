@@ -1,4 +1,4 @@
-"""M24c-2 S3a: la 0067 anade `admin_paused_by`, acota el paralelismo a 1..4 y concede UPDATE por columna."""
+"""La 0067 anade `admin_paused_by`, acota el paralelismo a 1..4 y concede UPDATE por columna."""
 
 from __future__ import annotations
 
