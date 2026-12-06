@@ -49,7 +49,7 @@ DuplicatesPhase _phaseOf({
   return hasNoRows ? DuplicatesPhase.empty : DuplicatesPhase.list;
 }
 
-/// El texto persistente de una marca sobre una fila (guía R3/R4).
+/// El texto persistente de una marca sobre una fila.
 String duplicateMarkText(DuplicateMark mark) => switch (mark) {
   DuplicateMark.dismissFailed => AppStrings.duplicatesDismissFailed,
   DuplicateMark.undoFailed => AppStrings.duplicatesUndoFailed,

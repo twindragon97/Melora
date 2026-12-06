@@ -1,9 +1,9 @@
-/// Pantalla «Storage» de administración (M24b C2, marcos 03 y D03).
+/// Pantalla «Storage» de administración.
 ///
 /// Tres bloques independientes: Disk (`/admin/status/storage`), Library
 /// (`/server/stats`) y Last.fm cache (`/admin/status/lastfm-cache`). Cada uno
 /// tiene su provider y su estado de error, así que si uno falla los otros se
-/// pintan (03b). No hay desglose del disco (D-358.2) ni cifras de mock.
+/// pintan. No hay desglose del disco ni cifras de mock.
 ///
 /// Mientras un bloque espera dice «Measuring…», que no se parece a un fallo ni
 /// a un valor; un fallo deja una marca persistente con «Try again» en el propio

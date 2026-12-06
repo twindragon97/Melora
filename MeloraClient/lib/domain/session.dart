@@ -16,7 +16,7 @@ enum ConnectionPhase {
   authenticated,
 }
 
-/// Seguridad de la conexión con el servidor (`D-48`).
+/// Seguridad de la conexión con el servidor.
 enum ConnectionSecurity {
   httpsRemote,
   httpLocalUnencrypted,
@@ -45,20 +45,17 @@ class ServerInfo {
   final String url;
 
   /// Versión de producto del servidor (por ejemplo `1.6.2`). **No forma parte
-  /// del handshake público** (`D-23`: sin sesión solo se exponen `productId`,
+  /// del handshake público** (sin sesión solo se exponen `productId`,
   /// `apiVersion`, `minimumClientVersion`, `serverName` y
   /// `authenticationRequired`). Solo se conoce ya autenticado, y por eso es
   /// nulo mientras la sesión no exista.
   final String? serverVersion;
 
   /// Flags de características que el servidor anuncia en el handshake
-  /// público (`docs/specifications/m2-handshake.md` §2.1). B5 (revisión
-  /// M2): antes se parseaba y se tiraba -- `_resolveOutcome` no lo pasaba a
-  /// `ServerInfo`, así que ningún consumidor podía leerlo pese a que ya
-  /// viajaba desde el servidor.
+  /// público.
   final List<String> serverFeatures;
 
-  /// Perfiles de carátula del handshake (m27-artwork §3.1, C1h). Vacío si el
+  /// Perfiles de carátula del handshake. Vacío si el
   /// servidor no los anuncia: entonces no se piden imágenes.
   final List<ArtworkProfile> artworkProfiles;
 
@@ -121,7 +118,7 @@ class ServerInfo {
   String toString() => 'ServerInfo(serverName: $serverName, url: $url)';
 }
 
-/// Una sesión de dispositivo autenticada (`D-28`: gestión de dispositivos).
+/// Una sesión de dispositivo autenticada (gestión de dispositivos).
 class Session {
   const Session({
     required this.id,
@@ -153,7 +150,7 @@ class Session {
   /// `false` cuando el cliente no mandó **ni** nombre **ni** plataforma
   /// reconocida.
   ///
-  /// D-109. La app de Melora manda las dos cosas siempre en Android y en
+  /// La app de Melora manda las dos cosas siempre en Android y en
   /// Windows (`SessionController._defaultDeviceName`), así que una sesión así
   /// no es ninguno de los dispositivos del usuario: es `curl`, un script o una
   /// herramienta. El owner se encontró dos en su lista, **supuso** de quién

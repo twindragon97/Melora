@@ -1,21 +1,20 @@
 /// Administración dentro de MeloraClient, con la anatomía de las subvistas de
-/// administración del prototipo móvil (M:L1269-1330).
+/// administración del prototipo móvil.
 ///
-/// `D-05`: **no hay panel web aparte**. Toda la administración vive aquí, en
+/// **No hay panel web aparte**. Toda la administración vive aquí, en
 /// móvil y en escritorio, y se muestra según los permisos efectivos que
 /// devuelve el servidor. Ocultarla en el cliente **no es una medida de
 /// seguridad**: MeloraServer valida el permiso en cada petición.
 ///
-/// `D-24`: las reglas de quién puede tocar a quién las aplica
+/// Las reglas de quién puede tocar a quién las aplica
 /// `AdminController`, que devuelve un resultado en vez de aplicar el cambio
 /// cuando la operación no está permitida. Esta pantalla solo las refleja.
 ///
-/// `D-29`: de los proveedores se muestran **estados**, nunca el secreto. Ni
+/// De los proveedores se muestran **estados**, nunca el secreto. Ni
 /// siquiera enmascarado: el modelo de dominio no tiene campo para él.
 ///
-/// Del prototipo se quitan "Library and scanning" (`D-16`: no hay escaneo de
-/// carpetas locales en v1) y las copias de seguridad, que no tienen decisión
-/// ni contrato todavía.
+/// Del prototipo se quita "Library and scanning": no hay escaneo de carpetas
+/// locales en v1.
 library;
 
 import 'dart:typed_data';
@@ -55,7 +54,7 @@ import 'admin_storage_view.dart';
 import 'admin_user_detail.dart';
 import 'server_admin_entries.dart';
 
-/// Ancho del panel de detalle de escritorio (D05).
+/// Ancho del panel de detalle de escritorio.
 /// `.panel` del prototipo: 420 px con 22 de relleno, fondo propio y filete a
 /// la izquierda.
 const double _detailPanelWidth = 420;
@@ -127,10 +126,9 @@ class AdminScreen extends ConsumerWidget {
   }
 }
 
-/// Cuentas reales (`GET /admin/users`), en el orden del servidor. La sección
-/// «Pending invites» del prototipo llega con M24a-3 y no se pinta aquí. Tocar
-/// una fila abre el detalle: ruta propia en móvil (05) y panel junto a la
-/// tabla en escritorio (D05).
+/// Cuentas reales (`GET /admin/users`), en el orden del servidor, y la sección
+/// «Pending invites». Tocar una fila abre el detalle: ruta propia en móvil y
+/// panel junto a la tabla en escritorio.
 class _UsersView extends ConsumerStatefulWidget {
   const _UsersView();
 
@@ -439,7 +437,7 @@ Color _tagColorOf(AdminUserSummary user) => user.isDisabled
         Role.listener => AppColors.textMuted,
       };
 
-/// Una espera no se parece a una pausa ni a un fallo (ui-feedback §3): texto
+/// Una espera no se parece a una pausa ni a un fallo: texto
 /// propio y, salvo con `reduceMotion`, un indicador.
 class _UsersLoading extends StatelessWidget {
   const _UsersLoading();
@@ -500,7 +498,7 @@ class _UsersError extends StatelessWidget {
   }
 }
 
-/// D01 de escritorio: tabla «User · Role · Last seen».
+/// Escritorio: tabla «User · Role · Last seen».
 class _UsersTable extends StatelessWidget {
   const _UsersTable({
     required this.users,
@@ -657,7 +655,7 @@ class _UsersTable extends StatelessWidget {
   }
 }
 
-/// D01 de escritorio: tabla «Invite · Role · Created by / expires».
+/// Escritorio: tabla «Invite · Role · Created by / expires».
 class _InvitationsTable extends StatelessWidget {
   const _InvitationsTable({
     required this.invitations,

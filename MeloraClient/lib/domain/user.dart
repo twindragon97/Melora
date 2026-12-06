@@ -3,8 +3,7 @@
 library;
 
 /// Rol asignado a un usuario. Es **solo una etiqueta para pintar**: ni la
-/// interfaz ni el servidor deciden nada comparando contra `Role` (ADR-0006
-/// §1). Lo que decide es [Permission].
+/// interfaz ni el servidor deciden nada comparando contra `Role`. Lo que decide es [Permission].
 enum Role {
   owner('owner'),
   admin('admin'),
@@ -26,14 +25,11 @@ enum Role {
   }
 }
 
-/// El catálogo de permisos de ADR-0006 §1, **congelado por el contrato de
+/// El catálogo de permisos, **congelado por el contrato de
 /// API**: estos 25 identificadores son los que llegan en `permissions[]` de
 /// `GET /api/v1/me/bootstrap`, y renombrar uno cuesta una mayor de API.
 ///
-/// Hasta M4 el cliente tenía su propio catálogo de doce permisos inventados
-/// en M0 (`usersInvite`, `serverSettingsWrite`, `ownerOnly`...), ninguno de
-/// los cuales existe en el ADR. Servía mientras los permisos se los
-/// inventaba la propia app; en cuanto llegan del servidor, un nombre que no
+/// Los nombres tienen que coincidir con los del servidor: un nombre que no
 /// coincide es un permiso que nunca se cumple, y en la interfaz eso se ve
 /// como una función que desaparece sin motivo.
 enum Permission {
@@ -83,7 +79,7 @@ enum Permission {
 
   /// El permiso con ese identificador, o `null` si no se reconoce.
   ///
-  /// Devolver `null` en vez de lanzar lo exige ADR-0011 §1: un servidor más
+  /// Devolver `null` en vez de lanzar es deliberado: un servidor más
   /// nuevo puede anunciar permisos que esta versión de la app no conoce, y
   /// romperse al verlos convertiría cada función añadida en el servidor en
   /// una actualización obligatoria del cliente.
@@ -136,7 +132,7 @@ class User {
   final String? avatarArtworkId;
   final DateTime memberSince;
 
-  /// Contador **del usuario**, nunca el de la instancia (`D-03`).
+  /// Contador **del usuario**, nunca el de la instancia.
   final int trackCount;
 
   /// Versión de la foto de perfil del servidor; `null` si no hay foto. Sirve

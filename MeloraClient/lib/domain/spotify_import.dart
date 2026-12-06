@@ -1,8 +1,8 @@
-/// Modelos de importación de playlists de Spotify (`D-30`, `D-31`). Dart
+/// Modelos de importación de playlists de Spotify. Dart
 /// puro: prohibido importar Flutter en `domain/`.
 library;
 
-/// Qué se importa desde un enlace de Spotify (spec M20 §1.1).
+/// Qué se importa desde un enlace de Spotify.
 enum SpotifyLinkKind { playlist, album, track }
 
 /// Tipo e id extraídos de un enlace de Spotify válido.
@@ -23,7 +23,7 @@ class SpotifyLink {
   String toString() => 'SpotifyLink(kind: $kind, id: $id)';
 }
 
-/// Longitud máxima de la entrada (spec M20 §1.1); más largo no es un enlace.
+/// Longitud máxima de la entrada; más largo no es un enlace.
 const int _maxSpotifyLinkLength = 512;
 
 /// Web: host exacto `open.spotify.com`, esquema `https` o ninguno, prefijo
@@ -37,8 +37,8 @@ final RegExp _uriLinkPattern = RegExp(
   r'^spotify:(playlist|album|track):([0-9A-Za-z]{22})$',
 );
 
-/// Interpreta [value] como enlace de Spotify de playlist, álbum o canción
-/// (`D-30`), en formato web o URI `spotify:<tipo>:<id>`. `null` si no lo es
+/// Interpreta [value] como enlace de Spotify de playlist, álbum o canción,
+/// en formato web o URI `spotify:<tipo>:<id>`. `null` si no lo es
 /// (incluidos `artist`, `show`, `episode`, otros hosts y enlaces acortados).
 ///
 /// Vive en `domain/` porque es la misma regla para todo el que la necesite:
@@ -64,7 +64,7 @@ SpotifyLink? parseSpotifyLink(String value) {
 
 bool isSpotifyLink(String value) => parseSpotifyLink(value) != null;
 
-/// Fase de la pantalla de importación de una playlist (spec M20 §4.2).
+/// Fase de la pantalla de importación de una playlist.
 enum SpotifyImportPhase {
   /// Formulario para pegar el enlace.
   idle,
@@ -87,7 +87,7 @@ enum SpotifyImportPhase {
   /// La vista previa o la importación fallaron; se ofrece «Try again».
   failed,
 
-  /// Enlace de canción: el servidor la busca en YouTube Music (spec §1.7).
+  /// Enlace de canción: el servidor la busca en YouTube Music.
   findingTrack,
 
   /// La canción se encontró: la pantalla enseña su fila con sus acciones.
@@ -96,7 +96,7 @@ enum SpotifyImportPhase {
   /// Confianza dudosa: hay que elegir versión en la hoja de «Needs your pick».
   pickTrack,
 
-  /// Enlace de álbum: el servidor lo busca en YouTube Music (spec §1.6).
+  /// Enlace de álbum: el servidor lo busca en YouTube Music.
   findingAlbum,
 
   /// Confianza dudosa: el usuario elige entre las candidatas.

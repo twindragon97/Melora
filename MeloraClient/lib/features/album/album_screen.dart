@@ -1,4 +1,4 @@
-/// Vista única de álbum (`unified-album-view.md` §4): una pantalla para el
+/// Vista única de álbum: una pantalla para el
 /// álbum del servidor, su copia y el de YouTube Music en vivo, sobre el
 /// `DetailScaffold` que ya comparten móvil y escritorio.
 ///
@@ -86,7 +86,7 @@ class _AlbumScreenState extends ConsumerState<AlbumScreen> with RouteAware {
   // La sustitución de ruta ocurre una sola vez por pantalla.
   bool _hasRedirected = false;
 
-  // Última página buena mostrada para esta referencia (C-3).
+  // Última página buena mostrada para esta referencia.
   AlbumPage? _lastGoodPage;
 
   // Usuario de esa página: trae datos por usuario (guardado, lote), así que no

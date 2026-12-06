@@ -1,12 +1,11 @@
-/// «Compare» de artistas (D03c, D03d), «Merge these artists?» (D04b) y los
-/// errores del merge (D06) en escritorio (M24d C8-2, maqueta
-/// `docs/design/m24d-desktop.html`).
+/// «Compare» de artistas, «Merge these artists?» y los errores del merge en
+/// escritorio.
 ///
 /// Es la versión de escritorio de `admin_merge_compare_artists_view.dart` y
 /// manda la maqueta de escritorio donde difiere de la móvil: otros rótulos
 /// («MusicBrainz ID», «In the catalogue»), «Added» con la fecha dentro del
 /// valor, «✓ Keeps», el resumen «(3 tracks, no links)» y, si está bloqueado, la
-/// columna sin insignia, sin «Keep this one» y sin «Added» (D03d). Quién se
+/// columna sin insignia, sin «Keep this one» y sin «Added». Quién se
 /// queda lo propone el servidor (`suggested_survivor_id`) y el bloqueo lo dice
 /// `blocked` o `merge.mbid_conflict`: el cliente no re-deriva ninguno.
 library;
@@ -30,7 +29,7 @@ import 'admin_merge_compare_view.dart' show mergeReasonMaxLength;
 
 enum _Load { loading, loaded, failed }
 
-/// D03c / D03d: las dos columnas y «Merge» / «Not a duplicate», en el panel
+/// Las dos columnas y «Merge» / «Not a duplicate», en el panel
 /// derecho de la lista de pares. [onClose] lo cierra.
 class DesktopArtistComparePanel extends ConsumerStatefulWidget {
   const DesktopArtistComparePanel({
@@ -56,7 +55,7 @@ class _DesktopArtistComparePanelState
   String? _survivorId;
 
   /// El servidor dijo `merge.mbid_conflict` al fusionar: es el mismo estado
-  /// que `blocked` (D06c), así que se pinta igual y «Merge» queda apagado.
+  /// que `blocked`, así que se pinta igual y «Merge» queda apagado.
   bool _hasMbidConflict = false;
 
   @override
@@ -251,7 +250,7 @@ class _DesktopArtistComparePanelState
   }
 }
 
-/// Una columna. Bloqueada (D03d) no hay nada que elegir: sin insignia, sin
+/// Una columna. Bloqueada no hay nada que elegir: sin insignia, sin
 /// «Keep this one» y sin «Added».
 class _ArtistColumn extends StatelessWidget {
   const _ArtistColumn({
@@ -468,10 +467,10 @@ class _Radio extends StatelessWidget {
   }
 }
 
-/// El diálogo de confirmación (D04b). Hace él la llamada porque «Merging…» y
-/// los avisos de D06 viven dentro del diálogo. Se cierra con el [MergeResult]
+/// El diálogo de confirmación. Hace él la llamada porque «Merging…» y
+/// los avisos viven dentro del diálogo. Se cierra con el [MergeResult]
 /// si salió bien o dio `merge.mbid_conflict` (la pantalla pasa a bloqueada);
-/// con `merge.stale` cambia a «Couldn't merge» con «Refresh the list» (D06a) y
+/// con `merge.stale` cambia a «Couldn't merge» con «Refresh the list» y
 /// se cierra con ese resultado al pulsarlo; con el resto de fallos se queda
 /// abierto, con el aviso y «Merge» disponible otra vez.
 class ArtistMergeConfirmDialog extends ConsumerStatefulWidget {
@@ -600,7 +599,7 @@ class _ArtistMergeConfirmDialogState
     ),
   );
 
-  /// D06a: el diálogo no se puede reintentar; lo único que cabe es refrescar.
+  /// El diálogo no se puede reintentar; lo único que cabe es refrescar.
   Widget _staleBody() {
     return Column(
       mainAxisSize: MainAxisSize.min,

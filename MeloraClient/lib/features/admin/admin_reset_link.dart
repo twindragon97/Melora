@@ -1,5 +1,5 @@
-/// Resultado de «Reset password»: el enlace de un solo uso, mostrado una vez
-/// (M24a-4 C1b; móvil 06 y escritorio D06 de `docs/design/m24a-*.html`).
+/// Resultado de «Reset password»: el enlace de un solo uso, mostrado una vez,
+/// en móvil y escritorio.
 ///
 /// El enlace vive solo en [IssuedCredentialReset], que recibe esta vista: no
 /// hay proveedor ni ruta con nombre que lo conserve, así que al cerrar no se
@@ -21,7 +21,7 @@ import '../common/page_header.dart';
 import '../common/page_layout.dart';
 import 'admin_invite_create.dart' show AdminFlowBanner, AdminFlowButton, linkAddressOf;
 
-/// Abre el resultado: página en móvil (06), diálogo en escritorio (D06).
+/// Abre el resultado: página en móvil, diálogo en escritorio.
 Future<void> showResetLinkResult(
   BuildContext context, {
   required String name,

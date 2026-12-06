@@ -1,5 +1,4 @@
-/// Confirmación de «Make owner» (M24a-6 C1; móvil 08 y escritorio D08 de
-/// `docs/design/m24a-*.html`): traspasar la propiedad pidiendo la contraseña.
+/// Confirmación de «Make owner», en móvil y escritorio: traspasar la propiedad pidiendo la contraseña.
 ///
 /// La vista no habla con el servidor: recibe [MakeOwnerView.onConfirm], que
 /// devuelve el fallo o `null` si se traspasó. Tras el `null` la propia vista se
@@ -28,8 +27,8 @@ class MakeOwnerFailure {
   final String? message;
 }
 
-/// Abre la confirmación: hoja inferior en móvil (08), diálogo en escritorio
-/// (D08). No se cierra tocando fuera: durante la espera sería abandonar un
+/// Abre la confirmación: hoja inferior en móvil, diálogo en escritorio.
+/// No se cierra tocando fuera: durante la espera sería abandonar un
 /// traspaso en vuelo sin saber su resultado.
 Future<void> showMakeOwnerConfirm(
   BuildContext context, {

@@ -1,12 +1,10 @@
-/// Artista del catálogo real (M6 §6.2, §6.3, §7 paso 7): mismas piezas
-/// visuales que el artista simulado (`artist_screen.dart`, D-100), con datos
-/// de `ServerCatalogController` en vez del mock.
+/// Artista del catálogo real: mismas piezas visuales que el artista simulado
+/// (`artist_screen.dart`), con datos de `ServerCatalogController` en vez del
+/// mock.
 ///
-/// D-99 (verificado contra el código, corrección 2026-09-28): los oyentes
-/// mensuales ya se retiraron en M0 y "Similar artists" se oculta solo con la
-/// lista vacía -- esta pantalla es hero + nombre + la lista de pistas del
-/// artista (siempre vacía en M6: ningún endpoint la da todavía, §4.1) + el
-/// grid de Albums.
+/// No hay oyentes mensuales y "Similar artists" se oculta solo con la lista
+/// vacía -- esta pantalla es hero + nombre + la lista de pistas del artista
+/// (siempre vacía: se construye sin pistas) + el grid de Albums.
 library;
 
 import 'dart:async';
@@ -148,7 +146,7 @@ class _Loaded extends ConsumerWidget {
             saves.followedArtistOverrides[artist.id] ?? rowSaysFollowed,
       ),
     );
-    // Ningún endpoint de M6 da la lista de pistas de un artista: la
+    // Esta pantalla no carga la lista de pistas de un artista: la
     // sección de canciones sale vacía y `DetailScaffold` no dibuja nada en
     // su lugar (mismo comportamiento que el mock cuando `topTrackIds` está
     // vacío -- no hace falta un `emptyMessage` que el mock tampoco pasa).
@@ -232,7 +230,7 @@ class _Loaded extends ConsumerWidget {
       ],
       extraSections: <Widget>[
         DiscographySection(albums: albums, routeFor: Routes.albumPage),
-        // Página de reserva (D-212, desviación §8.7): sin "Similar artists".
+        // Página de reserva: sin "Similar artists".
       ],
     );
   }

@@ -1,5 +1,5 @@
 /// Filas de pista con el contexto del usuario ya aplicado: su sesión y
-/// permisos (proyección de privacidad, `D-83`), sus likes y lo que suena.
+/// permisos (proyección de privacidad), sus likes y lo que suena.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

@@ -1,9 +1,9 @@
-/// Menú contextual de una pista en escritorio (`D-11`): clic derecho sobre la
+/// Menú contextual de una pista en escritorio: clic derecho sobre la
 /// fila. El móvil usa la hoja de acciones; aquí son las mismas acciones, en el
 /// mismo orden, en un menú que se abre donde está el puntero.
 ///
 /// El prototipo de escritorio no dibuja este menú. Toma el aspecto del
-/// diálogo de escritorio (D:L801): superficie oscura, borde tenue y radio 12.
+/// diálogo de escritorio: superficie oscura, borde tenue y radio 12.
 library;
 
 import 'package:flutter/material.dart';
@@ -29,7 +29,7 @@ Future<void> showDesktopTrackMenu(
   // una pista ya descargada recorta `availableActions` a
   // `{download, cancelDownload}` sin dejar ninguna disponible
   // (`server_catalog_controller.dart`), así que la lista vacía no es
-  // exótica -- hallazgo de la revisión de M18.
+  // exótica.
   final List<TrackAction> actions = menuActionsFor(ref, item, bulkId);
   if (actions.isEmpty) {
     return;

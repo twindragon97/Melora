@@ -1,13 +1,13 @@
 /// Bloque de copias de seguridad de la pantalla Storage.
 ///
 /// Pinta lo que dice `GET /admin/status/backup`: la última copia según
-/// `state` (nunca comparando instantes, plan §4.1), la fila de la nocturna
-/// (D-400, un estado, no un interruptor) y los dos avisos de D-401. Mientras
+/// `state` (nunca comparando instantes), la fila de la nocturna
+/// (un estado, no un interruptor) y los avisos. Mientras
 /// espera dice «Measuring…»; un fallo deja marca persistente con «Try again»
 /// que vuelve a pedir solo este bloque.
 ///
 /// Y **no es sólo de lectura**, aunque naciera así: también hace el `POST` de
-/// «Back up now» con sus negativas (plan §2.3 y §2.3 bis) y **sondea** mientras
+/// «Back up now» con sus negativas y **sondea** mientras
 /// hay una copia en curso. El sondeo lo guía `state == in_progress`, no «yo
 /// pulsé», porque se puede entrar con la nocturna ya corriendo.
 library;
@@ -721,7 +721,7 @@ class _TryAgain extends StatelessWidget {
 /// - `notConfigured`: la contraseña se lee al arrancar el servidor, así que
 ///   ponerla exige reiniciarlo y la pantalla se recarga sola. Pulsar no puede
 ///   funcionar nunca.
-/// - `failed`: hay que mirar por qué falló antes de repetir (plan §2.3).
+/// - `failed`: hay que mirar por qué falló antes de repetir.
 ///
 /// Cualquier otra negativa conserva **algún control**, no siempre el mismo: las
 /// cuatro reintentables (`busy`, `restorePending`, `tooRecent`, `unavailable`)
@@ -1181,8 +1181,8 @@ class _NightlyRow extends StatelessWidget {
             // sin `FontLoader`: los glifos no son los reales, asi que las cifras
             // son orientativas; que desbordaba en las dos shells no depende de
             // ellas). Acotarla con elipsis quitaba el desbordamiento pero
-            // dejaba «America/Arge…», o sea destruia el motivo por el que D-400
-            // hace que el servidor mande la zona en vez de fijar «03:00». Y en
+            // dejaba «America/Arge…», o sea destruia el motivo por el que el
+            // servidor manda la zona en vez de fijar «03:00». Y en
             // una sola linea NO CABE ni quedandose con toda la fila, asi que no
             // era un problema de reparto. Apilarlo es ademas lo que hace el
             // prototipo, que pone el texto secundario debajo de la etiqueta.

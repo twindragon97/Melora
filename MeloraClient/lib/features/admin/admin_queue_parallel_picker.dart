@@ -1,5 +1,4 @@
-/// Selector de «Maximum parallel jobs» (M24c-3; móvil 06 y escritorio D06 de
-/// `docs/design/m24c-*.html`). Elegir un chip solo cambia la selección local:
+/// Selector de «Maximum parallel jobs». Elegir un chip solo cambia la selección local:
 /// nada se pide hasta «Save».
 library;
 
@@ -10,7 +9,7 @@ import '../../app/theme/app_typography.dart';
 import '../../ui/strings/app_strings.dart';
 import 'admin_invite_create.dart' show AdminFlowButton;
 
-/// Hoja inferior en móvil (06), diálogo en escritorio (D06). Devuelve el valor
+/// Hoja inferior en móvil, diálogo en escritorio. Devuelve el valor
 /// elegido solo si la persona pulsa «Save»; «Cancel» o cerrar por fuera es
 /// `null`. Con [current] igual al elegido también devuelve ese valor: decidir
 /// si hay algo que pedir es de quien llama.

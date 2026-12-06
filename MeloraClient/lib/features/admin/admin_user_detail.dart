@@ -1,8 +1,8 @@
-/// Detalle de una cuenta en «Users and access», M24a-2 C2: móvil 05 / 05b y
-/// escritorio D05 / D05b (`docs/design/m24a-*.html`).
+/// Detalle de una cuenta en «Users and access», en móvil y
+/// escritorio.
 ///
 /// Cada control sale de `actions[...]` del servidor: permitido, habilitado;
-/// no permitido, deshabilitado **con el motivo escrito** (D-328.2). El cliente
+/// no permitido, deshabilitado **con el motivo escrito**. El cliente
 /// no decide quién puede tocar a quién; solo lo refleja.
 library;
 
@@ -240,7 +240,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
     }
   }
 
-  /// «Delete user…»: confirmación (07 / D07). La hoja se queda abierta con el
+  /// «Delete user…»: confirmación. La hoja se queda abierta con el
   /// error si el borrado no se hizo; si se hizo, se cierra y se sale de la ficha.
   Future<void> _confirmDelete(
     AdminUserSummary user, {
@@ -641,7 +641,7 @@ class _AdminUserDetailPanelState extends ConsumerState<AdminUserDetailPanel> {
     );
   }
 
-  /// «Make owner»: confirmación con contraseña (08 / D08). La hoja se queda
+  /// «Make owner»: confirmación con contraseña. La hoja se queda
   /// abierta con el error si no se traspasó.
   Future<void> _confirmMakeOwner(
     AdminUserSummary user, {

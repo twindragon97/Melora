@@ -1,9 +1,8 @@
-/// Estado privado del usuario sobre una pista (M8 C9a, `m6-catalog.md` §6.5).
+/// Estado privado del usuario sobre una pista.
 ///
 /// Vive junto al objeto de catálogo y no dentro: el contrato separa
 /// `user_state` a propósito para que la pertenencia privada
-/// no se mezcle con datos globales. Album y Artist tendrán su equivalente en
-/// C9b y C9c.
+/// no se mezcle con datos globales.
 library;
 
 class TrackUserState {

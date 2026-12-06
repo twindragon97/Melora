@@ -1,8 +1,8 @@
-/// "Download all" / "Cancel download" de una lista contra el servidor real
-/// (M14 C4a, `m14-download-all.md` §5). Un solo sitio para las dos pantallas:
+/// "Download all" / "Cancel download" de una lista contra el servidor real.
+/// Un solo sitio para las dos pantallas:
 /// el hero móvil y el de escritorio pintan el mismo [BulkDownloadButton].
 ///
-/// Cubre playlist, álbum del catálogo, Liked y álbum externo (C4b).
+/// Cubre playlist, álbum del catálogo, Liked y álbum externo.
 library;
 
 import 'package:flutter/material.dart';
@@ -31,7 +31,7 @@ import 'detail_scaffold.dart';
 /// lote propio no exige permiso, el servidor decide); si no, solo cuando el
 /// servidor declara `supports_bulk_download`, hay fuente, hay algo que pedir y
 /// `downloads.request` (como las acciones de fila). Artista y género no llevan
-/// botón (`m14-download-all.md` §5): no tienen fuente.
+/// botón: no tienen fuente.
 bool showsBulkDownloadButton(WidgetRef ref, TrackList list) {
   if (list.hasActiveBulk) {
     return true;
@@ -99,7 +99,7 @@ class _BulkDownloadButtonState extends ConsumerState<BulkDownloadButton> {
 /// Pide al servidor descargar lo que falta de [list] y refresca la lista para
 /// que `active_bulk` y las filas se actualicen.
 ///
-/// Solo el álbum externo tiene tope diario (D-219, `m14-download-all.md` §5):
+/// Solo el álbum externo tiene tope diario:
 /// antes de pedir consulta el `preview` y, si parte de las canciones quedaría
 /// para después, enseña el aviso y pide con `acknowledgeDeferral` al confirmar.
 /// Un 409 al pedir (los números cambiaron, o se pidió sin vista previa) vuelve a
@@ -281,10 +281,10 @@ Future<void> cancelBulkDownload(
 }
 
 /// Sube el suelo de lotes del almacén con la respuesta, antes de la relectura:
-/// un `changed` anterior del canal no deshace el lote recién creado o cancelado
-/// (M19 C4i2). Un servidor sin `version` lo deja como estaba. [alsoRows] sube
+/// un `changed` anterior del canal no deshace el lote recién creado o cancelado.
+/// Un servidor sin `version` lo deja como estaba. [alsoRows] sube
 /// también el de filas: cancelar un lote retira las solicitudes del usuario en
-/// sus jobs, y una lectura de filas anterior las resucitaría (M19 C4j).
+/// sus jobs, y una lectura de filas anterior las resucitaría.
 void _raiseBulksFloor(
   ProviderContainer container,
   BulkSummary bulk, {

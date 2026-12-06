@@ -1,5 +1,4 @@
-/// Confirmación de «Retry failed jobs» (M24c-6; móvil 07 y escritorio D07 de
-/// `docs/design/m24c-*.html`, textos de D-344).
+/// Confirmación de «Retry failed jobs».
 ///
 /// Es presentacional: recibe cuántos jobs se reintentarán y cuántos no, y
 /// devuelve el control por callbacks. No llama al repositorio ni interpreta el
@@ -13,7 +12,7 @@ import '../../app/theme/app_typography.dart';
 import '../../ui/strings/app_strings.dart';
 import 'admin_invite_create.dart' show AdminFlowButton;
 
-/// Hoja inferior en móvil (07), diálogo en escritorio (D07).
+/// Hoja inferior en móvil, diálogo en escritorio.
 ///
 /// Al pulsar «Retry N» se llama a `onConfirm` y mientras su Future no termina
 /// el botón queda «en vuelo» (deshabilitado, con «Retrying…») y la hoja no se

@@ -1,14 +1,14 @@
-/// Pantalla «Server settings» de administración (M24b C5, marcos 06/D06) y el
-/// cambio de la retención del registro de auditoría (07/D07).
+/// Pantalla «Server settings» de administración y el
+/// cambio de la retención del registro de auditoría.
 ///
 /// Tres filas independientes: nombre (solo lectura), retención y diario de
 /// seguridad. Cada lectura tiene su provider y su fallo persistente, así que
-/// una que falla no tapa a las otras (06c). Sin `server.settings.manage` la
+/// una que falla no tapa a las otras. Sin `server.settings.manage` la
 /// retención es solo lectura; sin `server.status.read` la fila del diario se
 /// oculta.
 ///
-/// El cambio de retención pide reautenticación con el componente de M24a
-/// (`runWithRecentReauth`) y conserva el valor tecleado ante cualquier fallo.
+/// El cambio de retención pide reautenticación con el componente
+/// compartido (`runWithRecentReauth`) y conserva el valor tecleado ante cualquier fallo.
 library;
 
 import 'dart:async';
@@ -144,8 +144,8 @@ class _AdminSettingsViewState extends ConsumerState<AdminSettingsView> {
     );
   }
 
-  /// Móvil (06a): el valor es el subtítulo y «Change» una píldora. Escritorio
-  /// (D06a): texto de ayuda, valor a la derecha y la píldora.
+  /// Móvil: el valor es el subtítulo y «Change» una píldora. Escritorio:
+  /// texto de ayuda, valor a la derecha y la píldora.
   Widget _retentionRow(
     AsyncValue<int?> retention,
     bool canManage,
@@ -429,7 +429,7 @@ class _JournalRow extends ConsumerWidget {
       );
     }
     final _JournalDisplay shown = _JournalDisplay.of(status);
-    // Móvil (06a-c): el estado es el subtítulo. Escritorio (D06a-c): ayuda o
+    // Móvil: el estado es el subtítulo. Escritorio: ayuda o
     // detalle como subtítulo y el estado como chip a la derecha.
     return _Row(
       label: AppStrings.settingsJournal,
@@ -550,7 +550,7 @@ class _StatusChip extends StatelessWidget {
   }
 }
 
-/// Cuerpo de la hoja (móvil) o el diálogo (escritorio) de 07/D07. Se cierra con
+/// Cuerpo de la hoja (móvil) o el diálogo (escritorio) de la retención. Se cierra con
 /// los días nuevos cuando el servidor los acepta; con cualquier fallo se queda
 /// abierta y conserva lo tecleado.
 class _RetentionEditor extends ConsumerStatefulWidget {
@@ -689,8 +689,8 @@ class _RetentionEditorState extends ConsumerState<_RetentionEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          // Móvil (07a): sin etiqueta y con «days» dentro del campo. Escritorio
-          // (D07a): etiqueta «Days».
+          // Móvil: sin etiqueta y con «days» dentro del campo. Escritorio:
+          // etiqueta «Days».
           // Sin etiqueta visible, el lector de pantalla sigue oyendo «Days».
           MeloraTextField(
             semanticLabel: AppStrings.retentionField,

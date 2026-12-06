@@ -1,5 +1,4 @@
-/// Confirmación de «Delete user…» (M24a-5 C1a; móvil 07 y escritorio D07 de
-/// `docs/design/m24a-*.html`): qué se borra, qué se conserva y que no hay vuelta
+/// Confirmación de «Delete user…», en móvil y escritorio: qué se borra, qué se conserva y que no hay vuelta
 /// atrás.
 ///
 /// La vista no habla con el servidor: recibe [DeleteUserConfirmView.onConfirm],
@@ -17,8 +16,8 @@ import '../../app/theme/melora_shell.dart';
 import '../../ui/strings/app_strings.dart';
 import 'admin_invite_create.dart' show AdminFlowBanner;
 
-/// Abre la confirmación: hoja inferior en móvil (07), diálogo en escritorio
-/// (D07). No se cierra tocando fuera: durante la espera sería abandonar un
+/// Abre la confirmación: hoja inferior en móvil, diálogo en escritorio.
+/// No se cierra tocando fuera: durante la espera sería abandonar un
 /// borrado en vuelo sin saber su resultado.
 Future<void> showDeleteUserConfirm(
   BuildContext context, {

@@ -1,13 +1,13 @@
-/// Pantalla «Providers» de administración (M24b C3, marcos 04 y D04).
+/// Pantalla «Providers» de administración.
 ///
 /// Tres filas fijas (YouTube Music, Spotify import, Last.fm) con el estado real
 /// de `GET /admin/providers`, sin prioridad, interruptor ni «Add source». El
-/// botón «Test» (C4, marco 05/D05) prueba el proveedor y enseña el resultado
+/// botón «Test» prueba el proveedor y enseña el resultado
 /// en la propia fila. Cuando probar no se puede (freno, Last.fm sin
 /// configurar, suspendido o con límite) o falta `server.maintenance.run`,
 /// queda desactivado y, si hay motivo, la fila lo dice.
 ///
-/// Se relee cada 30 s mientras la pantalla está montada (D-359.4); la espera
+/// Se relee cada 30 s mientras la pantalla está montada; la espera
 /// se pinta como esqueleto y un fallo deja un mensaje persistente con «Try
 /// again».
 library;
@@ -47,7 +47,7 @@ const Duration _liveAccentDuration = Duration(minutes: 1);
 /// Sangría de las líneas bajo el título en móvil (icono 36 + hueco 12).
 const double _mobileLineIndent = 48;
 
-/// `info`: la caja informativa de D04g (`.note.info`), solo en escritorio.
+/// `info`: la caja informativa, solo en escritorio.
 enum ProviderLineTone { normal, warn, bad, mono, ok, neutral, info }
 
 class ProviderLine {
@@ -93,8 +93,7 @@ ProviderLine _lastProblemLine(
 String _joined(String first, String second) => '$first · $second';
 
 /// «Configured on the server» y el detalle del chip de Last.fm. Móvil: una
-/// línea con tono por detalle (04h-04j). Escritorio: una sola línea con « · »
-/// y la redacción de D04h-D04j.
+/// línea con tono por detalle. Escritorio: una sola línea con « · ».
 List<ProviderLine> _configuredLines(
   ProviderChip chip,
   DateTime? limitedUntil,
@@ -105,7 +104,7 @@ List<ProviderLine> _configuredLines(
     AppStrings.providersConfiguredOnServer,
   );
   // El disyuntor sigue abierto hasta que la sonda del servidor lo cierra
-  // (DM-6): la hora puede ser ya pasada.
+  // la hora puede ser ya pasada.
   final bool isStillLimited = limitedUntil != null && limitedUntil.isAfter(now);
   final (String, ProviderLineTone)? detail = switch (chip) {
     ProviderChip.authError => (
@@ -135,7 +134,7 @@ List<ProviderLine> _configuredLines(
   return <ProviderLine>[configured, ProviderLine(detail.$1, detail.$2)];
 }
 
-/// Texto y tono de cada fila según el §3.4 y los marcos 04c-04k.
+/// Texto y tono de cada fila.
 ProviderRowContent describeProvider(
   ProviderReport report,
   DateTime now, {
@@ -204,7 +203,7 @@ ProviderRowContent describeProvider(
             ProviderLine(AppStrings.providersNotConfigured),
             ProviderLine(
               AppStrings.providersLastfmSetup,
-              // D04g: en escritorio es una caja informativa, no una línea mono.
+              // En escritorio es una caja informativa, no una línea mono.
               isDesktop ? ProviderLineTone.info : ProviderLineTone.mono,
             ),
           ],
@@ -278,7 +277,7 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
   _StampedList? _lastApplied;
 
   /// Con la pantalla tapada (otra pestaña del móvil) o la app en segundo
-  /// plano no se pide nada (D-359.4, «mientras está visible»).
+  /// plano no se pide nada: solo se relee mientras está visible.
   bool _isVisible = true;
   bool _isForeground = true;
 
@@ -307,7 +306,7 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     );
     // El hub o el perfil mantienen vivo el proveedor (subtítulo de la fila) y
     // la vista reutilizaría su valor cacheado: al abrir se relee siempre
-    // (D-359.4). No se puede invalidar durante la construcción. Si nadie lo
+    // No se puede invalidar durante la construcción. Si nadie lo
     // tenía, la propia lectura de `build` ya es la nueva: no se duplica.
     if (isAlreadyRead) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -362,7 +361,7 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final bool wasBackground = !_isForeground;
     // En escritorio perder el foco pasa a `inactive` y la ventana sigue a la
-    // vista (D-359.4): solo ocultarla o enviarla al fondo para la relectura.
+    // vista: solo ocultarla o enviarla al fondo para la relectura.
     _isForeground =
         state == AppLifecycleState.resumed ||
         state == AppLifecycleState.inactive;
@@ -660,7 +659,7 @@ class _FailedList extends StatelessWidget {
   }
 }
 
-/// D04b: bloque rojo persistente en una línea y «Try again» secundario.
+/// Bloque rojo persistente en una línea y «Try again» secundario.
 class _DesktopFailedList extends StatelessWidget {
   const _DesktopFailedList({required this.onRetry});
 
@@ -829,7 +828,7 @@ Color _lineColor(ProviderLineTone tone) => switch (tone) {
   ProviderLineTone.info => AppColors.blueLight,
 };
 
-/// Glifo del chip en escritorio (D04c-D04j); en móvil el chip va sin glifo.
+/// Glifo del chip en escritorio; en móvil el chip va sin glifo.
 String _chipGlyph(ProviderChip chip) => switch (chip) {
   ProviderChip.working || ProviderChip.configured => '✓',
   ProviderChip.slowedDown || ProviderChip.rateLimited => '⏸',
@@ -967,7 +966,7 @@ class _ProviderRow extends ConsumerWidget {
                 ? '$lastChecked · ${AppStrings.providersTestOncePerMinute}'
                 : lastChecked,
           ),
-        // D04d: en escritorio el motivo va en la columna de texto, antes del
+        // En escritorio el motivo va en la columna de texto, antes del
         // chip; en móvil, junto al botón.
         if (isDesktop && content.cantTestReason != null)
           ProviderLine(content.cantTestReason!),
@@ -1021,7 +1020,7 @@ class _ProviderRow extends ConsumerWidget {
     return bar == null ? null : (bar, bar.withValues(alpha: 0.06));
   }
 
-  /// Escritorio (D05-D05e, `.row.live`): azul al probar y con Working / Not
+  /// Escritorio: azul al probar y con Working / Not
   /// run; con Failed o error de red, solo la barra roja, sin tinte.
   (Color, Color?)? _desktopAccent(ProviderTestEntry entry) {
     final (Color, Color?) live = (
@@ -1035,7 +1034,7 @@ class _ProviderRow extends ConsumerWidget {
       ProviderTestDone(verdict: ProviderTestVerdict.failed) ||
       ProviderTestUnreachable() ||
       ProviderTestForbidden() => (AppColors.deleteBullet, null),
-      // D05d: en cuenta atrás la fila ya va sin acento; y con el resultado de
+      // En cuenta atrás la fila ya va sin acento; y con el resultado de
       // hace más de un minuto («just now» ya no aplica), tampoco.
       ProviderTestDone() => _isFresh(entry) ? live : null,
       _ => null,
@@ -1142,7 +1141,7 @@ class _ProviderRow extends ConsumerWidget {
   }
 }
 
-/// `.note.info` de D04g: la instrucción de Last.fm sin configurar.
+/// Caja informativa con la instrucción de Last.fm sin configurar.
 class _InfoNote extends StatelessWidget {
   const _InfoNote(this.text);
 
@@ -1202,7 +1201,7 @@ class _StatusChip extends StatelessWidget {
 const double _testSpinnerSize = 11;
 
 /// «Test» con su texto de al lado. `onTap == null` lo deja desactivado (sin
-/// permiso, con motivo, probando o en cuenta atrás, D-360.2). Mientras prueba
+/// permiso, con motivo, probando o en cuenta atrás). Mientras prueba
 /// se pinta en azul con un indicador que se para con movimiento reducido.
 class _TestButton extends StatelessWidget {
   const _TestButton({

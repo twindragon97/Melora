@@ -1,4 +1,4 @@
-/// Hub «Server» de escritorio (M24b C7, marcos D02a/D02b): tres filas, Storage,
+/// Hub «Server» de escritorio: tres filas, Storage,
 /// Providers y Server settings, cada una con su subtítulo de estado y su propia
 /// página con la miga «Server ›».
 ///
@@ -52,7 +52,7 @@ class AdminServerHub extends ConsumerWidget {
                 onTap: () => context.go(Routes.adminSection(entry.section)),
               ),
             // Aparte de `serverAdminEntries`: esa lista también la leen el
-            // perfil móvil y Ajustes, que no llevan esta fila (maqueta D01).
+            // perfil móvil y Ajustes, que no llevan esta fila.
             if (permissions.contains(Permission.catalogCorrect))
               SettingsRow.label(
                 label: AppStrings.duplicatesTitle,

@@ -1,18 +1,15 @@
-/// Comparación SemVer para la puerta de versión de cliente (D-77,
-/// `docs/decisions/0011-api-contract-and-versioning.md` §5). Dart puro.
+/// Comparación SemVer para la puerta de versión de cliente. Dart puro.
 ///
-/// B3 (revisión M2): la versión anterior de este fichero ignoraba el
-/// prerelease y aceptaba ceros a la izquierda (`01`) y build metadata sin
-/// validar, así que un cliente `1.0.0-beta` se creía compatible con un
-/// `minimum_client_version` de `1.0.0` cuando el servidor
-/// (`MeloraServer/src/melora/platform/semver.py`) lo habría rechazado con
-/// `426` en toda ruta no exenta a partir de M3. Esta versión implementa la
-/// misma precedencia (semver.org #11) y los mismos bordes que
-/// `tests/unit/test_semver.py` del servidor.
+/// Tiene en cuenta el prerelease y rechaza ceros a la izquierda (`01`) y build
+/// metadata mal formada: así un cliente `1.0.0-beta` no se cree compatible con
+/// un `minimum_client_version` de `1.0.0`, cuando el servidor
+/// (`MeloraServer/src/melora/platform/semver.py`) lo rechazaría con `426` en
+/// toda ruta no exenta. Implementa la misma precedencia (semver.org #11) y los
+/// mismos bordes que `tests/unit/test_semver.py` del servidor.
 library;
 
 /// Cada componente numérico se acota en longitud, igual que hace el
-/// servidor (`_MAX_NUMERIC_COMPONENT_DIGITS` en `platform/semver.py`, A1).
+/// servidor (`_MAX_NUMERIC_COMPONENT_DIGITS` en `platform/semver.py`).
 /// No porque `int.tryParse` de Dart necesite protección -- a diferencia del
 /// `int()` de Python, devuelve `null` de forma segura y en tiempo constante
 /// ante un componente de miles de dígitos, nunca lanza -- sino para no

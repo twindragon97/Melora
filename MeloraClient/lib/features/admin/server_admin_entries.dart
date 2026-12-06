@@ -1,10 +1,9 @@
 /// Las tres entradas de administración del servidor (Storage, Providers y
-/// Server settings) y el permiso de cada una, en una sola definición (M24b
-/// R2c, spec `m24b-instance.md` §1). Las pintan la tarjeta de administración
+/// Server settings) y el permiso de cada una, en una sola definición. Las pintan la tarjeta de administración
 /// del perfil móvil, `_AdminGroup` de Ajustes de escritorio y el hub de
 /// escritorio; `AdminScreen` aplica el mismo permiso a la ruta.
 ///
-/// El orden es el de la maqueta (D02a): Storage, Providers, Server settings.
+/// El orden es el de la maqueta: Storage, Providers, Server settings.
 library;
 
 import 'package:flutter/material.dart';

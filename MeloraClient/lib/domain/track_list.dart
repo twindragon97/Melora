@@ -8,7 +8,7 @@ import 'track.dart';
 import 'user.dart';
 import 'user_state.dart';
 
-/// Acciones posibles sobre una pista dentro de una lista (`D-11`).
+/// Acciones posibles sobre una pista dentro de una lista.
 enum TrackAction {
   play,
   playNext,
@@ -19,7 +19,7 @@ enum TrackAction {
   goToAlbum,
   goToArtist,
 
-  /// «Go to radio» (M23c C6). No viene de `available_actions`: la añade
+  /// «Go to radio». No viene de `available_actions`: la añade
   /// `menuActionsFor` sólo a pistas de catálogo.
   goToRadio,
   download,
@@ -28,8 +28,7 @@ enum TrackAction {
   choosePick,
   reprioritise;
 
-  /// Traduce un identificador de `available_actions[]` (ADR-0011 §10.6,
-  /// `interfaces/http/track_row.py:_ACTIONS_BY_AVAILABILITY`) a la acción de
+  /// Traduce un identificador de `available_actions[]` (`interfaces/http/track_row.py:_ACTIONS_BY_AVAILABILITY`) a la acción de
   /// dominio equivalente, o `null` si el servidor manda algo que este
   /// cliente no reconoce todavía. Sin lanzar: una acción
   /// nueva del servidor se ignora, no rompe el parseo de la fila.
@@ -64,8 +63,8 @@ enum TrackAction {
   }
 
   /// Traduce `available_actions[]` entero, ignorando lo que no reconoce
-  /// (§10.6: "el cliente... dibuja lo que llega y, si no reconoce una
-  /// acción, la ignora"). Mismo patrón que `Permission.setFromWire`.
+  /// (el cliente dibuja lo que llega y, si no reconoce una acción, la
+  /// ignora). Mismo patrón que `Permission.setFromWire`.
   static List<TrackAction> listFromWire(Iterable<Object?> values) {
     final List<TrackAction> actions = <TrackAction>[];
     for (final Object? value in values) {
@@ -108,13 +107,13 @@ class TrackListItem {
   bool get isRetired =>
       isUpstreamUnavailable && availability == Availability.notAvailable;
 
-  /// Un job del propio usuario tiene la fila en curso (M14 QF3). Distingue una
+  /// Un job del propio usuario tiene la fila en curso. Distingue una
   /// `queued` que un worker va a tomar de una diferida por cuota o tope diario.
   final bool acquisitionJob;
 
   final Track track;
 
-  /// Carátula de la maqueta (C9 la retira). `null` en las filas del servidor:
+  /// Carátula de la maqueta. `null` en las filas del servidor:
   /// se pintan con `ArtworkImage.server` por `track.artworkId`.
   final Artwork? artwork;
   final Availability availability;
@@ -124,8 +123,7 @@ class TrackListItem {
   /// `null` = duración desconocida; nunca se sustituye por cero.
   final Duration? duration;
 
-  /// De dónde salen depende de quién construye la fila, y desde M13 ya no es
-  /// un solo sitio:
+  /// De dónde salen depende de quién construye la fila:
   ///
   /// - **Catálogo real**: las manda el servidor en `available_actions[]` y se
   ///   copian tal cual (`server_catalog_controller.dart`,
@@ -135,13 +133,8 @@ class TrackListItem {
   ///   [trackActionsFor] y **se recortan** a ese mismo conjunto
   ///   (`_servedActionsFor`), para no ofrecer durante unos segundos una
   ///   acción que el servidor retiró a propósito.
-  /// - **Catálogo simulado** (M0, `catalog_controller.dart`): [trackActionsFor]
+  /// - **Catálogo simulado** (`catalog_controller.dart`): [trackActionsFor]
   ///   entera, que es el vocabulario que el prototipo necesita.
-  ///
-  /// El comentario anterior decía que se derivan siempre con
-  /// [trackActionsFor] y que «ninguna pantalla debe recalcularlas». Las dos
-  /// mitades dejaron de ser ciertas en M13 y conviene que esto no vuelva a
-  /// afirmarlo.
   final List<TrackAction> availableActions;
 
   /// Lo privado del usuario sobre esta pista (like), mapeado de `user_state`
@@ -387,11 +380,10 @@ class TrackList {
   /// `track_list.supports_bulk_download`. El mock nunca lo
   /// tuvo: por defecto es `true`, que es el comportamiento de siempre --
   /// "Download all" se deshabilita solo cuando quien construye la lista dice
-  /// explícitamente que el servidor no lo sirve todavía (M6 §6.3, álbum del
-  /// catálogo real: siempre `false` hasta M14).
+  /// explícitamente que el servidor no lo sirve para esa lista.
   final bool supportsBulkDownload;
 
-  /// Lista que "Download all" pide al servidor (M14 C4a): `null` en las que no
+  /// Lista que "Download all" pide al servidor: `null` en las que no
   /// tienen lote (mock, artista, género). Sin fuente el botón no puede actuar.
   final BulkSource? bulkSource;
 
@@ -401,7 +393,7 @@ class TrackList {
 
   bool get hasActiveBulk => activeBulk?.state.isActive ?? false;
 
-  /// El lote que una pista en cola de esta lista puede rotar (M15 C2): solo
+  /// El lote que una pista en cola de esta lista puede rotar: solo
   /// si sigue activo.
   String? get activeBulkId => hasActiveBulk ? activeBulk!.id : null;
 
@@ -476,7 +468,7 @@ class TrackList {
 /// los [permissions] del usuario actual. Única función de derivación:
 /// ninguna pantalla debe reimplementar estas reglas.
 ///
-/// Reglas (`m0-client-architecture.md` §5 y bloque B1):
+/// Reglas:
 /// - `failed` ofrece **solo** `retryDownload` (nunca `choosePick`).
 /// - `needsPick` ofrece **solo** `choosePick` (nunca `retryDownload`).
 /// - `downloading` ofrece `cancelDownload`.
@@ -525,7 +517,7 @@ List<TrackAction> trackActionsFor(
       }
     case Availability.matching:
       // `MATCHING` es una fase del pipeline de una solicitud que el usuario ya
-      // hizo, así que sigue pudiendo cancelarla (D-35: un Listener cancela sus
+      // hizo, así que sigue pudiendo cancelarla (un Listener cancela sus
       // propias solicitudes). Lo que no ofrece es repriorizar: todavía no está
       // en cola.
       actions.add(TrackAction.cancelDownload);
@@ -537,7 +529,7 @@ List<TrackAction> trackActionsFor(
 }
 
 /// Proyecta el estado **global** de adquisición ([globalState]) al estado
-/// que debe ver un usuario concreto, aplicando la privacidad de `D-83` §1:
+/// que debe ver un usuario concreto, aplicando la privacidad:
 /// una descarga ajena no expone su progreso ni su cola a quien no la pidió
 /// y no puede ver la cola global.
 ///
@@ -546,8 +538,8 @@ List<TrackAction> trackActionsFor(
 ///   ven en su estado real si [userIsRequester] o [viewerCanSeeGlobalQueue]
 ///   son ciertos; en caso contrario se proyectan como `notAvailable`.
 /// Hay alguna fila todavía en curso de adquisición (`matching`, `queued` o
-/// `downloading`). Es la regla de arranque/parada del sondeo de ADR-0009
-/// §1: mientras sea cierto, la pantalla que depende de descargas tiene que
+/// `downloading`). Es la regla de arranque/parada del sondeo:
+/// mientras sea cierto, la pantalla que depende de descargas tiene que
 /// seguir sondeando al servidor; en cuanto deja de serlo, el temporizador se
 /// para solo. `needsPick` y `failed` esperan una acción del usuario y no
 /// avanzan por sí solos, así que no cuentan como "vivos" para este

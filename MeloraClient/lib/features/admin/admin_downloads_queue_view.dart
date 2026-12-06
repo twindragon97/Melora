@@ -1,15 +1,14 @@
-/// «Server download queue» en móvil, M24c-1a: marcos 01 (en marcha), 02 (freno
-/// automático) y 08 (vacía) de `docs/design/m24c-mobile.html`.
+/// «Server download queue»: estados en marcha, freno automático y vacía.
 ///
 /// Datos reales de `GET /admin/downloads/queue`. El interruptor de la pausa
-/// global es operativo (M24c-2: nota azul del marco 04 y quién pausó); el resto
-/// de «Queue settings» se pinta con el valor del servidor pero queda inerte
-/// hasta M24c-6 (reintento). La fila de cada cuenta abre su ficha: ruta en móvil
-/// (marco 05) y panel junto a la tabla en escritorio (D05), M24c-4.
+/// global es operativo (con la nota de quién pausó), y «Queue settings» deja
+/// cambiar los jobs en paralelo y reintentar los fallidos cuando hay permiso.
+/// La fila de cada cuenta abre su ficha: ruta en móvil y panel junto a la tabla
+/// en escritorio.
 ///
 /// Se relee al tirar para refrescar y cada [adminQueuePollInterval] mientras
-/// la pantalla está abierta (D-345 1a). Además aplica en vivo
-/// `admin.downloads_queue.changed` (1b): su `GET` registra el interés.
+/// la pantalla está abierta. Además aplica en vivo
+/// `admin.downloads_queue.changed`: su `GET` registra el interés.
 library;
 
 import 'dart:async';
@@ -66,7 +65,7 @@ class _AdminDownloadsQueueViewState
     extends ConsumerState<AdminDownloadsQueueView> {
   Timer? _poll;
 
-  /// La cuenta cuya ficha está abierta en el panel de escritorio (D05) y el
+  /// La cuenta cuya ficha está abierta en el panel de escritorio y el
   /// nombre con que se tocó, que es el título mientras la ficha carga.
   String? _selectedAccountId;
   String? _selectedAccountName;
@@ -740,8 +739,8 @@ class _AdminDownloadsQueueViewState
           ),
         ],
       ),
-      // D01 de escritorio: tabla y ajustes lado a lado (`.two`, 1.25fr / 1fr).
-      // Con el panel abierto (D05) los ajustes bajan bajo la tabla para que
+      // Escritorio: tabla y ajustes lado a lado (1.25fr / 1fr).
+      // Con el panel abierto los ajustes bajan bajo la tabla para que
       // tabla y panel se vean a la vez.
       if (isDesktop && selectedAccountId != null)
         Row(
@@ -937,8 +936,8 @@ class _AdminDownloadsQueueViewState
   }
 }
 
-/// D01 de escritorio: tabla «Account · Jobs · State · ›». Tocar una fila abre
-/// su ficha en el panel de la derecha (D05) y la deja resaltada (`.tr.sel`).
+/// Escritorio: tabla «Account · Jobs · State · ›». Tocar una fila abre
+/// su ficha en el panel de la derecha y la deja resaltada.
 class _AccountsTable extends StatelessWidget {
   const _AccountsTable({
     required this.accounts,
@@ -1234,7 +1233,7 @@ class _PausedNote extends StatelessWidget {
   }
 }
 
-/// Una espera no se parece a una pausa ni a un fallo (ui-feedback R7): texto
+/// Una espera no se parece a una pausa ni a un fallo: texto
 /// propio y, salvo con `reduceMotion`, un indicador.
 class _QueueLoading extends StatelessWidget {
   const _QueueLoading();

@@ -1,7 +1,7 @@
-/// Estado de una carátula tal como lo publica el servidor (m27-artwork §2.1).
+/// Estado de una carátula tal como lo publica el servidor.
 enum ServerArtworkState { available, pending, unavailable }
 
-/// Carátula tal como llega del servidor (m27-artwork §2.1, DA-1).
+/// Carátula tal como llega del servidor.
 ///
 /// Es aditivo: no sustituye al `Artwork` de la maqueta. `inherited` se lee en
 /// la respuesta pero no se guarda aquí, porque es de la referencia y no de la
@@ -69,14 +69,13 @@ class ServerArtwork {
 final RegExp _profileNamePattern = RegExp(r'^[A-Za-z0-9_-]{1,32}$');
 
 /// El nombre de perfil llega del servidor y se copia a la URL y al nombre del
-/// fichero de caché: solo se admite lo que no puede salirse de un segmento
-/// (R-M1). Único sitio donde vive la regla.
+/// fichero de caché: solo se admite lo que no puede salirse de un segmento.
+/// Único sitio donde vive la regla.
 bool isValidArtworkProfileName(String name) =>
     _profileNamePattern.hasMatch(name);
 
 /// Un perfil de tamaño de carátula que publica el handshake. El nombre es
-/// opaco: el cliente lo copia a la URL y nunca deduce cifras de él
-/// (ADR-0007 §9).
+/// opaco: el cliente lo copia a la URL y nunca deduce cifras de él.
 class ArtworkProfile {
   const ArtworkProfile({required this.name, required this.maxPx});
 

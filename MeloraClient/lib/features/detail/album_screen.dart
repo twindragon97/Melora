@@ -1,6 +1,6 @@
-/// Álbum (M:L1163-1169 sobre la plantilla de detalle).
+/// Álbum sobre la plantilla de detalle.
 ///
-/// `D-18`: "Save album" es una acción **explícita**. Un álbum no se considera
+/// "Save album" es una acción **explícita**. Un álbum no se considera
 /// guardado porque al usuario le guste una de sus canciones, y estar guardado
 /// es un dato **privado** del usuario, no del catálogo compartido. El prototipo
 /// no tenía este botón; va como un botón cuadrado más, con el mismo estilo.

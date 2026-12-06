@@ -1,11 +1,9 @@
-/// Ficha de una cuenta en la cola de descargas del servidor, móvil: marco 05
-/// de `docs/design/m24c-mobile.html`, sin los botones de prioridad (llegan en
-/// M24c-7). Ruta empujada desde la fila de la cuenta en la lista de la cola.
+/// Ficha de una cuenta en la cola de descargas del servidor, móvil. Ruta empujada desde la fila de la cuenta en la lista de la cola.
 ///
 /// Datos de `GET /admin/downloads/queue/accounts/{id}`. Se relee cada
 /// [adminQueuePollInterval] mientras está abierta: cada lectura renueva el
 /// interés de 90 s del servidor. Una ficha vacía (`200` sin jobs) vuelve a la
-/// lista con aviso; un error nunca lo hace (m24c-downloads.md §4.3).
+/// lista con aviso; un error nunca lo hace.
 library;
 
 import 'dart:async';
@@ -55,9 +53,9 @@ class AdminAccountQueueScreen extends ConsumerStatefulWidget {
   /// El nombre que la fila de la lista ya conocía: título mientras carga.
   final String? initialName;
 
-  /// Escritorio (D05): la ficha es un panel junto a la tabla y no una ruta.
+  /// Escritorio: la ficha es un panel junto a la tabla y no una ruta.
   /// Con esto, «volver» (ficha vacía, 404, botón de cerrar) cierra el panel en
-  /// vez de navegar. `null` es la pantalla móvil (marco 05).
+  /// vez de navegar. `null` es la pantalla móvil.
   final VoidCallback? onClose;
 
   @override
@@ -215,7 +213,7 @@ class _AdminAccountQueueScreenState
     if (next.jobs.isEmpty) {
       return;
     }
-    // R10: se anuncia la aparición o el cambio de grupo, una vez y sin mover
+    // Se anuncia la aparición o el cambio de grupo, una vez y sin mover
     // el foco; el porcentaje no es una región viva. La prioridad se anuncia
     // por job, con su título, porque el cambio es de posición y no de grupo.
     final List<String> messages = <String>[
@@ -493,7 +491,7 @@ class _AdminAccountQueueScreenState
   }
 }
 
-/// Cabecera y cuerpo del panel D05: avatar de 44, nombre de 22, frase y los
+/// Cabecera y cuerpo del panel de escritorio: avatar de 44, nombre de 22, frase y los
 /// grupos. El panel ya está dentro del scroll de la página.
 class _AccountPanel extends StatelessWidget {
   const _AccountPanel({
@@ -652,9 +650,9 @@ class _JobGroup extends StatelessWidget {
   }
 }
 
-/// Fila de un job de la ficha de una cuenta (marco 05 / D05). Pública solo para
+/// Fila de un job de la ficha de una cuenta. Pública solo para
 /// probarla directamente: los callbacks y el estado de prioridad los pone la
-/// pantalla (M24c-7 C7c); con callbacks nulos las píldoras se pintan y no hacen
+/// pantalla; con callbacks nulos las píldoras se pintan y no hacen
 /// nada.
 class AdminAccountJobRow extends StatelessWidget {
   const AdminAccountJobRow({
@@ -677,7 +675,8 @@ class AdminAccountJobRow extends StatelessWidget {
   /// (no solo color) un momento.
   final bool isHighlighted;
 
-  /// Falso: «Download next» no tendría efecto (D-345 Q2, D-355).
+  /// Falso: «Download next» no tendría efecto y la fila
+  /// lo explica en vez de ofrecerlo.
   final bool downloadNextAvailable;
   final VoidCallback? onDownloadNext;
   final VoidCallback? onRemovePriority;
@@ -697,7 +696,7 @@ class AdminAccountJobRow extends StatelessWidget {
     final bool isDownloading = job.state == AdminAccountJobState.downloading;
     final bool isQueued = !isDownloading;
     // Sólo las filas en cola enseñan la prioridad: el servidor conserva la marca
-    // mientras descarga, pero el diseño (marco 05) no la muestra ahí.
+    // mientras descarga, pero el diseño no la muestra ahí.
     final bool isPrioritised =
         isQueued && (confirmedPriority ?? job.isPrioritised);
     final bool canDownloadNext = isQueued && !isPrioritised;
@@ -1090,7 +1089,7 @@ class _ProgressBar extends StatelessWidget {
   }
 }
 
-/// Una espera no se parece a una pausa ni a un fallo (ui-feedback R7).
+/// Una espera no se parece a una pausa ni a un fallo.
 class _AccountQueueLoading extends StatelessWidget {
   const _AccountQueueLoading();
 

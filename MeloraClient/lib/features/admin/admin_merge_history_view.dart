@@ -1,10 +1,9 @@
-/// «Merge history» en móvil (M24d C3, maqueta `docs/design/m24d-mobile.html`
-/// 05b-05h): el registro de fusiones, el más reciente primero, con «Undo
+/// «Merge history» en móvil: el registro de fusiones, el más reciente primero, con «Undo
 /// merge» por fila.
 ///
 /// Si el servidor dice que no se puede deshacer, la razón va en texto en
 /// lugar del botón. Si el `409` llega al pulsar, la razón del servidor queda
-/// bajo la fila y no se va sola (guía de feedback R3, R4, R5).
+/// bajo la fila y no se va sola.
 library;
 
 import 'package:flutter/material.dart';
@@ -60,8 +59,8 @@ class _RowData {
   final VoidCallback onUndo;
 }
 
-/// Historial móvil con pestañas Tracks / Artists (D-377, desviación consciente
-/// de 05b, que dibuja una lista mezclada: el servidor sirve un tipo por
+/// Historial móvil con pestañas Tracks / Artists en vez de una lista
+/// mezclada: el servidor sirve un tipo por
 /// petición y mezclarlos pediría dos cursores). Cada pestaña lee su estado y
 /// la de artistas no se pide hasta abrirla.
 class AdminMergeHistoryView extends StatefulWidget {

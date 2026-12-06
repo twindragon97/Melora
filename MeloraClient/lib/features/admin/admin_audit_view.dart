@@ -1,4 +1,4 @@
-/// Registro de auditoría (M24a-2 C4): móvil 11 y escritorio D11, solo lectura.
+/// Registro de auditoría en móvil y escritorio, solo lectura.
 ///
 /// La frase de cada evento se compone aquí, a partir de `action`, el actor y el
 /// destino que manda el servidor. Nunca se muestra un valor que el servidor no
@@ -243,7 +243,7 @@ class AdminAuditView extends ConsumerWidget {
   };
 }
 
-/// D11: tabla «When · Event · Actor · Target».
+/// Escritorio: tabla «When · Event · Actor · Target».
 class _AuditTable extends StatelessWidget {
   const _AuditTable({required this.events, required this.now});
 
@@ -320,7 +320,7 @@ class _AuditTable extends StatelessWidget {
   }
 }
 
-/// Una espera no se parece a una pausa ni a un fallo (ui-feedback §3): texto
+/// Una espera no se parece a una pausa ni a un fallo: texto
 /// propio y, salvo con `reduceMotion`, un indicador.
 class _AuditLoading extends StatelessWidget {
   const _AuditLoading({required this.label});

@@ -1,19 +1,18 @@
-/// «Duplicates» en escritorio (M24d C4, maqueta `docs/design/m24d-desktop.html`
-/// D02a-f): tabla A | B con un par por fila, la señal como chip con texto y
-/// «Compare» / «⋯» por fila. Con un par abierto la página pasa a dos paneles
-/// (D02f): la lista compacta a la izquierda y el panel de comparar a la derecha,
+/// «Duplicates» en escritorio: tabla A | B con un par por fila, la señal como
+/// chip con texto y «Compare» / «⋯» por fila. Con un par abierto la página pasa
+/// a dos paneles: la lista compacta a la izquierda y el panel de comparar a la derecha,
 /// sin cambiar de pantalla.
 ///
-/// El segmento «Tracks / Artists» (D02h) lleva el recuento dentro de cada
+/// El segmento «Tracks / Artists» lleva el recuento dentro de cada
 /// pestaña; la de artistas es otra tabla («Artist A / B», «3 tracks» por lado).
 ///
-/// El panel de comparar (D03) es `DesktopComparePanel`; [compareBuilder] lo
+/// El panel de comparar es `DesktopComparePanel`; [compareBuilder] lo
 /// sustituye (pruebas). Para artistas, `DesktopArtistComparePanel` y
 /// [compareArtistsBuilder].
 ///
 /// Las reglas (descarte reversible, «Undo» de 5 s, marcas, paginación) son las
 /// de `AdminDuplicatesController`; esta pieza solo las dispone. La sección
-/// «Dismissed (n)» con «Restore» (D02g) no está aquí.
+/// «Dismissed (n)» con «Restore» no está aquí.
 library;
 
 import 'package:flutter/material.dart';
@@ -71,7 +70,7 @@ class AdminDuplicatesDesktopView extends ConsumerStatefulWidget {
     super.key,
   });
 
-  /// Sustituye el panel de D03. `null`: `DesktopComparePanel`.
+  /// Sustituye el panel de comparar. `null`: `DesktopComparePanel`.
   final DuplicateComparePanelBuilder? compareBuilder;
 
   /// Sustituye el panel de artistas. `null`: `DesktopArtistComparePanel`.
@@ -386,13 +385,13 @@ String _signalText(DuplicatePair pair) {
   return delta == null ? '' : '= ${AppStrings.duplicatesSignal(delta)}';
 }
 
-/// Chip de la tabla (D02h): «= Same name». Sin señal conocida, vacío.
+/// Chip de la tabla: «= Same name». Sin señal conocida, vacío.
 String _artistSignalText(DuplicateArtistPair pair) {
   final String text = _artistSignalLabel(pair);
   return text.isEmpty ? '' : '= $text';
 }
 
-/// Lista compacta (D03c, D03d): «Same name», sin «=», que es del chip.
+/// Lista compacta: «Same name», sin «=», que es del chip.
 String _artistSignalLabel(DuplicateArtistPair pair) {
   return AppStrings.duplicatesArtistSignal(
     hasSameName: pair.signals.any(
@@ -444,7 +443,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// «Tracks 3 / Artists 2» (D02h): cada pestaña lleva su recuento. Un recuento
+/// «Tracks 3 / Artists 2»: cada pestaña lleva su recuento. Un recuento
 /// solo aparece cuando se sabe: cargando no hay «0».
 class _Segments extends StatelessWidget {
   const _Segments({
@@ -661,7 +660,7 @@ class _SecondaryButton extends StatelessWidget {
   }
 }
 
-/// 02d: el error persiste en la página con «Try again» (guía R3).
+/// El error persiste en la página con «Try again».
 class _LoadFailed extends StatelessWidget {
   const _LoadFailed({required this.onTryAgain});
 
@@ -766,7 +765,7 @@ class _HeaderCell extends StatelessWidget {
   }
 }
 
-/// Esqueleto de carga (D02a): filas sin ningún número, ni «0» ni un vacío.
+/// Esqueleto de carga: filas sin ningún número, ni «0» ni un vacío.
 class _Skeleton extends StatelessWidget {
   const _Skeleton({this.rows = 3, this.isArtist = false});
 
@@ -890,7 +889,7 @@ class _TableHeader extends StatelessWidget {
   }
 }
 
-/// Tabla A | B (D02b): sin par abierto.
+/// Tabla A | B: sin par abierto.
 class _Table extends StatelessWidget {
   const _Table({
     required this.state,
@@ -1209,7 +1208,7 @@ class _RowActions extends StatelessWidget {
   }
 }
 
-/// Dos paneles (D02f): lista compacta de pares y, a la derecha, el panel.
+/// Dos paneles: lista compacta de pares y, a la derecha, el panel.
 class _Split extends StatelessWidget {
   const _Split({
     required this.state,
@@ -1361,7 +1360,7 @@ class _CompactRow extends StatelessWidget {
   }
 }
 
-/// Tabla Artist A | Artist B (D02h): sin par abierto.
+/// Tabla Artist A | Artist B: sin par abierto.
 class _ArtistTable extends StatelessWidget {
   const _ArtistTable({
     required this.state,
@@ -1710,7 +1709,7 @@ class _PanelBlock extends StatelessWidget {
   }
 }
 
-/// D02f: otro admin cambió el par que se abrió.
+/// Otro admin cambió el par que se abrió.
 class _PairUnavailablePanel extends StatelessWidget {
   const _PairUnavailablePanel({required this.onRefresh});
 

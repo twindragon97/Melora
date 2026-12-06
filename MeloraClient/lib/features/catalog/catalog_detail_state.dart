@@ -1,6 +1,6 @@
 /// Los estados de carga/fallo que comparten las dos pantallas de detalle del
-/// catálogo real (`catalog_artist_screen.dart`, `catalog_album_screen.dart`,
-/// M6 §6.2, §7 paso 7): vive aquí una sola vez para que ninguna de las dos
+/// catálogo real (`catalog_artist_screen.dart`, `catalog_album_screen.dart`):
+/// vive aquí una sola vez para que ninguna de las dos
 /// pueda dibujar el mismo fallo de forma distinta.
 ///
 /// `CatalogDetailStatus` no tiene un `empty` propio (`server_catalog_

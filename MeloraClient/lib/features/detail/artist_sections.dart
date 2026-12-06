@@ -1,6 +1,6 @@
 /// Secciones del hero de artista que comparten el artista simulado
 /// (`artist_screen.dart`) y el del catálogo real
-/// (`features/catalog/catalog_artist_screen.dart`, M6 §6.2): "Albums" y
+/// (`features/catalog/catalog_artist_screen.dart`): "Albums" y
 /// "Similar artists". La única diferencia entre las dos rutas es de dónde
 /// sale la lista ya resuelta y hacia qué ruta navega cada tarjeta -- nunca
 /// cómo se dibujan, así que viven aquí una sola vez.
@@ -23,7 +23,7 @@ import '../common/desktop_page.dart';
 import '../common/desktop_tiles.dart';
 import '../common/page_layout.dart';
 
-/// Carrusel "Albums" (M:L365-378 / D:L510-521): tarjetas de 126 px en móvil,
+/// Carrusel "Albums": tarjetas de 126 px en móvil,
 /// rejilla de 160 px en escritorio, año debajo en las dos.
 class DiscographySection extends ConsumerWidget {
   const DiscographySection({
@@ -95,13 +95,11 @@ class DiscographySection extends ConsumerWidget {
   }
 }
 
-/// Carrusel "Similar artists" (M:L380-392 / D:L524-536): círculos de 96 px en
+/// Carrusel "Similar artists": círculos de 96 px en
 /// móvil, 108 px en escritorio.
 ///
-/// El catálogo real de M6 nunca produce artistas similares (D-99: no hay
-/// fuente de similitud hasta M11/M21) -- [artists] llega vacía y la sección
-/// se oculta sola, igual que ya hacía en M0. No hace falta un caso especial
-/// para el camino nuevo.
+/// La pantalla del artista del catálogo real no usa esta sección porque no hay
+/// fuente de similitud; con [artists] vacía la sección se oculta sola.
 class SimilarArtistsSection extends ConsumerWidget {
   const SimilarArtistsSection({
     required this.artists,

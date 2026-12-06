@@ -1,5 +1,4 @@
-/// «Compare» (03), «Merge these tracks?» (04) y los errores del merge (06) en
-/// móvil (M24d C2, maqueta `docs/design/m24d-mobile.html`).
+/// «Compare», «Merge these tracks?» y los errores del merge en móvil.
 ///
 /// Dos columnas con **solo datos de catálogo**. Lo que va a pasar con el audio
 /// y con la descarga lo calcula el servidor (`merge-preview`): aquí se enseña,
@@ -102,7 +101,7 @@ class _AdminMergeCompareViewState extends ConsumerState<AdminMergeCompareView> {
         });
         return preview;
       case MergePreviewGone():
-        // Otro admin ya la fusionó o la borró (02h): se vuelve a 02 marcada.
+        // Otro admin ya la fusionó o la borró: se vuelve a la lista con el par marcado.
         controller.markChanged(widget.pair.pairKey);
         navigator.pop();
         return null;
@@ -731,9 +730,9 @@ class _FullButton extends StatelessWidget {
   }
 }
 
-/// La hoja de confirmación (04). Hace ella la llamada porque «Merging…» y los
-/// avisos de 06 viven dentro de la hoja. Se cierra con el [MergeResult] si
-/// salió bien o dio `merge.stale` (hay que volver a 02); con el resto de
+/// La hoja de confirmación. Hace ella la llamada porque «Merging…» y los
+/// avisos viven dentro de la hoja. Se cierra con el [MergeResult] si
+/// salió bien o dio `merge.stale` (hay que volver a la lista); con el resto de
 /// fallos se queda abierta, con el aviso y «Merge» disponible otra vez.
 class MergeConfirmSheet extends ConsumerStatefulWidget {
   const MergeConfirmSheet({required this.preview, super.key});

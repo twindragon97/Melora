@@ -1,6 +1,4 @@
-/// Confirmación de «Pause the whole queue» (M24c-2; móvil 03 y escritorio D03 de
-/// `docs/design/m24c-*.html`). Solo se pide al pausar: reanudar no pregunta
-/// (D-343 P12, suposición revisable).
+/// Confirmación de «Pause the whole queue». Solo se pide al pausar: reanudar no pregunta.
 library;
 
 import 'package:flutter/material.dart';
@@ -10,7 +8,7 @@ import '../../app/theme/app_typography.dart';
 import '../../ui/strings/app_strings.dart';
 import 'admin_invite_create.dart' show AdminFlowButton;
 
-/// Hoja inferior en móvil (03), diálogo en escritorio (D03). Devuelve `true`
+/// Hoja inferior en móvil, diálogo en escritorio. Devuelve `true`
 /// solo si la persona pulsa «Pause downloads»; cerrar por fuera o «Cancel» es
 /// `false`.
 Future<bool> showPauseQueueConfirm(

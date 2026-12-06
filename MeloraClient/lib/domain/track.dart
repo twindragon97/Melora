@@ -8,10 +8,10 @@ library;
 /// Sus siete miembros son también el vocabulario de
 /// `track_list_item.availability`: `wireValue`
 /// fija esa correspondencia. **No** es el vocabulario del recurso
-/// compartido `track.availability` (ADR-0011 §8: `metadata_only` /
+/// compartido `track.availability` (`metadata_only` /
 /// `available` / `unavailable`, tres valores distintos, sin estado en
 /// vuelo) -- ese vive en `data/api/catalog_responses.dart`, porque ningún
-/// modelo de dominio de M0 tiene un campo para él.
+/// modelo de dominio tiene un campo para él.
 enum Availability {
   notAvailable('not_available'),
   matching('matching'),
@@ -32,7 +32,7 @@ enum Availability {
   /// Mismo patrón que `Role.fromWire`/`Permission.fromWire`
   /// (`domain/user.dart`): quien llama decide el valor por defecto. En
   /// `catalog_responses.dart` ese valor es siempre [notAvailable], nunca
-  /// [available] -- ADR-0011 §1 exige tolerar valores futuros sin
+  /// [available] -- hay que tolerar valores futuros sin
   /// romperse, y la dirección segura aquí es "no hay audio", porque lo
   /// contrario le daría por hecho a una fila un estado que nadie confirmó.
   static Availability? fromWire(String value) {
@@ -172,8 +172,7 @@ class DownloadProgress {
 }
 
 /// Ficha técnica honesta de un archivo de audio: solo lo que la fuente
-/// realmente da, nunca una promesa de calidad que no se puede cumplir
-/// (`D-37`).
+/// realmente da, nunca una promesa de calidad que no se puede cumplir.
 class AudioFormatInfo {
   const AudioFormatInfo({
     required this.codec,
@@ -263,7 +262,7 @@ class Track {
   final String artistId;
   final String artistName;
 
-  /// `null` en una pista sin álbum (ADR-0020 §1.1: las dadas de alta desde la
+  /// `null` en una pista sin álbum (las dadas de alta desde la
   /// búsqueda nunca lo tienen). Es `null` y no `''` para que "sin álbum" no
   /// pueda confundirse con un álbum real ni navegar a una ruta vacía. Solo
   /// [albumId] decide si hay a dónde navegar; una fila externa puede traer
@@ -279,17 +278,15 @@ class Track {
 
   /// Mitad de la clave de convergencia `(track_id, variant_key)` que el
   /// servidor usa para decidir si una descarga ya existe o hay que crearla
-  /// (M13). Sin esto no se puede pedir una descarga de verdad: `track.dart`
-  /// lo descartaba al traducir `TrackResponse` (`catalog_responses.dart`,
-  /// que sí lo recibe) y nadie lo notó hasta que hizo falta mandarlo de
-  /// vuelta en `POST /me/downloads`.
+  /// Sin esto no se puede pedir una descarga: hay que mandarlo de vuelta en
+  /// `POST /me/downloads`. Viene de `TrackResponse` (`catalog_responses.dart`).
   final String variantKey;
   final AudioFormatInfo? format;
 
   /// `track.audio.asset_id`: a qué asset de la pool
   /// compartida pedir el ticket de reproducción. `null` cuando no hay bytes
-  /// a los que apuntar -- el catálogo simulado de M0 nunca lo rellena, y el
-  /// real lo manda `null` para cualquier pista que no esté `available`.
+  /// a los que apuntar: el servidor lo manda `null` para cualquier pista que
+  /// no esté `available`.
   final String? assetId;
 
   /// `true` para una pista del proveedor externo, que no tiene id de catálogo

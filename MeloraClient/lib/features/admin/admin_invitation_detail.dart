@@ -1,5 +1,5 @@
-/// Detalle de una invitación pendiente en «Users and access», M24a-3 C1:
-/// móvil 03 y escritorio D03 (`docs/design/m24a-*.html`).
+/// Detalle de una invitación pendiente en «Users and access», en móvil y
+/// escritorio.
 ///
 /// El servidor no tiene `GET` por id: la invitación sale de la lista. El enlace
 /// no existe aquí a propósito, solo se enseña una vez al crear la invitación.

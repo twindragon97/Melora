@@ -1,7 +1,7 @@
-/// «Duplicates» en móvil (M24d C1, maqueta `docs/design/m24d-mobile.html` 02):
+/// «Duplicates» en móvil:
 /// pestañas Tracks / Artists, un par por fila con su señal en texto, «Compare»
 /// y «Not a duplicate». Descartar saca la fila animada y deja un aviso con
-/// «Undo» de 5 s (guía de feedback R1, R3, R4, R5, R10, R11).
+/// «Undo» de 5 s.
 ///
 /// Cada pestaña lee su propio proveedor y conserva su lista y su posición de
 /// scroll al cambiar de la una a la otra. Artists no se pide hasta que se abre

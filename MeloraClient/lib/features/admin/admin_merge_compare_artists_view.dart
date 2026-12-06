@@ -1,11 +1,9 @@
-/// «Compare» de artistas en móvil (M24d C7-4a, maqueta 03c/03d de
-/// `docs/design/m24d-mobile.html`).
+/// «Compare» de artistas en móvil.
 ///
 /// Solo pinta, preselecciona y bloquea. Quién se queda lo propone el servidor
 /// (`suggested_survivor_id`) y si hay conflicto de MusicBrainz lo dice
 /// `blocked`: el cliente no re-deriva ninguna de las dos cosas. «Merge» abre la
-/// confirmación (04c), que hace la llamada y se cierra con el resultado
-/// (C7-4b).
+/// confirmación, que hace la llamada y se cierra con el resultado.
 library;
 
 import 'package:flutter/material.dart';
@@ -49,7 +47,7 @@ class _AdminMergeCompareArtistsViewState
   String? _survivorId;
 
   /// El servidor dijo `merge.mbid_conflict` al fusionar: es el mismo estado que
-  /// `blocked` (03d), así que se pinta igual y «Merge» queda apagado.
+  /// `blocked`, así que se pinta igual y «Merge» queda apagado.
   bool _hasMbidConflict = false;
 
   @override
@@ -240,7 +238,7 @@ class _AdminMergeCompareArtistsViewState
   }
 
   /// Bloqueado, elegir no sirve de nada (Merge está apagado): el selector no
-  /// responde, aunque 03d conserve las insignias y «Added».
+  /// responde, aunque el diseño conserva las insignias y «Added».
   Widget _columns(ArtistMergePreview preview, {required bool isBlocked}) {
     final Map<String, MergeArtistDetail> byId = _detailsById(preview);
     Widget column(String id) => Expanded(
@@ -520,7 +518,7 @@ class _Banner extends StatelessWidget {
 
   final String text;
 
-  /// `merge.busy` es un aviso, no un fallo (06b): ámbar en vez de rojo.
+  /// `merge.busy` es un aviso, no un fallo: ámbar en vez de rojo.
   final bool isWarning;
 
   @override
@@ -565,7 +563,7 @@ class _FullButton extends StatelessWidget {
   final VoidCallback onTap;
   final bool isPrimary;
 
-  /// Enseña el giro junto a [label] («Merging…», 04d).
+  /// Enseña el giro junto a [label] («Merging…»).
   final bool isBusy;
 
   @override
@@ -619,8 +617,8 @@ class _FullButton extends StatelessWidget {
   }
 }
 
-/// La hoja de confirmación (04c). Hace ella la llamada porque «Merging…» y los
-/// avisos de 06 viven dentro de la hoja. Se cierra con el [MergeResult] si
+/// La hoja de confirmación. Hace ella la llamada porque «Merging…» y los
+/// avisos viven dentro de la hoja. Se cierra con el [MergeResult] si
 /// salió bien, dio `merge.stale` (hay que volver a la lista) o dio
 /// `merge.mbid_conflict` (la pantalla pasa a bloqueada); con el resto de
 /// fallos se queda abierta, con el aviso y «Merge» disponible otra vez.

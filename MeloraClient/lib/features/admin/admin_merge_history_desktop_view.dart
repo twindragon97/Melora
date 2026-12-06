@@ -1,5 +1,4 @@
-/// «Merge history» en escritorio (M24d C6, maqueta `docs/design/m24d-desktop.html`
-/// D05b-D05h): tabla de cinco columnas (Merge, When, By, Status y la acción),
+/// «Merge history» en escritorio: tabla de cinco columnas (Merge, When, By, Status y la acción),
 /// la más reciente primero.
 ///
 /// Las reglas son las de `AdminMergeHistoryController` y se reutilizan tal
@@ -81,8 +80,7 @@ class _RowData {
   final VoidCallback onUndo;
 }
 
-/// Pestañas Tracks / Artists (D-377, desviación consciente de D05b, que
-/// dibuja una lista mezclada: el servidor sirve un tipo por petición y
+/// Pestañas Tracks / Artists en vez de una lista mezclada: el servidor sirve un tipo por petición y
 /// mezclarlos pediría dos cursores). La de artistas no se pide hasta abrirla.
 class AdminMergeHistoryDesktopView extends ConsumerStatefulWidget {
   const AdminMergeHistoryDesktopView({
@@ -511,7 +509,7 @@ class _EmptyCard extends StatelessWidget {
   }
 }
 
-/// Esqueleto de carga (D05c): barras sin ningún texto ni número.
+/// Esqueleto de carga: barras sin ningún texto ni número.
 class _Skeleton extends StatelessWidget {
   const _Skeleton({this.rows = 3});
 
@@ -801,7 +799,7 @@ class _StatusChip extends StatelessWidget {
 }
 
 /// «Undo merge» / «Undoing…». Mientras hay un undo en vuelo en cualquier fila,
-/// todas quedan atenuadas y sin respuesta (D05f).
+/// todas quedan atenuadas y sin respuesta.
 class _UndoPill extends StatelessWidget {
   const _UndoPill({
     required this.isUndoing,

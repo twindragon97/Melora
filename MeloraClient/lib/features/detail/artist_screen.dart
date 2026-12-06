@@ -1,17 +1,17 @@
-/// Artista (M:L1170-1178 sobre la plantilla de detalle): portada circular,
+/// Artista sobre la plantilla de detalle: portada circular,
 /// canciones populares con el álbum como segunda línea, carrusel de álbumes y
 /// artistas similares.
 ///
 /// Diferencias deliberadas con el prototipo:
-/// - `D-52` / `D-32`: el prototipo ponía "1.4M monthly listeners". La fuente
+/// - El prototipo ponía "1.4M monthly listeners". La fuente
 ///   real no da ese dato de forma fiable y no se inventa; la meta dice cuántos
 ///   álbumes y canciones hay.
-/// - `D-12`: seguir a un artista entra en v1 como dato **privado**. Va como un
+/// - Seguir a un artista entra en v1 como dato **privado**. Va como un
 ///   botón cuadrado más en el hero.
-/// - `D-08`: la discografía es la completa que da la fuente de metadatos, y
+/// - La discografía es la completa que da la fuente de metadatos, y
 ///   cada fila dice si su pista está en el servidor o hay que descargarla.
 ///
-/// M6 §6.2/§6.5: este es el artista **simulado**. El del catálogo
+/// Este es el artista **simulado**. El del catálogo
 /// real vive en `features/catalog/catalog_artist_screen.dart` y comparte con
 /// este las secciones de `artist_sections.dart` y las cadenas de
 /// `detail_meta.dart`, para que las dos rutas no puedan pintarse distinto.

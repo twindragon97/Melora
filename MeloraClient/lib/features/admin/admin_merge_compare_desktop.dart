@@ -1,5 +1,4 @@
-/// «Compare» (D03), «Merge these tracks?» (D04) y los errores del merge (D06)
-/// en escritorio (M24d C5, maqueta `docs/design/m24d-desktop.html`).
+/// «Compare», «Merge these tracks?» y los errores del merge en escritorio.
 ///
 /// El panel va a la derecha de la lista de pares, sin cambiar de pantalla; la
 /// confirmación es un diálogo. Es una disposición distinta de la móvil
@@ -145,7 +144,7 @@ TextSpan _bold(String text) => TextSpan(
   style: const TextStyle(fontWeight: FontWeight.w700),
 );
 
-/// `.persist`: el error que se queda hasta el siguiente intento (guía R3).
+/// `.persist`: el error que se queda hasta el siguiente intento.
 class DesktopMergePersist extends StatelessWidget {
   const DesktopMergePersist(this.text, {super.key});
 
@@ -176,7 +175,7 @@ class DesktopMergePersist extends StatelessWidget {
   }
 }
 
-/// D03: las dos columnas, los avisos y «Merge» / «Not a duplicate», en el
+/// Las dos columnas, los avisos y «Merge» / «Not a duplicate», en el
 /// panel derecho de la lista de pares. [onClose] lo cierra.
 class DesktopComparePanel extends ConsumerStatefulWidget {
   const DesktopComparePanel({
@@ -691,10 +690,10 @@ class DesktopColumnsSkeleton extends StatelessWidget {
   }
 }
 
-/// El diálogo de confirmación (D04). Hace él la llamada porque «Merging…» y
-/// los avisos de D06 viven dentro del diálogo. Se cierra con el [MergeResult]
+/// El diálogo de confirmación. Hace él la llamada porque «Merging…» y
+/// los avisos viven dentro del diálogo. Se cierra con el [MergeResult]
 /// si salió bien; con `merge.stale` cambia a «Couldn't merge» con «Refresh the
-/// list» (D06a) y se cierra con ese resultado al pulsarlo; con el resto de
+/// list» y se cierra con ese resultado al pulsarlo; con el resto de
 /// fallos se queda abierto, con el aviso y «Merge» disponible otra vez.
 class MergeConfirmDialog extends ConsumerStatefulWidget {
   const MergeConfirmDialog({required this.preview, super.key});
@@ -809,7 +808,7 @@ class _MergeConfirmDialogState extends ConsumerState<MergeConfirmDialog> {
     ),
   );
 
-  /// D06a: el diálogo no se puede reintentar; lo único que cabe es refrescar.
+  /// El diálogo no se puede reintentar; lo único que cabe es refrescar.
   Widget _staleBody() {
     return Column(
       mainAxisSize: MainAxisSize.min,

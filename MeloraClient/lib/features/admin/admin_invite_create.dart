@@ -1,6 +1,5 @@
-/// Crear una invitación y enseñar el enlace una sola vez, M24a-3 C2: móvil 02 /
-/// 02b (página) y escritorio D02 / D02b / D02c (diálogo) de
-/// `docs/design/m24a-*.html`.
+/// Crear una invitación y enseñar el enlace una sola vez: página en móvil y
+/// diálogo en escritorio.
 ///
 /// El código y el enlace viven solo en el estado de [InviteUserFlow]: no hay
 /// proveedor ni ruta que los conserve, así que al salir del resultado no se
@@ -33,8 +32,8 @@ import 'admin_invitation_detail.dart'
 const List<int> _expiryDays = <int>[1, 7, 30];
 const int _defaultExpiryDays = 7;
 
-/// «Invite a user»: al final de la lista en móvil (marco 01) y en la cabecera
-/// en escritorio (D01). Quien lo pone decide si hay permiso.
+/// «Invite a user»: al final de la lista en móvil y en la cabecera
+/// en escritorio. Quien lo pone decide si hay permiso.
 class InviteLauncherButton extends ConsumerWidget {
   const InviteLauncherButton({super.key});
 
@@ -85,7 +84,7 @@ class InviteUserScreen extends StatelessWidget {
   }
 }
 
-/// Diálogo de escritorio (D02 / D02b / D02c). No se cierra tocando fuera: con
+/// Diálogo de escritorio. No se cierra tocando fuera: con
 /// el enlace en pantalla sería perderlo sin querer.
 Future<void> showInviteUserDialog(BuildContext context) {
   return showDialog<void>(
@@ -740,7 +739,7 @@ class AdminFlowBanner extends StatelessWidget {
   }
 }
 
-/// Fila «Code» con «Copy code» de D02b / D02c.
+/// Fila «Code» con «Copy code».
 class _CodeRow extends StatelessWidget {
   const _CodeRow({required this.code, required this.onCopy});
 
