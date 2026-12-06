@@ -8,6 +8,9 @@ Tiene las mismas garantías que el de desarrollo: `api` ve `media` en sólo lect
 la contraseña de `melora_backup`, ni las de `melora_owner`/`melora_app`; el llavero va en su volumen y el `worker`
 lo ve en sólo lectura; `restore` no arranca con `up`.
 
+Todos los parámetros (los del `.env` y el ajuste fino), con su valor por defecto y su efecto, están en
+[`PARAMETERS.md`](PARAMETERS.md).
+
 ## 1. Preparar la configuración
 
 1. Copia `env.example` como `.env` en este mismo directorio (`cp env.example .env`).
@@ -110,8 +113,9 @@ docker compose exec postgres cat /run/melora/db/superuser/password
 
 ## 6. Copias de seguridad
 
-- La copia nocturna está **encendida** (`MELORA_NIGHTLY_BACKUP_ENABLED=true`) a las 03:00 en
-  `MELORA_BACKUP_TIMEZONE` (UTC si está vacía), y hay botón de copia manual en la app.
+- La copia nocturna está **encendida** por defecto, a las 03:00 en `MELORA_BACKUP_TIMEZONE` (UTC si está vacía), y
+  hay botón de copia manual en la app. Se ajusta con `MELORA_NIGHTLY_BACKUP_ENABLED` y `MELORA_BACKUP_TIMEZONE`,
+  que están en el compose y se cambian desde el `.env`.
 - Las copias van a `/backups` en `api`: el volumen `backups`, o la ruta del anfitrión de `MELORA_BACKUP_HOST_PATH`
   (p. ej. un disco externo; recomendable, para que la copia no esté en el mismo disco).
 - **Aparte, guarda la clave maestra** (`secret.key` del volumen `keyring`): la copia no la incluye por diseño.
