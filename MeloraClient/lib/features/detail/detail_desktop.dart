@@ -1,10 +1,10 @@
 /// Detalle de escritorio —álbum, artista, playlist y mix—, copiado del
-/// prototipo (D:L422-543): hero teñido con portada de 196 px y título de
+/// prototipo: hero teñido con portada de 196 px y título de
 /// 46 px, botones con texto, tarjeta de estado y la tabla de pistas.
 ///
 /// Lo usa `DetailScaffold` cuando el shell es de escritorio, con los mismos
 /// datos que el móvil: las filas vienen ya construidas por
-/// `CatalogController` (`D-83`, `D-82` §15) y las acciones son las mismas.
+/// `CatalogController` y las acciones son las mismas.
 ///
 /// Sin botón atrás en el hero: en escritorio está en la barra de título.
 library;
@@ -117,7 +117,7 @@ class DesktopDetailView extends ConsumerWidget {
   /// Ver `DetailScaffold.emptyIsBusy`.
   final bool emptyIsBusy;
 
-  /// M6 §6.3: opción aditiva, apagada por defecto -- ver
+  /// Opción aditiva, apagada por defecto -- ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
 
@@ -395,7 +395,7 @@ class DesktopDetailView extends ConsumerWidget {
   }
 }
 
-/// Hero (D:L424-441).
+/// Hero.
 class _Hero extends StatelessWidget {
   const _Hero({
     required this.tint,
@@ -492,7 +492,7 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// "Play" del hero: 46 px, degradado cian (D:L436).
+/// "Play" del hero: 46 px, degradado cian.
 class _PlayButton extends StatelessWidget {
   const _PlayButton({required this.onTap});
 
@@ -538,7 +538,7 @@ class _PlayButton extends StatelessWidget {
   }
 }
 
-/// Botón con texto del hero de escritorio (D:L437-438): 46 px, fondo y
+/// Botón con texto del hero de escritorio: 46 px, fondo y
 /// borde suaves. Es la versión de escritorio de `HeroSquareButton`.
 class DesktopHeroButton extends StatelessWidget {
   const DesktopHeroButton({
@@ -611,7 +611,7 @@ class DesktopHeroButton extends StatelessWidget {
   }
 }
 
-/// Tarjeta de estado (D:L445-455): chips con cuántas pistas hay en cada
+/// Tarjeta de estado: chips con cuántas pistas hay en cada
 /// estado y, si hay algo en marcha, la nota del orden de descarga.
 class _StatusCard extends StatelessWidget {
   const _StatusCard({required this.list, required this.showPriorityNote});

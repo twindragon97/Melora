@@ -1,4 +1,4 @@
-/// Home del móvil, copiada del prototipo (M:L129-218).
+/// Home del móvil, copiada del prototipo.
 ///
 /// Anatomía: saludo en dos líneas con el avatar; "Recently played" en carrusel
 /// de 132 px; "Made for you" con tarjetas de mix; "Quick picks" como lista de
@@ -6,15 +6,15 @@
 ///
 /// Reglas de personalización, que mandan sobre el prototipo (el prototipo
 /// enseña mixes aunque Last.fm no esté conectado):
-/// - **Sin Last.fm** (`D-14`): no hay mixes, ni Quick picks, ni "Because you
+/// - **Sin Last.fm**: no hay mixes, ni Quick picks, ni "Because you
 ///   played". Una tarjeta explica qué se habilita y ofrece conectar Last.fm.
-/// - **Calentando** (`D-49`): vinculado pero sin datos suficientes. Se dice, y
+/// - **Calentando**: vinculado pero sin datos suficientes. Se dice, y
 ///   **no se fabrica ningún mix de relleno**.
 /// - **Listo**: la Home del diseño, con los mixes y las recomendaciones del
 ///   servidor.
 ///
-/// Los mixes salen de `mixesProvider` (M23b C2), en el orden del servidor; los
-/// Quick picks de `homeRecommendationsProvider` (C5). «Calentando» es no tener
+/// Los mixes salen de `mixesProvider`, en el orden del servidor; los
+/// Quick picks de `homeRecommendationsProvider`. «Calentando» es no tener
 /// ningún mix publicado. Esta pantalla no vuelve a decidir si hay personalización.
 library;
 
@@ -180,7 +180,7 @@ class _HomeContent extends ConsumerWidget {
   }
 }
 
-/// Saludo (M:L131-137): una línea pequeña según la hora y el título grande,
+/// Saludo: una línea pequeña según la hora y el título grande,
 /// con el avatar redondo a la derecha.
 class _Greeting extends ConsumerWidget {
   const _Greeting();
@@ -258,7 +258,7 @@ class _Greeting extends ConsumerWidget {
 }
 
 /// Tarjeta de personalización. Toma el aspecto de la tarjeta de Last.fm del
-/// prototipo (M:L661), porque es de eso de lo que habla.
+/// prototipo, porque es de eso de lo que habla.
 class _PersonalizationCard extends StatelessWidget {
   const _PersonalizationCard({
     required this.title,
@@ -345,7 +345,7 @@ class _RailSection extends StatelessWidget {
   }
 }
 
-/// "Recently played" (M:L139-155): los álbumes y artistas escuchados hace
+/// "Recently played": los álbumes y artistas escuchados hace
 /// poco, desde `GET /me/recently-played`. Sin nada que mostrar no se pinta.
 /// Se pide de nuevo cada vez que Home se monta.
 class _RecentlyPlayed extends ConsumerStatefulWidget {
@@ -449,7 +449,7 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
   }
 }
 
-/// Las filas de mixes ("Made for you", M:L157-172, y las familias nuevas),
+/// Las filas de mixes ("Made for you", y las familias nuevas),
 /// desde `GET /me/mixes`. Todas viven dentro de la misma [MadeForYouRegion]
 /// (región anunciada, reintento, enlace), así que su aparición se anuncia igual
 /// y la atribución de Last.fm sale una vez, en la primera fila que se pinte.
@@ -543,7 +543,7 @@ class _MixCardFor extends StatelessWidget {
   }
 }
 
-/// "Quick picks" (M:L174-179), desde `GET /me/recommendations/home`: una lista
+/// "Quick picks", desde `GET /me/recommendations/home`: una lista
 /// vertical de cuatro filas de pista, no un carrusel. Son las mismas filas que
 /// pintan la búsqueda y las playlists. El comportamiento común está en
 /// [QuickPicksRegion].
@@ -584,7 +584,7 @@ class _QuickPicks extends ConsumerWidget {
   }
 }
 
-/// "Because you played X" (M:L181-201), desde `GET /me/recommendations/home`:
+/// "Because you played X", desde `GET /me/recommendations/home`:
 /// tarjetas de 126 px con aro rosa y la animación `rise`. La insignia "New"
 /// sólo sale con `is_new` (el prototipo la deja siempre). El comportamiento
 /// común está en [BecauseYouPlayedRegion].
@@ -628,7 +628,7 @@ class _BecauseYouPlayed extends StatelessWidget {
   }
 }
 
-/// "Your playlists" (M:L203-216): tarjetas de 150 px con el nombre dentro.
+/// "Your playlists": tarjetas de 150 px con el nombre dentro.
 class _YourPlaylists extends StatelessWidget {
   const _YourPlaylists({required this.playlists});
 

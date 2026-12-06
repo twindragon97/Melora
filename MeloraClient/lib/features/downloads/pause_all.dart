@@ -1,4 +1,4 @@
-/// «Pause all / Resume all» de Downloads (M15 C3, D-229; U2, D-241). La etiqueta
+/// «Pause all / Resume all» de Downloads. La etiqueta
 /// sale de `paused_by_you` del servidor, pero al pulsar cambia al instante con
 /// una capa optimista (`pause_all_optimism.dart`) que la respuesta concilia y un
 /// fallo revierte con aviso.
@@ -62,11 +62,11 @@ Future<void> togglePauseAll(
   final TextDirection textDirection = Directionality.of(context);
   void notify(String message) {
     toast.show(message);
-    // R10: se anuncia sin mover el foco.
+    // Se anuncia sin mover el foco.
     unawaited(SemanticsService.sendAnnouncement(view, message, textDirection));
   }
 
-  // R1/R2: el botón y las filas cambian ya; la respuesta lo concilia.
+  // El botón y las filas cambian ya; la respuesta lo concilia.
   optimism.begin(pausedByYou: !isPausedByYou);
   bool succeeded = false;
   try {
@@ -95,7 +95,7 @@ Future<void> togglePauseAll(
               : AppStrings.downloadsPaused,
         );
       case PauseFailure():
-        // R3: se vuelve a como estaba y se dice.
+        // Se vuelve a como estaba y se dice.
         optimism.clear();
         notify(AppStrings.downloadRequestFailed);
     }
@@ -131,7 +131,7 @@ class PauseAllButton extends ConsumerWidget {
     if (shell == MeloraShell.mobile) {
       return GhostButton(label: label, onPressed: onPressed, shell: shell);
     }
-    // Desktop: el botón del prototipo, 38 px, radio 10 (D:L353).
+    // Desktop: el botón del prototipo, 38 px, radio 10.
     return GestureDetector(
       onTap: onPressed,
       child: MouseRegion(

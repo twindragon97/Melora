@@ -1,15 +1,14 @@
-/// Descargas de escritorio, copiada del prototipo (D:L343-421): título con la
+/// Descargas de escritorio, copiada del prototipo: título con la
 /// línea "Saved to your server", cifras, grupos por estado en tarjetas y la
 /// nota del servidor.
 ///
-/// `D-34`: cada usuario ve **solo sus propias solicitudes**. Los grupos siguen
-/// `D-82`: Failed y Needs your pick van separados porque se resuelven con
-/// acciones distintas. ✕ retira la solicitud del usuario.
+/// Cada usuario ve **solo sus propias solicitudes**. Failed y Needs your pick
+/// van separados porque se resuelven con acciones distintas. ✕ retira la solicitud del usuario.
 ///
 /// Diferencias con el prototipo, por decisión:
 /// - Sin "Clear finished": lo terminado ya sale de la lista solo. "Pause all"
-///   existe desde M15 C3.
-/// - "Server free space" solo con `server.status.read` (M16 C3). Además de las del
+///   sí existe.
+/// - "Server free space" solo con `server.status.read`. Además de las del
 ///   prototipo, una quinta tarjeta con las fallidas.
 /// - La barra solo en las filas que descargan.
 library;
@@ -52,7 +51,7 @@ import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
-/// filas que aún se están identificando (spec M14 §5).
+/// filas que aún se están identificando.
 const List<Availability> _groupOrder = <Availability>[
   Availability.downloading,
   Availability.queued,
@@ -83,7 +82,7 @@ List<DownloadListRow> _rowsOfGroup(
   ];
 }
 
-/// Valor de la tarjeta "Speed" (spec M16 §3): suma de la velocidad de mis
+/// Valor de la tarjeta "Speed": suma de la velocidad de mis
 /// filas que descargan; "—" sin filas descargando, con pausa propia o si
 /// ninguna trae velocidad.
 @visibleForTesting
@@ -254,7 +253,7 @@ class _DesktopDownloadsScreenState extends ConsumerState<DesktopDownloadsScreen>
   }
 }
 
-/// Cadencia de la tarjeta «Server free space» (spec M16 §2).
+/// Cadencia de la tarjeta «Server free space».
 const Duration _freeSpaceRefreshInterval = Duration(seconds: 30);
 
 /// Tarjeta «Server free space». Solo se monta con `server.status.read`, y vive
@@ -354,7 +353,7 @@ class _Stat extends StatelessWidget {
   }
 }
 
-/// Grupo (D:L380-414): rótulo del color del estado, contador y las filas en
+/// Grupo: rótulo del color del estado, contador y las filas en
 /// una tarjeta.
 class _Group extends StatelessWidget {
   const _Group({required this.availability, required this.rows});
@@ -421,7 +420,7 @@ class _Group extends StatelessWidget {
   }
 }
 
-/// Fila de descarga (D:L386-411): título, progreso, estado y acciones. Sale
+/// Fila de descarga: título, progreso, estado y acciones. Sale
 /// de una fila del servidor; sin carátula todavía, con la de relleno.
 class _DownloadRow extends ConsumerWidget {
   const _DownloadRow({required this.row, required this.showDivider});
@@ -662,7 +661,7 @@ class _Pill extends StatelessWidget {
   }
 }
 
-/// Vacío (D:L364-373): tarjeta discontinua con el icono y "Find music".
+/// Vacío: tarjeta discontinua con el icono y "Find music".
 class _Empty extends StatelessWidget {
   const _Empty();
 
@@ -786,7 +785,7 @@ class _DashedBorderPainter extends CustomPainter {
       oldDelegate.width != width;
 }
 
-/// Nota del servidor al pie (D:L416-419).
+/// Nota del servidor al pie.
 class _ServerNote extends StatelessWidget {
   const _ServerNote();
 

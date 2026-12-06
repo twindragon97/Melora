@@ -1,8 +1,8 @@
 /// Piezas de texto y de sección que comparten las pantallas de detalle
 /// simuladas (`artist_screen.dart`, `album_screen.dart`) y las del catálogo
-/// real (`features/catalog/`, M6 §6.2). Viven aquí y no copiadas dos veces
+/// real (`features/catalog/`). Viven aquí y no copiadas dos veces
 /// para que las dos rutas no puedan divergir visualmente -- 1:1 con el
-/// diseño aprobado es requisito (`.claude/rules/flutter-client.md`).
+/// diseño aprobado es requisito.
 library;
 
 import '../../domain/album.dart';
@@ -51,7 +51,7 @@ List<String> songsAndMinutesFromItems(List<TrackListItem> items) {
   return songsAndMinutesLabel(trackCount: items.length, totalSeconds: seconds);
 }
 
-/// Meta del hero de artista: "N albums · M songs" (M:L1178).
+/// Meta del hero de artista: "N albums · M songs".
 String artistHeroMeta({required int albumCount, required int songCount}) {
   return <String>[
     AppStrings.artistAlbumCount(albumCount),
@@ -59,7 +59,7 @@ String artistHeroMeta({required int albumCount, required int songCount}) {
   ].join(' · ');
 }
 
-/// Meta del hero de álbum: "Artist · Year? · N songs · M min" (M:L1166).
+/// Meta del hero de álbum: "Artist · Year? · N songs · M min".
 /// Sin año conocido el segmento desaparece, en vez de escribir un cero que
 /// se lee como si fuera una fecha.
 String albumHeroMeta({
@@ -74,7 +74,7 @@ String albumHeroMeta({
   ].join(' · ');
 }
 
-/// Rótulo del hero para el tipo de álbum (M:L931 `albumOf`).
+/// Rótulo del hero para el tipo de álbum.
 String albumKindKicker(AlbumKind kind) => switch (kind) {
   AlbumKind.album => AppStrings.albumKindAlbum,
   AlbumKind.single => AppStrings.albumKindSingle,

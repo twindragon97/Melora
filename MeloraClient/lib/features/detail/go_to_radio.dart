@@ -1,4 +1,4 @@
-/// «Go to radio» desde el menú de una pista (M23c C6, `m23c-mixes.md` §4.5 y §7).
+/// «Go to radio» desde el menú de una pista.
 ///
 /// La radio no es instantánea: el `POST /me/radios` devuelve enseguida la fila
 /// (con `is_filling`) y la pantalla de mix se abre ya, pintando «Building your
@@ -26,7 +26,7 @@ import '../../ui/strings/app_strings.dart';
 final Set<String> _radiosInFlight = <String>{};
 
 /// Sólo las pistas de catálogo ofrecen la radio: una fila externa no tiene id
-/// de catálogo a partir del que sembrarla (Q-4).
+/// de catálogo a partir del que sembrarla.
 bool canStartRadioFrom(TrackListItem item) =>
     !item.track.isExternal && item.track.artistId.isNotEmpty;
 

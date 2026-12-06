@@ -1,5 +1,5 @@
 /// Plantilla de las pantallas de detalle —álbum, artista, playlist y mix—,
-/// copiada del prototipo (`isDetail`, M:L323-394).
+/// copiada del prototipo (`isDetail`).
 ///
 /// Anatomía: hero teñido con el color de la portada, botón atrás redondo,
 /// portada de 128 px, rótulo en mayúsculas, título y meta; debajo, Play ancho
@@ -9,8 +9,8 @@
 ///
 /// Regla que este fichero hace cumplir por construcción: **las filas vienen ya
 /// construidas por `CatalogController`**, con la disponibilidad proyectada por
-/// usuario (`D-83`) y las acciones derivadas del estado y los permisos
-/// (`D-82` §15). Ninguna pantalla de detalle vuelve a decidir nada de eso.
+/// usuario y las acciones derivadas del estado y los permisos.
+/// Ninguna pantalla de detalle vuelve a decidir nada de eso.
 library;
 
 import 'dart:async';
@@ -100,7 +100,7 @@ TrackList buildDetailTrackList(
       );
 }
 
-/// Botón cuadrado de 50 px del hero (M:L341-342): Shuffle, Download all y las
+/// Botón cuadrado de 50 px del hero: Shuffle, Download all y las
 /// acciones que añadieron las decisiones (guardar álbum, seguir, editar…).
 class HeroSquareButton extends ConsumerWidget {
   const HeroSquareButton({
@@ -293,19 +293,19 @@ class DetailScaffold extends ConsumerWidget {
   /// Bajo el meta del hero (la marca de origen de una playlist importada).
   final Widget? metaExtra;
 
-  /// Filas sin pista de una playlist importada, con su sitio (m20 §4.4).
+  /// Filas sin pista de una playlist importada, con su sitio.
   final List<UnresolvedRowSlot> unresolvedSlots;
   final ValueChanged<UnresolvedPlaylistItem>? onPickUnresolved;
   final ValueChanged<UnresolvedPlaylistItem>? onRemoveUnresolved;
 
   final TrackList list;
 
-  /// Sólo escritorio (M9 C11): si no es null, las filas se arrastran y esto
+  /// Sólo escritorio: si no es null, las filas se arrastran y esto
   /// recibe el `onReorder` de Flutter. Sólo la playlist propia en orden
   /// guardado lo pasa; el resto de listas no se reordenan.
   final ReorderCallback? onReorderRows;
 
-  /// La nota de la tarjeta de estado (U1). Una playlist la oculta.
+  /// La nota de la tarjeta de estado. Una playlist la oculta.
   final bool showPriorityNote;
 
   /// Clave de cada fila, en el orden de [list]. Una playlist puede repetir la
@@ -316,26 +316,25 @@ class DetailScaffold extends ConsumerWidget {
   /// y, en escritorio, activa los clics en la cabecera de la tabla.
   final String? viewSortPlaylistId;
 
-  /// M8 C1: origen tipado de las reproducciones que arranque esta pantalla
+  /// Origen tipado de las reproducciones que arranque esta pantalla
   /// (álbum, artista o género del catálogo). Por defecto `other`.
   final PlaybackContext playbackContext;
 
   /// Ruta a la que apunta «Playing from» al reproducir con Play; null la deriva
   /// de `list.kind`. La necesita el álbum externo, cuyo id es un `browse_id`
-  /// que `albumRoute` no sabe abrir. M10 v2 C7 añadirá aquí el contexto
-  /// `external_album`.
+  /// que `albumRoute` no sabe abrir; su contexto es `external_album`.
   final String? playFromRouteTarget;
 
   /// Sin Play, Shuffle ni Download all: los géneros y la página externa de
   /// artista no tienen lista propia que reproducir.
   final bool showPlaybackButtons;
 
-  /// M7 C10: ids de pistas del proveedor, que no existen en el servidor. Su
+  /// Ids de pistas del proveedor, que no existen en el servidor. Su
   /// fila se pinta sin toque ni menú; su único botón es el Download del
   /// proveedor (`requestExternalDownload`).
   final Set<String> inertTrackIds;
 
-  /// "ALBUM", "ARTIST", "PLAYLIST" (M:L334).
+  /// "ALBUM", "ARTIST", "PLAYLIST".
   final String kicker;
 
   /// Línea de datos bajo el título: artista, año, número de canciones.
@@ -347,13 +346,13 @@ class DetailScaffold extends ConsumerWidget {
   /// `ArtworkImage.server` y [coverArtwork] solo aporta el degradado.
   final String? coverArtworkId;
 
-  /// M28: ids de las teselas de una playlist (0, 1 o 4). Si no es null, la
+  /// Ids de las teselas de una playlist (0, 1 o 4). Si no es null, la
   /// portada es un `PlaylistCover` y [coverArtworkId] se ignora.
   final List<String>? coverTiles;
   final String? coverGradientKey;
   final String? coverInitials;
 
-  /// Portada circular, la de un artista (M:L1171, `radius: '50%'`).
+  /// Portada circular, la de un artista.
   final bool circleCover;
 
   /// Botones cuadrados que se añaden tras Shuffle y Download all.
@@ -373,7 +372,7 @@ class DetailScaffold extends ConsumerWidget {
   /// Segunda línea de cada fila; por defecto, el artista.
   final String Function(Track track)? rowSubtitle;
 
-  /// M6 §6.3: opción aditiva, apagada por defecto -- solo la activan las
+  /// Opción aditiva, apagada por defecto -- solo la activan las
   /// pantallas del catálogo real (`features/catalog/`). Ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
@@ -620,7 +619,7 @@ class DetailScaffold extends ConsumerWidget {
   }
 }
 
-/// Cabecera de detalle (M:L325-344).
+/// Cabecera de detalle.
 class _Hero extends StatelessWidget {
   const _Hero({
     required this.topInset,
@@ -719,12 +718,12 @@ class _Hero extends StatelessWidget {
   }
 }
 
-/// Botón atrás redondo de 40 px (M:L327, L432).
+/// Botón atrás redondo de 40 px.
 class RoundBackButton extends StatelessWidget {
   const RoundBackButton({this.onPressed, this.overHero = false, super.key});
 
   /// Sobre el degradado de una cabecera de detalle se usa el fondo de la app
-  /// al 50 % (`rgba(var(--bgrgb), .5)` del diseño, Melora App.dc.html L336):
+  /// al 50 % (`rgba(var(--bgrgb), .5)` del diseño):
   /// se mueve con el tema igual que el chevron.
   final bool overHero;
 
@@ -767,10 +766,10 @@ class RoundBackButton extends StatelessWidget {
   }
 }
 
-/// Tarjeta de estado de una lista (M:L346-357): un chip por cada estado con
+/// Tarjeta de estado de una lista: un chip por cada estado con
 /// pistas, y la nota sobre el orden de descarga cuando hay algo en marcha.
 ///
-/// `D-82` §5: la cabecera enseña solo el **resumen agregado**; cada fila lleva
+/// La cabecera enseña solo el **resumen agregado**; cada fila lleva
 /// su propio estado.
 class _StatusCard extends StatelessWidget {
   const _StatusCard({required this.list, required this.showPriorityNote});
@@ -835,7 +834,7 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
-/// Chip "4 On your server" con el punto y el color del estado (M:L350-352).
+/// Chip "4 On your server" con el punto y el color del estado.
 class StateCountChip extends StatelessWidget {
   const StateCountChip({
     required this.availability,
@@ -882,7 +881,7 @@ class StateCountChip extends StatelessWidget {
   }
 }
 
-/// Botón Play del hero: ancho, 50 px, degradado cian (M:L340).
+/// Botón Play del hero: ancho, 50 px, degradado cian.
 class PlayButton extends ConsumerWidget {
   const PlayButton({
     required this.list,
@@ -918,8 +917,8 @@ class PlayButton extends ConsumerWidget {
 /// según el interruptor de aleatorio (el del hero y el del reproductor son el
 /// mismo). `QueueController.setQueue` baraja la cola nueva si está activo.
 ///
-/// Las que no están en el servidor se saltan: reproducir no descarga nada
-/// (`D-09`). Si no hay ninguna disponible, se dice.
+/// Las que no están en el servidor se saltan: reproducir no descarga nada.
+/// Si no hay ninguna disponible, se dice.
 void playList(
   WidgetRef ref,
   TrackList list, {
@@ -981,9 +980,9 @@ void playList(
   );
   // El Play grande cambiaba de pista sin pedir nunca audio real: el panel
   // se actualizaba y el botón pasaba a pausa, pero el reloj se quedaba en
-  // 0:00 (defecto reportado por el owner, 2026-10-13). Mismo disparador que
-  // `next()`/`previous()` -- no-op si `nowPlayingTrack` es una pista mock de
-  // M0 sin `assetId`.
+  // 0:00. Mismo disparador que
+  // `next()`/`previous()` -- no-op si `nowPlayingTrack` es una pista simulada
+  // sin `assetId`.
   playback.startRealAudioIfAvailable(nowPlayingTrack);
 }
 
@@ -995,7 +994,7 @@ bool isRowLiked(WidgetRef ref, TrackListItem item) => ref
 
 /// Ejecuta una acción de pista.
 ///
-/// `D-09`: tocar una pista que no está disponible **no la reproduce**. Pide
+/// Tocar una pista que no está disponible **no la reproduce**. Pide
 /// confirmación para descargarla; si ya se está descargando para este usuario,
 /// avisa y **no crea otra solicitud**.
 void handleTrackAction(
@@ -1026,8 +1025,8 @@ void handleTrackAction(
           _confirmDownload(context, ref, item);
         case PlayRequestOutcome.showDownloadProgress:
           // Tocar una fila en cola con lote la pasa la primera de su lote
-          // (M15 C2, D-227). En cola sin rotar («Paused by you», suelta, sin
-          // lote activo) (spec §3 C2); los demás estados en curso siguen avisando.
+          // En cola sin rotar («Paused by you», suelta, sin lote activo) no
+          // avisa; los demás estados en curso siguen avisando.
           if (!_rotateFromList(context, ref, item, bulkId) &&
               item.availability != Availability.queued) {
             toast.show(AppStrings.downloadAlreadyInProgress);
@@ -1080,15 +1079,12 @@ void handleTrackAction(
       unawaited(startRadioFromTrack(context, ref, item));
     case TrackAction.download:
       // El botón "Download" explícito ya es la confirmación del usuario
-      // (a diferencia de tocar play sobre una pista ausente, `D-09`): va
+      // (a diferencia de tocar play sobre una pista ausente): va
       // directo a identificar y pedir, sin pasar por `_confirmDownload`.
       _identifyThenDownload(context, ref, item);
     case TrackAction.cancelDownload:
-      // El toast decía "cancelado" aunque nadie llamara al servidor (el
-      // defecto medido por el owner): `downloads.cancelRequest` era el
-      // controlador simulado de M0 y operaba sobre su propia lista en
-      // memoria, muda si la pista no estaba ahí. Cablear el repositorio
-      // real es el mismo patrón que `requestRealDownload`, más abajo.
+      // Cancela de verdad en el servidor, con el mismo patrón que
+      // `requestRealDownload`, más abajo.
       _cancelRealDownload(context, ref, trackId: trackId);
     case TrackAction.retryDownload:
       // Mismo `POST /me/downloads` que el "Try again" de la pantalla de
@@ -1116,7 +1112,7 @@ void handleTrackAction(
 }
 
 /// Rota [item] desde una lista y dice si lo hizo. Manda la fila del almacén de
-/// Downloads (W1): rota desde cualquier ruta aunque la lista no tenga el lote
+/// Downloads: rota desde cualquier ruta aunque la lista no tenga el lote
 /// activo. Solo sin fila en el almacén cae al lote activo de la lista.
 bool _rotateFromList(
   BuildContext context,
@@ -1146,7 +1142,7 @@ bool _isRotatable(TrackListItem item, String? bulkId) =>
     item.availableActions.contains(TrackAction.reprioritise);
 
 /// Si la pista que acaba de pasar a "now playing" tiene un asset de verdad
-/// (`track.assetId`, ADR-0011 §7.1), pide su ticket y la reproduce con el
+/// (`track.assetId`), pide su ticket y la reproduce con el
 /// decoder real.
 ///
 /// Delega en `PlaybackController.startRealAudioIfAvailable` (y de ahí en
@@ -1154,11 +1150,10 @@ bool _isRotatable(TrackListItem item, String? bulkId) =>
 /// directamente: era el único disparador de «tocar una fila de pista»
 /// --álbum, playlist, Home, búsqueda, descargas, la fila de escritorio y su
 /// menú contextual, todos pasan por aquí vía `handleTrackAction`-- que se
-/// saltaba la reconciliación de la ventana de carga (hallazgo H1 de la
-/// revisión de M18): pausar dentro de esa ventana dejaba sonando la pista
+/// saltaba la reconciliación de la ventana de carga: pausar dentro de esa ventana dejaba sonando la pista
 /// entera con el botón ya en «pausa».
 ///
-/// Las pistas del catálogo simulado de M0 nunca llevan `assetId`; esa guarda
+/// Las pistas del catálogo simulado nunca llevan `assetId`; esa guarda
 /// y la de `baseUrl` ya viven dentro de `startRealAudioIfAvailable`, así que
 /// no se repiten aquí.
 void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
@@ -1169,26 +1164,16 @@ void _playRealAudioIfAvailable(WidgetRef ref, TrackListItem item) {
 
 /// Identificar primero, y preguntar si Melora duda.
 ///
-/// El plan de M12 §2.1 dice que el disparador de la identificación es **pulsar
-/// descargar**, y el prototipo lo dibuja así. Hasta que el owner lo probó en la
-/// build de Windows, esto llamaba directamente al controlador de mocks de M0 y
-/// la identificación no ocurría nunca desde la interfaz: la hoja estaba cableada
-/// y el disparador no.
+/// El disparador de la identificación es **pulsar descargar**, y el prototipo
+/// lo dibuja así.
 ///
-/// Ninguna prueba lo veía, y es el mismo hueco entre capas que S5: las del
-/// cliente ejercitan el controlador directamente, las del servidor ejercitan las
-/// rutas, y el cable quedaba justo en medio.
+/// **Si el servidor no conoce la pista** se dice y no se sigue, en vez de
+/// aparentar una descarga que no existe.
 ///
-/// **Si el servidor no conoce la pista** -- las playlists del lateral siguen
-/// siendo mocks de M0 -- se dice y no se sigue. Antes esa pista entraba en la
-/// máquina de estados de la demo y parecía descargarse; eso era mentira.
-///
-/// Identificar **no** pide la descarga: solo confirma qué audio es. Hasta que
-/// el owner lo encontró, esta función se paraba ahí y enseñaba "Requested"
-/// igualmente -- el toast afirmaba una solicitud que nadie había mandado
-/// (hallazgo que cierra esta pieza, M13). Cuando la identificación se
-/// resuelve sola (`resolved_auto`), ahora sigue a [_requestRealDownload],
-/// que es quien de verdad llama a `POST /me/downloads`.
+/// Identificar **no** pide la descarga: solo confirma qué audio es. Cuando la
+/// identificación se resuelve sola (`resolved_auto`), sigue a
+/// [_requestRealDownload], que es quien de verdad llama a
+/// `POST /me/downloads`.
 Future<void> _identifyThenDownload(
   BuildContext context,
   WidgetRef ref,
@@ -1293,8 +1278,8 @@ Future<void> requestRealDownload(
     return;
   }
   // Antes que nada: sube el suelo de filas del almacén, para que una lectura
-  // que salió antes de esta acción no la deshaga (M19 C4i1). Salir de la
-  // pantalla no lo impide: el servidor ya aplicó la acción (M19 C4j).
+  // que salió antes de esta acción no la deshaga. Salir de la
+  // pantalla no lo impide: el servidor ya aplicó la acción.
   if (result case RequestDownloadSuccess(:final response)) {
     container
         .read(downloadSyncStoreProvider.notifier)
@@ -1323,7 +1308,7 @@ Future<void> requestRealDownload(
             response,
             sessionGeneration: playlistsGeneration,
           );
-      // Y en Liked Songs: la lista es de otro controlador (M10 C7).
+      // Y en Liked Songs: la lista es de otro controlador.
       ref
           .read(likedSongsControllerProvider.notifier)
           .applyDownloadResult(
@@ -1365,9 +1350,7 @@ String _downloadErrorMessageFor(DownloadsErrorCode code) => switch (code) {
   DownloadsErrorCode.invalidResponse => AppStrings.downloadRequestFailed,
 };
 
-/// Cancela de verdad la descarga pendiente de [trackId] (M13, cierre del
-/// defecto medido por el owner: pulsación larga -> hoja -> "Cancel
-/// download" mostraba el toast de éxito sin que ninguna petición saliera).
+/// Cancela de verdad la descarga pendiente de [trackId].
 ///
 /// **De dónde sale el `job_id`.** La fila solo conoce el `track_id`, y
 /// `POST .../cancel` pide el `job_id`. No se guarda el que devolvió
@@ -1379,11 +1362,11 @@ String _downloadErrorMessageFor(DownloadsErrorCode code) => switch (code) {
 /// estado nuevo para guardarlo, se resuelve con lo que ya existe:
 /// `GET /me/downloads` (`listDownloads`), que devuelve **solo las
 /// solicitudes propias** del usuario autenticado con su `job_id` y su
-/// `track_id` (ADR-0011 §9, fila de la tabla de `/me/downloads`). Buscar
+/// `track_id`. Buscar
 /// ahí el `trackId` de esta fila, justo antes de cancelar, es además la
 /// única confirmación de la que este cliente puede fiarse de que el job es
-/// del usuario: `POST .../cancel` responde siempre `200` sin distinguirlo
-/// (`D-83`), así que el `200` solo. No basta para decir "cancelado" -- la
+/// del usuario: `POST .../cancel` responde siempre `200` sin distinguirlo,
+/// así que el `200` solo. No basta para decir "cancelado" -- la
 /// pertenencia hay que haberla comprobado antes, mirando la propia lista.
 ///
 /// Si la pista no aparece en esa lista, no hay nada propio que cancelar
@@ -1482,8 +1465,8 @@ String _cancelErrorMessageFor(DownloadsErrorCode code) => switch (code) {
   DownloadsErrorCode.invalidResponse => AppStrings.downloadCancelFailed,
 };
 
-/// Confirmación antes de descargar una pista que no está en el servidor
-/// (`D-09`), con el estilo de hoja del prototipo. Sin ella, tocar una canción
+/// Confirmación antes de descargar una pista que no está en el servidor,
+/// con el estilo de hoja del prototipo. Sin ella, tocar una canción
 /// no disponible lanzaría una descarga que el usuario no ha pedido.
 ///
 /// [onConfirm] es lo que se pide al confirmar; por defecto el camino del
@@ -1626,12 +1609,12 @@ List<TrackAction> menuActionsFor(
   return actions;
 }
 
-/// Menú de acciones de una pista (`D-11`) con el estilo de hoja del
+/// Menú de acciones de una pista con el estilo de hoja del
 /// prototipo. Se abre con pulsación larga y con `⋯`; las acciones y su orden
 /// salen de `trackActionsFor`, así que el menú nunca ofrece algo que el estado
 /// o los permisos no permitan.
 ///
-/// No-op si [item] no trae ninguna acción (revisión M18, prioridad 3): una
+/// No-op si [item] no trae ninguna acción: una
 /// fila de la cola para una pista que solo trae el `assetId` del servidor
 /// (`QueueScreen._fallbackTrackListItem`) fija `availableActions: const []`
 /// a propósito -- no inventa "ir al álbum" ni ninguna otra acción para un id
@@ -1678,10 +1661,10 @@ void showTrackActionSheet(
   );
 }
 
-/// Hoja "Add to playlist" (M:L1354-1362): las playlists del usuario, todas
+/// Hoja "Add to playlist": las playlists del usuario, todas
 /// privadas, y al final crear una nueva.
 ///
-/// Las playlists salen del servidor (M9 C6): si aún no se han cargado se
+/// Las playlists salen del servidor: si aún no se han cargado se
 /// esperan; si ya estaban, se enseñan y se refrescan de fondo.
 void showAddToPlaylistSheet(
   BuildContext context,
@@ -1752,8 +1735,8 @@ Future<void> _openAddToPlaylistSheet(
   );
 }
 
-/// Añade [trackId] al final de [playlist]. El servidor decide si ya estaba
-/// (D-175): ante `track_already_present` se pregunta y sólo «Add anyway»
+/// Añade [trackId] al final de [playlist]. El servidor decide si ya estaba:
+/// ante `track_already_present` se pregunta y sólo «Add anyway»
 /// repite con `allowDuplicate`.
 Future<void> _addToPlaylist(
   BuildContext context,
@@ -1822,7 +1805,7 @@ Future<bool> _confirmAddDuplicate(
 /// Si "Download all" tiene algo que hacer en [list]: alguna pista que no está
 /// en el servidor o que ya viene de camino (a la que se adjuntaría). Las
 /// disponibles no necesitan nada y las que esperan elección o reintento exigen
-/// una acción propia (`D-82` §2), así que por sí solas no cuentan.
+/// una acción propia, así que por sí solas no cuentan.
 bool hasSomethingToDownload(TrackList list) => list.items.any(
   (TrackListItem item) => switch (item.availability) {
     Availability.notAvailable => !item.isRetired,

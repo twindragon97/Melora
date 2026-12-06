@@ -23,7 +23,7 @@ const List<MixKind> _madeForYouKinds = <MixKind>[
   MixKind.deepCuts,
 ];
 
-/// Orden fijo de las familias de Home (§7 de la especificación).
+/// Orden fijo de las familias de Home.
 /// Un `get` y no una constante: el título depende del idioma activo.
 List<_MixFamily> get _mixFamilies => <_MixFamily>[
   _MixFamily(AppStrings.homeMadeForYou, _madeForYouKinds),
@@ -45,7 +45,7 @@ List<MixSummary> homeMixes(List<MixSummary> mixes) => <MixSummary>[
       mix,
 ];
 
-/// Las filas de Home en el orden de §7, sin las familias vacías: ni
+/// Las filas de Home en el orden fijo de las familias, sin las familias vacías: ni
 /// hueco ni encabezado.
 List<MixFamilyRow> homeMixFamilyRows(List<MixSummary> mixes) {
   final List<MixSummary> visible = homeMixes(mixes);

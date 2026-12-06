@@ -1,4 +1,4 @@
-/// "Because you played X" en móvil y escritorio (M23b C6): hay sección sólo si
+/// "Because you played X" en móvil y escritorio: hay sección sólo si
 /// el servidor manda `because_you_played`. Comportamiento común de
 /// [HomeRecommendationsRegion]; la disposición la pone cada shell.
 library;
@@ -32,7 +32,7 @@ class BecauseYouPlayedRegion extends StatelessWidget {
 String albumYearSubtitle(DateTime? releaseDate) =>
     releaseDate?.year.toString() ?? '';
 
-/// Insignia "New" (M:L185). El servidor la manda sólo durante 7 días desde que
+/// Insignia "New". El servidor la manda sólo durante 7 días desde que
 /// cambió X, así que quien la pinta decide con `is_new`.
 class NewBadge extends StatelessWidget {
   const NewBadge({super.key});
@@ -58,7 +58,7 @@ class NewBadge extends StatelessWidget {
   }
 }
 
-/// Animación `rise` del prototipo (M:L21): 0,5 s, sube 10 px mientras aparece.
+/// Animación `rise` del prototipo: 0,5 s, sube 10 px mientras aparece.
 /// Con «reducir movimiento» no anima.
 class RiseIn extends StatelessWidget {
   const RiseIn({required this.child, super.key});

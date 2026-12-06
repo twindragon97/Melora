@@ -1,5 +1,5 @@
-/// Progreso de la importación que aún llena una playlist, en su cabecera
-/// (M20 C5, `m20-spotify-import.md` §4.2): `ProgressStrip` + recuento, de
+/// Progreso de la importación que aún llena una playlist, en su cabecera:
+/// `ProgressStrip` + recuento, de
 /// `active_import`. La espera de Spotify es indeterminada y rotulada, para que
 /// no parezca una pausa ni un fallo.
 library;

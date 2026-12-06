@@ -1,4 +1,4 @@
-/// Región de Home alimentada por `homeRecommendationsProvider` (M23b C5/C6):
+/// Región de Home alimentada por `homeRecommendationsProvider`:
 /// "Quick picks" y "Because you played" comparten lo que no es disposición.
 ///
 /// Anuncia la aparición como cambio de región, la desvanece salvo con «reducir

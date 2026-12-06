@@ -1,13 +1,13 @@
-/// Descargas del móvil, copiada del prototipo (M:L286-321): título, píldora
+/// Descargas del móvil, copiada del prototipo: título, píldora
 /// "Saved to your server", grupos con rótulo de color y contador, estado vacío
 /// y la nota del servidor al pie.
 ///
-/// `D-34`: cada usuario ve **solo sus propias solicitudes**. La cola real del
+/// Cada usuario ve **solo sus propias solicitudes**. La cola real del
 /// servidor es global, pero aquí no aparece quién más ha pedido una canción ni
 /// cuántos la esperan; esa vista, con atribución, vive en Administración y
-/// exige permiso (`D-45`).
+/// exige permiso.
 ///
-/// Los grupos siguen el modelo de `D-82`. El prototipo tenía tres —Downloading,
+/// El prototipo tenía tres —Downloading,
 /// Queued, Failed—; se añaden Matching y Needs your pick, que el prototipo no
 /// modelaba, y se mantienen **separados** Failed y Needs your pick porque son
 /// problemas distintos con acciones distintas. Lo terminado sale de la lista,
@@ -49,7 +49,7 @@ import 'queue_rotation.dart';
 import 'live_updates_paused.dart';
 
 /// Grupos, en el orden del recorrido de una descarga. `Queued` incluye las
-/// filas que aún se están identificando (spec M14 §5).
+/// filas que aún se están identificando.
 const List<Availability> _groupOrder = <Availability>[
   Availability.downloading,
   Availability.queued,
@@ -175,7 +175,7 @@ class _RefreshErrorNote extends StatelessWidget {
   }
 }
 
-/// Píldora azul "Saved to your server, not your phone" (M:L290-293).
+/// Píldora azul "Saved to your server, not your phone".
 class _ServerChip extends StatelessWidget {
   const _ServerChip();
 
@@ -216,7 +216,7 @@ class _ServerChip extends StatelessWidget {
   }
 }
 
-/// Grupo de descargas (M:L305-315): rótulo en mayúsculas del color del estado,
+/// Grupo de descargas: rótulo en mayúsculas del color del estado,
 /// contador a la derecha y las filas.
 class _Group extends StatelessWidget {
   const _Group({required this.availability, required this.rows});
@@ -468,7 +468,7 @@ class _RowPill extends StatelessWidget {
   }
 }
 
-/// Estado vacío de Descargas (M:L295-304): cuadrado de 104 px con degradado y
+/// Estado vacío de Descargas: cuadrado de 104 px con degradado y
 /// un cuadrado discontinuo dentro, título, explicación y "Find music".
 class _Empty extends StatelessWidget {
   const _Empty();
@@ -520,7 +520,7 @@ class _Empty extends StatelessWidget {
   }
 }
 
-/// Cuadrado de 42 px con borde discontinuo de 2 px y radio 14 (M:L298).
+/// Cuadrado de 42 px con borde discontinuo de 2 px y radio 14.
 ///
 /// El color entra como campo y se compara en [shouldRepaint]: si se leyera de
 /// `AppColors` dentro de [paint], un cambio de tema no repintaría el cuadrado.
@@ -554,7 +554,7 @@ class DashedSquarePainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Nota del servidor al pie (M:L316-319).
+/// Nota del servidor al pie.
 class _ServerNote extends StatelessWidget {
   const _ServerNote();
 

@@ -1,4 +1,4 @@
-/// "Quick picks" en móvil y escritorio (M23b C5): datos de
+/// "Quick picks" en móvil y escritorio: datos de
 /// `homeRecommendationsProvider` con el comportamiento común de
 /// [HomeRecommendationsRegion]. La disposición de las filas la pone cada shell.
 library;
@@ -12,8 +12,7 @@ import '../../state/server_catalog_controller.dart'
 import '../downloads/download_row_overlay.dart' show watchDownloadOverlay;
 import 'home_recommendations_region.dart';
 
-/// Con menos de cuatro el servidor no ofrece sección (`m23b-generation.md`
-/// §3.8): tres filas sueltas no son una lista de «quick picks».
+/// Con menos de cuatro el servidor no ofrece sección: tres filas sueltas no son una lista de «quick picks».
 const int minQuickPicks = 4;
 
 /// Dibuja la sección con las filas ya recortadas a [QuickPicksRegion.count] y

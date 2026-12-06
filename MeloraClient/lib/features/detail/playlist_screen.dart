@@ -1,14 +1,13 @@
-/// Playlist y mix (M:L1179-1186 sobre la plantilla de detalle).
+/// Playlist y mix, sobre la plantilla de detalle.
 ///
 /// Tres variantes, y la diferencia importa:
-/// - **Propia**: editable (`D-10`). Botón de editar en el hero. Sus filas,
-///   cabecera y estado salen del detalle del servidor (M9 C4); dos ítems de la
-///   misma pista se ven ambos (`D-175`) y cada fila se identifica por `itemId`.
-/// - **Importada de Spotify**: es una **copia**, no una sincronización
-///   (`D-31`). Conserva su origen para un "Re-sync" manual que en M0 está
-///   **visible pero deshabilitado**, con su motivo.
-/// - **Mix** (`MixScreen`): de **solo lectura** (`D-13`), leído de
-///   `GET /me/mixes/{id}`. Se puede guardar como playlist (M23c C4).
+/// - **Propia**: editable. Botón de editar en el hero. Sus filas,
+///   cabecera y estado salen del detalle del servidor; dos ítems de la
+///   misma pista se ven ambos y cada fila se identifica por `itemId`.
+/// - **Importada de Spotify**: es una **copia**, no una sincronización.
+///   Conserva su origen.
+/// - **Mix** (`MixScreen`): de **solo lectura**, leído de
+///   `GET /me/mixes/{id}`. Se puede guardar como playlist.
 library;
 
 import 'dart:async';
@@ -101,7 +100,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     }
   }
 
-  /// M19 C5b: un lote de esta playlist o una fila suya que cambia relee la
+  /// Un lote de esta playlist o una fila suya que cambia relee la
   /// cabecera (`active_bulk`), que el almacén no recalcula.
   ListHeaderRefresh _watchHeader() {
     final String playlistId = widget.playlistId;
@@ -137,7 +136,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
         .openDetail(widget.playlistId);
   }
 
-  /// Respaldo sin canal en tiempo real (m20 §4.2): mientras la pantalla está
+  /// Respaldo sin canal en tiempo real: mientras la pantalla está
   /// abierta y la importación activa, relee el detalle cada pocos segundos. Con
   /// el canal abierto no hace nada: llegan los avisos.
   void _scheduleBackupReread() {
@@ -164,7 +163,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
     });
   }
 
-  /// m20 §4.4: las filas sin pista de la lectura anterior que ahora tienen
+  /// Las filas sin pista de la lectura anterior que ahora tienen
   /// pista. Se anuncian (una, o un solo aviso agrupado) y la fila nueva se
   /// resalta en su sitio. Sin lectura previa (primera carga) no hay nada que
   /// comparar y no se anuncia.
@@ -256,7 +255,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
           _announceResolved(previous, next),
     );
 
-    // M20 C5: un aviso de la importación que llena esta playlist relee el
+    // Un aviso de la importación que llena esta playlist relee el
     // detalle (agrupado). Sin importación activa el contador no se mira.
     final String? activeImportId = detail?.activeImport?.id;
     ref.listen<int>(
@@ -352,13 +351,13 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
       ],
       coverGradientKey: mock_catalog.coverGradientForList(playlist.id),
       playbackContext: PlaybackContext.playlist(playlist.id),
-      // «Drag to reprioritise» no aplica hasta M14.
+      // Una playlist no enseña la nota del orden de descarga.
       showPriorityNote: false,
       viewSortPlaylistId: playlist.id,
       // Arrastrar (escritorio) sólo en el orden guardado: con otra vista los
-      // índices de la tabla no son los del servidor (M9 C11, como Spotify).
+      // índices de la tabla no son los del servidor (como Spotify).
       // Con filas sin pista la tabla cuenta todas las filas, igual que el
-      // servidor (m20 §1.5): los índices ya son los suyos.
+      // servidor: los índices ya son los suyos.
       onReorderRows: !isSavedOrder
           ? null
           : unresolvedSlots.isEmpty
@@ -421,7 +420,7 @@ class _PlaylistScreenState extends ConsumerState<PlaylistScreen> {
   }
 }
 
-/// «Saved from» más el título del mix, bajo el título (m23c §6): nota discreta, sin enlace y
+/// «Saved from» más el título del mix, bajo el título: nota discreta, sin enlace y
 /// sin atribución de Last.fm; la playlist es normal y editable.
 class _SavedFromMixNote extends StatelessWidget {
   const _SavedFromMixNote({required this.title});
@@ -467,9 +466,9 @@ class _PlaylistMessage extends ConsumerWidget {
   }
 }
 
-/// Mix generado para el usuario (M23b C4): misma anatomía que una playlist,
+/// Mix generado para el usuario: misma anatomía que una playlist,
 /// pero de solo lectura y leído de `GET /me/mixes/{id}`. «Save as playlist»
-/// (M23c C4) copia la generación que se ve a una playlist del usuario.
+/// copia la generación que se ve a una playlist del usuario.
 class MixScreen extends ConsumerStatefulWidget {
   const MixScreen({required this.mixId, super.key});
 
@@ -620,12 +619,12 @@ class _MixScreenState extends ConsumerState<MixScreen> {
 }
 
 /// Pistas con las que una radio bajo demanda se publica (`radio_on_demand_
-/// min_publish`, m23c §4.5): por debajo, la pantalla sigue en «Building…».
+/// min_publish`): por debajo, la pantalla sigue en «Building…».
 const int _radioMinPublish = 5;
 
 enum _SaveStatus { idle, saving, saved, failed }
 
-/// «Save as playlist» (m23c §6). Una pulsación intencionada = una clave
+/// «Save as playlist». Una pulsación intencionada = una clave
 /// `Idempotency-Key`: cada pulsación crea otra copia, y el «Retry» de un fallo
 /// reutiliza la clave de su pulsación para no crear una segunda si la primera
 /// sí llegó.
@@ -735,7 +734,7 @@ class _SaveMixAsPlaylistButtonState
               label: AppStrings.mixSaveRetry,
               onPressed: () {
                 // Otra pulsación puede estar en vuelo: no se acepta una
-                // segunda petición (m23c §6).
+                // segunda petición.
                 if (mounted && _status != _SaveStatus.saving) {
                   unawaited(_save(idempotencyKey, generation));
                 }
@@ -763,7 +762,7 @@ class _SaveMixAsPlaylistButtonState
 }
 
 /// `YYYY-MM-DD` de la fecha del dispositivo: el servidor no conoce la zona del
-/// usuario y nombra la playlist con ella (m23c §6).
+/// usuario y nombra la playlist con ella.
 String _localDate(DateTime now) {
   final String month = now.month.toString().padLeft(2, '0');
   final String day = now.day.toString().padLeft(2, '0');

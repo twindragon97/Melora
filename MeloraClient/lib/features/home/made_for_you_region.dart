@@ -1,4 +1,4 @@
-/// Comportamiento común de "Made for you" en móvil y escritorio (M23b C2/C3):
+/// Comportamiento común de "Made for you" en móvil y escritorio:
 /// región anunciada, aparición sin animación con «reducir movimiento»,
 /// reintento de la primera carga fallida al volver a ver Home y enlace de la
 /// atribución de Last.fm. La disposición (carril o rejilla) la pone cada shell.

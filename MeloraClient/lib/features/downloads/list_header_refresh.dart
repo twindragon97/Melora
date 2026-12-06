@@ -1,6 +1,5 @@
 /// Relectura de la cabecera de una lista cuando el almacén de descargas dice
-/// que algo suyo cambió (M19 C5b, `docs/specifications/m19-realtime.md` §3,
-/// «Consumidores»).
+/// que algo suyo cambió.
 ///
 /// `download_summary` y `active_bulk` solo los trae la lectura de la lista: el
 /// almacén no los recalcula. Cuando llega un lote de su `source` o cambia una
@@ -24,8 +23,7 @@ const Duration kListHeaderRefreshDelay = Duration(seconds: 1);
 
 /// Espera máxima desde el primer cambio pendiente: con cambios seguidos cada
 /// menos de [kListHeaderRefreshDelay] (un «Download all» largo) la espera por
-/// silencio no vencería nunca y la cabecera no se releería durante la ráfaga
-/// (M19 R14-B3).
+/// silencio no vencería nunca y la cabecera no se releería durante la ráfaga.
 const Duration kListHeaderRefreshMaxDelay = Duration(seconds: 5);
 
 /// `true` si pasar de [previous] a [current] cambia algo de la lista de
@@ -59,7 +57,7 @@ bool downloadStoreChangeTouchesList(
       continue;
     }
     // Al salir de la foto REST la fila pierde su entrada del índice en la misma
-    // transición: el índice de antes también la resuelve (M19 C9b-M1).
+    // transición: el índice de antes también la resuelve.
     final String? currentKey = current.externalKeys[item.track.id];
     final String? previousKey = previous.externalKeys[item.track.id];
     if ((currentKey != null && changedKeys.contains(currentKey)) ||
@@ -124,8 +122,7 @@ Set<String> _changedRowKeys(
 /// Escucha el almacén y programa [onRefresh] un segundo después del último
 /// cambio que toque la lista, y [onResync] (o [onRefresh] si no se da) un
 /// segundo después de cada foto del canal (`resyncRevision`): una foto no trae
-/// información de las filas que salieron, así que la lista vuelve a leer (M19
-/// §3, «Modelo de `departed`», regla c). La foto del canal relee siempre, aunque
+/// información de las filas que salieron, así que la lista vuelve a leer. La foto del canal relee siempre, aunque
 /// sea igual al almacén: lo ocurrido en el hueco de continuidad no está en ella.
 /// La pantalla lo crea al abrirse y lo cierra con [dispose], que cancela la
 /// relectura pendiente.

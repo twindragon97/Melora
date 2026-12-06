@@ -1,5 +1,5 @@
 /// Superposición del estado de descarga del almacén sobre las filas de las
-/// listas (M19 C5, `docs/specifications/m19-realtime.md` §3, «Consumidores»).
+/// listas.
 ///
 /// Mapea, no recalcula: el estado de una fila es el `row_state` del almacén
 /// tal cual, y el progreso sale del criterio único [downloadProgressOfRow].
@@ -85,7 +85,7 @@ TrackListItem overlayDownloadState(
 }
 
 /// `true` si la fila del almacén se puede rotar y el usuario puede hacerlo
-/// (W1): el almacén, no la página con la que se abrió la lista, decide si la
+/// el almacén, no la página con la que se abrió la lista, decide si la
 /// pista ofrece «Move up in queue».
 bool _canRotateStoreRow(DownloadListRow row, Set<Permission> permissions) =>
     isDownloadRowRotatable(row) &&
@@ -217,8 +217,8 @@ List<TrackAction> _externalActionsFor(
   };
 }
 
-/// Una fila externa fallida ofrece Try again, no Download (D-82, ADR-0005
-/// §16.1): Download va por `search-result` con `on_failed=skip` y, si el
+/// Una fila externa fallida ofrece Try again, no Download:
+/// Download va por `search-result` con `on_failed=skip` y, si el
 /// servidor ya identificó la pista, contesta `previous_failure_skipped` sin
 /// crear job. Con o sin fila identificada el botón es el mismo; lo que cambia
 /// es el camino ([handleExternalAction]). Se aplica aunque la disponibilidad no
@@ -239,8 +239,7 @@ TrackListItem _withRetryWhenFailed(
 
 /// El almacén manda sobre lo que trae la página en cuanto tiene una foto de
 /// filas (la del canal o la de `view=rows`), sin esperar la
-/// foto del canal tras un `hello` (M19 §3, «Modelo de `departed`», regla d,
-/// enmendada en C9a-A2): con canal o sin él es la única fuente de las listas.
+/// foto del canal tras un `hello`: con canal o sin él es la única fuente de las listas.
 /// Esperar esa foto dejaba a todas sin superposición toda la sesión si no
 /// llegaba nunca. Observa un booleano: los cambios que no lo mueven no reconstruyen.
 ///
@@ -341,7 +340,7 @@ TrackListItem watchRowDownloadOverlay(WidgetRef ref, TrackListItem item) {
 /// `true` si el almacén tiene autoridad y conoce la fila externa [item], por su
 /// clave o por el índice, viva o en `departed`. Entonces su estado manda sobre
 /// el optimista de `externalDownloadController`, que sólo cubre la petición en
-/// vuelo hasta que el almacén la conoce (M19 C9b-M2).
+/// vuelo hasta que el almacén la conoce.
 bool watchStoreKnowsRow(WidgetRef ref, TrackListItem item) {
   if (!_storeHasAuthority(ref)) {
     return false;

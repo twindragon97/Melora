@@ -1,5 +1,5 @@
 /// Piezas compartidas por las dos pantallas de descargas para el sincronizado
-/// en tiempo real (M19 C3b, D-226): avisar de que están a la vista y mostrar
+/// en tiempo real: avisar de que están a la vista y mostrar
 /// «Live updates paused» cuando el canal lleva más de 3 minutos caído.
 library;
 

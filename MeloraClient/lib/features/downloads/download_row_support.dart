@@ -1,5 +1,5 @@
 /// Lo que comparten las pantallas de Descargas de móvil y escritorio al pintar
-/// una fila del servidor (M14 C3a): los textos que salen de `display_snapshot`,
+/// una fila del servidor: los textos que salen de `display_snapshot`,
 /// la fracción de la barra y la apertura de la hoja de elección.
 library;
 
@@ -87,7 +87,7 @@ double? determinateProgress(DownloadListRow row) {
   return downloadProgressOfRow(row).determinateFraction;
 }
 
-/// D-233: una fila pausada por el usuario no enseña barra, porcentaje ni
+/// Una fila pausada por el usuario no enseña barra, porcentaje ni
 /// posición, aunque el almacén guarde progreso de ella.
 bool isPausedByYou(DownloadListRow row) =>
     row.queueWait == DownloadQueueWait.pausedByYou;
@@ -249,8 +249,8 @@ Future<void> openDownloadRowPick(
       // Una fila con `resolution_id` nunca trae `job_id` (download_rows.py), así
       // que `jobId` no sirve de discriminador. El pick de importación se indexa
       // por ("resolution", id) y no tiene pista (`_LIST_OWN_IMPORT_PICKS_SQL`):
-      // nada que descargar, lo resuelve el servidor. M12 y los ítems de lote
-      // M15 traen `track_id` y `variant_key`.
+      // nada que descargar, lo resuelve el servidor. Las descargas sueltas y los ítems de lote
+      // traen `track_id` y `variant_key`.
       requestDownloadOnChoice: row.trackId != null && row.variantKey != null,
     );
     if (!context.mounted ||

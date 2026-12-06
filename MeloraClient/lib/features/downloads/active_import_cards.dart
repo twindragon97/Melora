@@ -1,5 +1,5 @@
 /// Tarjetas de las importaciones de Spotify que aún no han terminado, en
-/// Descargas (M20 C5b, D-281.5): el progreso de la importación en segundo
+/// Descargas: el progreso de la importación en segundo
 /// plano se ve en la propia playlist y aquí. Una tarjeta por importación, con el
 /// nombre, el mismo progreso que la cabecera de la playlist y un toque que abre
 /// la playlist. Al terminar sale de `importSyncProvider` y la tarjeta se va; el

@@ -1,29 +1,29 @@
 /// "Needs your pick": elegir la versión correcta de una canción, copiado de la
-/// hoja `matching` del prototipo (M:L1345-1353) y del modal equivalente del
-/// prototipo de escritorio (D:L1106-1112).
+/// hoja `matching` del prototipo y del modal equivalente del
+/// prototipo de escritorio.
 ///
-/// `D-33`: cuando Melora no puede determinar con confianza suficiente qué
+/// Cuando Melora no puede determinar con confianza suficiente qué
 /// versión es la buena, **pregunta** en lugar de arriesgarse, porque la pool de
 /// audio es global y una versión equivocada afectaría a todos.
 ///
-/// Las diferencias con el prototipo, todas de `D-110`:
+/// Las diferencias con el prototipo:
 ///
 /// - **La confianza sale en banda** —High, Medium, Low— y no como "98 %". Un
 ///   porcentaje daría una precisión falsa sobre una heurística cuyos pesos son
-///   hipótesis sin calibrar (`D-60`), y el propio prototipo se contradecía
+///   hipótesis sin calibrar, y el propio prototipo se contradecía
 ///   pintando 74 y 81 del mismo color.
 /// - **El subtítulo es `artista — tipo · duración`.** El prototipo ponía el
 ///   bitrate, que no se sabe hasta descargar: es propiedad de la adquisición
-///   (M13), no del matching. La duración sí se sabe y es lo que distingue un
+///   y no del matching. La duración sí se sabe y es lo que distingue un
 ///   estudio de un directo.
-/// - **Hay "None of these"** (§13.3 punto 4) y un desplegable con las
-///   descartadas y su motivo (§13.3 punto 3), que el prototipo no tenía. §5.2
-///   los necesita: una pista bloqueada por palabra negativa tiene que seguir
-///   siendo elegible a mano.
+/// - **Hay "None of these"** y un desplegable con las
+///   descartadas y su motivo, que el prototipo no tenía. Hacen falta: una
+///   pista bloqueada por palabra negativa tiene que seguir siendo elegible a
+///   mano.
 /// - **Se enseña por qué duda**, con el texto que el servidor ya guardó. Es lo
 ///   que de verdad ayuda a elegir, y no cuesta nada porque ya está escrito.
 ///
-/// Esto **no** es un reintento (`D-82` §1): la pista no ha fallado, espera una
+/// Esto **no** es un reintento: la pista no ha fallado, espera una
 /// decisión. Elegir no bloquea al resto de la cola.
 library;
 
@@ -157,7 +157,7 @@ Future<void> _openPickSheetIfNeeded(
 /// estado serian dos verdades distintas.
 String needsPickMessageFor(NeedsPickState estado) {
   if (estado.status == NeedsPickStatus.settled) {
-    // Por el `state` del servidor y no por «no hay que preguntar» (`CR-4`):
+    // Por el `state` del servidor y no por «no hay que preguntar»:
     // `no_candidates`, `transient_failure` e `insufficient_metadata` también
     // llegan sin pregunta, y decir «la he identificado» en esos tres casos es
     // mentir. Para el transitorio, además, escondía que reintentar sí sirve.
@@ -282,13 +282,10 @@ Widget _candidateRow(
   );
 }
 
-/// `artista — tipo · duración` (`D-110` punto 5).
+/// `artista — tipo · duración`.
 ///
 /// El tipo se omite cuando el proveedor **no lo dijo** (`isOfficialAudio ==
-/// null`), en vez de inventar un "Video" que no consta. Antes no podía: el
-/// servidor mandaba un booleano que colapsaba «no se sabe» con «no es oficial»,
-/// así que este comentario prometía algo que el contrato había destruido
-/// (`CR-3`). La duración también puede faltar —el estante de vídeos no siempre
+/// null`), en vez de inventar un "Video" que no consta. La duración también puede faltar —el estante de vídeos no siempre
 /// la da— y entonces se cae el segmento, no la línea.
 String _subtitleOf(MatchCandidateResponse candidate) {
   final List<String> partes = <String>[
@@ -318,9 +315,7 @@ String _subtitleOf(MatchCandidateResponse candidate) {
 ///
 /// Antes esta función se paraba en "elegida" sin pedir nada: el toast
 /// `needsPickChosen` ("Version chosen. Downloading now.") afirmaba una
-/// solicitud que nadie había mandado, el mismo hallazgo que M13 cerró para el
-/// botón Download. Es el camino por el que el owner prueba "Needs your pick",
-/// así que elegir a mano no podía seguir sin descargar nada.
+/// solicitud que nadie había mandado. Elegir a mano no podía seguir sin descargar nada.
 Future<void> _choose(
   BuildContext context,
   WidgetRef ref,
@@ -372,7 +367,7 @@ Future<void> _choose(
     // Expediente de importación o enlace de canción: el servidor materializa la
     // pista, rellena las filas y, si la importación pedía descargar, la añade
     // al lote. Pedir aquí una descarga duplicaría ese trabajo, y
-    // el enlace de canción no descarga nunca (D-282.2).
+    // el enlace de canción no descarga nunca.
     ref
         .read(toastControllerProvider.notifier)
         .show(AppStrings.needsPickChosenByServer);
@@ -406,18 +401,18 @@ Future<void> _choose(
   onDone();
 }
 
-/// Banda, **nunca** un porcentaje (`D-33`).
+/// Banda, **nunca** un porcentaje.
 String _bandLabel(MatchBand band) => AppStrings.needsPickConfidenceLabel(band);
 
 /// Colores del prototipo: verde para la coincidencia buena, ámbar para las
-/// dudosas (M:L1349-1351). La baja, que el prototipo no tenía, en rojo claro.
+/// dudosas. La baja, que el prototipo no tenía, en rojo claro.
 Color _bandColor(MatchBand band) => switch (band) {
   MatchBand.high => AppColors.success,
   MatchBand.medium => AppColors.warning,
   MatchBand.low => AppColors.errorLight,
 };
 
-/// "None of these" (§13.3 punto 4), que el prototipo no tenía.
+/// "None of these", que el prototipo no tenía.
 class _NoneOfTheseButton extends ConsumerWidget {
   const _NoneOfTheseButton({
     required this.variantKey,
@@ -451,16 +446,11 @@ class _NoneOfTheseButton extends ConsumerWidget {
   }
 }
 
-/// Las descartadas, tras un desplegable **cerrado** (`D-110` punto 4).
+/// Las descartadas, tras un desplegable **cerrado**.
 ///
-/// **Y son elegibles.** §5.2 lo exige con todas las letras —«un candidato
-/// bloqueado por palabra negativa sigue siendo elegible a mano»— y D-110 punto
-/// 4 lo repite. La primera versión decía lo contrario a 230 líneas del
-/// docstring de este mismo fichero, que ya lo pedía (`CR-2`), y el servidor
-/// además las habría rechazado con un `422`.
-///
-/// El razonamiento de aquella versión —«el filtro duro ya dijo por qué no
-/// encajan»— es justo el que no vale: el desplegable existe **para el caso en
+/// **Y son elegibles.** Un candidato bloqueado por palabra negativa sigue
+/// siendo elegible a mano. Que el filtro duro ya haya dicho por qué no encajan
+/// no vale como razón para impedirlo: el desplegable existe **para el caso en
 /// que el filtro se equivocó**. Quien está mirando las dos grabaciones sabe más
 /// que una heurística con los umbrales sin calibrar.
 ///
@@ -579,8 +569,8 @@ class _NeedsPickScreenState extends ConsumerState<NeedsPickScreen> {
   Widget build(BuildContext context) {
     final NeedsPickState estado = ref.watch(needsPickControllerProvider);
     // El deep link solo trae el `trackId` de la URL, no la fila completa: se
-    // busca en el catálogo ya cargado. Si la pista no está (playlists mock de
-    // M0, o catálogo aún no observado), `_choose` lo trata como fallo en vez
+    // busca en el catálogo ya cargado. Si la pista no está (playlists simuladas
+    // o catálogo aún no observado), `_choose` lo trata como fallo en vez
     // de pedir con una clave vacía.
     final String? variantKey = ref
         .read(catalogControllerProvider.notifier)

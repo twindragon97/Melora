@@ -1,8 +1,8 @@
-/// Home de escritorio, copiada del prototipo (D:L112-223): saludo con
+/// Home de escritorio, copiada del prototipo: saludo con
 /// "Resume", accesos directos, "Made for you", "Quick picks" y "Recently
 /// played" lado a lado.
 ///
-/// Mismas reglas de personalización que el móvil (`D-14`, `D-49`): sin
+/// Mismas reglas de personalización que el móvil: sin
 /// Last.fm no hay mixes ni Quick picks, y mientras se calienta no se fabrica
 /// ningún mix de relleno. En su lugar sale la tarjeta que lo explica.
 ///
@@ -148,9 +148,9 @@ class _HomeContent extends ConsumerWidget {
         },
         _MadeForYou(mixes: mixes),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently
-        // played" en dos columnas de la misma fila (D:L152-215), pero en una
-        // ventana real se leen como si la pantalla estuviera partida en dos
-        // (petición del owner, 2026-09-23). Apiladas, además, Home se lee
+        // played" en dos columnas de la misma fila, pero en una
+        // ventana real se leen como si la pantalla estuviera partida en dos.
+        // Apiladas, además, Home se lee
         // igual en móvil y en escritorio.
         const _QuickPicks(),
         const _BecauseYouPlayed(),
@@ -160,7 +160,7 @@ class _HomeContent extends ConsumerWidget {
   }
 }
 
-/// Saludo (D:L114-120) con el botón "Resume".
+/// Saludo con el botón "Resume".
 class _Greeting extends ConsumerWidget {
   const _Greeting();
 
@@ -244,7 +244,7 @@ class _Greeting extends ConsumerWidget {
   }
 }
 
-/// Accesos directos (D:L122-132): tarjetas de 64 px en rejilla de 190 px.
+/// Accesos directos: tarjetas de 64 px en rejilla de 190 px.
 class _Shortcuts extends ConsumerStatefulWidget {
   const _Shortcuts();
 
@@ -482,7 +482,7 @@ class _PersonalizationCard extends StatelessWidget {
   }
 }
 
-/// Las filas de mixes ("Made for you", D:L134-150, y las familias nuevas):
+/// Las filas de mixes ("Made for you", y las familias nuevas):
 /// rejillas de 230 px, 216 de alto, en el orden del servidor. Todas viven dentro
 /// de la misma [MadeForYouRegion], así que su aparición se anuncia igual y la
 /// atribución de Last.fm sale una vez, en la cabecera de la primera fila que se
@@ -594,7 +594,7 @@ class _MixGrid extends StatelessWidget {
   }
 }
 
-/// "Quick picks" (D:L152-203), desde `GET /me/recommendations/home`: cinco filas
+/// "Quick picks", desde `GET /me/recommendations/home`: cinco filas
 /// compactas de la tabla de escritorio, las mismas que pintan la búsqueda y las
 /// playlists. El comportamiento común está en [QuickPicksRegion].
 class _QuickPicks extends ConsumerWidget {
@@ -634,8 +634,8 @@ class _QuickPicks extends ConsumerWidget {
   }
 }
 
-/// "Because you played X": el escritorio no tiene diseño para esta sección
-/// (D-303.3), así que usa el estante de álbumes de la página de artista, con el
+/// "Because you played X": el escritorio no tiene diseño para esta sección,
+/// así que usa el estante de álbumes de la página de artista, con el
 /// título de 19 px. El comportamiento común está en [BecauseYouPlayedRegion].
 class _BecauseYouPlayed extends StatelessWidget {
   const _BecauseYouPlayed();
@@ -668,7 +668,7 @@ class _BecauseYouPlayed extends StatelessWidget {
   }
 }
 
-/// "Recently played" (D:L205-220): portadas cuadradas en rejilla, los
+/// "Recently played": portadas cuadradas en rejilla, los
 /// artistas en círculo. Vienen de `GET /me/recently-played`; sin nada que
 /// mostrar no se pinta. Se pide de nuevo cada vez que Home se monta.
 class _RecentlyPlayed extends ConsumerStatefulWidget {

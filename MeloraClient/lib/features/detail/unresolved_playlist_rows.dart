@@ -1,6 +1,6 @@
-/// Filas de una playlist importada que todavía no tienen pista (m20 §4.4).
+/// Filas de una playlist importada que todavía no tienen pista.
 ///
-/// El servidor las manda aparte, en `unresolved_items` ([DM-1]), con su
+/// El servidor las manda aparte, en `unresolved_items`, con su
 /// `position` real (1-based). Aquí se fusionan con las filas con pista **por
 /// posición** y se pintan atenuadas, sin carátula y sin reproducirse: no hay
 /// audio detrás. No usan `TrackRow` porque éste exige una `Track`; copian su
@@ -82,8 +82,8 @@ List<MergedRow> mergeRows(int trackCount, List<UnresolvedRowSlot> slots) {
   return merged;
 }
 
-/// Enlace de origen regenerado desde el id y nunca copiado tal cual
-/// (m20 §4.4). `null` si no es una playlist de Spotify.
+/// Enlace de origen regenerado desde el id y nunca copiado tal cual.
+/// `null` si no es una playlist de Spotify.
 String? spotifyPlaylistLink(PlaylistOrigin? origin) {
   if (origin == null || origin.provider != 'spotify') {
     return null;
@@ -292,7 +292,7 @@ class _StatusLabel extends StatelessWidget {
   }
 }
 
-/// «Imported from Spotify» bajo el título (m20 §4.4).
+/// «Imported from Spotify» bajo el título.
 ///
 /// El cliente no tiene paquete para abrir el navegador del sistema y añadir
 /// uno es una decisión fuera de esta pieza, así que pulsar **copia** el enlace

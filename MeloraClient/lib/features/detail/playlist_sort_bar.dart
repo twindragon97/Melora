@@ -1,4 +1,4 @@
-/// Selector del orden de vista de una playlist (M9 C10, D-176). Lo usan las
+/// Selector del orden de vista de una playlist. Lo usan las
 /// dos shells: en móvil es la única vía; en escritorio, además de los clics en
 /// la cabecera de la tabla, es la forma de llegar a «Date added», que la tabla
 /// no tiene como columna.
