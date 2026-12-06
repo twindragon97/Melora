@@ -1,4 +1,4 @@
-"""M24d S4a-3, ruta 10: `POST /tracks/{A}/resolution` con el id de una pista **fusionada**.
+"""`POST /tracks/{A}/resolution` con el id de una pista **fusionada**.
 
 Antes daba `404` (`target_source` filtra `merged_into_id IS NULL`, y es lo correcto para las lecturas).
 La ruta resuelve el salto en su borde: la consulta recibe ya a B. La fusión se pone a mano.

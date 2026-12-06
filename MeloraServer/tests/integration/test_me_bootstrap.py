@@ -1,10 +1,9 @@
 """`GET /api/v1/me/bootstrap` contra PostgreSQL real.
 
-**La prueba que demuestra M5 entero es la segunda**: un Listener creado de
-verdad, que inicia sesión de verdad, recibe exactamente los siete permisos de
-su paquete y ninguno de administración. Hasta ahora la app suponía que
-cualquiera que entrase era Owner; esto es lo que lo sustituye, y con un solo
-usuario en la instancia no habría forma de comprobarlo.
+**La prueba que demuestra los permisos por rol es la segunda**: un Listener
+creado de verdad, que inicia sesión de verdad, recibe exactamente los siete
+permisos de su paquete y ninguno de administración. Con un solo usuario en la
+instancia no habría forma de comprobarlo.
 
 Se recorre el camino completo -- crear la cuenta con el mismo comando que
 usará el operador, iniciar sesión por HTTP, y pedir el bootstrap con el token
@@ -100,7 +99,7 @@ async def test_un_admin_recibe_su_identidad_y_sus_permisos(
 async def test_un_listener_no_recibe_ningun_permiso_de_administracion(
     test_db_env: Settings,
 ) -> None:
-    """El corazón de M5.
+    """El corazón de los permisos por rol.
 
     No basta con comprobar que el conjunto es el del paquete: se nombran uno
     a uno los permisos que **no** debe traer, porque un error que ampliara el
@@ -136,9 +135,9 @@ async def test_un_listener_no_recibe_ningun_permiso_de_administracion(
 async def test_una_revocacion_individual_se_ve_en_el_bootstrap(
     test_db_env: Settings,
 ) -> None:
-    """D-35: `downloads.request` es retirable individualmente.
+    """`downloads.request` es retirable individualmente.
 
-    Es el único caso de excepción por usuario que el ADR nombra, y la única
+    Es el único caso de excepción por usuario, y la única
     forma de comprobar que la tabla de concesiones se lee de verdad en vez de
     devolver siempre el paquete del rol.
     """
@@ -248,7 +247,7 @@ async def test_el_bootstrap_no_devuelve_nada_que_huela_a_credencial(
         "email",
         "role",
         "created_at",
-        # M24a-1b: versión de la foto, para invalidar la caché del cliente.
+        # Versión de la foto, para invalidar la caché del cliente.
         "avatar_version",
     }
 

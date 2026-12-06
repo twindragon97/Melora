@@ -1,8 +1,8 @@
-"""I6-1: el merge REAL de artistas (0074) deja el mismo estado que `sembrar_forma_post_merge`.
+"""El merge REAL de artistas (0074) deja el mismo estado que `sembrar_forma_post_merge`.
 
 Los cinco ficheros `test_artist_*_s10a[1-5].py` siembran a mano el estado posterior a la fusion. Aqui se
 comprueba esa suposicion: se monta el mismo mundo antes de fusionar, se ejecuta `catalog_merge_artists` y se
-compara, columna por columna, con la forma sembrada en las cinco tablas de §4.4 (`artist`, `track`,
+compara, columna por columna, con la forma sembrada en las cinco tablas (`artist`, `track`,
 `track_artist`, `artist_provider_ref`, `followed_artist`).
 
 Control positivo: `sembrar_forma_52` deja a proposito dos columnas sin reescribir; el comparador tiene que

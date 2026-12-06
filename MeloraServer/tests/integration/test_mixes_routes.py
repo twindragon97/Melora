@@ -1,4 +1,4 @@
-"""M23b S14: `GET /api/v1/me/mixes` y `GET /api/v1/me/mixes/{id}` contra `melora_ci`.
+"""`GET /api/v1/me/mixes` y `GET /api/v1/me/mixes/{id}` contra `melora_ci`.
 
 Los mixes y sus pistas se siembran con el rol propietario (el servidor sólo los lee). Se
 comprueba el orden, los 3 artistas, las teselas (0, 1 y 4 con la forma de una playlist),

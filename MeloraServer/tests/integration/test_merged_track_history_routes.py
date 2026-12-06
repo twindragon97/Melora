@@ -1,6 +1,6 @@
-"""M24d S4b-1: el historial con escuchas de una pista **fusionada**.
+"""El historial con escuchas de una pista **fusionada**.
 
-`listen` no se reescribe al fusionar (spec m24d-merge §4.2): las escuchas de la absorbida (A) conservan su id.
+`listen` no se reescribe al fusionar: las escuchas de la absorbida (A) conservan su id.
 `list_history` las resuelve a la superviviente (B) en la lectura. Los consumidores deduplican por `track_id`
 (`dict.fromkeys`), asi que la resolucion tiene que ocurrir **antes**: si no, B llegaria dos veces a las
 proyecciones. Eso no se ve en el JSON (una fila por escucha), de modo que se espia la lista de ids que cada ruta

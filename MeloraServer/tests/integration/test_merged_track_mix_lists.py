@@ -1,6 +1,6 @@
-"""M24d S4c-2: las listas de mezclas y recomendaciones que el usuario ve no repiten una pista fusionada.
+"""Las listas de mezclas y recomendaciones que el usuario ve no repiten una pista fusionada.
 
-`mix_item` y `recommendation_item` no se reescriben al fusionar (spec m24d §4.2): una lista guardada puede llevar
+`mix_item` y `recommendation_item` no se reescriben al fusionar: una lista guardada puede llevar
 la absorbida (A) y la superviviente (B) a la vez. Resolver sin deduplicar mostraría la misma canción dos veces, así
 que cada lectura debe resolver a B **y** quedarse con la primera aparición, en la posición de esa primera.
 

@@ -1,6 +1,6 @@
-"""Migración 0075 (M25 P1, R-1/R-2/R-3): el espejo del diario no admite líneas forjadas, para ningún rol.
+"""Migración 0075: el espejo del diario no admite líneas forjadas, para ningún rol.
 
-Incluye la medición de ADR-0044 §6.3: el patrón de reproducción (subir +1, INSERT con `journaled_at` NULL,
+Incluye la medición de que el patrón de reproducción (subir +1, INSERT con `journaled_at` NULL,
 UPDATE a valor, en una misma transacción) lo admite el disparador. Cada intento se deshace.
 """
 
@@ -102,7 +102,7 @@ async def test_r3_journaled_at_solo_pasa_de_null_a_valor(role_url: str) -> None:
 
 
 async def test_el_patron_de_reproduccion_cabe_en_una_transaccion(role_url: str) -> None:
-    """ADR-0044 §6.3: por cada generacion, subir +1, insertar con `journaled_at` NULL y marcarla; varias seguidas."""
+    """Por cada generacion, subir +1, insertar con `journaled_at` NULL y marcarla; varias seguidas."""
     step = (_BUMP, _insert(), _MARK.format(value="now()"))
     assert await _run(role_url, *step) is None
     assert await _run(role_url, *step, *step, *step) is None

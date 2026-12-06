@@ -1,4 +1,4 @@
-"""Migración 0044 (M21 S3, ADR-0033 punto 4 + DM-3): `lastfm_link` y `lastfm_link_pending`.
+"""Migración 0044: `lastfm_link` y `lastfm_link_pending`.
 
 Todas las pruebas dejan la base en `head` al terminar, con o sin fallo.
 """
@@ -143,7 +143,7 @@ async def test_0044_unicidad_checks_cascada_y_downgrade(test_db_env: Settings) -
                 ).scalar_one()
                 await _insert_pending(connection, second, hash=same_hash)
 
-        # DM-3: un vivo sin token, o un terminal con token, se rechaza.
+        # Un vivo sin token, o un terminal con token, se rechaza.
         with pytest.raises(IntegrityError, match="ck_lastfm_link_pending_outcome_matches_token"):
             async with engine.begin() as connection:
                 await _insert_pending(connection, second, hash=None, cipher=None, v=None)
@@ -205,7 +205,7 @@ async def test_read_key_versions_in_use_incluye_las_tablas_de_lastfm(
     """Una versión usada sólo por una `sk` o un token pendiente cuenta como «en uso».
 
     Sin esto, un backup restaurado sin llavero generaría una clave nueva en silencio y
-    dejaría indescifrables los vínculos (ADR-0033 punto 3, D-91).
+    dejaría indescifrables los vínculos.
     """
     await apply_migrations()
     url = test_db_env.owner_database_url

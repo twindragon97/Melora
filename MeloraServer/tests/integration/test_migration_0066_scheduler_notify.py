@@ -1,4 +1,4 @@
-"""Migracion 0066 (M24c-1b S2a): el trigger de `acquisition_scheduler` emite `melora_scheduler` contra `melora_ci`.
+"""Migracion 0066:el trigger de `acquisition_scheduler` emite `melora_scheduler` contra `melora_ci`.
 
 La escucha es un `LISTEN` real en una conexion asyncpg aparte (como `test_progress_notify_cadence`). Cada escritura se
 confirma desde el propietario y se espera un margen antes de contar los avisos.

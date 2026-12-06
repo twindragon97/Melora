@@ -1,4 +1,4 @@
-"""Migracion 0070 (M24d S1a): CHECK de las tablas del merge y grants de `melora_app`, contra `melora_ci`."""
+"""Migracion 0070:CHECK de las tablas del merge y grants de `melora_app`, contra `melora_ci`."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ async def test_app_role_has_no_privilege_on_moved_rows_and_only_select_on_merge(
 async def test_deleting_the_account_removes_its_moved_rows_through_the_cascade(
     test_db_env: Settings,
 ) -> None:
-    # H3: `catalog_merge_moved_row` no esta en `USER_SCOPED_TABLES` (melora_app no tiene privilegios
+    # `catalog_merge_moved_row` no esta en `USER_SCOPED_TABLES` (melora_app no tiene privilegios
     # sobre ella); el borrado de la cuenta tiene que llevarsela igualmente por la FK en cascada.
     user_id, username = await _insert_user(test_db_env)
     merge_id = await _insert_merge(test_db_env)

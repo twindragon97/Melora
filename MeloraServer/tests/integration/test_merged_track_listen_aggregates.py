@@ -1,4 +1,4 @@
-"""M24d S4b-2: lo que cuenta como dato del usuario sobre una pista **fusionada** (A) cuenta como su superviviente (B).
+"""Lo que cuenta como dato del usuario sobre una pista **fusionada** (A) cuenta como su superviviente (B).
 
 `listen` y `mix_candidate_resolution` no se reescriben al fusionar. Cuatro lectores los perdian o los duplicaban:
 R2 y R0 filtraban `merged_into_id IS NULL`; el recuento de escuchas de un album y el del perfil agrupaban por la

@@ -1,4 +1,4 @@
-"""Foto de perfil de punta a punta contra `melora_ci` y un sistema de ficheros real (M24a-1b I1, parte 2).
+"""Foto de perfil de punta a punta contra `melora_ci` y un sistema de ficheros real.
 
 Pasa por la app completa (`create_app`), asi que corren el middleware de tope de cuerpo y los limitadores
 de verdad. La raiz de caratulas es un directorio de `tmp_path`; nunca se toca `/data/artwork`. Reutiliza el

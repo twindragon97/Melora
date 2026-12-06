@@ -1,4 +1,4 @@
-"""Publicador de mixes sembrados (M23c S2, integración). Identidad por semilla, presentación y borrado de salidos."""
+"""Publicador de mixes sembrados (integración). Identidad por semilla, presentación y borrado de salidos."""
 
 from __future__ import annotations
 

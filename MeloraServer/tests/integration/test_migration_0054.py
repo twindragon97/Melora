@@ -1,4 +1,4 @@
-"""Migración 0054 (M23c R-sR1): la API gana `UPDATE (is_filling)` sobre `mix`, y ninguna otra columna.
+"""Migración 0054:la API gana `UPDATE (is_filling)` sobre `mix`, y ninguna otra columna.
 
 Compara el conjunto completo de columnas con `UPDATE` antes y después, porque `has_column_privilege` también es
 verdadero por un permiso de tabla. Deja la base en `head`.

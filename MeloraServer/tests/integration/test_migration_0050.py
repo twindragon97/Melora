@@ -1,4 +1,4 @@
-"""Migración 0050 (M22b S8-1): `lastfm_loved_purge_user` y `SELECT (user_id)` del worker.
+"""Migración 0050:`lastfm_loved_purge_user` y `SELECT (user_id)` del worker.
 
 La función es `SECURITY DEFINER`: se invoca con los motores reales de los roles worker y app, que no
 tienen `DELETE` directo ni permisos sobre `match_resolution`. Todas las pruebas dejan la base en `head`.

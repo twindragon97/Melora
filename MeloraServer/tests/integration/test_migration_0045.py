@@ -1,4 +1,4 @@
-"""Migración 0045 (M22 S3, ADR-0034): outbox, cola de loves, instancia y GRANT por columna.
+"""Migración 0045: outbox, cola de loves, instancia y GRANT por columna.
 
 Todas las pruebas dejan la base en `head` al terminar, con o sin fallo.
 """
@@ -123,7 +123,7 @@ async def test_0045_tablas_checks_cascada_y_downgrade(test_db_env: Settings) -> 
         with pytest.raises(IntegrityError, match="uq_scrobble_outbox_listen_id"):
             async with engine.begin() as connection:
                 await _insert_outbox(connection, other, listen=listen)
-        # `ignored_code` 5 es una confusión con el error 5 de Last.fm (DM-8).
+        # `ignored_code` 5 es una confusión con el error 5 de Last.fm.
         with pytest.raises(IntegrityError, match="ck_scrobble_outbox_ignored_code\\b"):
             async with engine.begin() as connection:
                 await _insert_terminal(connection, other, "ignored", ignored=5)
@@ -160,7 +160,7 @@ async def test_0045_tablas_checks_cascada_y_downgrade(test_db_env: Settings) -> 
 
         # La cola de loves: `unlove` sin nombres, `love` con ellos.
         # Se siembra una pista propia: sin ella la comprobación se saltaba en silencio si
-        # `melora_ci` estaba vacía (T-a de M22).
+        # `melora_ci` estaba vacía.
         async with engine.begin() as connection:
             track_id = await insertar_pista(connection)
         seeded_track = track_id

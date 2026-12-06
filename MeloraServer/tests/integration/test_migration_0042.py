@@ -1,4 +1,4 @@
-"""Migración 0042 (M20 S1, ADR-0032): origen de playlist, filas sin pista, `playlist_import`.
+"""Migración 0042: origen de playlist, filas sin pista, `playlist_import`.
 
 Todas las pruebas dejan la base en `head` al terminar, con o sin fallo.
 """

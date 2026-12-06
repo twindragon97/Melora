@@ -149,7 +149,7 @@ async def test_el_desglose_se_guarda_entero_y_la_decision_se_puede_reproducir(
 
 
 async def test_los_descartados_se_guardan_con_su_motivo(test_db_env: Settings) -> None:
-    """§13.3.3 y §5.2: «Needs your pick» tiene que poder enseñarlos, y un
+    """«Needs your pick» tiene que poder enseñarlos, y un
     candidato bloqueado por palabra negativa debe seguir siendo elegible a mano.
     Si no estuvieran en la tabla, el usuario perdería la última palabra.
     """
@@ -365,7 +365,7 @@ async def test_una_pista_canonica_tiene_una_sola_grabacion(test_db_env: Settings
 async def test_la_aplicacion_no_puede_borrar_un_mapeo_confirmado(
     test_db_env: Settings,
 ) -> None:
-    """Misma lección que M5b: un mapeo confirmado es una afirmación sobre la pool
+    """Un mapeo confirmado es una afirmación sobre la pool
     **global y compartida**, y deshacerlo en silencio contamina a todos los
     usuarios. Corregirlo es una operación administrativa, no algo que ocurra de
     paso.
@@ -445,7 +445,7 @@ async def test_el_indice_unico_lo_impone_la_base_y_no_solo_el_codigo(
 async def test_el_expediente_entero_se_escribe_con_el_rol_de_la_aplicacion(
     test_db_env: Settings,
 ) -> None:
-    """**CR-11**: todas las escrituras de estas pruebas iban como propietario.
+    """Las escrituras de esta prueba van como `melora_app`, no como propietario.
 
     Las pruebas de privilegios comprobaban bien los **negativos** -- que la
     aplicación no puede borrar ni reatribuir --, pero ninguna escritura real
@@ -502,19 +502,19 @@ async def test_el_expediente_entero_se_escribe_con_el_rol_de_la_aplicacion(
     assert mapeo == {"video_id": "aaaaaaaaaaa", "confidence": "matched_manual"}
 
 
-# --- Privilegios (auditoría de seguridad de M11) -----------------------------
+# --- Privilegios -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("tabla", ["match_resolution", "match_candidate"])
 async def test_la_aplicacion_no_puede_borrar_un_expediente(
     test_db_env: Settings, tabla: str
 ) -> None:
-    """**M11-6**: eran privilegios sin consumidor, y sobre la evidencia.
+    """Un `DELETE` sería un privilegio sin consumidor, y sobre la evidencia.
 
-    El expediente es el soporte de la invariante 4 -- la decisión debe ser
-    reproducible a partir de lo guardado -- y de la corrección administrativa de
-    M24a. Es el mismo razonamiento que llevó a M5b a quitarle `UPDATE` sobre
-    `audit_event`: la evidencia de una decisión no la destruye quien la tomó.
+    El expediente es el soporte de que la decisión sea reproducible a partir de
+    lo guardado, y de la corrección administrativa. Es el mismo razonamiento
+    que quita `UPDATE` sobre `audit_event`: la evidencia de una decisión no la
+    destruye quien la tomó.
 
     `store.py` no ejecuta ningún `DELETE` sobre estas tablas, así que esto no
     quita capacidad: quita una capacidad que nadie usaba.
@@ -557,11 +557,11 @@ async def test_la_aplicacion_si_puede_marcar_un_expediente_como_resuelto(
 ) -> None:
     """La contraprueba: la regla acota el `UPDATE`, no lo quita.
 
-    Sin ella, lo de arriba se cumpliría habiéndole quitado a M12 lo que va a
-    necesitar para marcar una tarea como resuelta o descartada.
+    Sin ella, lo de arriba se cumpliría habiéndole quitado al servicio lo que
+    necesita para marcar una tarea como resuelta o descartada.
     """
     # Con una alternativa: un `needs_choice` sin nada que elegir ya no se puede
-    # construir (CR-12), y esta prueba lo construia asi.
+    # construir, y esta prueba lo construia asi.
     await _save(
         test_db_env,
         Resolution(
@@ -603,9 +603,9 @@ async def test_un_candidato_no_se_puede_reescribir_nunca(test_db_env: Settings) 
 async def test_leer_un_expediente_exige_decir_de_quien_es(
     test_db_env: Settings,
 ) -> None:
-    """**M11-7**: `read_state` sin dueño era un primitivo de IDOR.
+    """`read_state` sin dueño sería un primitivo de IDOR.
 
-    En cuanto M12 exponga un `GET /resolutions/{id}`, el aislamiento de D-34
+    Con un `GET /resolutions/{id}`, el aislamiento por usuario
     dependería de que quien escriba la ruta se acuerde del filtro. Pedirlo en la
     firma hace que olvidarlo sea un error de tipos.
     """
@@ -636,7 +636,7 @@ async def test_leer_un_expediente_exige_decir_de_quien_es(
 
 
 async def _a_track(settings: Settings) -> uuid.UUID:
-    """Una pista mínima del catálogo de M6, para poder apuntar a ella.
+    """Una pista mínima del catálogo, para poder apuntar a ella.
 
     `track.primary_artist_id` es obligatorio, así que hace falta un artista
     antes. Las columnas salen de leer el esquema (`\\d track`), no de recordarlo:
@@ -663,16 +663,15 @@ async def _a_track(settings: Settings) -> uuid.UUID:
     return track_id
 
 
-# --- La etapa C, que el esquema rechazaba (defecto de M11, migración `0013`) --
+# --- La etapa C, que el esquema rechazaba (migración `0013`) --
 
 
 async def test_un_candidato_del_estante_de_videos_se_puede_guardar(
     test_db_env: Settings,
 ) -> None:
-    """Defecto de M11 encontrado al empezar M12, y por ninguno de sus tres gates.
+    """La etapa C -- el estante de vídeos -- tiene `Stage.VIDEO_SEARCH`.
 
-    CR-3 añadió la etapa C -- el estante de vídeos -- y con ella
-    `Stage.VIDEO_SEARCH`. La migración `0011` ya estaba escrita y su `_STAGES`
+    La migración `0011` ya estaba escrita y su `_STAGES`
     seguía siendo `("search", "album_rescue")`, así que esto fallaba con una
     violación de `ck_match_candidate_stage`. Y como `store.save` va a propósito
     en la misma transacción que la operación que lo motivó, lo que se caía no
@@ -824,7 +823,7 @@ async def test_una_etapa_inventada_tampoco_vale_como_la_que_resolvio(
     )
 
 
-# --- La precedencia de confianza (F1, migracion `0015`) ---------------------
+# --- La precedencia de confianza (migracion `0015`) ---------------------
 
 
 async def _afirmar(settings: Settings, track_id, video_id: str, confidence: str) -> bool:
@@ -844,11 +843,11 @@ async def _afirmar(settings: Settings, track_id, video_id: str, confidence: str)
 async def test_una_conjetura_no_pisa_una_decision_humana(
     test_db_env: Settings,
 ) -> None:
-    """**F1**, a nivel de store y no de ruta, y es deliberado.
+    """A nivel de store y no de ruta, y es deliberado.
 
     `ResolutionService.request` ya corta antes de llegar aqui cuando la pista
     tiene identidad, asi que por la ruta esta guarda no se ejercita nunca. Pero
-    protege a **cualquier** llamador: M13 al descargar, M24a al corregir, el
+    protege a **cualquier** llamador: la descarga, la corrección manual, el
     worker. Dejarla sin prueba a su nivel significaria que la invariante depende
     de que cada llamador futuro se acuerde, que es exactamente lo que fallo.
 
@@ -874,7 +873,7 @@ async def test_una_decision_humana_si_pisa_una_conjetura(
 ) -> None:
     """El control positivo, y sin el la guarda podria ser «no escribir nunca».
 
-    Es ademas el camino normal de M12: la pista se asocio sola, el usuario la
+    Es ademas el camino normal: la pista se asocio sola, el usuario la
     corrige a mano, y su correccion tiene que ganar.
     """
     track_id = await _a_track(test_db_env)

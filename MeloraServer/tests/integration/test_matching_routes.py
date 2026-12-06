@@ -1,4 +1,4 @@
-"""Las tres rutas de M12 contra PostgreSQL real, con un proveedor falso.
+"""Las tres rutas de resolución contra PostgreSQL real, con un proveedor falso.
 
 Mismo patrón que `test_catalog_routes.py`: cuentas reales, login por HTTP, y la
 ruta bajo prueba con el token recibido. El proveedor se inyecta por
@@ -7,8 +7,8 @@ y no en el host donde corre esta batería, y porque una prueba que dependa del
 catálogo real de YouTube Music no es determinista.
 
 **Lo que más importa aquí es el aislamiento por usuario.** `store.read_dossier`
-lo exige en la firma (hallazgo M11-7), pero las rutas son nuevas, y M11-7 nació
-exactamente de suponer que alguien se acordaría. Cada caso negativo lleva su
+lo exige en la firma, pero una firma no garantiza que cada ruta la use: el
+aislamiento nació de suponer que alguien se acordaría. Cada caso negativo lleva su
 control positivo al lado: sin él, una ruta que respondiera `404` a todo pasaría
 la prueba de aislamiento sin aislar nada.
 """
@@ -67,7 +67,7 @@ class _FakeProvider:
         return self._tracks[:limit] if kind is SearchKind.SONGS else ()
 
     async def duration_of(self, video_id: str) -> int | None:
-        """D-112: aqui nunca se sabe, que es el caso que importa probar."""
+        """Aqui nunca se sabe la duración, que es el caso que importa probar."""
         self.duration_lookups.append(video_id)
         return None
 
@@ -85,9 +85,9 @@ def _ambiguous_candidates() -> tuple[CandidateTrack, ...]:
     """Dos candidatos que fuerzan la pregunta, y por un motivo real.
 
     Los dos coinciden en título y artista; a los dos les falta el audio oficial,
-    que es una degradación obligatoria de §13.2. Así el expediente queda en
+    que es una degradación obligatoria. Así el expediente queda en
     `needs_choice` con dos candidatos entre los que elegir, que es el caso que
-    M12 existe para resolver.
+    estas rutas existen para resolver.
     """
     return (
         CandidateTrack(
@@ -255,8 +255,8 @@ async def _retirar_permiso_de_descarga(settings: Settings, cuenta: NewUser) -> N
 
     Se retira en vez de concederse porque el rol ya lo trae
     (`_LISTENER_PACKAGE`), y porque lo que hay que comprobar es que la ruta
-    respeta la retirada: ADR-0006 §1 dice que ese permiso es concedible y
-    retirable por usuario, y un oyente al que se le retiró no puede meter
+    respeta la retirada: ese permiso es concedible y retirable por usuario, y
+    un oyente al que se le retiró no puede meter
     grabaciones en la pool compartida.
     """
     await _owner_execute(
@@ -362,7 +362,7 @@ async def test_sin_el_permiso_de_descarga_no_se_puede_pedir(
     """`downloads.request` retirado, y la ruta lo respeta.
 
     No es un permiso decorativo: pedir identificar es el primer paso de meter
-    una grabación en la pool **compartida** (D-03).
+    una grabación en la pool **compartida**.
     """
     track_id = await _sembrar_pista(test_db_env)
     cuenta = await _cuenta(test_db_env)
@@ -376,7 +376,7 @@ async def test_sin_el_permiso_de_descarga_no_se_puede_pedir(
         )
 
     assert respuesta.status_code == 403, respuesta.json()
-    # El código, no solo el número (`CR-14`): sin esto, cualquier `403` por
+    # El código, no solo el número: sin esto, cualquier `403` por
     # cualquier motivo aprobaría la prueba del permiso.
     assert respuesta.json()["code"] == "auth.permission_denied", respuesta.json()
 
@@ -398,7 +398,7 @@ async def _abrir_pregunta(
 async def test_el_expediente_de_otro_usuario_no_se_puede_leer(
     test_db_env: Settings,
 ) -> None:
-    """D-34, y con su control positivo al lado.
+    """El expediente de otro usuario no es legible, con su control positivo al lado.
 
     Sin la segunda mitad, una ruta que respondiera `404` a todo pasaría esta
     prueba sin aislar nada -- que es exactamente el modo de fallo que dejó
@@ -416,7 +416,7 @@ async def test_el_expediente_de_otro_usuario_no_se_puede_leer(
         propia = await client.get(f"/api/v1/resolutions/{resolution_id}", headers=mias)
 
     assert de_otro.status_code == 404
-    # Y el mismo cuerpo que una que no existe: ADR-0011 §2 prohíbe distinguir
+    # Y el mismo cuerpo que una que no existe: no se distingue
     # «no existe» de «no es tuya», porque la diferencia le diría a quien prueba
     # identificadores que ha acertado con uno.
     assert de_otro.json()["code"] == "not_found"
@@ -449,7 +449,7 @@ async def test_no_se_puede_elegir_en_el_expediente_de_otro(
         test_db_env, "SELECT 1 FROM track_recording WHERE track_id = :id", {"id": track_id}
     )
     assert grabaciones == [], "se escribió una identidad desde el expediente de otro"
-    # Y el expediente sigue esperando (`CR-14`): que no se escribiera identidad
+    # Y el expediente sigue esperando: que no se escribiera identidad
     # no demuestra que el intento ajeno no lo tocara de otra forma.
     estado = await _owner_rows(
         test_db_env,
@@ -500,7 +500,7 @@ async def test_elegir_confirma_la_identidad_y_deja_rastro(
     assert entradas[0]["resource_id"] == resolution_id
     assert entradas[0]["change_summary"] == {"choice": "confirmed"}
     # Sin el `video_id`: `_check_summary_fact` no admite cadenas libres, que es
-    # la guarda de M5b contra colar datos personales en un resumen. El vídeo
+    # la guarda contra colar datos personales en un resumen. El vídeo
     # elegido está en el expediente al que la entrada apunta.
     assert "video_id" not in entradas[0]["change_summary"]
 
@@ -508,7 +508,7 @@ async def test_elegir_confirma_la_identidad_y_deja_rastro(
 async def test_ninguna_de_estas_no_afirma_ninguna_identidad(
     test_db_env: Settings,
 ) -> None:
-    """§13.3 punto 4, y lo que **no** hace es la mitad del caso.
+    """Descartar todas las propuestas, y lo que **no** hace es la mitad del caso.
 
     Descartar no escribe en `track_recording`: el usuario está diciendo justo
     que ninguna de esas grabaciones es la canción.
@@ -602,7 +602,7 @@ async def test_elegir_dos_veces_devuelve_el_estado_real(test_db_env: Settings) -
 async def test_el_expediente_trae_banda_y_degradaciones_y_los_descartados_aparte(
     test_db_env: Settings,
 ) -> None:
-    """D-110 puntos 1 y 4, y la invariante 4.
+    """Banda, degradaciones y desglose en la respuesta, y la identidad intacta.
 
     La banda y las degradaciones porque son lo que la pantalla enseña en vez de
     un porcentaje. El desglose porque la decisión tiene que ser
@@ -649,7 +649,7 @@ async def test_el_expediente_trae_banda_y_degradaciones_y_los_descartados_aparte
         assert "percent" not in candidato
 
 
-# --- F1 y F3 de la auditoría de seguridad -----------------------------------
+# --- Escrituras en la pool global: sobrescritura, rastro y elegido ----------
 
 
 def _exact_candidate(video_id: str) -> CandidateTrack:
@@ -668,7 +668,7 @@ def _exact_candidate(video_id: str) -> CandidateTrack:
 async def test_una_eleccion_manual_sobrevive_a_una_resolucion_automatica(
     test_db_env: Settings,
 ) -> None:
-    """**F1**, y es el caso que más importa de toda la delta.
+    """Es el caso que más importa: una afirmación automática no pisa una humana.
 
     `record_confirmed_match` hacía `ON CONFLICT DO UPDATE` sin condición, y
     `request` solo cortaba si había un expediente **pendiente**. Como 28 de cada
@@ -719,7 +719,7 @@ async def test_una_eleccion_manual_sobrevive_a_una_resolucion_automatica(
 
 
 async def test_la_afirmacion_automatica_deja_rastro(test_db_env: Settings) -> None:
-    """**F1**, la otra mitad.
+    """La otra mitad: la afirmación automática deja rastro.
 
     El camino automático escribía en la pool global **sin ninguna entrada de
     auditoría**, y es el más frecuente. El razonamiento de `choose` --«afirmar
@@ -758,7 +758,7 @@ async def test_una_afirmacion_rechazada_por_precedencia_no_deja_rastro(
     pasó es peor que no tener rastro: hace perder el tiempo a quien investigue.
     """
     track_id = await _sembrar_pista(test_db_env)
-    # Identidad humana puesta a mano, como si M24a o una elección anterior.
+    # Identidad humana puesta a mano, como si fuera una corrección manual o una elección anterior.
     await _owner_execute(
         test_db_env,
         "INSERT INTO track_recording (id, track_id, video_id, confidence) "
@@ -789,7 +789,7 @@ async def test_una_afirmacion_rechazada_por_precedencia_no_deja_rastro(
 async def test_queda_registrado_cual_de_los_candidatos_se_eligio(
     test_db_env: Settings,
 ) -> None:
-    """**F3**: la invariante 4 estaba rota justo en el camino humano.
+    """El elegido a mano se distingue del automático, que es el camino humano.
 
     El expediente guarda **todos** los candidatos, y el elegido
     automáticamente se reconoce por `rank = 0`; pero en una elección manual el
@@ -852,7 +852,7 @@ async def test_un_descarte_no_registra_ningun_elegido(
     assert filas == [{"state": "dismissed", "chosen_video_id": None}]
 
 
-# --- CR-14: el permiso también en las otras dos rutas ----------------------
+# --- El permiso también en las otras dos rutas ------------------------------
 
 
 @pytest.mark.parametrize("ruta", ["leer", "elegir"])
@@ -861,7 +861,7 @@ async def test_sin_permiso_tampoco_se_lee_ni_se_elige(
 ) -> None:
     """El módulo afirma que **las tres** rutas exigen `downloads.request`, y
     solo una lo tenía probado: borrar el `requires_permission` de las otras dos
-    no rompía nada (`CR-14`).
+    no rompía nada.
     """
     track_id = await _sembrar_pista(test_db_env)
     app = create_app(
@@ -894,16 +894,14 @@ async def test_sin_permiso_tampoco_se_lee_ni_se_elige(
     assert respuesta.json()["code"] == "auth.permission_denied"
 
 
-# --- CR-13: el objetivo se construye bien desde el catálogo ----------------
+# --- El objetivo se construye bien desde el catálogo ------------------------
 
 
 async def test_la_duracion_se_redondea_no_se_trunca(test_db_env: Settings) -> None:
-    """**CR-13.** El margen de «coincide con exactitud» son 3 segundos,
+    """El margen de «coincide con exactitud» son 3 segundos,
     así que truncar en vez de redondear se come un tercio de él y provoca
     degradaciones que el motor no merece.
 
-    Es el mismo tipo de fallo que §14.2 de `m11-matching.md` acaba de costar:
-    allí los segundos mal escritos a mano hicieron creer que el motor fallaba.
     """
     track_id = await _sembrar_pista(test_db_env, duration_ms=150_600)
     source = MatchTargetSource(
@@ -918,11 +916,11 @@ async def test_la_duracion_se_redondea_no_se_trunca(test_db_env: Settings) -> No
 async def test_una_pista_fusionada_no_se_puede_resolver(
     test_db_env: Settings,
 ) -> None:
-    """**CR-13.** `merged_into_id` convierte la pista en inexistente para esto, y
+    """`merged_into_id` convierte la pista en inexistente para esto, y
     nada lo comprobaba.
 
-    Una pista fusionada ya no es una identidad que se pueda resolver (ADR-0001
-    §9): resolverla escribiría una grabación para una identidad que el catálogo
+    Una pista fusionada ya no es una identidad que se pueda resolver:
+    resolverla escribiría una grabación para una identidad que el catálogo
     ya declaró duplicada.
     """
     superviviente = await _sembrar_pista(test_db_env)
@@ -943,9 +941,9 @@ async def test_una_pista_fusionada_no_se_puede_resolver(
 async def test_explicitness_desconocida_llega_como_none(
     test_db_env: Settings,
 ) -> None:
-    """**CR-13.** `unknown` tiene que ser `None`, no `False`.
+    """`unknown` tiene que ser `None`, no `False`.
 
-    §13.2 degrada el **desacuerdo** explicit/clean. Un `False` inventado
+    Solo el **desacuerdo** explicit/clean degrada. Un `False` inventado
     convertiría «no se sabe» en un desacuerdo con cualquier candidato explícito,
     y la pista se quedaría preguntando para siempre por un dato que nadie tiene.
     El comentario del SQL lo dice; esto lo comprueba.
@@ -965,7 +963,7 @@ async def test_explicitness_desconocida_llega_como_none(
     assert target.explicit is None, "«no se sabe» llegó como «no explícito»"
 
 
-# --- CR-6: la carrera de verdad, que no tenia prueba -----------------------
+# --- La carrera de verdad ---------------------------------------------------
 
 
 async def test_dos_elecciones_a_la_vez_solo_dejan_una(
@@ -976,7 +974,7 @@ async def test_dos_elecciones_a_la_vez_solo_dejan_una(
     `test_elegir_dos_veces_devuelve_el_estado_real` no la toca: la segunda
     llamada se para antes, en la comprobacion de `is_pending`. Asi que la capa
     que de verdad impide que dos elecciones se pisen era **la unica no
-    probada**, y un comentario afirmaba lo contrario (`CR-6`).
+    probada**, y un comentario afirmaba lo contrario.
 
     Aqui la carrera se fuerza: se cambia el estado **por fuera**, con el rol
     propietario, entre la lectura del expediente y la escritura. Es lo que pasa
@@ -1032,10 +1030,10 @@ async def test_dos_elecciones_a_la_vez_solo_dejan_una(
 
 
 async def test_una_descartada_se_puede_elegir_a_mano(test_db_env: Settings) -> None:
-    """**CR-2**, y es el requisito, no una concesion.
+    """Es el requisito, no una concesion.
 
-    §5.2 lo dice con todas las letras: «un candidato bloqueado por palabra
-    negativa sigue siendo elegible a mano». El desplegable de descartadas existe
+    Un candidato bloqueado por palabra negativa sigue siendo elegible a mano.
+    El desplegable de descartadas existe
     **para el caso en que el filtro se equivoco**, y si el servidor las rechaza
     con un 422 ese caso no tiene salida.
     """
@@ -1107,12 +1105,12 @@ async def test_un_video_de_otro_expediente_sigue_rechazandose(
 async def test_un_tipo_de_video_desconocido_no_se_dice_que_es_un_video(
     test_db_env: Settings,
 ) -> None:
-    """**CR-3**: `null` tiene que llegar como `null`.
+    """`null` tiene que llegar como `null`.
 
     El contrato del proveedor declara `video_type` opcional. Colapsarlo con un
     `==` hacia que «el proveedor no lo dijo» llegara como «no es audio oficial»,
-    y la pantalla pintaba «Video» para una grabacion de tipo desconocido. Es el
-    patron de S5: la capa de arriba prometiendo lo que la de abajo destruyo.
+    y la pantalla pintaba «Video» para una grabacion de tipo desconocido. Es la
+    capa de arriba prometiendo lo que la de abajo destruyo.
     """
     track_id = await _sembrar_pista(test_db_env)
     sin_tipo = CandidateTrack(
@@ -1141,7 +1139,7 @@ async def test_un_tipo_de_video_desconocido_no_se_dice_que_es_un_video(
 async def test_el_limite_por_usuario_corta_antes_de_agotar_el_proveedor(
     test_db_env: Settings,
 ) -> None:
-    """**F2**: la ruta mas cara del servidor no tenia limite.
+    """La ruta mas cara del servidor tiene limite por usuario.
 
     Un usuario autenticado en bucle encolaba peticiones sin tope en el semaforo
     del proveedor -- cuatro hilos por proceso --, asi que la descarga de
@@ -1180,7 +1178,7 @@ async def test_el_limite_por_usuario_corta_antes_de_agotar_el_proveedor(
     )
 
 
-# --- M7 S4 (1/2): los video_id ocupados por otra pista ----------------------
+# --- (1/2) los video_id ocupados por otra pista ----------------------
 
 
 async def _ocupar(settings: Settings, video_id: str) -> uuid.UUID:
@@ -1347,7 +1345,7 @@ async def test_caducar_no_toca_un_expediente_que_ya_no_esta_pendiente(
     ) == [{"state": "dismissed"}]
 
 
-# --- M7 S4 (2/2): la carrera del indice unico -------------
+# --- (2/2) la carrera del indice unico -------------
 
 
 class _RacingProvider(_FakeProvider):
@@ -1509,7 +1507,7 @@ async def test_choque_de_v_con_recalculo_no_automatico_se_escribe_directo(
     assert await _audit_asserted(test_db_env) == []
 
 
-# --- M7 S5 (1/2): elegir una version ocupada ---------------
+# --- Elegir una version ocupada ---------------
 
 _CODIGO_VERSION_OCUPADA = "version_taken_by_other_track"
 
@@ -1657,7 +1655,7 @@ async def test_si_era_el_ultimo_elegible_el_expediente_caduca_y_el_error_lo_dice
 async def test_una_fila_guardada_como_ocupada_nunca_es_elegible_aunque_ya_no_lo_este(
     test_db_env: Settings,
 ) -> None:
-    """Excepcion a CR-2: `taken_by_other_track` no se elige a mano.
+    """Excepcion a elegir a mano: `taken_by_other_track` no se elige.
 
     El `video_id` no tiene `track_recording` de nadie hoy, asi que ni la lectura
     de ocupados ni el indice unico lo frenan: solo lo frena el motivo guardado.
@@ -1816,13 +1814,13 @@ async def test_con_todas_ocupadas_el_expediente_no_ofrece_nada_ni_pide_elegir(
     }
 
 
-# --- M7 T3: la guarda en los dos lados, reproducible desde lo guardado ------------
+# --- La guarda en los dos lados, reproducible desde lo guardado ------------
 
 
 async def test_con_un_ocupado_encima_lo_guardado_basta_para_recalcular_la_decision(
     test_db_env: Settings,
 ) -> None:
-    """ADR-0020 §4.1.3 / §4.1.5: la guarda mira hacia arriba, y `match_candidate`
+    """La guarda mira hacia arriba, y `match_candidate`
     guarda lo que hace falta para verlo.
 
     **Limite honesto.** Por `request` no se puede llegar a un ocupado pegado por
@@ -1913,7 +1911,7 @@ async def test_con_un_ocupado_encima_lo_guardado_basta_para_recalcular_la_decisi
     assert con_otra_etiqueta.state is ResolutionState.NEEDS_CHOICE
 
 
-# --- M7 revision (e): toda fila ocupada sale al leer con el motivo sintetico -----
+# --- Toda fila ocupada sale al leer con el motivo sintetico -----
 
 
 async def test_una_descartada_por_filtro_cuyo_video_se_ocupa_sale_como_ocupada(
@@ -2006,7 +2004,7 @@ async def test_la_lectura_solo_pregunta_por_los_videos_del_expediente(
 async def test_el_servicio_senala_el_429_del_proveedor_sin_lanzarlo(
     test_db_env: Settings, error: str, rate_limited: bool
 ) -> None:
-    """R1'a-N1: el drenador de lotes necesita saber que el fallo transitorio fue
+    """El drenador de lotes necesita saber que el fallo transitorio fue
     un 429 (frenar al proveedor, no contar intento). La ruta HTTP no lo expone.
     """
     from melora.matching.models import ResolutionState

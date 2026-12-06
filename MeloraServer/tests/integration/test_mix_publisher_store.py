@@ -1,4 +1,4 @@
-"""`PostgresMixPublisherStore` contra PostgreSQL real (M23b S10). Rol del worker; el propietario siembra."""
+"""`PostgresMixPublisherStore` contra PostgreSQL real. Rol del worker; el propietario siembra."""
 
 from __future__ import annotations
 

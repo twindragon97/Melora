@@ -1,4 +1,4 @@
-"""Migración 0049 (M22b S4f): `awaiting_duration_since` y permisos por columna de la resolución.
+"""Migración 0049:`awaiting_duration_since` y permisos por columna de la resolución.
 
 `has_column_privilege` devuelve verdadero también por un permiso de tabla, así que comparar el conjunto
 completo de columnas con lo esperado es lo que detecta un `GRANT` de tabla sobrante.

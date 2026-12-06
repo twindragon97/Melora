@@ -1,9 +1,8 @@
 """Migraciones contra `melora_ci`: deben ser realmente idempotentes.
 
 Aplicarlas dos veces debe dejar la misma revisión en `alembic_version` y
-las mismas extensiones activas (ADR-0010 §3.3.7: "prohibido el patrón de
-`ALTER TABLE` dentro de `try/except`"; la idempotencia real es lo que
-sustituye a ese patrón).
+las mismas extensiones activas (no se usa el patrón de `ALTER TABLE` dentro
+de `try/except`; la idempotencia real es lo que sustituye a ese patrón).
 """
 
 from __future__ import annotations
@@ -76,8 +75,7 @@ async def test_applying_migrations_twice_is_idempotent(test_db_env: Settings) ->
 
 
 async def test_downgrading_to_base_reverses_every_migration(test_db_env: Settings) -> None:
-    """`downgrade()` de cada migración, ejecutado de verdad (revisión de código
-    de M3, A7 punto 4): antes de esta prueba ningún `downgrade()` corría
+    """`downgrade()` de cada migración, ejecutado de verdad: antes de esta prueba ningún `downgrade()` corría
     nunca -- ni siquiera el de `0001` -- así que un `downgrade()` roto no lo
     habría detectado nadie hasta el día de necesitarlo de verdad.
 
@@ -547,7 +545,7 @@ async def test_0023_listen_rechaza_lo_que_no_cuenta_y_app_no_actualiza(
             await _assert_permission_denied(
                 test_db_env, "UPDATE listen SET played_ms = 1 WHERE id = :i", {"i": missing}
             )
-            # 0065 (M24a-5, borrar usuario) concede DELETE a la app sobre listen; UPDATE sigue denegado.
+            # 0065 (borrar usuario) concede DELETE a la app sobre listen; UPDATE sigue denegado.
             await _as_app(test_db_env, "DELETE FROM listen WHERE id = :i", {"i": missing})
         finally:
             async with engine.begin() as connection:
@@ -646,7 +644,7 @@ async def test_0024_playlist_checks_posicion_diferida_y_delete_de_app_desde_0065
             assert "uq_playlist_item_position" in str(raised.value)
 
             await _as_app(test_db_env, "UPDATE playlist SET revision = 2 WHERE id = :i", {"i": playlist_id})
-            # 0065 (M24a-5, borrar usuario) concede DELETE a la app sobre playlist. playlist_item ya lo
+            # 0065 (borrar usuario) concede DELETE a la app sobre playlist. playlist_item ya lo
             # tenia desde 0024.
             await _as_app(
                 test_db_env, "DELETE FROM playlist_item WHERE playlist_id = :i", {"i": playlist_id}
@@ -1424,7 +1422,7 @@ async def test_0030_identidad_de_artista_pk_checks_unico_parcial_grants_y_downgr
                 "checked_at = now() WHERE channel_id = 'UCq'",
                 {"m": uuid.uuid4()},
             )
-            # Esta prueba mide head: desde la 0047 (ADR-0036 punto 15) el worker encola también,
+            # Esta prueba mide head: desde la 0047 el worker encola también,
             # porque materializar desde el generador crea la fila `pending`. Borrar sigue vedado.
             await _as_worker(test_db_env, enqueue, {"c": "UCw", "s": "pending"})
             await _assert_worker_permission_denied(test_db_env, "DELETE FROM musicbrainz_lookup")
@@ -1623,7 +1621,7 @@ async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_do
                 assert constraint in str(raised.value)
 
             bulk_id = await new_request()
-            # D-217 / I12: un solo lote activo por (usuario, tipo, referencia).
+            # Un solo lote activo por (usuario, tipo, referencia).
             await request_rejected_by("ux_bulk_download_request_one_active")
             await new_request(k="liked", r="liked")  # otra lista
             await new_request(r="ytmusic:MPREb_otro")
@@ -1715,7 +1713,7 @@ async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_do
             await new_item(s="failed", f="permission_revoked", v="failed-1", p=8)
 
             # Privilegios: la aplicacion lee, escribe, actualiza y borra; el worker nada
-            # (ADR-0003 frontera 7: el drenador vive en la API).
+            # (el drenador vive en la API).
             for table in ("bulk_download_request", "bulk_download_item"):
                 await _as_app(test_db_env, f"SELECT 1 FROM {table} LIMIT 1")
                 await _assert_worker_permission_denied(
@@ -2239,7 +2237,7 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                 )
 
         # Permisos en head: la app lee, inserta y actualiza pero no borra. El worker inserta, desde
-        # la 0047 (ADR-0036 punto 15: el generador materializa pistas, y con ellas carátulas, desde
+        # la 0047 (el generador materializa pistas, y con ellas carátulas, desde
         # el worker), pero tampoco borra. Esta prueba mide head, no la revisión 0039.
         app, worker = test_db_env.db_app.user, test_db_env.db_worker.user
         for table in ("artwork", "artwork_source"):
@@ -2256,7 +2254,7 @@ async def test_0039_artwork_checks_unicos_fk_diferida_grants_y_downgrade(
                     is expected
                 )
             for privilege, expected in (
-                ("SELECT", False),  # sólo por columnas (auditoría F4)
+                ("SELECT", False),  # sólo por columnas
                 ("INSERT", True),
                 ("UPDATE", False),
                 ("DELETE", False),

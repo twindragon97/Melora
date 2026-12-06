@@ -1,4 +1,4 @@
-"""M22 T-np (spec `m22-scrobbling.md` §2.4): `POST /api/v1/me/now-playing` contra PostgreSQL real.
+"""`POST /api/v1/me/now-playing` contra PostgreSQL real.
 
 Aplicación real (`create_app`, rol `app`), SQL real de `_SELECT_LINK`, `_SELECT_NAMES` y
 `TRACK_VISIBLE_TO_USER_SQL`, puerta real sobre `lastfm_instance_state` y descifrado real de la `sk`.

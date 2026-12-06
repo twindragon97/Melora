@@ -1,4 +1,4 @@
-"""Cable de los mixes de M23c (S7, `m23c-mixes.md` §5). NO ejecutada por el agente: la pasa el orquestador."""
+"""Cable de los mixes."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M24d S4a-3, ruta 11: `POST /me/radios` con `entry_kind="track"` y el id de una pista **fusionada**.
+"""`POST /me/radios` con `entry_kind="track"` y el id de una pista **fusionada**.
 
 Medido antes de tocar: la lectura de la semilla no filtra `merged_into_id`, así que no daba `404`, pero la radio
 quedaba sembrada con el artista de la absorbida y `mix.entry_ref` apuntaba a ella (el worker lee de ahí la pista

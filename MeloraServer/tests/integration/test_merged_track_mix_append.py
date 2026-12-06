@@ -1,6 +1,6 @@
-"""M24d S4c-1: el llenado de una mezcla compara identidades vigentes, no ids crudos.
+"""El llenado de una mezcla compara identidades vigentes, no ids crudos.
 
-`mix_item` no se reescribe al fusionar (spec m24d §4.2): una mezcla que ya lleva A sigue llevando A tras fusionarla
+`mix_item` no se reescribe al fusionar: una mezcla que ya lleva A sigue llevando A tras fusionarla
 en B, y el relleno que recibe B como candidata metía las dos. Se fusiona a mano con el rol propietario.
 """
 

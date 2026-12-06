@@ -1,4 +1,4 @@
-"""M24d S4a-1: las tres rutas de Liked con el id de una pista **fusionada** (m24d-merge §2.6.1).
+"""Las tres rutas de Liked con el id de una pista **fusionada**.
 
 La absorbida (A) queda con `merged_into_id` apuntando a la superviviente (B); el cliente
 instalado sigue mandando A. La fusión se pone a mano con el rol propietario: estas pruebas

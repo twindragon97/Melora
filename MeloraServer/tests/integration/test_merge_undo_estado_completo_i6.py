@@ -1,4 +1,4 @@
-"""I6-2: fusionar y deshacer deja el estado del catalogo y de los usuarios IDENTICO, foto completa.
+"""Fusionar y deshacer deja el estado del catalogo y de los usuarios IDENTICO, foto completa.
 
 Hay ida y vuelta tabla por tabla (`test_catalog_undo_merge_artists_*`), pero ninguna foto del estado entero.
 Aqui: un mundo rico, tres fotos de las mismas filas.
@@ -7,8 +7,8 @@ Aqui: un mundo rico, tres fotos de las mismas filas.
 2. despues de fusionar: tiene que DIFERIR de la primera (control: demuestra que la foto no esta ciega);
 3. despues de deshacer: tiene que ser IDENTICA a la primera.
 
-A diferencia de I6-1 (que comparaba dos mundos distintos), aqui se comparan las MISMAS filas, asi que las
-columnas `*_at` y `variant_key` SI se miden: que `followed_at` vuelva exactamente es la regla `LEAST` de §4.4.
+A diferencia de la comparacion entre dos mundos distintos, aqui se comparan las MISMAS filas, asi que las
+columnas `*_at` y `variant_key` SI se miden: que `followed_at` vuelva exactamente es la regla `LEAST`.
 
 Queda fuera de la foto a proposito: `catalog_merge` (conserva `undone_at` puesto), sus filas de diario y
 `audit_event`. Tiene que volver el estado de catalogo y de usuario; el rastro de que ocurrio, no.
@@ -44,10 +44,10 @@ import pytest
 
 
 async def _foto(connection: AsyncConnection, mundo: _Mundo, usuarios: tuple[uuid.UUID, ...]) -> dict[tuple, dict]:
-    """Como `_instantanea` de I6-1 pero CON las columnas `*_at` y `variant_key`.
+    """Como `_instantanea` de `test_merge_real_vs_sembrador_i6` pero CON las columnas `*_at` y `variant_key`.
 
     `followed_artist` se clava por (usuario, artista): con dos usuarios y uno siguiendo a los dos artistas, la
-    clave de I6-1 (una fila por usuario) colisionaria.
+    clave de esa otra foto (una fila por usuario) colisionaria.
     """
     etiquetas = {str(mundo.absorbido): "A", str(mundo.superviviente): "B"}
     etiquetas.update({str(pista): f"T[{titulo}]" for pista, titulo in mundo.titulos.items()})
@@ -128,7 +128,7 @@ async def test_fusionar_y_deshacer_devuelve_el_estado_completo(
         choca = await insertar_pista_de(connection, a, "I62 de A con credito que choca")
         sin_choque = await insertar_pista_de(connection, a, "I62 de A sin choque")
         de_b = await insertar_pista_de(connection, b, "I62 propia de B")
-        # Mismo (pista, artista=B, role) que el de A en `choca`: el merge borra el de A (§4.4, 11c).
+        # Mismo (pista, artista=B, role) que el de A en `choca`: el merge borra el de A.
         await connection.execute(
             text("INSERT INTO track_artist (track_id, artist_id, role, position) VALUES (:t, :b, 'primary', 1)"),
             {"t": choca, "b": b},

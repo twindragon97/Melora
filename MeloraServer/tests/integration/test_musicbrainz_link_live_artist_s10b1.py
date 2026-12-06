@@ -1,4 +1,4 @@
-"""S10b-1: el escritor 1 (enlace del MBID) escribe sobre el artista **vivo**.
+"""El escritor 1 (enlace del MBID) escribe sobre el artista **vivo**.
 
 El canal sigue colgado del absorbido (la forma anterior a 0074, la que deja la carrera); el MBID debe acabar en el
 superviviente, no en el absorbido, o el deshacer de la fusion chocaria con `ux_artist_provider_ref_one_mbid`.

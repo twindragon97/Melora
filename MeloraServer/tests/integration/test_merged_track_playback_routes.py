@@ -1,4 +1,4 @@
-"""M24d S4a-2: las cuatro rutas de reproduccion/playlist con el id de una pista **fusionada**.
+"""Las cuatro rutas de reproduccion/playlist con el id de una pista **fusionada**.
 
 La absorbida (A) queda con `merged_into_id` apuntando a la superviviente (B); el cliente instalado
 sigue mandando A. La fusion se pone a mano: estas pruebas miden las rutas, no la funcion del merge.
@@ -197,7 +197,7 @@ async def test_lote_de_50_escuchas_resuelve_con_una_consulta_no_con_cincuenta(
 ) -> None:
     """Cuenta sentencias SQL reales de resolucion (las que leen `merged_into_id`) durante el POST.
 
-    Mide solo la resolucion: la visibilidad por item (N+1 anterior a M24d) no menciona esa columna.
+    Mide solo la resolucion: la visibilidad por item no menciona esa columna.
     Sin fusiones en el lote, la plural cuesta 1 consulta y una por item costaria 50.
     """
     _, header = await pair.stack.login()

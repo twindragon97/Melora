@@ -1,8 +1,8 @@
-"""`POST /api/v1/me/password` por la app HTTP real contra `melora_ci` (M24a-1a, item I3).
+"""`POST /api/v1/me/password` por la app HTTP real contra `melora_ci`.
 
-Spec `docs/specifications/m24a-users.md` §1.7: contrasena actual erronea -> 403 sin tocar nada; exito -> 204,
+Contrasena actual erronea -> 403 sin tocar nada; exito -> 204,
 las DEMAS sesiones (y sus familias de refresh) revocadas con `password_changed`, la actual intacta y con
-`reauth_at`, auditoria y linea espejo del diario; B1: con el diario no escribible el cambio ocurre igual, la linea
+`reauth_at`, auditoria y linea espejo del diario; con el diario no escribible el cambio ocurre igual, la linea
 queda sin anexar, la alarma de salud salta y tras reparar el vaciado la anexa.
 
 Los directorios del diario y del checkpoint NUNCA son los de produccion: se desvian a `tmp_path`. El contador del
@@ -169,7 +169,7 @@ async def client(env: _Env):
     finally:
         await application.state.login_service.aclose()
         # ASGITransport no ejecuta el lifespan: sin esto, la tarea del AdminAccountHub
-        # sigue leyendo cuando llega el TRUNCATE del siguiente test (deadlock, §48m.6).
+        # sigue leyendo cuando llega el TRUNCATE del siguiente test (deadlock).
         hubs = application.state.realtime.hubs
         if hubs is not None:
             await hubs.shutdown()

@@ -1,4 +1,4 @@
-"""M24d S4a-3, ruta 9: `POST /me/bulk-downloads/{id}/rotate` con una pista **fusionada**.
+"""`POST /me/bulk-downloads/{id}/rotate` con una pista **fusionada**.
 
 Medido: `read_item_ids_of_track` busca por `bulk_download_item.track_id` sin mirar `track.merged_into_id`, y el
 merge no reescribe ese `track_id` (solo cancela los items en vuelo). El item sigue llevando el id viejo, que es el

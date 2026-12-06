@@ -1,4 +1,4 @@
-"""M24d S5: los escritores de datos privados resuelven la pista viva **con bloqueo** (spec m24d §4.6).
+"""Los escritores de datos privados resuelven la pista viva **con bloqueo**.
 
 La prueba que importa es `test_like_concurrente_con_un_merge_cae_en_la_superviviente`: un `SELECT` normal no
 espera al `FOR UPDATE` del merge, y el like caía sobre A sin ningún error. El resto mide, por escritor, que con A
@@ -405,7 +405,7 @@ async def test_el_expediente_y_el_item_apuntan_a_la_misma_pista(
     assert in_resolution == in_item, "el expediente y el item de playlist deben apuntar a la misma pista viva"
 
 
-# --- 3. Admision de descarga (`ensure_playable`, spec §4.6) ----------------------------------------------------
+# --- 3. Admision de descarga (`ensure_playable`) ----------------------------------------------------
 
 
 async def test_admision_concurrente_con_un_merge_deja_el_job_en_la_superviviente(

@@ -1,4 +1,4 @@
-"""Resolucion de canales con MusicBrainz (M10 S27) contra PostgreSQL real (`melora_ci`).
+"""Resolucion de canales con MusicBrainz contra PostgreSQL real (`melora_ci`).
 
 Todo corre con el motor del rol `melora_worker` (`create_worker_engine`), de modo que
 los permisos de `musicbrainz_lookup` y `artist_provider_ref` se prueban de verdad.
@@ -419,7 +419,7 @@ async def test_el_bucle_apagado_sale_sin_pedir_turnos() -> None:
     assert calls == 0
 
 
-# --- 5. De punta a punta con S25 ---------------------------------------------
+# --- 5. De punta a punta ---------------------------------------------
 
 
 async def test_tras_resolver_el_canal_la_lista_de_seguidos_trae_el_artista_del_catalogo(

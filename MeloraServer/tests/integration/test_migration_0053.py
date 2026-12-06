@@ -1,4 +1,4 @@
-"""Migración 0053 (M23c S11d): el worker lee las posiciones de `album_track`, y nada más de esa tabla.
+"""Migración 0053:el worker lee las posiciones de `album_track`, y nada más de esa tabla.
 
 `has_column_privilege` devuelve verdadero también por un permiso de tabla, así que comparar el conjunto completo
 de columnas con lo esperado es lo que detecta un `GRANT` de tabla sobrante. Deja la base en `head`.

@@ -1,4 +1,4 @@
-"""Carreras del publicador de mixes (M23b S10i). Rol del worker para publicar; el propietario siembra y bloquea.
+"""Carreras del publicador de mixes. Rol del worker para publicar; el propietario siembra y bloquea.
 
 Sin `sleep` como sincronización: el orden lo fija una transacción del propietario que sujeta un bloqueo de fila, y
 se espera (con sondeo acotado) a que los publicadores estén de verdad bloqueados en la base antes de soltarla.

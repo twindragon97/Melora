@@ -1,4 +1,4 @@
-"""Migración 0046 (M23a, CF9): permisos por columna y CHECK de `match` y `rate_per_second`.
+"""Migración 0046: permisos por columna y CHECK de `match` y `rate_per_second`.
 
 `has_column_privilege` devuelve verdadero también por un permiso de tabla, así que comparar el conjunto
 completo de columnas de cada tabla con lo esperado es lo que detecta un `GRANT` de tabla sobrante.
@@ -26,7 +26,7 @@ _WORKER_COLUMNS = {
     ("artist", "SELECT"): {"id", "name_normalized", "merged_into_id"},
 }
 _API_COLUMNS = {
-    # Ampliadas por la 0048 (M22b, m22b-loved-sync §3.4).
+    # Ampliadas por la 0048.
     ("personalization_signal", "SELECT"): {
         "user_id", "kind", "artist_key", "title_key", "artist_name", "title", "event_at",
         "normalizer_version",

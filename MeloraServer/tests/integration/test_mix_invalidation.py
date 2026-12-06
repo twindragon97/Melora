@@ -1,4 +1,4 @@
-"""M23b S11b: el aviso `personalization.invalidated`, del publicador al stream (spec m23b DM-23, DM-24, §5).
+"""El aviso `personalization.invalidated`, del publicador al stream.
 
 Publicador: rol del worker contra `melora_ci`, con un `LISTEN` real sobre los dos canales. Reenvío: escucha
 real, hub real y streams `/api/v1/events` abiertos de verdad, como en `test_personalization_api`.
@@ -218,7 +218,7 @@ async def test_una_carga_invalida_se_descarta_sin_tirar_el_puente(
             await call.disconnect()
 
 
-# 3. Reconexión (DM-24) -------------------------------------------------------------------------------
+# 3. Reconexión ---------------------------------------------------------------------------------------
 
 
 async def test_tras_caer_la_escucha_todos_los_conectados_reciben_scope_all(

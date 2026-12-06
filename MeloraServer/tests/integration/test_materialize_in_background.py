@@ -1,6 +1,6 @@
-"""`materialize_planned_in_background` (M23b S9c) contra PostgreSQL real y con el rol del worker.
+"""`materialize_planned_in_background` contra PostgreSQL real y con el rol del worker.
 
-ADR-0036 punto 15: el generador de mixes da de alta pistas con actor de sistema
+El generador de mixes da de alta pistas con actor de sistema
 y sin tope. Las filas ajenas se siembran con el propietario; lo probado corre
 con `melora_worker`, que no puede leer `app_user` ni `track_artist`.
 """

@@ -1,4 +1,4 @@
-"""M23c I-S9: `POST /api/v1/me/mixes/{id}/save` contra `melora_ci`, con el rol real del `api` (spec §6)."""
+"""`POST /api/v1/me/mixes/{id}/save` contra `melora_ci`, con el rol real del `api`."""
 
 from __future__ import annotations
 

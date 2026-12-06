@@ -1,4 +1,4 @@
-"""`PATCH /api/v1/me/email` y `PATCH /api/v1/me/profile` por la app HTTP real contra `melora_ci` (M24a-1b I1, parte 1).
+"""`PATCH /api/v1/me/email` y `PATCH /api/v1/me/profile` por la app HTTP real contra `melora_ci`.
 
 Cubre lo que los unitarios (motor doble) no pueden ver: la migracion 0058 (varios `email NULL` conviven), el
 indice unico `ux_app_user_email` sobre `lower(email)` que decide el 409, que ninguna CHECK de `audit_event`
