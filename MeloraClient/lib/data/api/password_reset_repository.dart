@@ -1,5 +1,5 @@
 /// Canje de un reset de credencial sin sesión
-/// (`POST /api/v1/auth/credential-reset/redeem`, M24a-4). Pública: va por el
+/// (`POST /api/v1/auth/credential-reset/redeem`). Pública: va por el
 /// `Dio` de login, sin `SessionInterceptor`. Nunca registra el código ni la
 /// contraseña.
 library;

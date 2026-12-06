@@ -1,8 +1,7 @@
-/// Interceptor de sesión (`docs/decisions/0016-...md` punto 8,
-/// `docs/specifications/m4-sessions.md` §8.2): adjunta
+/// Interceptor de sesión: adjunta
 /// `Authorization: Bearer` a toda petición autenticada y refresca el par de
-/// tokens **una sola vez** cuando varias peticiones reciben `401` a la vez
-/// (R-C1). Es el argumento con el que se eligió `dio`: refrescar en paralelo
+/// tokens **una sola vez** cuando varias peticiones reciben `401` a la vez.
+/// Es el argumento con el que se eligió `dio`: refrescar en paralelo
 /// produce rotaciones concurrentes que el servidor interpreta --
 /// correctamente -- como robo, y revoca la sesión de un usuario que no hizo
 /// nada.
@@ -10,7 +9,7 @@
 /// Vive en `lib/data/api/`, el único directorio que puede tocar `dio`
 /// (`test/architecture/dio_confinement_test.dart`). No decide qué pantalla
 /// ve el usuario ni navega a ningún sitio: eso es de quien implemente
-/// [SessionAuthenticator] (`SessionController`, M4 paso 8). Esta clase solo
+/// [SessionAuthenticator] (`SessionController`). Esta clase solo
 /// decide **cuándo** la sesión ha muerto y **cuándo** hay que reintentar.
 library;
 
@@ -32,8 +31,7 @@ abstract class SessionAuthenticator {
   String? get accessToken;
 
   /// El refresh token vigente -- en memoria o en el almacén seguro, según
-  /// "Remember this device" (`docs/specifications/m4-sessions.md` §8.3) --,
-  /// o `null` si no hay ninguno.
+  /// "Remember this device" --, o `null` si no hay ninguno.
   Future<String?> currentRefreshToken();
 
   /// Un refresco correcto entregó un par nuevo: hay que sustituir el access
@@ -41,10 +39,9 @@ abstract class SessionAuthenticator {
   Future<void> onTokensRefreshed(RefreshResponse tokens);
 
   /// La sesión ha muerto de verdad: un `401 auth.session_revoked` en
-  /// cualquier petición, o cualquier `401` al intentar refrescar (R-C5).
+  /// cualquier petición, o cualquier `401` al intentar refrescar.
   /// Debe borrar la credencial guardada y volver al estado de "hace falta
-  /// iniciar sesión"; no le corresponde navegar (eso es la pantalla, M4
-  /// paso 8).
+  /// iniciar sesión"; no le corresponde navegar (eso es la pantalla).
   Future<void> onSessionEnded();
 
   /// Igual que [onSessionEnded], pero el servidor dijo `auth.account_disabled`:
@@ -52,15 +49,15 @@ abstract class SessionAuthenticator {
   Future<void> onAccountDisabled();
 }
 /// Fragmento de ruta que identifica la llamada de refresco
-/// (`docs/specifications/m4-sessions.md` §7.2): frente a ella el
-/// interceptor se aparta por completo (R-C4), sin adjuntar cabecera ni
-/// entrar en el ciclo de refresco. Las demás rutas públicas de M4
+/// frente a ella el
+/// interceptor se aparta por completo, sin adjuntar cabecera ni
+/// entrar en el ciclo de refresco. Las demás rutas públicas
 /// (`/auth/login`, `/api/v1/server`) no llevan Bearer tampoco, pero nunca
 /// devuelven `auth.token_expired`, así que no necesitan esta excepción.
 const String _refreshPathMarker = '/api/v1/auth/refresh';
 
 /// Marca en `RequestOptions.extra` que impide un segundo intento de
-/// refresco para la misma petición (R-C3): sin ella, un servidor que
+/// refresco para la misma petición: sin ella, un servidor que
 /// siguiera devolviendo `401` tras el reintento dispararía un refresco por
 /// cada reintento, sin fin.
 const String _retriedFlagKey = 'melora.session_interceptor.retried';
@@ -72,7 +69,7 @@ const String _sessionEpochKey = 'melora.session_interceptor.session_epoch';
 /// Marca en `RequestOptions.extra` de una petición que puede recibir un `401`
 /// sin cuerpo legible (cuerpo que no es JSON, o cancelación mientras se lee) y
 /// donde eso es un fallo transitorio, no una sesión muerta: el canal de
-/// eventos. El resto de peticiones sigue con R-C3.
+/// eventos. El resto de peticiones sigue con un solo reintento.
 const String unreadable401IsTransientKey =
     'melora.session_interceptor.unreadable_401_is_transient';
 
@@ -119,11 +116,10 @@ class SessionInterceptor extends Interceptor {
   /// seguir reintentándose. `null` desactiva la comprobación.
   final int Function()? _sessionEpoch;
 
-  /// El refresco compartido (R-C1, R-C2). Mientras no sea `null`, cualquier
+  /// El refresco compartido. Mientras no sea `null`, cualquier
   /// petición nueva y cualquier `401` por `auth.token_expired` se unen al
   /// mismo `Future` en vez de disparar otro `POST /auth/refresh`: "un
-  /// `Future` reutilizado, no un gestor de concurrencia"
-  /// (`docs/specifications/m4-sessions.md` §8.2).
+  /// `Future` reutilizado, no un gestor de concurrencia".
   Future<RefreshResult>? _refreshInFlight;
 
   /// Época en que arrancó [_refreshInFlight]: sólo se unen a él las peticiones
@@ -166,13 +162,13 @@ class SessionInterceptor extends Interceptor {
     RequestInterceptorHandler handler,
   ) async {
     if (_isRefreshCall(options)) {
-      // R-C4: la propia llamada de refresco es pública -- no lleva Bearer
+      // La propia llamada de refresco es pública -- no lleva Bearer
       // -- y no puede esperarse a sí misma.
       handler.next(options);
       return;
     }
 
-    // R-C2: una petición que empieza mientras hay un refresco en vuelo
+    // Una petición que empieza mientras hay un refresco en vuelo
     // espera a que termine, para no salir con un token que ya se sabe
     // caducado.
     //
@@ -213,8 +209,8 @@ class SessionInterceptor extends Interceptor {
         return;
       }
       if (outcome is RefreshSessionEnded) {
-        // R-C5, segunda mitad: "las peticiones en cola fallan con un error de
-        // dominio y **no** se reintentan". Antes seguían adelante: sin token
+        // Las peticiones en cola fallan con un error de dominio y **no** se
+        // reintentan. Antes seguían adelante: sin token
         // ya, salían anónimas, el servidor devolvía `401 auth.token_missing`
         // y cada una volvía a llamar a `onSessionEnded`, repitiendo el
         // borrado del almacén y la limpieza del estado una vez por petición.
@@ -271,7 +267,7 @@ class SessionInterceptor extends Interceptor {
     final RequestOptions options = err.requestOptions;
 
     if (_isRefreshCall(options)) {
-      // R-C4: un `401` en la propia llamada de refresco no dispara otro
+      // Un `401` en la propia llamada de refresco no dispara otro
       // refresco. `AuthRepository.refresh` es quien lo traduce.
       handler.next(err);
       return;
@@ -280,7 +276,7 @@ class SessionInterceptor extends Interceptor {
     final Response<dynamic>? errorResponse = err.response;
     if (errorResponse == null || errorResponse.statusCode != 401) {
       // Fallo de transporte -- sin respuesta -- o un error que no es de
-      // sesión: no le corresponde a este interceptor decidir nada (R-C6).
+      // sesión: no le corresponde a este interceptor decidir nada.
       handler.next(err);
       return;
     }
@@ -313,7 +309,7 @@ class SessionInterceptor extends Interceptor {
       return;
     }
     if (alreadyRetried || !_refreshableCodes.contains(code)) {
-      // R-C3: como mucho un reintento por petición. Y un `401` que no habla
+      // Como mucho un reintento por petición. Y un `401` que no habla
       // del access token -- `auth.session_revoked`, `auth.token_missing` --
       // es información definitiva: refrescar sería pedirle al servidor que
       // repita algo que ya ha contestado.
@@ -342,7 +338,7 @@ class SessionInterceptor extends Interceptor {
         // solo queda dejar que la petición original falle.
         handler.next(err);
       case RefreshUnavailable():
-        // R-C6: sin `401` de por medio, la sesión sigue viva y el refresh
+        // Sin `401` de por medio, la sesión sigue viva y el refresh
         // token se conserva. La petición original se marca inalcanzable --
         // sin `response` --, igual que cualquier otro fallo de transporte
         // de la app, para que el repositorio que la hizo la traduzca con su
@@ -358,7 +354,7 @@ class SessionInterceptor extends Interceptor {
 
   /// Refresco proactivo para quien no espera a un `401` (el canal de eventos,
   /// antes de que caduque su token). Es la misma entrada compartida que usan
-  /// los `401`: si ya hay un refresco en vuelo se une a el (R-C1).
+  /// los `401`: si ya hay un refresco en vuelo se une a el.
   Future<RefreshResult> refreshNow() => _refreshOnce();
 
   Future<RefreshResult> _refreshOnce() {

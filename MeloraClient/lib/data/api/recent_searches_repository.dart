@@ -2,8 +2,7 @@
 ///
 /// Mismo patrón que `search_repository.dart`: session-only, reutiliza el
 /// `Dio` de sesión y traduce los fallos al vocabulario de errores del
-/// catálogo. El servidor (S19) aún no existe cuando se escribe esto; el
-/// contrato es el de `docs/specifications/m7-search.md` §3.1.2.
+/// catálogo.
 library;
 
 import 'package:dio/dio.dart';

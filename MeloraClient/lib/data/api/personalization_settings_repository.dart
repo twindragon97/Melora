@@ -1,5 +1,4 @@
-/// Repositorio de `/api/v1/me/personalization/settings` (M23a C2,
-/// `m23a-signals.md` §8).
+/// Repositorio de `/api/v1/me/personalization/settings`.
 ///
 /// `GET` responde `{"use_listening_history": bool}` (`true` si el usuario no
 /// tiene fila); `PUT` con el mismo cuerpo responde con el valor guardado.

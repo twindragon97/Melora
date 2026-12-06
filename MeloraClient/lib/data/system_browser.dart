@@ -1,4 +1,4 @@
-/// Abrir un enlace de Last.fm en el navegador del sistema (ADR-0033 punto 11).
+/// Abrir un enlace de Last.fm en el navegador del sistema.
 ///
 /// Nunca un WebView: la autorización se hace en el navegador del usuario, con
 /// su sesión de Last.fm, y Melora no ve nada de ella.

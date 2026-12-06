@@ -1,6 +1,5 @@
-/// Modelo del cuerpo `200` de `GET /api/v1/me/sessions`
-/// (`docs/specifications/m4-sessions.md` §7.4). Parseo tolerante a mano
-/// (ADR-0016 punto 9, ADR-0011 §1), igual que el resto de modelos de M4: un
+/// Modelo del cuerpo `200` de `GET /api/v1/me/sessions`.
+/// Parseo tolerante a mano, igual que el resto de modelos de sesión: un
 /// campo que este modelo no lee se ignora, y cualquier campo con un tipo
 /// inesperado cae a un valor por defecto seguro en vez de lanzar.
 library;

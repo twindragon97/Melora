@@ -1,7 +1,7 @@
-/// Modelo del cuerpo `200` de `POST /api/v1/auth/refresh`
-/// (`docs/specifications/m4-sessions.md` §7.2): el mismo cuerpo que el login
+/// Modelo del cuerpo `200` de `POST /api/v1/auth/refresh`:
+/// el mismo cuerpo que el login
 /// menos `user`, que no ha cambiado y que el cliente ya tiene. Parseo
-/// tolerante a mano (ADR-0016 punto 9, ADR-0011 §1), igual que
+/// tolerante a mano, igual que
 /// `LoginResponse`: un campo que este modelo no lee se ignora, y cualquier
 /// campo con un tipo inesperado cae a un valor por defecto seguro en vez de
 /// lanzar.
@@ -35,7 +35,7 @@ class RefreshResponse {
   final int refreshExpiresInSeconds;
   final String sessionId;
 
-  /// Mismo criterio que `LoginResponse.isWellFormed` (B6, revisión M3): un
+  /// Mismo criterio que `LoginResponse.isWellFormed`: un
   /// `200` cuyo cuerpo no trae los cinco campos con contenido no es un
   /// refresco válido, aunque el HTTP haya sido `200`.
   bool get isWellFormed =>

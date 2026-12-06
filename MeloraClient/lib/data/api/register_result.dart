@@ -1,6 +1,5 @@
-/// Resultado de dominio de `AuthRepository.register`
-/// (`docs/specifications/m24a-users.md` §4.3, bloque `register`). Igual que
-/// [LoginResult], solo traduce HTTP; la sesión resultante la decide
+/// Resultado de dominio de `AuthRepository.register`.
+/// Igual que [LoginResult], solo traduce HTTP; la sesión resultante la decide
 /// `SessionController`.
 library;
 

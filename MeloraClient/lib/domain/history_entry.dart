@@ -1,5 +1,4 @@
-/// Entrada del historial real (M8 C5, `m8-library.md` §2.4.1) y su
-/// agrupación por día local.
+/// Entrada del historial real y su agrupación por día local.
 ///
 /// Sin dependencias de red ni de Riverpod: la agrupación es una función pura
 /// con el reloj y la zona inyectados, para poder probar «ayer a las 23:30 en
@@ -23,7 +22,8 @@ class HistoryEntry {
   /// Instante de la escucha, en UTC tal y como lo manda el servidor.
   final DateTime playedAt;
 
-  /// Fila común de pista: se toca y suena, o sigue D-09 si ya no hay audio.
+  /// Fila común de pista: se toca y suena, o pide descargarla si ya no hay
+  /// audio.
   final TrackListItem item;
 
   /// De dónde se escuchó (`album`, `playlist`, `other`...), si el servidor lo
@@ -52,14 +52,14 @@ class HistoryGroup {
 }
 
 /// Agrupa [entries] (ya ordenadas de más reciente a más antigua) por **día
-/// local del cliente** (§2.4.1).
+/// local del cliente**.
 ///
 /// - [now] y [toLocal] se inyectan: [toLocal] convierte un instante a la hora
 ///   de pared del usuario (por defecto `DateTime.toLocal`).
 /// - Today y Yesterday son los dos días de calendario locales más recientes;
 ///   **Earlier this week** es lo anterior de la misma semana de calendario
 ///   (lunes a domingo); lo previo a esta semana va **un grupo por día**.
-///   La spec no define «semana»: semana de calendario es decisión propia.
+///   «Semana» es semana de calendario, criterio propio del cliente.
 /// - Los grupos salen en el orden de entrada y se conserva el orden dentro de
 ///   cada uno.
 List<HistoryGroup> groupHistoryByLocalDay(

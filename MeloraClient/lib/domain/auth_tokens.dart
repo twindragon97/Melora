@@ -1,7 +1,6 @@
-/// Token de acceso de la sesión (`docs/specifications/m3-login.md` §6.1 y
-/// §6.3). Vive **solo en memoria**, dentro de `SessionState`: nadie lo
+/// Token de acceso de la sesión. Vive **solo en memoria**, dentro de `SessionState`: nadie lo
 /// escribe en disco, en `SharedPreferences` ni en el almacenamiento seguro
-/// del sistema -- eso es el refresh token de M4. Dart puro: prohibido
+/// del sistema -- eso es el refresh token. Dart puro: prohibido
 /// importar Flutter en `domain/`.
 library;
 
@@ -17,12 +16,11 @@ class AuthTokens {
   /// entregar la credencial.
   final String accessToken;
 
-  /// Vida del access token desde su emisión (900 s por defecto,
-  /// `docs/specifications/m3-login.md` §3.2).
+  /// Vida del access token desde su emisión (900 s por defecto).
   final Duration expiresIn;
 
-  /// UUID de la fila de sesión (`docs/specifications/m3-login.md` §3.2): el
-  /// cliente lo necesita en M4 para reconocer su propia sesión en la lista de
+  /// UUID de la fila de sesión: el
+  /// cliente lo necesita para reconocer su propia sesión en la lista de
   /// dispositivos.
   final String sessionId;
 
@@ -40,7 +38,7 @@ class AuthTokens {
   @override
   int get hashCode => Object.hash(accessToken, expiresIn, sessionId);
 
-  /// Redactado a propósito (`docs/specifications/m3-login.md` §6.1): ni el
+  /// Redactado a propósito: ni el
   /// access token ni nada que permita reconstruirlo aparece aquí.
   @override
   String toString() =>

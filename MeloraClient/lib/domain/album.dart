@@ -24,7 +24,7 @@ class Album {
   ///
   /// Anulable a propósito: el catálogo real admite un álbum sin
   /// `release_date`, y un `0` de relleno se pinta en pantalla como si
-  /// fuera un año (D-32: lo que no se sabe no se inventa). Quien lo
+  /// fuera un año (lo que no se sabe no se inventa). Quien lo
   /// muestre omite el segmento; quien ordene por año pone los
   /// desconocidos al final.
   final int? year;
@@ -105,7 +105,7 @@ bool _listEquals<T>(List<T> a, List<T> b) {
 /// Vive junto al modelo y no en cada pantalla porque las tres que muestran el
 /// año de un álbum tienen que coincidir: si una escribe `'-'` y otra deja el
 /// hueco, el mismo álbum se ve distinto según por dónde se llegue, que es
-/// exactamente lo que M6 intenta no hacer.
+/// exactamente lo que se quiere evitar.
 String albumYearLabel(Album album) {
   final int? year = album.year;
   return year == null ? '' : '$year';

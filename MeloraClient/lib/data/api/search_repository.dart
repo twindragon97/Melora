@@ -2,8 +2,6 @@
 ///
 /// Session-only, igual que el catálogo: reutiliza el `Dio` de sesión
 /// (`sessionDioProvider`), que ya adjunta el `Bearer` y refresca el token.
-/// El servidor de esta ruta (S14) aún no existe cuando se escribe esto; el
-/// contrato es el de `docs/specifications/m7-search.md` §3.1.
 library;
 
 import 'package:dio/dio.dart';

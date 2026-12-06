@@ -7,8 +7,8 @@ library;
 
 /// Una categoría de la rejilla "Browse" de la pantalla de búsqueda.
 ///
-/// No es un `Album`, ni un `Artist`, ni una `Playlist`: `D-13` deja claro que
-/// los tiles de Browse representan géneros o categorías y son **independientes**
+/// No es un `Album`, ni un `Artist`, ni una `Playlist`: los
+/// tiles de Browse representan géneros o categorías y son **independientes**
 /// de los mixes personalizados.
 class BrowseTile {
   const BrowseTile({required this.id, required this.title, this.artworkId});

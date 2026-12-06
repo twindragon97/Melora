@@ -1,5 +1,5 @@
-/// Las carátulas que lleva cada respuesta del servidor (m27-artwork §3.1,
-/// R-H3). Quien consume la respuesta las funde en el `ArtworkStore`; el
+/// Las carátulas que lleva cada respuesta del servidor.
+/// Quien consume la respuesta las funde en el `ArtworkStore`; el
 /// dominio solo conserva el `artworkId`.
 library;
 

@@ -1,9 +1,8 @@
 /// Repositorio de `/api/v1/me/mixes…` y `/api/v1/me/recommendations/home`
-/// (M23b C1, `m23b-generation.md` §8).
 ///
 /// Compatibilidad: contra un servidor sin las rutas, un `404` de lista o
-/// de recomendaciones es "vacío", no error. Un `kind` desconocido (M23c añadirá
-/// más) descarta ese mix; una fila mala descarta sólo esa fila.
+/// de recomendaciones es "vacío", no error. Un `kind` desconocido descarta
+/// ese mix; una fila mala descarta sólo esa fila.
 library;
 
 import 'package:dio/dio.dart';
@@ -209,8 +208,7 @@ class HomeRecommendations {
   final BecauseYouPlayed? becauseYouPlayed;
 }
 
-/// Desde qué entidad se pide una radio. C6 sólo usa `track`; álbum y artista
-/// son C7.
+/// Desde qué entidad se pide una radio.
 enum RadioEntryKind {
   track('track'),
   album('album'),
@@ -231,7 +229,7 @@ enum MixesErrorCode {
   /// 429: demasiadas radios pedidas por minuto.
   rateLimited,
 
-  /// 429 `rate_limit.radio_daily`: tope diario de radios nuevas (D-325.1).
+  /// 429 `rate_limit.radio_daily`: tope diario de radios nuevas.
   /// Sin `Retry-After`: reintentar enseguida no sirve.
   radioDailyLimit,
   network,
@@ -277,7 +275,7 @@ abstract class MixesRepository {
     required String baseUrl,
   });
 
-  /// `POST /me/radios` (m23c §4.5): el `200` (ya existía y está fresca) y el
+  /// `POST /me/radios`: el `200` (ya existía y está fresca) y el
   /// `202` (nueva o regenerándose) traen lo mismo, así que no se distinguen.
   Future<MixesResult<MixSummary>> startRadio({
     required String baseUrl,

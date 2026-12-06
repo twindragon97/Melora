@@ -1,4 +1,4 @@
-/// Repositorio de `GET /api/v1/admin/status/storage` (M16 S3/C3, spec §2).
+/// Repositorio de `GET /api/v1/admin/status/storage`.
 ///
 /// Solo lo pide quien tiene `server.status.read`. La tarjeta «Server free
 /// space» no enseña errores: cualquier fallo (403, 503 `storage_unavailable`,

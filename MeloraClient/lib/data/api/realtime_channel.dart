@@ -1,5 +1,4 @@
-/// Canal de eventos en tiempo real: `GET /api/v1/events` (SSE), ADR-0027 §1 y
-/// `docs/specifications/m19-realtime.md` §1.6 y §3.
+/// Canal de eventos en tiempo real: `GET /api/v1/events` (SSE).
 ///
 /// Vive en `lib/data/api/` porque es el único directorio que puede tocar
 /// `dio` (`test/architecture/dio_confinement_test.dart`), y por la misma razón

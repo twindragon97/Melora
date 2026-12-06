@@ -22,9 +22,8 @@ class MediaTicketResponse {
       assetId: _requireString(json, 'asset_id', 'MediaTicketResponse'),
       profile: _requireString(json, 'profile', 'MediaTicketResponse'),
       ticket: _requireString(json, 'ticket', 'MediaTicketResponse'),
-      // Ya trae el prefijo `/api/v1` y el `ticket` en la query (ADR-0011
-      // §7.2): se usa tal cual, nunca se reconstruye a mano (el defecto que
-      // costó M13 en otra ruta).
+      // Ya trae el prefijo `/api/v1` y el `ticket` en la query: se usa tal
+      // cual, nunca se reconstruye a mano.
       url: _requireString(json, 'url', 'MediaTicketResponse'),
       expiresAt: _requireString(json, 'expires_at', 'MediaTicketResponse'),
     );
@@ -70,7 +69,7 @@ class MediaTicketsResponse {
 
   final List<MediaTicketResponse> tickets;
 
-  /// Solo el `asset_id` de cada entrada de `unavailable[]`: §7.2 dice que no
+  /// Solo el `asset_id` de cada entrada de `unavailable[]`: el servidor no
   /// distingue "no existe" de "no disponible", así que este cliente no
   /// necesita guardar más que eso para saber qué referencia no obtuvo
   /// ticket.

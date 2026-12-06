@@ -1,4 +1,4 @@
-/// De dónde se pidió una reproducción (M8 C1, `m8-library.md` §2.3.1).
+/// De dónde se pidió una reproducción.
 ///
 /// Es la versión **tipada** del "Playing from" de la interfaz: el texto
 /// (`playingFromLabel`) sirve para pintar, esto sirve para decirle al servidor
@@ -47,19 +47,19 @@ class PlaybackContext {
       id = slug,
       title = null;
 
-  /// [id] es el UUID de la playlist del usuario (M9, `m9-playlists.md` §2.3).
+  /// [id] es el UUID de la playlist del usuario.
   const PlaybackContext.playlist(String this.id)
     : kind = PlaybackContextKind.playlist,
       title = null;
 
   /// Liked Songs no tiene id: hay una por usuario y el servidor la resuelve
-  /// por el dueño de la escucha (M10, `m10-saves.md` §2.3).
+  /// por el dueño de la escucha.
   const PlaybackContext.likedSongs()
     : kind = PlaybackContextKind.likedSongs,
       id = null,
       title = null;
 
-  /// Página de álbum de YouTube Music (M10 v2 C7, D-215): [browseId] es el
+  /// Página de álbum de YouTube Music: [browseId] es el
   /// `MPREb_…` y [title] el título que el servidor guarda para pintar la tarjeta
   /// de Recently played (no hay fila de catálogo de donde sacarlo).
   const PlaybackContext.externalAlbum({

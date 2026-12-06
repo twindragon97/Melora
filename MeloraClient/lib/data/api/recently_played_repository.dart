@@ -1,5 +1,4 @@
-/// Repositorio de `GET /api/v1/me/recently-played` (M8 C10,
-/// `m8-library.md` §2.4.2). Mismo patrón que `history_repository.dart`.
+/// Repositorio de `GET /api/v1/me/recently-played`. Mismo patrón que `history_repository.dart`.
 library;
 
 import 'package:dio/dio.dart';
@@ -13,8 +12,8 @@ import 'playlists_repository.dart' show parsePlaylistArtworkTiles;
 
 /// Parsea `{"items": [...]}`. Lanza [FormatException] si el cuerpo o una
 /// entrada de un `kind` conocido no encajan: un estante con huecos silenciosos
-/// sería engañoso. Un `kind` que este cliente no conoce (un servidor más nuevo,
-/// D-196) se salta sin tumbar el estante: no hay tarjeta que pintar para él.
+/// sería engañoso. Un `kind` que este cliente no conoce (un servidor más nuevo)
+/// se salta sin tumbar el estante: no hay tarjeta que pintar para él.
 List<RecentContext> parseRecentlyPlayed(Map<String, dynamic> body) {
   final Object? rawItems = body['items'];
   if (rawItems is! List<dynamic>) {

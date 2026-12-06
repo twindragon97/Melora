@@ -1,4 +1,4 @@
-/// `POST /api/v1/me/now-playing` (M22 C1, `m22-scrobbling.md` §2.4 y §9.6).
+/// `POST /api/v1/me/now-playing`.
 ///
 /// El servidor contesta `204` casi siempre y nunca `429`: nada lo reintentaría.
 /// Aquí no se reintenta ni se informa de fallos; un `401` lo gestiona el

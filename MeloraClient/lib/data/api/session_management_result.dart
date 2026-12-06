@@ -1,8 +1,8 @@
-/// Resultados de dominio de las cuatro operaciones de sesión de M4 que no
-/// son login ni refresh (`docs/specifications/m4-sessions.md` §7.4 y §7.5):
+/// Resultados de dominio de las cuatro operaciones de sesión que no
+/// son login ni refresh:
 /// `GET /me/sessions`, `DELETE /me/sessions/{id}` y `POST
 /// /me/sessions/revoke`. Mismo patrón cerrado que `LoginResult` y
-/// `RefreshResult` (ADR-0016 punto 3): esta capa solo traduce HTTP, sin
+/// `RefreshResult`: esta capa solo traduce HTTP, sin
 /// decidir ninguna regla de negocio.
 library;
 

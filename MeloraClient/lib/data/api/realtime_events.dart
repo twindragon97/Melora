@@ -1,8 +1,7 @@
-/// Eventos del canal `GET /api/v1/events` (`docs/specifications/m19-realtime.md`
-/// §2), ya interpretados.
+/// Eventos del canal `GET /api/v1/events`, ya interpretados.
 ///
 /// Las filas y los lotes se entregan como mapas JSON sin tipar: convertirlos
-/// en `DownloadListRow` es el trabajo del almacén (C2), que además tiene que
+/// en `DownloadListRow` es el trabajo del almacén, que además tiene que
 /// leer `attempt` y `progress_seq`, que el modelo REST no conoce. Mantenerlos
 /// aquí como mapas evita tocar los parsers REST (un campo nuevo ya rompió una
 /// vez al cliente instalado).
@@ -29,7 +28,7 @@ class AdminDownloadsQueueChangedEvent extends RealtimeEvent {
 }
 
 /// `admin.downloads_account.changed`: el cuerpo de la ficha de una cuenta
-/// (§4.3). Su `artwork` viene sin `url` ni `expires_at`.
+/// Su `artwork` viene sin `url` ni `expires_at`.
 class AdminDownloadsAccountChangedEvent extends RealtimeEvent {
   const AdminDownloadsAccountChangedEvent(this.queue);
 
@@ -86,7 +85,7 @@ class DownloadsSnapshotEvent extends RealtimeEvent {
   final Map<String, Object?> summary;
   final List<Map<String, Object?>> bulks;
 
-  /// S8: `null` si el servidor no lo manda; entonces la etiqueta no cambia.
+  /// `null` si el servidor no lo manda; entonces la etiqueta no cambia.
   final bool? pausedByYou;
 }
 
@@ -108,11 +107,11 @@ class DownloadsChangedEvent extends RealtimeEvent {
   final List<Map<String, Object?>> bulks;
   final Map<String, Object?> summary;
 
-  /// S8: `null` si el servidor no lo manda; entonces la etiqueta no cambia.
+  /// `null` si el servidor no lo manda; entonces la etiqueta no cambia.
   final bool? pausedByYou;
 }
 
-/// No lleva `version`: va fuera del suelo (§3, regla 5).
+/// No lleva `version`.
 class DownloadProgressEvent extends RealtimeEvent {
   const DownloadProgressEvent({
     required this.jobId,
@@ -140,13 +139,13 @@ class DownloadProgressEvent extends RealtimeEvent {
   final int? bytesTotal;
   final double? percent;
 
-  /// M16 §1.3: `null` si el servidor no la tiene todavía, o es anterior y no
+  /// `null` si el servidor no la tiene todavía, o es anterior y no
   /// manda la clave. Un valor que no sea entero se descarta.
   final int? speedBps;
   final int? etaS;
 }
 
-/// `artwork.changed` (m27-artwork §2.5). Efímero y sin repetición.
+/// `artwork.changed`. Efímero y sin repetición.
 class ArtworkChangedEvent extends RealtimeEvent {
   const ArtworkChangedEvent(this.items);
 
@@ -155,7 +154,7 @@ class ArtworkChangedEvent extends RealtimeEvent {
   final List<ServerArtwork> items;
 }
 
-/// `playlist_import.changed` (m20 §1.9). Sólo **avisa**: no lleva datos de
+/// `playlist_import.changed`. Sólo **avisa**: no lleva datos de
 /// progreso; el cliente relee `GET /me/spotify-imports/{id}`.
 class PlaylistImportChangedEvent extends RealtimeEvent {
   const PlaylistImportChangedEvent({
@@ -172,7 +171,7 @@ class PlaylistImportChangedEvent extends RealtimeEvent {
   final String? state;
 }
 
-/// `account.link_changed` (m21 §1). Sólo **avisa**: no lleva datos de la cuenta;
+/// `account.link_changed`. Sólo **avisa**: no lleva datos de la cuenta;
 /// el cliente relee el estado del vínculo.
 class AccountLinkChangedEvent extends RealtimeEvent {
   const AccountLinkChangedEvent({required this.provider, required this.state});
@@ -219,7 +218,7 @@ class PersonalizationInvalidatedEvent extends RealtimeEvent {
   final List<String> mixIds;
 }
 
-/// `account.status_changed` (M24a-2 S5): `data: {status}`. El servidor cierra
+/// `account.status_changed`: `data: {status}`. El servidor cierra
 /// después todos los canales del usuario. Es una optimización: el cierre puede
 /// ganar la carrera, así que la verdad es la siguiente petición autenticada.
 class AccountStatusChangedEvent extends RealtimeEvent {
@@ -230,7 +229,7 @@ class AccountStatusChangedEvent extends RealtimeEvent {
   bool get isDisabled => status == 'disabled';
 }
 
-/// `account.permissions_changed` (M24a-2 S5): `data: {permissions_version}`.
+/// `account.permissions_changed`: `data: {permissions_version}`.
 /// Sólo **avisa**: el cliente relee `/me/bootstrap`.
 class AccountPermissionsChangedEvent extends RealtimeEvent {
   const AccountPermissionsChangedEvent({required this.permissionsVersion});
@@ -238,7 +237,7 @@ class AccountPermissionsChangedEvent extends RealtimeEvent {
   final int permissionsVersion;
 }
 
-/// `session.revoked` (M24a-2 S5): llega a todos los canales del usuario; el
+/// `session.revoked`: llega a todos los canales del usuario; el
 /// servidor sólo cierra el de [sessionId].
 class SessionRevokedEvent extends RealtimeEvent {
   const SessionRevokedEvent({

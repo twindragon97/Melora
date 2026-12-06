@@ -1,11 +1,11 @@
 /// Único punto de la app que conoce `flutter_secure_storage`
-/// (`docs/decisions/0017-meloraclient-credential-storage.md` punto 3).
+///
 /// Nadie fuera de `lib/data/auth/` toca el almacenamiento seguro del
 /// sistema; lo comprueba
 /// `test/architecture/secure_storage_confinement_test.dart`, con el mismo
 /// patrón que `dio_confinement_test.dart` confina `dio` a `lib/data/api/`.
 ///
-/// Solo persiste el **refresh token** (ADR-0017 punto 2): el access token
+/// Solo persiste el **refresh token**: el access token
 /// vive únicamente en memoria, en `SessionState.tokens`, y nunca pasa por
 /// aquí.
 library;
@@ -17,9 +17,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Resultado de intentar escribir en el almacén seguro. La ausencia de
-/// almacén se detecta **al usarlo**, no con una comprobación previa
-/// (ADR-0017 punto 5): una comprobación por separado podría desincronizarse
-/// de la escritura real, y la escritura es la única prueba fiable de que se
+/// almacén se detecta **al usarlo**, no con una comprobación previa:
+/// una comprobación por separado podría desincronizarse de la escritura
+/// real, y la escritura es la única prueba fiable de que se
 /// puede escribir.
 enum TokenStoreWriteResult {
   /// Se guardó de verdad en el almacén seguro del sistema.
@@ -28,8 +28,7 @@ enum TokenStoreWriteResult {
   /// El almacén seguro no está disponible en esta plataforma o entorno (por
   /// ejemplo, un Linux sin `libsecret`). No se ha escrito nada: **nunca** se
   /// cae a un fichero en claro, ni a uno cifrado con una clave que viva en
-  /// la misma máquina (ADR-0017 punto 4, decisión del owner en
-  /// `docs/specifications/m4-sessions.md` §11, pregunta P4).
+  /// la misma máquina.
   unavailable,
 }
 
@@ -46,8 +45,8 @@ enum TokenStoreClearResult {
 }
 
 /// Lo que había guardado al arrancar, **distinguiendo «no hay» de «no
-/// contestó»**. Con un `null` para las dos cosas, un almacén lento (medido el
-/// 2026-12-01: la primera llamada en Android tardó 10-12 s) cerraba la sesión
+/// contestó»**. Con un `null` para las dos cosas, un almacén lento (medido en
+/// Android: la primera llamada tardó 10-12 s) cerraba la sesión
 /// en silencio porque el arranque lo tomaba por «nunca hubo sesión».
 sealed class StoredSessionRead {
   const StoredSessionRead();
@@ -84,7 +83,7 @@ const String _lastServerUrlKey = 'melora.last_server_url';
 /// Lo que hace falta, además del refresh token, para reanudar la sesión al
 /// arrancar la app sin pasar por `/me/bootstrap`: la URL del servidor
 /// contra la que se obtuvo, y la identidad mínima para pintar la app
-/// (`docs/specifications/m4-sessions.md` §8.4). Ninguno de estos campos es
+/// Ninguno de estos campos es
 /// un secreto -- se guardan en el mismo almacén que el refresh token por
 /// simplicidad, no por sensibilidad.
 class SessionResumeInfo {
@@ -127,10 +126,10 @@ String _stringOr(Object? value, [String fallback = '']) {
   return value is String ? value : fallback;
 }
 
-/// La única puerta al almacenamiento seguro. `SessionController` (M4 paso 8)
+/// La única puerta al almacenamiento seguro. `SessionController`
 /// la usa para persistir el refresh token cuando "Remember this device" está
 /// marcado, y para borrarlo en logout, en revocación y cuando
-/// `SessionInterceptor` detecta que la sesión ha muerto (ADR-0017 punto 6).
+/// `SessionInterceptor` detecta que la sesión ha muerto.
 abstract class TokenStore {
   /// Persiste [refreshToken]. Nunca lanza: si el almacén seguro no existe o
   /// rechaza la escritura, devuelve [TokenStoreWriteResult.unavailable] en
@@ -165,17 +164,17 @@ abstract class TokenStore {
   // Lo que sigue **no son secretos**, y viven aquí por una razón que
   // conviene dejar escrita.
   //
-  // La especificación decía al principio que fueran a un almacenamiento
-  // normal, separado, porque no son credenciales. Llevarlo a cabo exigía
+  // Al no ser credenciales, podrían ir a un almacenamiento normal, separado.
+  // Hacerlo exige
   // **una dependencia nueva** (`shared_preferences` o `path_provider`) y
   // **abrir la prueba de confinamiento** a un segundo fichero con permiso
   // para escribir a disco. El beneficio de ese precio solo aparece en Linux
-  // sin `libsecret`, que no es plataforma de v1 (D-07: Android y Windows).
+  // sin `libsecret`, que no es plataforma de v1 (lo son Android y Windows).
   //
   // Pagar una dependencia y un agujero en una comprobación de seguridad por
   // una plataforma que no soportamos es mal negocio, así que comparten
   // almacén. Queda anotado como limitación: el día que Linux sea plataforma
-  // de verdad, esto se revisa junto con el punto 4 de ADR-0017.
+  // de verdad, esto se revisa.
   // -------------------------------------------------------------------
 
   /// Identificador del aparato. Lo genera el cliente, no se deriva de
@@ -205,7 +204,7 @@ abstract class TokenStore {
 /// `FlutterSecureStorage.setMockInitialValues` (el doble de pruebas oficial
 /// del propio paquete) pueda sustituir la plataforma nativa en pruebas: lo
 /// que la batería de pruebas verifica es el contrato de esta clase, no el
-/// almacén nativo de cada sistema operativo (ADR-0017, consecuencias).
+/// almacén nativo de cada sistema operativo.
 class SecureTokenStore implements TokenStore {
   SecureTokenStore([FlutterSecureStorage? storage, Duration? operationTimeout])
     : _storage = storage ?? const FlutterSecureStorage(),
@@ -223,13 +222,12 @@ class SecureTokenStore implements TokenStore {
   /// esperándolo. La app entera se congelaba por una credencial.
   ///
   /// Cinco segundos es holgado para una escritura local. Agotarlo se trata
-  /// como "el almacén no está disponible", que es exactamente lo que decidió
-  /// el owner en P4 y recoge ADR-0017 punto 4: no se persiste y se avisa,
-  /// nunca se escribe la credencial en un sitio peor.
+  /// como "el almacén no está disponible", que es exactamente lo que se
+  /// quiere: no se persiste y se avisa, nunca se escribe la credencial en un
+  /// sitio peor.
   ///
-  /// **Esto vale para escribir y borrar, no para la lectura de arranque**
-  /// (enmienda de ADR-0017 punto 5, 2026-12-01). Ahí «colgarse» dejó de ser
-  /// una forma de ausencia: la primera llamada al almacén de Android tardó
+  /// **Esto vale para escribir y borrar, no para la lectura de arranque.**
+  /// Ahí «colgarse» dejó de ser una forma de ausencia: la primera llamada al almacén de Android tardó
   /// 10-12 s medidos, y tratarla como ausencia sacaba la sesión en silencio
   /// con la credencial intacta en disco. Ver [_readWindows].
   static const Duration _defaultOperationTimeout = Duration(seconds: 5);
@@ -239,7 +237,7 @@ class SecureTokenStore implements TokenStore {
 
   /// Ventanas de espera de una lectura, cada una de [_operationTimeout].
   ///
-  /// Medido el 2026-12-01 en el emulador: la **primera** llamada al almacén
+  /// Medido en el emulador: la **primera** llamada al almacén
   /// seguro de Android tardó 10-12 s (inicialización del cifrado). Una sola
   /// ventana de 5 s la tomaba por ausente y la app arrancaba en «Connect to
   /// your server» con la sesión intacta en disco. Tres ventanas cortas cubren
@@ -276,7 +274,7 @@ class SecureTokenStore implements TokenStore {
     // dirección **sobreviven** a cerrar sesión: no son de la sesión, son
     // del dispositivo. Borrar el identificador al salir haría que el mismo
     // aparato se contara como uno nuevo cada vez, que es justo el problema
-    // que D-96 resuelve.
+    // que esto evita.
     //
     // Dos borrados independientes: que falle el primero no debe impedir el
     // segundo, o «olvidar» dejaría una credencial viva sin que nadie lo sepa.
@@ -331,7 +329,7 @@ class SecureTokenStore implements TokenStore {
 
   // Sin detalle del motivo a propósito: describir el fallo del backend nativo
   // es el primer paso hacia registrar, sin querer, algo que se acerque al
-  // secreto o a quién lo tiene (ADR-0017 punto 7).
+  // secreto o a quién lo tiene.
   Future<String?> _readKey(String key) async =>
       (await _readKeyOutcome(key)).value;
 
@@ -437,13 +435,13 @@ String listenOutboxKey(String userId) {
 
 final RegExp _safeUserIdPattern = RegExp(r'^[A-Za-z0-9_-]{1,128}$');
 
-/// Almacén cifrado de la cola de escuchas pendientes (M8 C4), por usuario.
+/// Almacén cifrado de la cola de escuchas pendientes, por usuario.
 ///
 /// Vive aquí y no en quien lo usa porque `secure_storage_confinement_test`
 /// permite importar `flutter_secure_storage` **solo** a este fichero. A
 /// propósito no acepta claves libres: un almacén genérico de claves permitiría
 /// a cualquier fichero de `lib/` leer o sobrescribir las credenciales de
-/// [SecureTokenStore] y saltarse ADR-0017. Solo `listen_outbox.dart` puede
+/// [SecureTokenStore] y saltarse el confinamiento. Solo `listen_outbox.dart` puede
 /// usar su proveedor (`listen_outbox_store_confinement_test`).
 ///
 /// Quien llama decide qué hacer con el error. Cada operación tiene el mismo
@@ -473,7 +471,7 @@ class ListenOutboxStore {
 final Provider<ListenOutboxStore> listenOutboxStoreProvider =
     Provider<ListenOutboxStore>((Ref ref) => ListenOutboxStore());
 
-/// Clave del orden de vista de las playlists de un usuario (M9 C12). Misma
+/// Clave del orden de vista de las playlists de un usuario. Misma
 /// validación que [listenOutboxKey]: el `userId` no puede apuntar a otra clave.
 String playlistViewSortStoreKey(String userId) {
   if (!_safeUserIdPattern.hasMatch(userId)) {
@@ -531,8 +529,8 @@ String preferencesStoreKey(String? userId) {
 
 /// Almacén de las preferencias, en el aparato y **por usuario**, con una
 /// sola clave por usuario que guarda el mapa serializado. No es dato sensible,
-/// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero
-/// (ADR-0017). Mismo plazo por operación que [ListenOutboxStore]; quien llama
+/// pero vive aquí porque `flutter_secure_storage` está confinado a este fichero.
+/// Mismo plazo por operación que [ListenOutboxStore]; quien llama
 /// decide qué hacer con el error.
 class PreferencesStore {
   PreferencesStore([FlutterSecureStorage? storage, Duration? operationTimeout])
@@ -564,7 +562,7 @@ class PreferencesStore {
 final Provider<PreferencesStore> preferencesStoreProvider =
     Provider<PreferencesStore>((Ref ref) => PreferencesStore());
 
-/// Clave de la vista de Liked Songs de un usuario (M10 C6). Misma validación
+/// Clave de la vista de Liked Songs de un usuario. Misma validación
 /// que [playlistViewSortStoreKey].
 String likedViewSortStoreKey(String userId) {
   if (!_safeUserIdPattern.hasMatch(userId)) {
@@ -603,7 +601,7 @@ class LikedViewSortStore {
 final Provider<LikedViewSortStore> likedViewSortStoreProvider =
     Provider<LikedViewSortStore>((Ref ref) => LikedViewSortStore());
 
-/// Clave de la vista local de los álbumes guardados de un usuario (M10 C10).
+/// Clave de la vista local de los álbumes guardados de un usuario.
 /// Misma validación que [likedViewSortStoreKey].
 String savedAlbumsViewStoreKey(String userId) {
   if (!_safeUserIdPattern.hasMatch(userId)) {
@@ -613,7 +611,7 @@ String savedAlbumsViewStoreKey(String userId) {
 }
 
 /// Almacén de la vista local del índice Albums: una clave por usuario con el
-/// criterio serializado, como [LikedViewSortStore] (ADR-0017: sin claves libres).
+/// criterio serializado, como [LikedViewSortStore] (sin claves libres).
 class SavedAlbumsViewStore {
   SavedAlbumsViewStore([
     FlutterSecureStorage? storage,
@@ -641,7 +639,7 @@ class SavedAlbumsViewStore {
 final Provider<SavedAlbumsViewStore> savedAlbumsViewStoreProvider =
     Provider<SavedAlbumsViewStore>((Ref ref) => SavedAlbumsViewStore());
 
-/// Clave de la vista local de los artistas seguidos de un usuario (M10 C11).
+/// Clave de la vista local de los artistas seguidos de un usuario.
 /// Misma validación que [likedViewSortStoreKey].
 String followedArtistsViewStoreKey(String userId) {
   if (!_safeUserIdPattern.hasMatch(userId)) {
@@ -651,7 +649,7 @@ String followedArtistsViewStoreKey(String userId) {
 }
 
 /// Almacén de la vista local del índice Artists: una clave por usuario con el
-/// criterio serializado, como [SavedAlbumsViewStore] (ADR-0017: sin claves
+/// criterio serializado, como [SavedAlbumsViewStore] (sin claves
 /// libres).
 class FollowedArtistsViewStore {
   FollowedArtistsViewStore([

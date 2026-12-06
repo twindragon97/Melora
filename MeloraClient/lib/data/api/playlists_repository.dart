@@ -1,8 +1,7 @@
-/// Repositorio de `/api/v1/me/playlists…` (M9 C2, `m9-playlists.md` §2.2).
+/// Repositorio de `/api/v1/me/playlists…`.
 ///
 /// Los modelos de respuesta viven aquí, junto al repositorio, como en
-/// `history_repository.dart`; el modelo local antiguo (`domain/playlist.dart`)
-/// sigue en pie hasta que C3 retire sus mutadores. La revisión de cada
+/// `history_repository.dart`. La revisión de cada
 /// respuesta de escritura (`ETag` o `revision` del cuerpo) se expone en
 /// [PlaylistsSuccess.revision]: el llamador debe adoptarla.
 library;
@@ -55,11 +54,11 @@ class PlaylistSummary {
   final DateTime updatedAt;
   final int revision;
 
-  /// Carátulas de las teselas del mosaico: 0, 1 o 4 (m28 §1). Quien recibe el
+  /// Carátulas de las teselas del mosaico: 0, 1 o 4. Quien recibe el
   /// resumen las funde en el `ArtworkStore` (`artworksOfPlaylistSummaries`).
   final List<ServerArtwork> artworkTiles;
 
-  /// Filas sin pista (importación de Spotify, m20 §1.5 [DM-2]); `trackCount`
+  /// Filas sin pista (importación de Spotify); `trackCount`
   /// no las cuenta. 0 si el servidor no emite la clave.
   final int unresolvedCount;
 
@@ -116,7 +115,7 @@ class SavedFromMix {
   final String title;
 }
 
-/// `origin` de una playlist importada (m20 §1.5). Sólo se conoce `provider`
+/// `origin` de una playlist importada. Sólo se conoce `provider`
 /// como texto: un proveedor nuevo no rompe el parseo.
 class PlaylistOrigin {
   const PlaylistOrigin({
@@ -148,7 +147,7 @@ class PlaylistOrigin {
   final DateTime importedAt;
 }
 
-/// Estado de una fila sin pista (m20 §1.5).
+/// Estado de una fila sin pista.
 enum UnresolvedStatus {
   pending,
   needsPick,
@@ -164,7 +163,7 @@ enum UnresolvedStatus {
 }
 
 /// Una fila de `unresolved_items`: posición de Spotify sin pista en el
-/// servidor. Sin carátula (m20 §1.5).
+/// servidor. Sin carátula.
 class UnresolvedPlaylistItem {
   const UnresolvedPlaylistItem({
     required this.itemId,
@@ -291,14 +290,14 @@ class PlaylistDetail {
   final int totalDurationMs;
   final List<PlaylistEntry> items;
 
-  /// Filas sin pista, clave aparte de [items] (m20 [DM-1]); vacía si el
+  /// Filas sin pista, clave aparte de [items]; vacía si el
   /// servidor no la emite.
   final List<UnresolvedPlaylistItem> unresolvedItems;
 
   /// Importación en curso que sigue llenando la playlist, si la hay.
   final ActivePlaylistImport? activeImport;
 
-  /// `active_bulk` y `download_summary` de M14 §4; `null` si el servidor no
+  /// `active_bulk` y `download_summary`; `null` si el servidor no
   /// los emite.
   final ActiveBulk? activeBulk;
   final DownloadSummaryResponse? downloadSummary;
@@ -334,7 +333,7 @@ class PlaylistItemAdded {
   final int position;
 }
 
-/// Códigos de error del contrato §2.2; los 409 y 422 se distinguen por el
+/// Códigos de error de la API; los 409 y 422 se distinguen por el
 /// `code` del cuerpo, no por el estado.
 enum PlaylistsErrorCode {
   /// 404 `playlist.not_found` (inexistente, ajena o borrada: uniforme).
@@ -362,7 +361,7 @@ enum PlaylistsErrorCode {
   limitReached,
 
   /// 409 `conflict.mix_generation_gone`: la generación que el usuario veía ya
-  /// no existe; hay que recargar el mix (m23c §6).
+  /// no existe; hay que recargar el mix.
   mixGenerationGone,
 
   /// 409 `conflict.idempotency_key_reused`: la clave ya se usó con otra
@@ -422,7 +421,7 @@ abstract class PlaylistsRepository {
   });
 
   /// Copia a una playlist la [generation] de un mix que el usuario está viendo
-  /// (m23c §6). [idempotencyKey] identifica **una pulsación**: sus reintentos
+  /// [idempotencyKey] identifica **una pulsación**: sus reintentos
   /// la reutilizan y devuelven la misma playlist; otra pulsación usa otra clave
   /// y crea otra copia. [localDate] es la fecha del dispositivo (`YYYY-MM-DD`),
   /// con la que el servidor nombra la playlist.
@@ -861,7 +860,7 @@ bool _supportsBulkDownload(Map<String, dynamic> body) {
 /// Lee `artwork_tiles` de una playlist (también dentro de «Recently played»).
 /// Ausente, no lista o con elementos que no son carátulas ⇒ solo las válidas.
 /// 4 ⇒ 2×2; 1-3 o más de 4 ⇒ solo la primera; así un layout futuro de 2 o 3
-/// celdas no rompe a este cliente (m28 §1).
+/// celdas no rompe a este cliente.
 List<ServerArtwork> parsePlaylistArtworkTiles(Object? raw) {
   if (raw is! List<dynamic>) {
     return const <ServerArtwork>[];

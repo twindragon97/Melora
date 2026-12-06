@@ -2,8 +2,7 @@
 /// Flutter en `domain/`.
 library;
 
-/// Estado del vínculo de la cuenta con Last.fm
-/// (`docs/specifications/m21-lastfm-link.md` §1.1 y §4.1).
+/// Estado del vínculo de la cuenta con Last.fm.
 ///
 /// [unknown] es lo que el cliente instalado hace con un `state` que no
 /// conoce (servidor más nuevo): no es un error, y la tarjeta no debe fingir
@@ -27,7 +26,7 @@ enum LastFmLinkFailure {
   unknown,
 }
 
-/// Autorización pendiente en Last.fm (`pending` de §1.1).
+/// Autorización pendiente en Last.fm (`pending`).
 class LastFmPending {
   const LastFmPending({
     required this.authorizeUrl,
@@ -50,7 +49,7 @@ class LastFmPending {
   int get hashCode => Object.hash(authorizeUrl, expiresAt, callbackAvailable);
 }
 
-/// Estado de la instancia (`instance` de §1.1). [missingSettings] son
+/// Estado de la instancia (`instance`). [missingSettings] son
 /// nombres de variables, sólo para quien administra; `null` para el resto.
 class LastFmInstance {
   const LastFmInstance({required this.isConfigured, this.missingSettings});
@@ -84,8 +83,7 @@ bool _sameList(List<String>? a, List<String>? b) {
   return true;
 }
 
-/// Recuentos de entrega de scrobbles (`scrobbling` de
-/// `docs/specifications/m22-scrobbling.md` §2.1). El servidor sólo los envía
+/// Recuentos de entrega de scrobbles (`scrobbling`). El servidor sólo los envía
 /// con `linked` y `auth_error`.
 class LastFmScrobbling {
   const LastFmScrobbling({
@@ -119,8 +117,8 @@ enum LastFmLovedSyncPausedReason {
   unknown,
 }
 
-/// Estado de la sincronización de «loved» de Last.fm hacia Liked Songs (`loved_sync`
-/// de `docs/specifications/m22b-loved-sync.md` §4.1). Sólo con vínculo.
+/// Estado de la sincronización de «loved» de Last.fm hacia Liked Songs
+/// (`loved_sync`). Sólo con vínculo.
 class LastFmLovedSync {
   const LastFmLovedSync({
     required this.state,
@@ -180,7 +178,7 @@ class LastFmLovedSync {
 }
 
 /// Si hay datos suficientes de escucha para personalizar recomendaciones
-/// (`D-49`: "warming up" cuando aún no hay historial suficiente).
+/// ("warming up" cuando aún no hay historial suficiente).
 enum PersonalizationReadiness { insufficient, warming, ready }
 
 /// Estado completo de la integración con Last.fm para el usuario actual.

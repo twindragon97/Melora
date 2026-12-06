@@ -1,8 +1,8 @@
 /// Perfil propio: `PATCH /api/v1/me/profile` y el avatar
-/// (`PUT`/`DELETE`/`GET /api/v1/me/avatar`), M24a-1b C3.
+/// (`PUT`/`DELETE`/`GET /api/v1/me/avatar`).
 ///
-/// Vive en `data/api/` porque es el único sitio que puede usar `dio`
-/// (ADR-0016). Traduce HTTP a resultados cerrados; la pantalla decide qué
+/// Vive en `data/api/` porque es el único sitio que puede usar `dio`.
+/// Traduce HTTP a resultados cerrados; la pantalla decide qué
 /// mostrar y dónde. Nunca lanza.
 library;
 

@@ -15,9 +15,8 @@ class Artwork {
 
   /// Cómo dibujar la portada mientras no haya imagen: la clave del degradado
   /// del artista o álbum y sus dos iniciales. El prototipo dibuja así todas
-  /// las portadas, y M0 lo reproduce tal cual por decisión del owner
-  /// (2026-09-21). Con la imagen real del servidor (`D-41`), estos dos campos
-  /// son solo el respaldo.
+  /// las portadas. Con la imagen real del servidor, estos dos campos son solo
+  /// el respaldo.
   final String? placeholderGradient;
   final String? placeholderInitials;
 

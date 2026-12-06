@@ -1,5 +1,5 @@
-/// Tipos puros de un lote de descargas (M14, `m14-download-all.md` §4): estado,
-/// `active_bulk` y origen. Viven en `domain/` porque `TrackList` los lleva y
+/// Tipos puros de un lote de descargas: estado, `active_bulk` y
+/// origen. Viven en `domain/` porque `TrackList` los lleva y
 /// el dominio no puede depender de `data/` (HTTP) ni de `state/`.
 library;
 

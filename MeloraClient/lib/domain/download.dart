@@ -57,8 +57,8 @@ class DownloadRequest {
   String toString() => 'DownloadRequest(id: $id, trackId: $trackId)';
 }
 
-/// Confianza de una coincidencia de adquisición. Nunca un porcentaje
-/// (`D-33`): siempre uno de estos tres niveles.
+/// Confianza de una coincidencia de adquisición. Nunca un porcentaje:
+/// siempre uno de estos tres niveles.
 enum MatchConfidence { high, medium, low }
 
 /// Un candidato a coincidencia para una pista en `needsPick`.

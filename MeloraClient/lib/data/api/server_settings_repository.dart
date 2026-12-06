@@ -1,5 +1,4 @@
-/// Repositorio de los ajustes de servidor de administración (M24b C5, spec
-/// `m24b-instance.md` §1 marcos 06/07):
+/// Repositorio de los ajustes de servidor de administración:
 ///
 /// - `GET`/`PUT /api/v1/admin/settings/audit-retention`;
 /// - `GET /api/v1/admin/status/security-journal`.

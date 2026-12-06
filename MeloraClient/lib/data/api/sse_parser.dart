@@ -12,7 +12,7 @@ import 'dart:convert';
 
 /// Tope de un evento grande, que es también el de su línea `data:`: la foto de
 /// descargas (`downloads.snapshot`) va entera en una sola línea y un lote
-/// admite 10 000 filas de ~350-550 B (m19-realtime.md §2, «Tamaño»). Un tope
+/// admite 10 000 filas de ~350-550 B. Un tope
 /// menor cortaba fotos legítimas y el servidor las reenviaba en bucle. Solo lo
 /// tienen los eventos de [kSseLargeEventNames]. Los tres topes de este fichero
 /// se miden en unidades UTF-16 (`String.length`), no en bytes.

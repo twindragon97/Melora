@@ -1,7 +1,7 @@
-/// Repositorio de `GET /api/v1/server/stats` (M24b S1/C1, spec `m24b-instance.md`
-/// §2.1): versión de producto, pistas, álbumes y disco de la instancia.
+/// Repositorio de `GET /api/v1/server/stats`: versión de producto, pistas,
+/// álbumes y disco de la instancia.
 ///
-/// Lo puede pedir cualquier sesión (D-357.3). El resultado es sellado para que
+/// Lo puede pedir cualquier sesión. El resultado es sellado para que
 /// la tarjeta distinga lo que llegó de lo que no: nunca se inventa una cifra.
 library;
 

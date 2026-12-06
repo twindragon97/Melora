@@ -1,14 +1,13 @@
-/// Modelos de `GET /api/v1/search?q=&type=` (M7,
-/// `docs/specifications/m7-search.md` §3.1, ADR-0020).
+/// Modelos de `GET /api/v1/search?q=&type=`.
 ///
-/// Las filas **del catálogo** reutilizan los modelos de M6 de
+/// Las filas **del catálogo** reutilizan los modelos de
 /// `catalog_responses.dart` (la misma fila de pista con `track_id`, el mismo
 /// resumen de artista y de álbum que ya usan las listas): el contrato lo
-/// exige así y duplicarlos haría que un cambio de M6 dejara a la búsqueda con
-/// una copia vieja. Las filas **externas** son nuevas y **no tienen
-/// `track_id`** (§3.1): su acción es Download, no Play.
+/// exige así y duplicarlos haría que un cambio de esos modelos dejara a la búsqueda
+/// con una copia vieja. Las filas **externas** son nuevas y **no tienen
+/// `track_id`**: su acción es Download, no Play.
 ///
-/// **Todo texto del proveedor es texto plano** (ADR-0020 §1.1): aquí no hay
+/// **Todo texto del proveedor es texto plano**: aquí no hay
 /// parseo de HTML ni de Markdown, y la pantalla debe pintarlo con `Text`, nunca
 /// con un renderizador de marcado.
 ///
@@ -75,7 +74,7 @@ class ExternalTrackRow {
       title: _requireString(json, 'title', 'ExternalTrackRow'),
       artists: _stringList(json['artists']),
       albumTitle: _optionalText(json['album_title']),
-      // D-112: puede ser `null`.
+      // Puede ser `null`.
       durationMs: _optionalWholeNumber(json['duration_ms']),
       explicit: json['explicit'] == true,
       downloadState: _providerRowDownloadState(json['download_state']),
@@ -95,7 +94,7 @@ class ExternalTrackRow {
   /// desconocido es `not_available`.
   final Availability downloadState;
 
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  /// Carátula del servidor; `null` si falta o no es un objeto.
   final ServerArtwork? artwork;
 }
 
@@ -113,7 +112,7 @@ class ExternalArtistRow {
       browseId: _requireIdentity(json, 'browse_id', 'ExternalArtistRow'),
       artwork: ServerArtwork.tryParse(json['artwork']),
       name: _requireString(json, 'name', 'ExternalArtistRow'),
-      // Aditivo (M10 v2 §8.3) y opcional: un servidor anterior no lo manda.
+      // Aditivo y opcional: un servidor anterior no lo manda.
       catalogArtistId:
           rawCatalogArtistId is String && rawCatalogArtistId.isNotEmpty
           ? rawCatalogArtistId
@@ -127,7 +126,7 @@ class ExternalArtistRow {
   /// Artista del catálogo al que ya resuelve este canal, si el servidor lo dice.
   final String? catalogArtistId;
 
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  /// Carátula del servidor; `null` si falta o no es un objeto.
   final ServerArtwork? artwork;
 }
 
@@ -157,7 +156,7 @@ class ExternalAlbumRow {
   /// Entero (`1980`) o `null`; cualquier otra forma se lee como `null`.
   final int? year;
 
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  /// Carátula del servidor; `null` si falta o no es un objeto.
   final ServerArtwork? artwork;
 }
 
@@ -414,7 +413,7 @@ List<String> _stringList(Object? value) {
 
 /// Pista de `top_tracks` / `tracks`: o la fila del catálogo (reproducible) o la
 /// fila externa (Download). Se distinguen por la clave `track`, que sólo trae
-/// la del catálogo: desde S1b ésta también lleva `video_id`, así que ya no
+/// la del catálogo: ésta también lleva `video_id`, así que ya no
 /// sirve como discriminante.
 sealed class ExternalPageTrack {
   const ExternalPageTrack();
@@ -478,7 +477,7 @@ class ExternalArtistHeader {
   /// `null`.
   final String? description;
 
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  /// Carátula del servidor; `null` si falta o no es un objeto.
   final ServerArtwork? artwork;
 }
 
@@ -553,7 +552,7 @@ class ExternalArtistPage {
     final ExternalStatus status = ExternalStatus.fromWire(
       _requireMap(json, 'external', 'ExternalArtistPage')['status'],
     );
-    // M10 §7.3: aditivos y opcionales; sin ellos no hay botón.
+    // Aditivos y opcionales; sin ellos no hay botón.
     final Object? rawActions = json['available_actions'];
     final Object? rawUserState = json['user_state'];
     final Object? rawIsFollowed = rawUserState is Map<String, dynamic>
@@ -582,10 +581,10 @@ class ExternalArtistPage {
   /// El servidor anuncia `follow_artist`: sin la acción, el botón no se pinta.
   final bool canFollowArtist;
 
-  /// `user_state.is_followed` al servir la página (por identidad, §7.3).
+  /// `user_state.is_followed` al servir la página (por identidad).
   final bool isFollowed;
 
-  /// Lo que el catálogo ya tiene de este artista (M10 v2 B.5), o `null` si el
+  /// Lo que el catálogo ya tiene de este artista, o `null` si el
   /// servidor no lo manda (página degradada o servidor anterior).
   final ExternalArtistOnServer? onYourServer;
 

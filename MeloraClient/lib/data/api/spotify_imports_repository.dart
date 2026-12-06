@@ -1,5 +1,4 @@
-/// Repositorio de `/api/v1/me/spotify-imports…` (M20 C2,
-/// `m20-spotify-import.md` §1.2-§1.8).
+/// Repositorio de `/api/v1/me/spotify-imports…`.
 ///
 /// Mismo patrón que `playlists_repository.dart`: resultado sellado, código de
 /// error propio y cero excepciones hacia fuera. Las carátulas viajan como
@@ -36,7 +35,7 @@ class SpotifySampleTrack {
   final int? durationMs;
 }
 
-/// Una playlist del mismo usuario ya importada desde el mismo origen (D-282.3).
+/// Una playlist del mismo usuario ya importada desde el mismo origen.
 class AlreadyImportedPlaylist {
   const AlreadyImportedPlaylist({
     required this.playlistId,
@@ -57,7 +56,7 @@ class AlreadyImportedPlaylist {
   final DateTime importedAt;
 }
 
-/// Respuesta de `POST /preview`. No lleva portada de Spotify [DM-5].
+/// Respuesta de `POST /preview`. No lleva portada de Spotify.
 class SpotifyImportPreview {
   const SpotifyImportPreview({
     required this.spotifyId,
@@ -315,7 +314,7 @@ class SpotifyAlbumSaved extends SpotifyAlbumLinkOutcome {
   final String albumRef;
 }
 
-/// Elegir una candidata y llamar a la ruta `PUT` existente de D-257.
+/// Elegir una candidata y llamar a la ruta `PUT` existente.
 class SpotifyAlbumChoose extends SpotifyAlbumLinkOutcome {
   const SpotifyAlbumChoose(this.candidates);
 
@@ -341,7 +340,7 @@ class SpotifyTrackPick extends SpotifyTrackLinkOutcome {
   final String resolutionId;
 }
 
-/// Códigos de error de §1.8 más los de red.
+/// Códigos de error de la importación más los de red.
 enum SpotifyImportErrorCode {
   /// 422 `spotify_import.url_unsupported`.
   urlUnsupported,

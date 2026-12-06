@@ -1,5 +1,5 @@
-/// Un contexto de «Recently played» (M8 C10, `m8-library.md` §2.4.2): un
-/// álbum o un artista escuchado hace poco. Son contextos y no pistas; el
+/// Un contexto de «Recently played»: un álbum o
+/// un artista escuchado hace poco. Son contextos y no pistas; el
 /// historial por pista es [HistoryEntry].
 library;
 
@@ -28,7 +28,7 @@ class RecentContext {
       artwork = null,
       artworkTiles = const <ServerArtwork>[];
 
-  /// Álbum de YouTube Music (M10 v2 C7, D-215): [id] es el `browse_id`.
+  /// Álbum de YouTube Music: [id] es el `browse_id`.
   const RecentContext.externalAlbum({
     required this.id,
     required this.title,
