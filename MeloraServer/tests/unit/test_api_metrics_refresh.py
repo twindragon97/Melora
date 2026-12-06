@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 
 import pytest
@@ -213,6 +215,136 @@ def test_una_lectura_de_base_colgada_no_impide_actualizar_sse_y_pool() -> None:
     assert _plain(metrics, "melora_sse_connections") == 7
     assert _plain(metrics, "melora_db_pool_in_use") == 5
     assert _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds") == 0
+
+
+def _sources_with_backup(sources: _Sources, backup: Callable[[], Awaitable[datetime | None]]) -> MetricsSources:
+    return MetricsSources(
+        download_job_counts=sources.download_job_counts,
+        last_good_backup_at=backup,
+        sse_connections=lambda: 0,
+        db_pool_in_use=lambda: 0,
+    )
+
+
+async def _wait_until(condition: Callable[[], bool], *, seconds: float = 3) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    assert condition()
+
+
+def test_un_disco_colgado_no_acumula_hilos_y_al_volver_se_lanza_otra_lectura(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    release = threading.Event()
+    calls = 0
+    returned = 0
+
+    def wait_for_release() -> None:
+        nonlocal returned
+        release.wait()
+        returned += 1
+
+    async def blocking_backup() -> datetime | None:
+        nonlocal calls
+        calls += 1
+        await asyncio.to_thread(wait_for_release)
+        return _BACKUP_AT
+
+    async def scenario() -> tuple[int, int, float]:
+        baseline = threading.active_count()
+        metrics = ApiMetrics(version="t")
+        refresher = MetricsRefresher(
+            metrics,
+            _sources_with_backup(_Sources(), blocking_backup),
+            read_timeout_seconds=0.05,
+            backup_interval_seconds=0,
+        )
+        try:
+            for _ in range(6):
+                await asyncio.wait_for(refresher.refresh_once(), 2)
+            extra_threads = threading.active_count() - baseline
+            calls_while_hung = calls
+            success = _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds")
+            release.set()
+            await _wait_until(lambda: returned == calls)
+            await asyncio.wait_for(refresher.refresh_once(), 2)
+            return extra_threads, calls_while_hung, success
+        finally:
+            release.set()
+            await refresher.stop()
+            await _wait_until(lambda: returned == calls)
+
+    with caplog.at_level(logging.WARNING):
+        extra_threads, calls_while_hung, success = asyncio.run(scenario())
+
+    assert extra_threads <= 1
+    assert calls_while_hung == 1
+    assert calls == 2
+    assert success == 0
+    # Un aviso por el estado de fallo, no uno por pasada.
+    assert len([r for r in caplog.records if r.levelno == logging.WARNING]) == 1
+
+
+def test_una_lectura_de_copias_colgada_cuenta_como_fallo_dentro_del_plazo(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    release = threading.Event()
+
+    async def blocking_backup() -> datetime | None:
+        await asyncio.to_thread(release.wait)
+        return None
+
+    async def scenario() -> float:
+        metrics = ApiMetrics(version="t")
+        refresher = MetricsRefresher(
+            metrics, _sources_with_backup(_Sources(), blocking_backup), read_timeout_seconds=0.05
+        )
+        try:
+            await asyncio.wait_for(refresher.refresh_once(), 1)
+            return _plain(metrics, "melora_metrics_refresh_success_timestamp_seconds")
+        finally:
+            release.set()
+            await refresher.stop()
+
+    with caplog.at_level(logging.WARNING):
+        success = asyncio.run(scenario())
+
+    assert success == 0
+    assert "TimeoutError" in caplog.text
+
+
+def test_sse_y_pool_se_actualizan_antes_de_que_la_lectura_de_jobs_agote_su_plazo() -> None:
+    metrics = ApiMetrics(version="t")
+    sources = _Sources()
+
+    async def hanging_jobs() -> Mapping[str, int]:
+        await asyncio.sleep(3600)
+        return {}
+
+    refresher = MetricsRefresher(
+        metrics,
+        MetricsSources(
+            download_job_counts=hanging_jobs,
+            last_good_backup_at=sources.last_good_backup_at,
+            sse_connections=lambda: 7,
+            db_pool_in_use=lambda: 5,
+        ),
+        read_timeout_seconds=3600,
+    )
+
+    async def scenario() -> None:
+        running = asyncio.create_task(refresher.refresh_once())
+        try:
+            await asyncio.sleep(0.1)
+            assert not running.done()
+            assert _plain(metrics, "melora_sse_connections") == 7
+            assert _plain(metrics, "melora_db_pool_in_use") == 5
+        finally:
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+
+    asyncio.run(scenario())
 
 
 def test_si_la_base_falla_se_conservan_los_valores_y_se_avisa_sin_volcar_el_mensaje(

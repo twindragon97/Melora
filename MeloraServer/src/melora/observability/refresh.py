@@ -78,6 +78,9 @@ class MetricsRefresher:
         self._last_backup_read: float | None = None
         self._failing: dict[str, str] = {}
         self._task: asyncio.Task[None] | None = None
+        # La lectura de copias corre en un hilo que un plazo vencido no puede interrumpir: se guarda
+        # para no lanzar otra mientras la anterior siga esperando al disco.
+        self._backup_task: asyncio.Task[None] | None = None
 
     def start(self) -> None:
         if self._task is None:
@@ -85,6 +88,9 @@ class MetricsRefresher:
 
     async def stop(self) -> None:
         task, self._task = self._task, None
+        backup_task, self._backup_task = self._backup_task, None
+        if backup_task is not None:
+            backup_task.cancel()
         if task is None:
             return
         task.cancel()
@@ -144,6 +150,19 @@ class MetricsRefresher:
             self._metrics.download_jobs.labels(state=state.value).set(counts.get(state.value, 0))
 
     async def _refresh_backup(self) -> None:
+        previous = self._backup_task
+        if previous is not None:
+            if not previous.done():
+                raise TimeoutError("la lectura anterior de copias sigue sin terminar")
+            self._backup_task = None
+            # Recoger la excepción de una lectura que acabó fuera de plazo evita el aviso de «nunca recuperada».
+            if not previous.cancelled():
+                previous.exception()
+        self._backup_task = asyncio.create_task(self._read_last_backup(), name="metrics-backup-read")
+        # El escudo deja que el plazo corte la espera sin cancelar la lectura, cuyo hilo no se puede abortar.
+        await asyncio.shield(self._backup_task)
+
+    async def _read_last_backup(self) -> None:
         last = await self._sources.last_good_backup_at()
         self._metrics.backup_last_success_timestamp.set(0 if last is None else last.timestamp())
 
