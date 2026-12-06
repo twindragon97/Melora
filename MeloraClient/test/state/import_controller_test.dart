@@ -1,4 +1,4 @@
-// Pruebas de `ImportController` (M20 C3, `m20-spotify-import.md` §1.2-§1.4):
+// Pruebas de `ImportController`:
 // vista previa, creación, sondeo acotado y «Continue in background», todo
 // contra un repositorio falso.
 

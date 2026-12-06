@@ -1,4 +1,4 @@
-// Cobertura del mock (`m0-client-architecture.md` §7 y bloque B2): el mock
+// Cobertura del mock: el mock
 // debe poder mostrar todos los estados transversales que exige el
 // inventario de pantallas, no solo el camino feliz.
 

@@ -1,4 +1,4 @@
-// M30 A2b-idioma: el idioma forzado es una preferencia de tres
+// El idioma forzado es una preferencia de tres
 // valores que viaja en la misma copia guardada que el modo de tema.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

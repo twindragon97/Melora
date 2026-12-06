@@ -1,4 +1,4 @@
-// Determinismo del mock (`m0-client-architecture.md` §1.2, §7 y bloque B2):
+// Determinismo del mock:
 // construir el catálogo dos veces da exactamente el mismo resultado, en el
 // mismo orden, y ninguna fecha depende de `DateTime.now()`.
 

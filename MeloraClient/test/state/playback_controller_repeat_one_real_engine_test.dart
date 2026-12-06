@@ -1,8 +1,8 @@
 /// Prueba de integración entre `PlaybackController` y `RealAudioPlayback`
-/// (defecto confirmado, revisión de hoy, prioridad 2 del encargo): a
+/// (repetir-una): a
 /// diferencia del resto de `playback_controller_test.dart`, que sustituye
 /// `RealAudioPlayback` entero por `FakeRealAudioPlayback` (un doble que no
-/// modela el guard de D-139 ni el vigía), esta prueba conecta el
+/// modela el guard de duración mínima ni el vigía), esta prueba conecta el
 /// `RealAudioPlayback` **real** a un `AudioEngine` falso -- porque el defecto
 /// que corrige vive en la costura entre las dos clases: `resume()` no rearma
 /// `_playbackStartedAt`, así que desde el segundo giro de repetir-una
@@ -114,7 +114,7 @@ class _FakeTicketsRepository implements MediaTicketsRepository {
   }
 }
 
-/// Reloj manual para el guard de D-139 ([minimumRealPlaybackDuration]).
+/// Reloj manual para el guard de duración mínima ([minimumRealPlaybackDuration]).
 class _ManualClock {
   DateTime _current = DateTime(2026);
 

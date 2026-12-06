@@ -1,4 +1,4 @@
-// M24a-1b fix 3: la foto propia no sobrevive a la sesión, un fallo pasajero no
+// La foto propia no sobrevive a la sesión, un fallo pasajero no
 // se cachea como «sin foto», el selector no lee lo que va a rechazar ni borra
 // lo que no es suyo, y los setters de sesión ignoran al usuario que ya no es.
 library;

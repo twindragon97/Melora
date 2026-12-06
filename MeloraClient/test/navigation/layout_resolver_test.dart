@@ -1,5 +1,5 @@
 // `LayoutResolver` es el único sitio de la app que decide el shell y la
-// densidad (`D-22`). Estas pruebas fijan los tres cortes de ancho y la regla
+// densidad. Estas pruebas fijan los tres cortes de ancho y la regla
 // dura de que ningún otro fichero de `lib/` consulta `Platform.`.
 
 import 'dart:io';

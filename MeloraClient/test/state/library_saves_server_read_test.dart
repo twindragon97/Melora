@@ -1,4 +1,4 @@
-// D-195 entre dispositivos: un override confirmado cubre la escritura en vuelo
+// Entre dispositivos: un override confirmado cubre la escritura en vuelo
 // y su confirmación hasta que llega una lectura del servidor enviada después de
 // la última escritura de esa entidad; entonces manda el servidor. Una escritura
 // pendiente, o una lectura enviada antes de ella, nunca retira el override.

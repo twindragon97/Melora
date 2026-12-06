@@ -1,5 +1,5 @@
-// M16 C1: velocidad y ETA de `download.progress` (parseo, sustitucion en la
-// fila y caducidad de 5 s sin aviso, spec §1.2/§1.3).
+// Velocidad y ETA de `download.progress` (parseo, sustitucion en la
+// fila y caducidad de 5 s sin aviso).
 
 import 'dart:convert';
 
@@ -187,7 +187,7 @@ void main() {
       );
       expect(find.textContaining('MB/s'), findsNothing);
       expect(find.textContaining('ETA 6s'), findsNothing);
-      // D-272: parada, no desaparecida: guion en vez de silencio.
+      // Parada, no desaparecida: guion en vez de silencio.
       expect(
         find.textContaining(
           '${AppStrings.downloadBarSegmentSeparator}${AppStrings.downloadBarSpeedUnknown}${AppStrings.downloadBarSegmentSeparator}',

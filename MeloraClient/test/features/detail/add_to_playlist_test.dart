@@ -1,4 +1,4 @@
-// M9 C6: la hoja «Add to playlist» con datos reales. Fija: la acción sólo se
+// La hoja «Add to playlist» con datos reales. Fija: la acción sólo se
 // ofrece si la fila la trae en `available_actions`; un 409 abre el diálogo de
 // duplicado; «Add anyway» repite con `allow_duplicate: true` y «Don't add» no
 // llama; «New playlist» navega con `?add=`.

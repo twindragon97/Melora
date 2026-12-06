@@ -1,5 +1,5 @@
-// M8 C4: la cola de envío de escuchas guarda por usuario, envía en lotes y
-// solo suelta lo que el servidor contestó (m8-library.md §2.3.3).
+// La cola de envío de escuchas guarda por usuario, envía en lotes y
+// solo suelta lo que el servidor contestó.
 
 import 'dart:async';
 import 'dart:convert';

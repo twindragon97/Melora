@@ -1,4 +1,4 @@
-// Auditoría de M10: un servidor que repite el mismo `next_cursor` (o que no
+// Un servidor que repite el mismo `next_cursor` (o que no
 // termina nunca) no puede dejar a `reload` de Liked, guardados y seguidos
 // pidiendo páginas para siempre. Corta con `invalidResponse` y deja lo ya
 // cargado.

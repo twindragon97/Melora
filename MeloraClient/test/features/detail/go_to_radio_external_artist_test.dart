@@ -1,4 +1,4 @@
-// M23c E3: «Go to radio» en la página viva (externa) de un artista cuando el
+// «Go to radio» en la página viva (externa) de un artista cuando el
 // servidor dice que está catalogado (`artist.catalog_artist_id`).
 
 import 'package:flutter/material.dart';

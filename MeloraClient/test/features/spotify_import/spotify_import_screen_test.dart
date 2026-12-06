@@ -1,5 +1,5 @@
-// W-C2: pantalla de importación de una playlist, con repositorio
-// falso. Cada estado, los errores de §1.4/§1.8, «Continue in background» sin
+// Pantalla de importación de una playlist, con repositorio
+// falso. Cada estado, los errores, «Continue in background» sin
 // cancelar, móvil y escritorio, y movimiento reducido.
 
 import 'dart:async';
@@ -410,7 +410,7 @@ void main() {
           'imp-1',
           reason: 'la importación sigue viva: su id se conserva',
         );
-        // Desde CF2 `ImportSync` la sigue (recuperación y respaldo); lo que no
+        // `ImportSync` la sigue (recuperación y respaldo); lo que no
         // debe pasar es que el controlador reabra su propio sondeo.
         await h.timer.elapse(tester);
         final int getsBefore = h.repository.calls
@@ -1057,7 +1057,7 @@ TrackListItemResponse _foundRow() => const TrackListItemResponse(
 );
 
 /// Cualquier llamada a descargas o a identificar queda anotada: abrir una
-/// canción de un enlace no debe pedir ninguna (D-282.2).
+/// canción de un enlace no debe pedir ninguna.
 class _TrackSpies {
   final _RecordingMatching matching = _RecordingMatching();
   final List<String> downloadCalls = <String>[];

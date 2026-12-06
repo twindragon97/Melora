@@ -1,4 +1,4 @@
-// M24c-3 C4a: datos y estado de «Maximum parallel jobs». Los JSON tienen la
+// Datos y estado de «Maximum parallel jobs». Los JSON tienen la
 // forma del contrato (`{"max_parallel_jobs", "max_parallel_jobs_limit"}`) y
 // pasan por `fromJson` real.
 library;

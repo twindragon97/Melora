@@ -1,4 +1,4 @@
-// M19 C7d: la página de un artista externo relee sus filas con
+// La página de un artista externo relee sus filas con
 // `track-rows/lookup` cuando llega una foto del canal.
 
 import 'dart:async';

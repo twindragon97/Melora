@@ -1,4 +1,4 @@
-// M24d-2 C7-2: el estado de la lista de duplicados de artistas.
+// El estado de la lista de duplicados de artistas.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;

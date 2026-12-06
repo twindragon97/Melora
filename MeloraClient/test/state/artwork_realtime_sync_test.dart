@@ -1,4 +1,4 @@
-// C7 (m27-artwork §1.10, §3.6): `artwork.changed`, relectura al reconectar y
+// `artwork.changed`, relectura al reconectar y
 // `429` con una sola repetición.
 
 import 'dart:async';

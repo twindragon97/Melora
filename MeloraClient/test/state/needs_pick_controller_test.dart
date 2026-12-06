@@ -150,8 +150,8 @@ class _SessionWithServer extends SessionController {
 
 void main() {
   test('una pista que se identifica sola no pide el expediente', () async {
-    // 28 de 30 canciones reales acaban así (`m11-matching.md` §14), que es el
-    // caso normal. Pedir el expediente sería una petición para no enseñar nada.
+    // Es el caso normal: la mayoría de las canciones reales acaban así.
+    // Pedir el expediente sería una petición para no enseñar nada.
     final _FakeMatchingRepository repo = _FakeMatchingRepository(
       requestResult: const ResolutionRequestSuccess(
         ResolutionRequestResponse(
@@ -210,7 +210,7 @@ void main() {
   });
 
   test('«ninguna de éstas» manda null, no un candidato', () async {
-    // §13.3 punto 4. Si mandara el primer candidato "por defecto", afirmaría
+    // Si mandara el primer candidato "por defecto", afirmaría
     // una identidad en la pool compartida que el usuario acaba de negar.
     final _FakeMatchingRepository repo = _FakeMatchingRepository(
       requestResult: const ResolutionRequestSuccess(
@@ -449,7 +449,7 @@ void main() {
   });
 
   test('el mensaje depende del estado real, no de «no hay que preguntar»', () async {
-    // `CR-4`: `no_candidates`, `transient_failure` e `insufficient_metadata`
+    // `no_candidates`, `transient_failure` e `insufficient_metadata`
     // tambien llegan con `needs_your_pick == false`. Tratarlos como
     // «identificada» hacia que la app dijera que habia identificado una cancion
     // que no encontro, y para el transitorio escondia que reintentar si sirve.
@@ -483,7 +483,7 @@ void main() {
   });
 
   test('abrir para otra pista no deja el estado de la anterior', () async {
-    // `CR-5`: el provider es global y no guardaba a que pista pertenecia lo que
+    // El provider es global y no guardaba a que pista pertenecia lo que
     // tenia dentro. Abrir la hoja para B mientras A resolvia enseñaba los
     // candidatos de **A**, y un toque en «None of these» alli descartaba la
     // resolucion de la otra cancion.
@@ -527,7 +527,7 @@ void main() {
   });
 
   test('«no se sabe» no es «no es audio oficial»', () {
-    // `CR-3`: el servidor mandaba un booleano que colapsaba los dos casos, asi
+    // El servidor mandaba un booleano que colapsaba los dos casos, asi
     // que la pantalla pintaba «Video» para una grabacion de tipo desconocido.
     expect(
       MatchCandidateResponse.fromJson(<String, dynamic>{
@@ -560,15 +560,11 @@ void main() {
   });
 
   test('una pista ya identificada llega sin identificador y no revienta', () async {
-    // Lo encontro el owner probando la app: "Melora couldn't identify this
-    // track right now" para una cancion perfectamente identificada. El arreglo
-    // del hallazgo F1 hizo que el servidor devolviera `id: null` cuando la
-    // pista ya tenia identidad -- no se vuelve a resolver -- y el cliente lo
-    // casteaba con `as String`, asi que reventaba al parsear y caia en el cubo
-    // de respuesta invalida.
-    //
-    // Cuarta vez en la misma junta entre capas: cambie el contrato del servidor
-    // y no mire quien lo consumia.
+    // Defecto vigilado: la app decia "Melora couldn't identify this
+    // track right now" para una cancion perfectamente identificada. El
+    // servidor devuelve `id: null` cuando la pista ya tiene identidad -- no
+    // se vuelve a resolver -- y el cliente lo casteaba con `as String`, asi
+    // que reventaba al parsear y caia en el cubo de respuesta invalida.
     final ResolutionRequestResponse respuesta =
         ResolutionRequestResponse.fromJson(<String, dynamic>{
           'id': null,
@@ -770,7 +766,7 @@ void main() {
       "its length isn't known · it's a video, not the official audio",
     );
     // Un codigo que este cliente no conozca sale como texto generico, no como
-    // jerga: ADR-0011 §5, evolucion aditiva.
+    // jerga (evolucion aditiva).
     expect(
       AppStrings.needsPickDegradation('algo_que_no_existe'),
       'Melora is not fully sure about this one',

@@ -1,4 +1,4 @@
-// Controlador del Download externo (M7 C6): un texto por código, el estado
+// Controlador del Download externo: un texto por código, el estado
 // «en vuelo» por `video_id` y lo que la fila refleja tras un éxito.
 
 import 'dart:async';

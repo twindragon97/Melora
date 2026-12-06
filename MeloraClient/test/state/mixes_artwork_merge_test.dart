@@ -1,4 +1,4 @@
-// M23b: los proveedores de mixes funden las carátulas de la respuesta en el
+// Los proveedores de mixes funden las carátulas de la respuesta en el
 // `ArtworkStore`; sin eso el cargador no tiene plantilla de url y las tarjetas
 // de Home, la cabecera y las filas del mix salen sin carátula.
 
@@ -167,7 +167,7 @@ void main() {
     expect(lookup('because-1'), isNotNull);
   });
 
-  // CF16: la respuesta retenida es de quien pidió; si el almacén se reconstruye
+  // La respuesta retenida es de quien pidió; si el almacén se reconstruye
   // (cierre de sesión) antes de que llegue, no puede fundirse en el siguiente.
   Future<void> expectDiscardedAfterStoreRebuild(
     ProviderSubscription<Object?> Function() listen,

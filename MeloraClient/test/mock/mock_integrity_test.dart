@@ -1,6 +1,5 @@
-// Integridad referencial del mock (`m0-client-architecture.md` §7 y bloque
-// B2): todo id referenciado existe, y el contenido de cada playlist es
-// coherente con lo que declara.
+// Integridad referencial del mock: todo id referenciado existe, y el
+// contenido de cada playlist es coherente con lo que declara.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/mock/mock_admin.dart';

@@ -1,4 +1,4 @@
-// Pruebas de `TrackListDownloadSummary.from` (bloque B1): una lista que
+// Pruebas de `TrackListDownloadSummary.from`: una lista que
 // mezcla los siete estados de disponibilidad a la vez.
 
 import 'package:flutter_test/flutter_test.dart';

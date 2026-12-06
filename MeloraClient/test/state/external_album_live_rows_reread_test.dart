@@ -1,4 +1,4 @@
-// M19 C7d: la foto del canal hace que la página de un álbum externo consulte
+// La foto del canal hace que la página de un álbum externo consulte
 // sus filas una vez (`track-rows/lookup`), sin esperar al sondeo propio.
 
 import 'dart:async';
@@ -69,7 +69,7 @@ void main() {
     return container;
   }
 
-  // M19 C9c-b: las claves consultadas se reemplazan.
+  // Las claves consultadas se reemplazan.
   test('una clave consultada que vuelve null pierde su fila', () async {
     final FakeExternalPageRepository pages = FakeExternalPageRepository();
     final ProviderContainer container = containerWith(pages);
@@ -138,7 +138,7 @@ void main() {
     );
   });
 
-  // §42: la fila externa descargada debe pasar a ser la del catálogo (con
+  // La fila externa descargada debe pasar a ser la del catálogo (con
   // audio); sin esta consulta la fila seguía sin assetId y no sonaba.
   test(
     'una descarga terminada vuelve a consultar y trae la fila del catálogo',
@@ -196,7 +196,7 @@ void main() {
     },
   );
 
-  // M19 C9c-b: una excepción también drena la cola.
+  // Una excepción también drena la cola.
   test('tras una excepción se ejecuta la consulta encolada', () async {
     final FlutterExceptionHandler? previousHandler = FlutterError.onError;
     final List<FlutterErrorDetails> reported = <FlutterErrorDetails>[];

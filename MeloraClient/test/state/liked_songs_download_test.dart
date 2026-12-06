@@ -1,9 +1,9 @@
-// M10 C7: la descarga se ve en vivo dentro de Liked Songs, como en las
-// playlists tras la prueba del owner de M9.
+// La descarga se ve en vivo dentro de Liked Songs, como en las
+// playlists.
 //
 // Fija: Download toca todas las entradas de la pista y la respuesta de otra
 // sesión no se aplica. El curso posterior de la descarga lo superpone el
-// almacén del canal (M19 C8a): `test/widget/list_store_overlay_test.dart`.
+// almacén del canal: `test/widget/list_store_overlay_test.dart`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

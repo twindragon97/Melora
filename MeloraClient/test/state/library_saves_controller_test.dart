@@ -1,5 +1,5 @@
-// M10 C2: `LibrarySavesController` contra el doble en memoria del repositorio.
-// Fija las reglas de `m10-saves.md` §2.5: superposición optimista, vuelta atrás
+// `LibrarySavesController` contra el doble en memoria del repositorio.
+// Fija las reglas de superposición optimista, vuelta atrás
 // sólo del cambio fallido, escritura en vuelo que gana a la relectura, cola por
 // entidad y estado vacío al cerrar sesión.
 

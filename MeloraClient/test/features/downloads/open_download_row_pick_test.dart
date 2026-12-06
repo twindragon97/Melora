@@ -1,4 +1,4 @@
-// M20 CF6: al elegir versión en una fila de Descargas, sólo la fila con
+// Al elegir versión en una fila de Descargas, sólo la fila con
 // job pide la descarga; la del expediente de importación (sin job) deja
 // que la resuelva el servidor.
 

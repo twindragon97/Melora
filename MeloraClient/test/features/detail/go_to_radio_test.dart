@@ -1,6 +1,5 @@
-// M23c C6: «Go to radio» en el menú de pista. Sólo pistas de catálogo; el 409
-// no navega y explica el motivo. El servidor (S10) aún no existe: el
-// repositorio es falso y devuelve lo que dice el contrato de m23c §4.5.
+// «Go to radio» en el menú de pista. Sólo pistas de catálogo; el 409
+// no navega y explica el motivo. El repositorio es falso.
 
 import 'dart:async';
 

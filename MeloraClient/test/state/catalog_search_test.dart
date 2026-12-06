@@ -1,6 +1,6 @@
-// Pruebas de `CatalogController.searchTracks` (bloque B3a): reparto entre
-// `onYourServer`/`notOnYourServerYet` sobre la disponibilidad **proyectada**
-// (D-83). La detección de enlaces de Spotify vive en
+// Pruebas de `CatalogController.searchTracks`: reparto entre
+// `onYourServer`/`notOnYourServerYet` sobre la disponibilidad **proyectada**.
+// La detección de enlaces de Spotify vive en
 // `test/domain/spotify_link_test.dart`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

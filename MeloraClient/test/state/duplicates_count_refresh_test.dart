@@ -1,4 +1,4 @@
-// M24d: el recuento de la fila de entrada (01) se vuelve a pedir tras cada
+// El recuento de la fila de entrada (01) se vuelve a pedir tras cada
 // cambio que lo mueve en el servidor: merge, descarte y deshacer el descarte.
 // La pantalla de perfil sigue montada debajo de la ruta empujada, así que el
 // proveedor `autoDispose` no se recrea solo al volver atrás.

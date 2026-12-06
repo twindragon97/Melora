@@ -1,7 +1,7 @@
-// CU-3 (M22 C6, `m22-scrobbling.md` §2.6, §9.7): `lastfm.scrobbling_changed`
-// relee §2.1 y §2.2, junto con `hello` y el primer plano; el fallo de lectura
+// `lastfm.scrobbling_changed` relee el estado de Last.fm y los scrobbles
+// recientes, junto con `hello` y el primer plano; el fallo de lectura
 // deja una señal sin perder lo último; y la cifra de «queued to retry» resta lo
-// que caducó. Las respuestas salen de `parseLastFmStatus` con la forma de §2.1.
+// que caducó. Las respuestas salen de `parseLastFmStatus`.
 
 import 'dart:async';
 import 'dart:convert';
@@ -33,8 +33,8 @@ class _FakeChannelController extends RealtimeChannelController {
   RealtimeConnectionState build() => const RealtimeOpen();
 }
 
-/// Cuerpo de §2.1 tal como lo emite el servidor; `scrobbling` nulo = clave a
-/// `null`.
+/// Cuerpo del estado de Last.fm tal como lo emite el servidor;
+/// `scrobbling` nulo = clave a `null`.
 Map<String, dynamic> _body({
   String state = 'linked',
   int? unconfirmed = 3,

@@ -1,6 +1,6 @@
-// M10 v2 C7: el contexto `external_album` en el dominio, el outbox y
-// recently-played. Los nombres de campo del cuerpo (`context.id`,
-// `context.title`) siguen el diseño §8.2; el servidor (S7) los confirma.
+// El contexto `external_album` en el dominio, el outbox y
+// recently-played, con los nombres de campo del cuerpo (`context.id`,
+// `context.title`).
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/recently_played_repository.dart';

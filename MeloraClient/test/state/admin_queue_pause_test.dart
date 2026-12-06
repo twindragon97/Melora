@@ -1,4 +1,4 @@
-// M24c-2 C3a: datos y estado del interruptor de la pausa global. Los JSON son
+// Datos y estado del interruptor de la pausa global. Los JSON son
 // los que emite el servidor (`pause` con microsegundos y `paused_by` de las
 // tres formas), pasados por `fromJson` real.
 library;

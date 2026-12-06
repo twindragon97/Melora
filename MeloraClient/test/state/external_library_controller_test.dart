@@ -1,6 +1,6 @@
-// M10 C18: estado cliente de la biblioteca externa (`m10-external-library.md`
-// §7.5, §7.13, D-205): escritura optimista por `browse_id`, vuelta atrás con
-// el aviso de siempre, fusión en una sola tarjeta y sesión.
+// Estado cliente de la biblioteca externa: escritura optimista por
+// `browse_id`, vuelta atrás con el aviso de siempre, fusión en una sola
+// tarjeta y sesión.
 
 import 'dart:async';
 

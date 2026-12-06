@@ -1,4 +1,4 @@
-/// D-140: cuando una pista falla y hay otra después en la cola, el
+/// Cuando una pista falla y hay otra después en la cola, el
 /// reproductor se queda en ella y la reintenta, también con repetir apagado.
 ///
 /// Prueba de costura (`RealAudioPlayback` real + motor falso + tickets

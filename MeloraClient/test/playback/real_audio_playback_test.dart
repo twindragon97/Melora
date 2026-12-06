@@ -40,7 +40,7 @@ class _FakeAudioEngine implements AudioEngine {
   /// ticket ya se resolvió pero antes de que la secuencia termine.
   Completer<void>? loadGate;
 
-  /// Simula el `seek()` colgado que ADR-0018 §3 midió en Android/ExoPlayer
+  /// Simula el `seek()` colgado que se midió en Android/ExoPlayer
   /// cuando la fuente falla: ni lanza ni se resuelve nunca.
   bool hangOnSeek = false;
 
@@ -317,7 +317,7 @@ void main() {
         'seek:0',
         'play',
         // El reintento: cada `load` va seguido de su propio `seek`, nunca el
-        // de la carga anterior (ADR-0018 §6, consecuencia 1).
+        // de la carga anterior.
         'load:http://stream.test/asset-1',
         'seek:5000',
         'play',
@@ -837,7 +837,7 @@ void main() {
       playback.setOnTrackEnded(() => trackEndedCalls++);
 
       // El motor señala el final en el mismo instante de reanudar -- el
-      // caso del ticket caducado durante la pausa (ADR-0008 §5.2, hasta 6h).
+      // caso del ticket caducado durante la pausa.
       engine.completeTrack();
 
       expect(trackEndedCalls, 0);
@@ -888,11 +888,11 @@ void main() {
         'seek:120000',
         // El vigía repara desde la última posición que de verdad midió en
         // el motor (10s): nunca desde cero. No reproduce exactamente el
-        // `Range` que ADR-0008 §5.2 pide reintentar -- `seek()` no puede
+        // `Range` que habría que reintentar -- `seek()` no puede
         // distinguir "el 401 me impidió llegar a 120s" de "sí llegué y es
         // de ahí de donde me he cortado" sin que el motor exponga el error
-        // (riesgo 4), así que usa el dato que sí tiene: la posición medida.
-        // Lo que sí garantiza, y es lo que pide el riesgo 2, es que un
+        // así que usa el dato que sí tiene: la posición medida.
+        // Lo que sí garantiza es que un
         // seek fallido nunca hace saltar la pista al principio.
         'load:http://stream.test/asset-1',
         'seek:10000',
@@ -1078,7 +1078,7 @@ void main() {
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
       // Camino real de producción: el motor señala un final legítimo
-      // (D-126), que deja `_watchdogScheduled` en falso antes de llamar a
+      // que deja `_watchdogScheduled` en falso antes de llamar a
       // `restartLoadedTrack` (vía el callback que registraría
       // `PlaybackController`).
       clock.advance(minimumRealPlaybackDuration);
@@ -1480,7 +1480,7 @@ void main() {
       engine.loadGate!.complete();
       await playFuture;
 
-      // Con la comprobación de generación entre pasos (M18 revisión 2), la
+      // Con la comprobación de generación entre pasos, la
       // secuencia de A ni siquiera llega a `seek`/`play`: se corta justo
       // después de `load`, al ver que la generación ya no coincide. La
       // guardia posterior al `Future.any` vuelve a pausar porque nadie tomó

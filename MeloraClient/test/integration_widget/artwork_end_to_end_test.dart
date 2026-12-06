@@ -1,4 +1,4 @@
-// M27 C-IT (m27-artwork §5): la escalera de carátulas de punta a punta con los
+// La escalera de carátulas de punta a punta con los
 // proveedores reales: almacén, cargador, caché en disco, decodificador de
 // BlurHash, `ArtworkImage.server`, brillo, sincronización por el canal de
 // eventos y los proveedores de la raíz (perfiles del handshake, cargador).
@@ -752,7 +752,7 @@ void main() {
       expect(h.client.urls, hasLength(2), reason: 'sin esperar al reintento');
       expect(h.client.urls.last, contains('ticket=t2'));
       await _expectPainted(tester);
-      // El 401 también encoló una renovación (CF5): se deja vencer el retraso.
+      // El 401 también encoló una renovación: se deja vencer el retraso.
       await _tick(tester, const Duration(milliseconds: 300));
     });
 
@@ -781,7 +781,7 @@ void main() {
       await _tick(tester);
       expect(h.client.urls, hasLength(1));
 
-      // D-250: el segundo intento cae dentro de la ventana de 0,3 a 5 s y el
+      // El segundo intento cae dentro de la ventana de 0,3 a 5 s y el
       // brillo sigue; el tercero cae fuera y no lo reenciende.
       await advance(tester, const Duration(milliseconds: 2500));
       expect(_shimmer, findsOneWidget, reason: 'el pending no lo apaga');

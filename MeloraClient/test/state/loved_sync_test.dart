@@ -1,4 +1,4 @@
-// M22b C1: bloque `loved_sync` del GET, evento `lastfm.loved_sync.changed` y
+// Bloque `loved_sync` del GET, evento `lastfm.loved_sync.changed` y
 // relectura de Liked Songs.
 
 import 'dart:async';

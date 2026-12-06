@@ -1,4 +1,4 @@
-// R1 (revisión M10 v2): `/catalog/artist/:id` vive sólo en la rama de
+// `/catalog/artist/:id` vive sólo en la rama de
 // Biblioteca y salta con `replace` a `/external/artist/:id`, que está
 // duplicada en las cuatro ramas. Con el router móvil de verdad: de qué
 // pestaña se sale, dónde se aterriza y qué hace Atrás.
@@ -87,7 +87,7 @@ void main() {
         authRepositoryProvider.overrideWithValue(
           alwaysSucceedingAuthRepository(),
         ),
-        // M4 paso 8: ver la misma nota en `routes_test.dart`.
+        // Ver la misma nota en `routes_test.dart`.
         tokenStoreProvider.overrideWithValue(FakeTokenStore()),
         listenOutboxStoreProvider.overrideWithValue(FakeRecordStore()),
         playlistViewSortStoreProvider.overrideWithValue(
@@ -130,7 +130,7 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).
+    // `signIn` ya no acepta sesión sin `server` conectado.
     await container
         .read(sessionControllerProvider.notifier)
         .connect('https://melora.test');
@@ -197,7 +197,7 @@ void main() {
     );
   });
 
-  // C10: A fusionado en B. El servidor devuelve B y añade
+  // A fusionado en B. El servidor devuelve B y añade
   // `redirected_from: "A"` sólo si hay redirección (la clave falta si no).
   Future<void> openArtistA(WidgetTester tester, GoRouter router) async {
     router.go(Routes.search);

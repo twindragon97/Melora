@@ -1,4 +1,4 @@
-// M22 C1 (CU-1): el acumulador avisa de «Now Playing» una vez por reproduccion,
+// El acumulador avisa de «Now Playing» una vez por reproduccion,
 // solo con sesion no privada, usuario coincidente y Last.fm vinculado.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

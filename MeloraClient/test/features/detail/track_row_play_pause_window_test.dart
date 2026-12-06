@@ -1,6 +1,6 @@
-// Prioridad 1, revisión M18: el arreglo de `_startRealAudioAndReconcile`
-// (commit `29cf460`) cubría encadenar con next()/previous() y el Play grande
-// de álbum/playlist, pero `handleTrackAction(TrackAction.play)` -- el camino
+// El arreglo de `_startRealAudioAndReconcile` cubría encadenar con
+// next()/previous() y el Play grande de álbum/playlist, pero
+// `handleTrackAction(TrackAction.play)` -- el camino
 // de tocar una fila de pista: álbum, playlist, Home, búsqueda, descargas, y
 // en escritorio la fila y su menú contextual -- seguía llamando a
 // `playRealAudioForAsset` directamente, sin reconciliar. Pausar dentro de la

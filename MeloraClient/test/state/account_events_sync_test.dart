@@ -1,5 +1,4 @@
-// M24a-2 C3: el cliente reacciona a `account.*` y `session.revoked`
-// (`docs/specifications/m24a-users.md` §3.4 C3, ADR-0039 §7). Controlador,
+// El cliente reacciona a `account.*` y `session.revoked`. Controlador,
 // interceptor y repositorio reales; el servidor es el del arnés de sesión y los
 // eventos llevan el sobre que emite el servidor.
 

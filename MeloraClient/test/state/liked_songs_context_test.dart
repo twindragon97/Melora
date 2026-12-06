@@ -1,4 +1,4 @@
-// M10 C5: el contexto `liked_songs` en el dominio, el outbox y recently-played.
+// El contexto `liked_songs` en el dominio, el outbox y recently-played.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/recently_played_repository.dart';

@@ -1,4 +1,4 @@
-// U-C4 (m20-spotify-import.md §1.9, §4.2, §5): `playlist_import.changed`,
+// `playlist_import.changed`,
 // relecturas agrupadas, recuperación con `?active=true` y un único aviso al
 // terminar.
 

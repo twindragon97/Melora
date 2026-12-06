@@ -1,4 +1,4 @@
-// M8 C3: el acumulador mide tiempo sonado de verdad y emite una escucha una
+// El acumulador mide tiempo sonado de verdad y emite una escucha una
 // sola vez, en el instante en que la reproducción cualifica,
 // salvo reproducciones marcadas privadas.
 
@@ -308,7 +308,7 @@ void main() {
 
   test('el mock de M0 no emite', () {
     play(_track(const Duration(seconds: 40), assetId: null));
-    // Reloj simulado de M0: cada tick suma 1 s.
+    // Reloj simulado: cada tick suma 1 s.
     for (int s = 1; s <= 25; s++) {
       pendingTicks.removeLast()();
     }

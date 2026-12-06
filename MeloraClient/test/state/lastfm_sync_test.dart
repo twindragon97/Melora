@@ -1,5 +1,6 @@
-// U-C2 (m21-lastfm-link.md §4.4, §5): el refresco del vínculo de Last.fm por
-// `account.link_changed`, `hello`, primer plano y respaldo sin canal; y D-15.
+// El refresco del vínculo de Last.fm por `account.link_changed`, `hello`,
+// primer plano y respaldo sin canal; y la invalidación de los providers
+// derivados.
 
 import 'dart:async';
 import 'dart:convert';
@@ -285,7 +286,7 @@ void main() {
     await start(lastFmNotLinkedStatus);
 
     // El servidor dice «vinculado» y «listo»: el evento relee y el estado
-    // cambia sin reiniciar nada, pero M23a no enseña mixes (ni maqueta).
+    // cambia sin reiniciar nada, pero la pantalla no enseña mixes (ni maqueta).
     repository.onStatus = () async => const LastFmSuccess<LastFmStatus>(
       LastFmStatus(
         linkState: LastFmLinkState.linked,

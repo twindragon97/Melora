@@ -1,4 +1,4 @@
-// M23c C7: «Go to radio» en la página de artista y en la de álbum. Sólo
+// «Go to radio» en la página de artista y en la de álbum. Sólo
 // catálogo: el álbum `ytm:` en vivo no lo ofrece, y el artista externo
 // no llega a esta pantalla (se redirige a su página viva).
 
@@ -157,7 +157,7 @@ Finder _moreButton(MeloraShell shell) => shell == MeloraShell.desktop
     ? find.text(AppStrings.heroMoreOptions)
     : find.byTooltip(AppStrings.heroMoreOptions);
 
-/// «Go to radio» visible como botón de la cabecera (lo que quitó D-324) o como
+/// «Go to radio» visible como botón de la cabecera (que ya no existe) o como
 /// fila del menú: en móvil el botón sólo tenía tooltip.
 Finder _radioButtonTooltip() => find.byTooltip(AppStrings.actionGoToRadio);
 

@@ -1,4 +1,4 @@
-// M23a C2: el interruptor «Use my history for recommendations» en el servidor.
+// El interruptor «Use my history for recommendations» en el servidor.
 // Repositorio real con un adaptador falso de Dio (sin red) y cuerpos con la
 // forma literal del contrato: `GET`/`PUT /api/v1/me/personalization/settings`
 // con `{"use_listening_history": bool}`.

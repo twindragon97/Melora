@@ -1,4 +1,4 @@
-// Almacén de descargas (M19 C2): suelo por usuario, mapeo de `row_state`,
+// Almacén de descargas: suelo por usuario, mapeo de `row_state`,
 // `removed` y progreso fuera del suelo.
 
 import 'dart:async';

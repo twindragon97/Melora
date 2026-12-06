@@ -1,4 +1,4 @@
-// M15 V3: el plazo de la capa de Pause all no hace nada si cambio el usuario,
+// El plazo de la capa de Pause all no hace nada si cambio el usuario,
 // aunque nadie estuviera vigilando la capa (Riverpod reconstruye en perezoso).
 
 import 'dart:async';

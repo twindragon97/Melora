@@ -1,4 +1,4 @@
-// M23b F6 (C-M1, C-M2): un fallo al abrir un mix no se queda guardado, y los
+// Un fallo al abrir un mix no se queda guardado, y los
 // proveedores de mixes sólo se relanzan cuando cambia el servidor o el usuario,
 // no con cada rotación de token ni carga de sesiones activas.
 

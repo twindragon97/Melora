@@ -1,4 +1,4 @@
-// M24a-2 arreglo cliente P2: relecturas por cambios ajenos a la URL, cota fija
+// Relecturas por cambios ajenos a la URL, cota fija
 // de «Last 7 days» entre páginas, id codificado en la ruta y ninguna petición
 // de lista sin `users.read`.
 library;

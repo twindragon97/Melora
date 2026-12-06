@@ -1,5 +1,4 @@
-// Pruebas de `trackActionsFor` (m0-client-architecture.md §5, bloque B1):
-// una prueba por regla de derivación.
+// Pruebas de `trackActionsFor`: una prueba por regla de derivación.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/artwork.dart';

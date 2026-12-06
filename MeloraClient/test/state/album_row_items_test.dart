@@ -1,5 +1,5 @@
 // Lo que la fila de la vista única de álbum pasa a ser tras Download o Cancelar
-// (portado de `applyDownloadResult`/`applyCancelResult` de M13, que vivían en
+// (portado de `applyDownloadResult`/`applyCancelResult`, que vivían en
 // ServerCatalogController): la fila refleja lo que el servidor ya dijo, sin
 // volver a preguntar nada.
 

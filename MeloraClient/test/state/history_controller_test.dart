@@ -1,4 +1,4 @@
-// Pruebas del historial real (M8 C5, `m8-library.md` §2.4.1): agrupación por
+// Pruebas del historial real: agrupación por
 // día local con reloj y zona inyectados, y paginación por cursor del
 // controlador.
 
@@ -155,7 +155,7 @@ void main() {
     DateTime plusTwo(DateTime instant) =>
         instant.toUtc().add(const Duration(hours: 2));
 
-    // Miércoles 2026-10-14, 01:00 local (= martes 13, 23:00Z). En UTC sería
+    // Un miércoles, 01:00 local (= martes 13, 23:00Z). En UTC sería
     // todavía martes: el caso que el mock agrupaba mal.
     final DateTime wednesday = DateTime.utc(2026, 10, 13, 23);
 

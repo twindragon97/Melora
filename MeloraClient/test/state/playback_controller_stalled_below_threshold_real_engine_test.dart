@@ -1,9 +1,10 @@
 /// Prueba de integración entre `PlaybackController` y `RealAudioPlayback`
-/// (hallazgo medio de la auditoría de seguridad, prioridad 2 del encargo):
+/// (pista estancada bajo el umbral):
 /// el caso realista que `hasAudiblyProgressed` (ahora
 /// `RealAudioPlayback.hasProgressedSignificantly`) dejaba sin acotar -- una
 /// pista que decodifica unos segundos y se congela **permanentemente**
-/// (el fichero corrupto para el que existe D-139, no el raro).
+/// (el fichero corrupto para el que existe el guard de duración mínima, no el
+/// raro).
 ///
 /// Como en `playback_controller_repeat_one_real_engine_test.dart`, esta
 /// prueba conecta el `RealAudioPlayback` **real** a un `AudioEngine` falso,

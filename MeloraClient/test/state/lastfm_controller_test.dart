@@ -1,7 +1,7 @@
-// Pruebas de `LastFmController` (M21 C2, `m21-lastfm-link.md` §1 y §4): lee el
+// Pruebas de `LastFmController`: lee el
 // estado del servidor, abre la autorización sólo en Last.fm y descarta lo que
 // llega de otra sesión. Contra un repositorio falso; no se abre ningún
-// navegador. Al final, el D-15 heredado de M0: vincular y desvincular
+// navegador. Al final: vincular y desvincular
 // invalidan los providers derivados.
 
 import 'dart:async';

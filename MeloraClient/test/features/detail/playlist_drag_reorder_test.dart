@@ -1,4 +1,4 @@
-// M9 C11: arrastrar filas de la tabla de playlist en escritorio. Fija
+// Arrastrar filas de la tabla de playlist en escritorio. Fija
 // que soltar llama a `moveItem` con el `itemId` y la posición final (0-based)
 // correctos, que el orden visible cambia, que con una vista que no es el orden
 // guardado el arrastre no hace nada, y que un fallo devuelve el orden y avisa.

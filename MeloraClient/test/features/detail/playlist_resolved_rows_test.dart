@@ -1,4 +1,4 @@
-// M20 CF4 (m20 §4.4): cuando una relectura convierte una fila sin pista en una
+// Cuando una relectura convierte una fila sin pista en una
 // fila con pista, se anuncia («{title} found», o un solo aviso agrupado) y la
 // fila nueva se resalta en su sitio; en seco con animaciones apagadas.
 

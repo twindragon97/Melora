@@ -1,4 +1,4 @@
-// M23b C4: la página de mix lee `GET /me/mixes/{id}` y es de sólo lectura. Las
+// La página de mix lee `GET /me/mixes/{id}` y es de sólo lectura. Las
 // filas se construyen con la forma JSON del servidor (repositorio real sobre un
 // adaptador de red falso), en las dos shells.
 

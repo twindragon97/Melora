@@ -1,4 +1,4 @@
-// D-195 en las listas de filas con `user_state`: detalle de playlist, historial
+// El like en las listas de filas con `user_state`: detalle de playlist, historial
 // y filas locales de búsqueda adoptan lo que dice el servidor sobre el like de
 // cada fila, con el mismo criterio que Liked: manda una lectura enviada después
 // de la última escritura, y una escritura en vuelo no se pisa.

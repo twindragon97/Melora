@@ -1,4 +1,4 @@
-// M24a-1b fix 5: la vista previa no se aplasta, el selector borra la copia en la
+// La vista previa no se aplasta, el selector borra la copia en la
 // carpeta de caché real de la app (path_provider) y la foto no reintenta un 4xx.
 library;
 

@@ -1,4 +1,4 @@
-// M24d-2 C9: el recuento de la fila «Duplicates» suma pistas y artistas, es
+// El recuento de la fila «Duplicates» suma pistas y artistas, es
 // `null` si falla cualquiera de los dos, y los dos controladores lo invalidan.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

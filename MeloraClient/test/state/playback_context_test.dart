@@ -1,4 +1,4 @@
-// M8 C1: el origen tipado de una reproducción (`PlaybackContext`).
+// El origen tipado de una reproducción (`PlaybackContext`).
 //
 // Se conserva al avanzar o retroceder en la cola (`next()`/`previous()`),
 // y `playTrack` sin contexto lo deja en `other` (no hereda el anterior, a

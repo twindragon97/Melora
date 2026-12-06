@@ -1,4 +1,4 @@
-// M9 C5: crear y editar playlist contra el servidor. Fija: `?add=` viaja como
+// Crear y editar playlist contra el servidor. Fija: `?add=` viaja como
 // `initial_track_id`, Save manda la revisión vigente en `If-Match`, quitar uno
 // de dos ítems de la misma pista deja el otro, borrar pide confirmación y un
 // fallo de guardado se ve.

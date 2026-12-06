@@ -1,5 +1,5 @@
-// "Download all" solo aparece si tiene algo que hacer (petición del owner,
-// 2026-09-22): con todo en el servidor se oculta.
+// "Download all" solo aparece si tiene algo que hacer: con todo en el
+// servidor se oculta.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -1,6 +1,6 @@
-// M20 C4 (W-C3): la playlist importada pinta sus filas sin pista en su
+// La playlist importada pinta sus filas sin pista en su
 // posición, con su estado; no se reproducen; la marca de origen; y mover una
-// fila cuenta también las filas sin pista (m20 §1.5, [DM-1]).
+// fila cuenta también las filas sin pista.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

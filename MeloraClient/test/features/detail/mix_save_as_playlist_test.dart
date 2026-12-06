@@ -1,4 +1,4 @@
-// M23c C4: «Save as playlist» en la pantalla de mix, en las dos shells.
+// «Save as playlist» en la pantalla de mix, en las dos shells.
 // Una pulsación = una `Idempotency-Key`; los reintentos de esa pulsación la
 // reutilizan; el error deja marca y aviso con «Retry»; con éxito, el botón
 // confirma y el aviso ofrece «Open».

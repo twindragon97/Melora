@@ -1,5 +1,5 @@
-// Vista única de álbum: `/albums/:ref` en los dos shells (unified-album-view
-// §4.1-§4.3). `:` sobrevive a go_router y una canónica distinta de la pedida
+// Vista única de álbum: `/albums/:ref` en los dos shells.
+// `:` sobrevive a go_router y una canónica distinta de la pedida
 // se sustituye una sola vez, sin dejar una entrada de paso en el historial.
 
 import 'dart:async';

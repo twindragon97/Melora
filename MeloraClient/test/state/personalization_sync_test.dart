@@ -1,4 +1,4 @@
-// M23b C7 (`m23b-generation.md` §9, DM-23 y DM-24): `personalization.invalidated`
+// `personalization.invalidated`
 // y la reapertura del stream releen mixes y recomendaciones; un mix abierto se
 // relee sin tocar lo que suena.
 

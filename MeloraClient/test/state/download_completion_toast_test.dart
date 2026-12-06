@@ -1,4 +1,4 @@
-// M16 C4: aviso al terminar una descarga o un lote (spec §5). Se maneja el
+// Aviso al terminar una descarga o un lote. Se maneja el
 // almacén vivo con fotos y deltas, y se registra cada toast que se muestra.
 
 import 'package:flutter/material.dart';

@@ -1,4 +1,4 @@
-// M22b, R103: la relectura silenciosa de Liked Songs (camino del aviso de
+// La relectura silenciosa de Liked Songs (camino del aviso de
 // loved). No encoge la lista mientras carga y no deja error visible si falla.
 
 import 'dart:async';

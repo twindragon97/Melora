@@ -1,7 +1,7 @@
-// M9 C4: la pantalla de playlist pinta el detalle del servidor, en las dos
-// shells. Fija: filas del servidor (con un ítem duplicado, D-175), Play con
+// La pantalla de playlist pinta el detalle del servidor, en las dos
+// shells. Fija: filas del servidor (con un ítem duplicado), Play con
 // contexto `playlist`, estado vacío, 404, y que la nota «Drag to reprioritise»
-// no aparece (hasta M14).
+// no aparece.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -173,14 +173,14 @@ void main() {
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         toastSchedulerProvider.overrideWithValue((_, _) {}),
         // Las filas leen el like del controlador, que al construirse pide el
-        // resumen (M10 C4): sin doble usaría el Dio real.
+        // resumen: sin doble usaría el Dio real.
         librarySavesRepositoryProvider.overrideWithValue(
           FakeLibrarySavesRepository(),
         ),
 
         downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
         importSchedulerProvider.overrideWithValue((_, _) {}),
-        // Con filas en marcha la pantalla arranca el sondeo de D-161: sin esto
+        // Con filas en marcha la pantalla arranca el sondeo: sin esto
         // quedaría un Timer real pendiente.
         handshakeRepositoryProvider.overrideWithValue(
           FakeHandshakeRepository(alwaysSucceedingHandshakeHandler),

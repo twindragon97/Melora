@@ -1,4 +1,4 @@
-// Pruebas de `AdminController` (bloque B3b, `D-24`): un Admin no puede
+// Pruebas de `AdminController`: un Admin no puede
 // tocar a otro Admin ni al Owner; solo el Owner concede el rol Admin;
 // `transferOwnership` deja exactamente un Owner; desactivar es reversible
 // y distinto de eliminar.

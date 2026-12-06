@@ -1,5 +1,4 @@
-// Pruebas de `CatalogController` (bloque B3a): el test más importante de
-// este bloque, la proyección de privacidad de D-83 aplicada a
+// Pruebas de `CatalogController`: la proyección de privacidad aplicada a
 // `buildTrackListItems`/`buildTrackList`.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

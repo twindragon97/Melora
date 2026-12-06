@@ -1,5 +1,5 @@
 // Cada ruta de los dos shells construye su pantalla, también entrando por
-// enlace directo con un id (`D-17`). Sin esto, una ruta rota solo se descubre
+// enlace directo con un id. Sin esto, una ruta rota solo se descubre
 // pulsando en la app.
 
 import 'dart:io';
@@ -107,7 +107,7 @@ const List<String> _sharedRoutes = <String>[
 ];
 
 /// Solo en móvil: el perfil y las pantallas completas de reproducción
-/// (`D-20`: en escritorio el avatar lleva a Ajustes y el reproductor es el
+/// (en escritorio el avatar lleva a Ajustes y el reproductor es el
 /// panel derecho).
 const List<String> _mobileOnlyRoutes = <String>[
   Routes.profile,
@@ -136,7 +136,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       // Las filas leen el like del controlador, que al construirse pide el
-      // resumen (M10 C4): sin doble usaría el Dio real.
+      // resumen: sin doble usaría el Dio real.
       librarySavesRepositoryProvider.overrideWithValue(
         FakeLibrarySavesRepository(),
       ),
@@ -153,7 +153,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       authRepositoryProvider.overrideWithValue(
         alwaysSucceedingAuthRepository(),
       ),
-      // M4 paso 8: sin este doble, `signIn` enruta la escritura del refresh
+      // Sin este doble, `signIn` enruta la escritura del refresh
       // token al canal real de `flutter_secure_storage`, que en
       // `testWidgets` sin mock no falla rápido y deja el spinner de sesión
       // girando para siempre.
@@ -176,7 +176,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
           ],
         ),
       ),
-      // M6: las tres rutas de catálogo piden datos al montar. Sin este
+      // Las tres rutas de catálogo piden datos al montar. Sin este
       // doble, `/catalog/...` dispararía una petición HTTP real contra
       // `https://melora.test`, que ni existe.
       catalogRepositoryProvider.overrideWithValue(
@@ -192,7 +192,7 @@ Future<ProviderContainer> _signedIn(MeloraShell shell) async {
       ),
     ],
   );
-  // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).
+  // `signIn` ya no acepta sesión sin `server` conectado.
   await container
       .read(sessionControllerProvider.notifier)
       .connect('https://melora.test');
@@ -248,8 +248,8 @@ void main() {
     expect(Routes.albumPage('al-1'), '/albums/al-1');
   });
 
-  // M30 idioma: la pasada en español mide los desbordes de diseño (el español
-  // ocupa más). La batería corre en inglés por omisión (ADR-0045, decisión 4).
+  // La pasada en español mide los desbordes de diseño (el español
+  // ocupa más). La batería corre en inglés por omisión.
   for (final AppLocale locale in AppLocale.values) {
   for (final MeloraShell shell in MeloraShell.values) {
     final List<String> routes = <String>[
@@ -300,7 +300,7 @@ void main() {
     expect(find.textContaining('no route', findRichText: true), findsWidgets);
   });
 
-  // D-189: el índice «Catalogue» se retira en M10, pero las páginas reales de
+  // El índice «Catalogue» se retiró, pero las páginas reales de
   // artista y álbum del catálogo siguen siendo ruta.
   for (final MeloraShell shell in MeloraShell.values) {
     group('${shell.name}: Catalogue retirado (D-189)', () {

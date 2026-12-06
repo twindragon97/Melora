@@ -1,12 +1,10 @@
-// Segunda pieza del arreglo (2026-10-13): el Play grande de álbum/playlist
-// era el defecto reportado por el owner -- cambiaba de pista (el panel
-// cargaba, el botón pasaba a pausa) sin pedirle nunca al motor que cargara
-// el audio, así que el reloj se quedaba en 0:00.
+// El Play grande de álbum/playlist tiene que pedirle al motor que cargue el
+// audio. El defecto vigilado: cambiaba de pista (el panel cargaba, el botón
+// pasaba a pausa) sin pedírselo nunca, así que el reloj se quedaba en 0:00.
 //
-// `playList` ya resolvía la `Track` que queda como "now playing" buscándola
+// `playList` resuelve la `Track` que queda como "now playing" buscándola
 // por id en vez de asumir `list.items.first` (necesario con el aleatorio
-// activo, que baraja la cola entera -- ver el test de más abajo). Lo único
-// que faltaba era pedirle al motor que la cargara.
+// activo, que baraja la cola entera -- ver el test de más abajo).
 
 import 'dart:math';
 
