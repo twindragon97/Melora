@@ -1,4 +1,4 @@
-/// Prueba en vivo del ciclo de sesión de M4: MeloraClient contra un
+/// Prueba en vivo del ciclo de sesión: MeloraClient contra un
 /// MeloraServer levantado, con un Owner de verdad.
 ///
 /// Por qué existe, y por qué en vivo: la batería con dobles pasa entera con
@@ -9,7 +9,7 @@
 /// real; lo único que se sustituye es el almacén seguro, porque su canal de
 /// plataforma no existe en `flutter test`.
 ///
-/// **Las credenciales no viven aquí** (`.claude/rules/security.md`):
+/// **Las credenciales no viven aquí**:
 ///
 ///   flutter test test_live/session_lifecycle_live_test.dart \
 ///     --dart-define=MELORA_LIVE_USERNAME=`usuario` \
@@ -21,7 +21,7 @@
 /// login por minuto, y entre este fichero y `login_live_test.dart` se juntan
 /// más de cinco. No se toca ese límite para que las pruebas vayan cómodas:
 /// bajar una defensa de producción para que el andamiaje no moleste es
-/// justamente el error que la revisión de M4 encontró en otra comprobación.
+/// justamente el error que una revisión ya encontró en otra comprobación.
 /// El contador vive en la memoria del proceso, así que entre fichero y
 /// fichero basta con `docker compose restart api`.
 library;
@@ -97,7 +97,7 @@ void main() {
     'de dispositivos',
     () async {
       // Las dos mitades del mismo fallo, en un solo login: los dos síntomas
-      // que tenía M4 antes de la revisión salían de la misma causa -- la
+      // que tenía este camino salían de la misma causa -- la
       // lista se pedía antes de que el estado tuviera el token, así que la
       // petición iba sin credencial y el interceptor daba la sesión por
       // muerta, borrando lo recién guardado.
@@ -136,7 +136,7 @@ void main() {
 
     expect(container.read(sessionControllerProvider).phase,
         ConnectionPhase.authenticated);
-    // §5: sin la casilla, el refresh token vive solo en memoria y muere con
+    // Sin la casilla, el refresh token vive solo en memoria y muere con
     // la app. La otra mitad de la promesa, y la que demuestra que la casilla
     // decide de verdad.
     expect(store.hasRefreshToken, isFalse);

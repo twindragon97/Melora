@@ -1,4 +1,4 @@
-// M24b C6a (D-358.5, D-359.2): Settings no ofrece «Download quality»,
+// Settings no ofrece «Download quality»,
 // «Minimum quality» ni «Simultaneous downloads». El ajuste real de
 // concurrencia es el de la cola de admin.
 library;

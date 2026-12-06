@@ -1,10 +1,10 @@
-// Segunda pieza del arreglo (2026-10-13): tocar una pista en "Next up"
+// Tocar una pista en "Next up"
 // cambiaba de índice y llamaba a `playTrack` sin pista (`state.track` se
 // quedaba sin dato) y sin pedir nunca audio real al motor -- mismo defecto
 // que el Play grande y que `next()`/`previous()` ya tenían antes de su
 // arreglo.
 //
-// `_upNextItems` construye cada fila contra el catálogo *simulado* de M0
+// `_upNextItems` construye cada fila contra el catálogo *simulado*
 // (`CatalogController.buildTrackListItems`), que nunca conoce el `assetId`
 // de una pista real -- por eso la fila usa un id del catálogo simulado para
 // poder pintarse, y es `QueueController.trackForTrackId` (alimentado aparte
@@ -73,7 +73,7 @@ ProviderContainer _container(FakeRealAudioPlayback fakeRealAudio) {
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       // Las filas leen el like del controlador, que al construirse pide el
-      // resumen (M10 C4): sin doble usaría el Dio real.
+      // resumen: sin doble usaría el Dio real.
       librarySavesRepositoryProvider.overrideWithValue(
         FakeLibrarySavesRepository(),
       ),

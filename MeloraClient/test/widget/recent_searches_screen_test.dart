@@ -1,4 +1,4 @@
-// Busquedas recientes en pantalla (M7 C9, D-148), en las dos shells: pintan las
+// Busquedas recientes en pantalla en las dos shells: pintan las
 // del controlador, tocar una busca, la x y «Clear» borran, y la consulta se
 // graba al actuar sobre un resultado o con Intro, nunca al teclear.
 

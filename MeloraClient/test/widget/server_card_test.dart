@@ -1,5 +1,5 @@
-// M24b C1: la tarjeta del servidor muestra las cifras reales de
-// `GET /server/stats` (estados a-e de las maquetas 01a-01e / D01a-D01e), en
+// La tarjeta del servidor muestra las cifras reales de
+// `GET /server/stats` (estados a-e), en
 // móvil y en escritorio, para cualquier usuario, y nunca las del mock.
 
 import 'dart:async';
@@ -26,7 +26,7 @@ import '../support/fake_library_saves_repository.dart';
 import '../support/fake_record_store.dart';
 import '../support/fake_signed_in_session.dart';
 
-/// Cuerpos con la forma exacta que emite el servidor (S1).
+/// Cuerpos con la forma exacta que emite el servidor.
 Map<String, dynamic> _body({
   int tracks = 184,
   int albums = 12,

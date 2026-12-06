@@ -1,4 +1,4 @@
-// M27 CW3 (m27-artwork §3.5, §8): carátulas reales en la cola, el reproductor,
+// Carátulas reales en la cola, el reproductor,
 // el mini-player y la barra de reproducción de escritorio. La carátula sale de
 // la pista que ya tiene la cola o el estado de reproducción (`Track.artworkId`),
 // sin payload nuevo. Sin carátula en el almacén quedan las iniciales.

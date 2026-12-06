@@ -1,4 +1,4 @@
-// Tarjeta «Server free space» de Downloads de escritorio (M16 C3, spec §2):
+// Tarjeta «Server free space» de Downloads de escritorio:
 // solo con `server.status.read`, «—» sin dato, refresco cada 30 s mientras la
 // pantalla está montada.
 

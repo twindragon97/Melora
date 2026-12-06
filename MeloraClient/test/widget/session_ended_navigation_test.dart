@@ -1,4 +1,4 @@
-// M29 CF-16 (m4-sessions R-C5): cuando la sesion termina con la app abierta,
+// Cuando la sesion termina con la app abierta,
 // la raiz lleva al login desde donde este el usuario, en movil y escritorio.
 //
 // El controlador de sesion es un doble: aqui se prueba la navegacion, no el

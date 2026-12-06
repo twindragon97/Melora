@@ -1,4 +1,4 @@
-// M10 C10: índice Albums real en las dos shells. Todas las páginas, vistas
+// Índice Albums real en las dos shells. Todas las páginas, vistas
 // locales (recientes / A-Z / por artista) recordadas por usuario, quitar
 // «Saved» saca el álbum, vacío, y tocar abre la página real del catálogo.
 

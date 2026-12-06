@@ -1,6 +1,6 @@
-// Defecto de M8 (owner, Windows): una entidad del servidor (pista, artista o
+// Defecto en Windows: una entidad del servidor (pista, artista o
 // album de "Recently played") navegaba a `/artist/:id` y `/album/:id`, las
-// pantallas de atrezo de M0, y abria "This artist could not be found". Estas
+// pantallas de atrezo, y abria "This artist could not be found". Estas
 // pruebas navegan de verdad contra las pantallas reales de catalogo, con un
 // repositorio falso que si conoce la entidad, y las rutas de atrezo se
 // registran con un centinela para que un regreso al atajo se vea.

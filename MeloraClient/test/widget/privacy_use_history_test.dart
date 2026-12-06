@@ -1,4 +1,4 @@
-// M23a C2: el interruptor «Use my history for recommendations» en Privacy.
+// El interruptor «Use my history for recommendations» en Privacy.
 // La señal aparece al instante, se revierte con marca persistente y aviso si
 // el servidor falla, y es la misma pantalla en móvil y en escritorio (una sola
 // ruta `/settings/privacy` en los dos routers). Mientras el servidor no ha
@@ -114,7 +114,7 @@ void main() {
       final _ScriptedRepository repository = await openPrivacy(tester);
 
       expect(toggle(tester).onChanged, isNull);
-      // B2: la espera se dice, sin afirmar ningún valor.
+      // La espera se dice, sin afirmar ningún valor.
       expect(find.text(AppStrings.privacyUseHistoryLoading), findsOneWidget);
       await tester.tap(find.text(AppStrings.privacyUseHistory));
       await tester.pump();

@@ -1,4 +1,4 @@
-// M24a-4 C2: entrada «Reset password» en el login y pantalla de canje, en las
+// Entrada «Reset password» en el login y pantalla de canje, en las
 // dos shells. Habla con el `DioPasswordResetRepository` real contra un
 // adaptador con la forma exacta del contrato: `204` sin cuerpo y problem+json.
 

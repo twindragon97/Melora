@@ -1,11 +1,10 @@
-/// M14 C3c: el "Try again" de una fila fallida (`TrackAction.retryDownload`)
+/// El "Try again" de una fila fallida (`TrackAction.retryDownload`)
 /// pide de verdad `on_failed: retry` y pinta la respuesta en la fila.
 ///
-/// C3b sustituyó el reintento simulado por `requestRealDownload(retryFailed:
-/// true)`; ninguna prueba ejercitaba esa rama. Se monta Liked Songs con una
-/// fila `failed` y la acción se dispara con `handleTrackAction`, el único
-/// despachador de ambos shells (la píldora de escritorio y el menú móvil
-/// acaban en él).
+/// El reintento pasa por `requestRealDownload(retryFailed:
+/// true)`. Se monta Liked Songs con una fila `failed` y la acción se dispara
+/// con `handleTrackAction`, el único despachador de ambos shells (la píldora
+/// de escritorio y el menú móvil acaban en él).
 library;
 
 import 'package:flutter/material.dart';

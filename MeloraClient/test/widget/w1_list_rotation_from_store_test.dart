@@ -1,4 +1,4 @@
-// M15 W1: tocar una pista en cola de una lista la sube aunque la lista se
+// Tocar una pista en cola de una lista la sube aunque la lista se
 // abriera antes de «Download all» (sin `reprioritise`) o no tenga el lote
 // activo. Manda la fila del almacén de descargas: `reprioritizable` y
 // `bulk_id`/`job_id`. Álbum de catálogo y álbum externo, móvil y escritorio.
@@ -111,7 +111,7 @@ DownloadListRow _queuedRow(
   bulkId: bulkId,
 );
 
-/// Fila diferida en «Matching…» (X5, D-243): sin `job_id`, con lote, y con
+/// Fila diferida en «Matching…»: sin `job_id`, con lote, y con
 /// `track_id` si ya esta en el catalogo o solo con `external_video_id` si no.
 DownloadListRow _matchingRow({
   String? trackId,

@@ -1,7 +1,7 @@
-/// D-96 de punta a punta: entrar dos veces desde el mismo aparato deja una
-/// sola sesión (M5 §6).
+/// Entrar dos veces desde el mismo aparato deja una sola sesión, de punta a
+/// punta.
 ///
-/// El owner vio dos entradas de su mismo PC en la lista de dispositivos.
+/// Evita que un mismo PC aparezca dos veces en la lista de dispositivos.
 /// Esto comprueba, contra el servidor real y con el cliente real, que ya no
 /// pasa: el identificador que genera la app sobrevive entre "arranques"
 /// —contenedores distintos con el mismo almacén— y el servidor cierra la
@@ -104,7 +104,8 @@ void main() {
     // Se afirma sobre **la sesión concreta**, no sobre cuántas hay. Contar
     // parecía más directo y era frágil: esta instancia es real y puede
     // arrastrar sesiones de otras pruebas o de otros aparatos, así que un
-    // recuento fallaría por motivos que no tienen nada que ver con D-96.
+    // recuento fallaría por motivos que no tienen nada que ver con la
+    // identidad del dispositivo.
     expect(
       sesiones.map((Session s) => s.id),
       isNot(contains(sesionAnterior)),

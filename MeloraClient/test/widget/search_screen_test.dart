@@ -1,4 +1,4 @@
-// Búsqueda móvil (M7 C4): pinta desde `SearchController`, sin resultado
+// Búsqueda móvil: pinta desde `SearchController`, sin resultado
 // destacado, con las dos secciones por tipo y el aviso de externa no
 // disponible. El controlador es un doble que anota lo que la pantalla le pide.
 
@@ -62,7 +62,7 @@ void main() {
     expect(find.text('Thunderstruck'), findsOneWidget);
     // Texto del proveedor tal cual, sin interpretar el marcado.
     expect(find.text('Thunderstruck (Live) <b>x</b>'), findsOneWidget);
-    // D-157: el mismo artista sale en las dos secciones, sin deduplicar.
+    // El mismo artista sale en las dos secciones, sin deduplicar.
     expect(find.text('AC/DC'), findsNWidgets(2));
     expect(find.text('Live Album'), findsOneWidget);
   });

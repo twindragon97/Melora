@@ -1,4 +1,4 @@
-// M15 V2: RotationSlide anima solo cuando se pone una rotacion nueva. Un
+// RotationSlide anima solo cuando se pone una rotacion nueva. Un
 // desplazamiento de la lista o una fila que desaparece, aunque haya una
 // rotacion puesta, no arrancan ningun deslizamiento.
 

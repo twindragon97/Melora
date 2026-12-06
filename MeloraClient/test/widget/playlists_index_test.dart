@@ -1,4 +1,4 @@
-// M9 C7: el índice móvil de playlists, el contador del hub y «Your playlists»
+// El índice móvil de playlists, el contador del hub y «Your playlists»
 // de Home sobre `PlaylistsController`. Los órdenes son locales: cambiar
 // de chip no vuelve a pedir nada al servidor.
 
@@ -166,7 +166,7 @@ void main() {
   ) async {
     await pump(tester, const LibraryHubScreen(), _seed);
 
-    // El contador viene del resumen (C12), no de la lista cargada.
+    // El contador viene del resumen, no de la lista cargada.
     expect(find.text(AppStrings.libraryPlaylistCount(3)), findsNothing);
     expect(find.text('cherry'), findsOneWidget);
   });

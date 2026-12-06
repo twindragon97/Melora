@@ -1,11 +1,11 @@
 /// El catálogo real, de punta a punta: cliente de verdad, servidor de verdad,
-/// base de datos de verdad (M6 §4, §6, paso 8 del §7).
+/// base de datos de verdad.
 ///
 /// **Por qué esto existe y no basta con las pruebas de unidad.** Las pruebas
 /// del controlador usan `FakeCatalogRepository`, que devuelve exactamente lo
 /// que se le pida: sustituyen justo la capa donde han vivido todos los fallos
-/// reales de este proyecto. El identificador de dispositivo de M4 "funcionaba"
-/// con dobles y no funcionaba en la app; la revocación de sesión de M5 también.
+/// reales de este proyecto. El identificador de dispositivo "funcionaba" con
+/// dobles y no funcionaba en la app; la revocación de sesión también.
 /// Así que el camino Catálogo → artista → álbum → pistas se comprueba contra
 /// HTTP real o no se comprueba.
 ///
@@ -15,7 +15,7 @@
 ///     --dart-define=MELORA_LIVE_LISTENER_PASSWORD=`contraseña`
 ///
 /// Se usa la **cuenta de oyente**, no la del Owner: leer el catálogo no exige
-/// ningún permiso del catálogo congelado de ADR-0006 §1, y esta prueba es
+/// ningún permiso del catálogo de permisos, y esta prueba es
 /// también la que lo demuestra.
 ///
 /// Un fichero por ejecución: el servidor corta en el sexto login por minuto.
@@ -89,8 +89,8 @@ void main() {
     container.dispose();
   });
 
-  /// Los artistas del servidor, pedidos al repositorio: el controlador ya no
-  /// tiene lista de artistas (M10 C16, sin pantalla que la use), pero estas
+  /// Los artistas del servidor, pedidos al repositorio: el controlador no
+  /// tiene lista de artistas, pero estas
   /// pruebas necesitan un punto de entrada al catálogo.
   Future<List<ArtistSummaryResponse>> artistsOnServer() async {
     final ArtistListResult result = await container
@@ -194,13 +194,13 @@ void main() {
   });
 
   test('la misma grabación aparece en dos álbumes (relación N:M)', () async {
-    // La relación `album_track` es N:M a propósito (ADR-0001 §2): la misma
+    // La relación `album_track` es N:M a propósito: la misma
     // grabación está en su álbum original y en un recopilatorio. La semilla lo
     // incluye justamente para que esto no sea solo una declaración del
     // esquema, y aquí se comprueba de punta a punta -- por la base, por el
     // JSON y ya dentro del modelo de la app.
     //
-    // `variant_key` no se afirma aquí a propósito: el modelo de dominio de M0
+    // `variant_key` no se afirma aquí a propósito: el modelo de dominio
     // no tiene dónde guardarlo (se parsea en `catalog_responses.dart` y se
     // descarta al mapear), así que no es observable desde el controlador. La
     // regla dura de explicit/clean se comprueba en el servidor, que es donde

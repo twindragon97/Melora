@@ -1,11 +1,11 @@
-/// La junta que el owner encontró en la prueba de M9: pulsar Download en una
+/// La junta entre dos mitades: pulsar Download en una
 /// canción de una playlist dejaba la fila en su primer estado hasta salir y
 /// volver a entrar.
 ///
 /// Esta prueba monta las dos mitades juntas: `PlaylistScreen` con el detalle
 /// cargado y la acción disparada desde la UI (`handleTrackAction`, que llega a
 /// `requestRealDownload`). Lo que se afirma es lo que la pantalla muestra, no
-/// el toast. Desde M19 C8a la lista no sondea: con el almacén con autoridad, el
+/// el toast. La lista no sondea: con el almacén con autoridad, el
 /// `downloads.changed` del canal es lo que mueve las filas; si alguien retira
 /// la superposición de la pantalla, esta prueba es la que lo nota.
 library;

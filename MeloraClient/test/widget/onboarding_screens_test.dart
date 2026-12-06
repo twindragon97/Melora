@@ -1,6 +1,6 @@
-// Pruebas de `ConnectScreen` y `LoginScreen` (bloque B6a): las fases de
+// Pruebas de `ConnectScreen` y `LoginScreen`: las fases de
 // conexión alcanzables por un handshake real, la seguridad de la
-// conexión (`D-48`), el botón "Scan QR code" deshabilitado y el flujo de
+// conexión, el botón "Scan QR code" deshabilitado y el flujo de
 // login (validación, error de credenciales, éxito).
 //
 // `connect` habla con `HandshakeRepository`: todas estas pruebas le inyectan
@@ -55,14 +55,11 @@ ProviderContainer _buildContainer({
           loginHandler ?? alwaysReturning(const LoginInvalidCredentials()),
         ),
       ),
-      // M4 paso 8: `signIn` con éxito persiste el refresh token en
-      // `TokenStore`. Sin este doble, `testWidgets` enruta la llamada real
-      // a `flutter_secure_storage` a un canal sin mock que no falla rápido
+      // `signIn` con éxito persiste el refresh token en `TokenStore`. Sin
+      // este doble, `testWidgets` enruta la llamada real a
+      // `flutter_secure_storage` a un canal sin mock que no falla rápido
       // -- se queda sin resolver, y el spinner de `PrimaryButton` (ligado a
-      // `_isSubmitting`) gira para siempre: es la causa de que
-      // "credenciales correctas: avanza a la siguiente pantalla" dejara de
-      // asentarse al añadir la persistencia real (M4 paso 8), no un fallo
-      // de la pantalla ni de `SessionController`.
+      // `_isSubmitting`) gira para siempre.
       tokenStoreProvider.overrideWithValue(tokenStore ?? FakeTokenStore()),
     ],
   );
@@ -330,8 +327,8 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.authRequired,
       );
-      // `docs/specifications/m3-login.md` §6.2: el campo de contraseña se
-      // vacía tras un rechazo, el de usuario se mantiene.
+      // El campo de contraseña se vacía tras un rechazo, el de usuario se
+      // mantiene.
       final TextField passwordField = tester.widget<TextField>(
         find.byType(TextField).at(1),
       );
@@ -340,8 +337,7 @@ void main() {
         find.byType(TextField).at(0),
       );
       expect(usernameField.controller?.text, 'not-joel');
-      // B7 (revisión M3): además de vaciarse, el campo de contraseña
-      // conserva el foco -- antes solo se probaba que quedaba vacío.
+      // Además de vaciarse, el campo de contraseña conserva el foco.
       expect(passwordField.focusNode?.hasFocus, isTrue);
     });
 

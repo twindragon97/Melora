@@ -1,4 +1,4 @@
-// M24a-4 C1a: hoja de reautenticación contra `POST /api/v1/auth/reauth`.
+// Hoja de reautenticación contra `POST /api/v1/auth/reauth`.
 // Las respuestas pasan por `DioAuthRepository` real con un adaptador que
 // devuelve `problem+json` con la forma que emite el servidor.
 library;

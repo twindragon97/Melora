@@ -1,4 +1,4 @@
-// M24b R2c: las filas Storage, Providers y Server settings salen de una sola
+// Las filas Storage, Providers y Server settings salen de una sola
 // definición (permiso, orden) en la tarjeta móvil, en `_AdminGroup` y en el
 // hub; `AdminScreen` aplica el mismo permiso a la ruta. Más la accesibilidad
 // del reintento de la tarjeta del servidor y del campo de días en móvil.

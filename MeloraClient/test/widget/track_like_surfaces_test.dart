@@ -1,4 +1,4 @@
-// Revision de pantallas M10 (hallazgos 4 y 6): las filas del catalogo simulado
+// Las filas del catalogo simulado
 // no ofrecen like (su id no existe en el servidor: un `PUT` acabaria en 404 y
 // en dos avisos), la cola lee el estado real de las pistas reales, y el aviso
 // de like de `handleTrackAction` usa el texto de la shell en la que se pulsa.

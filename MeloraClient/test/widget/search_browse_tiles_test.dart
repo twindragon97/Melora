@@ -1,4 +1,4 @@
-// Casillas de Browse de la búsqueda en reposo (M7 C2, D-151.2): solo Rock,
+// Casillas de Browse de la búsqueda en reposo: solo Rock,
 // Metal y Classics (la navegación a la página de género se prueba en
 // genre_screen_test.dart).
 
@@ -49,7 +49,7 @@ void _expectOnlyThreeTiles(WidgetTester tester) {
   expect(tester.takeException(), isNull);
 }
 
-/// M30 B9: el título de la baldosa va sobre el degradado de marca, así que su
+/// El título de la baldosa va sobre el degradado de marca, así que su
 /// color es `onAccent` y no el `textPrimary` que `mixTitle` lleva dentro.
 Color? _tileTitleColor(WidgetTester tester) =>
     tester.widget<Text>(find.text('Rock')).style?.color;

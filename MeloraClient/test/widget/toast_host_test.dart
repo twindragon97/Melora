@@ -1,7 +1,7 @@
-// Defecto de la prueba de M9: en móvil el toast lo pintaba `MobileShell`, pero
+// Defecto: en móvil el toast lo pintaba `MobileShell`, pero
 // el editor de playlist, el reproductor, la cola y la importación de Spotify
 // se montan fuera del shell (`mobile_router.dart`), así que el toast se emitía
-// y quedaba tapado: el owner no vio «This playlist changed somewhere else».
+// y quedaba tapado: no se veía «This playlist changed somewhere else».
 //
 // Estas pruebas usan `MeloraApp` con el router real de cada shell (no rutas de
 // juguete): lo que se prueba es el cableado de producción.

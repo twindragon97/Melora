@@ -1,4 +1,4 @@
-// M15 U3b: tocar una fila en cola de Downloads la sube al instante,
+// Tocar una fila en cola de Downloads la sube al instante,
 // animada y resaltada, avisa «Downloads next» y, si el servidor rechaza, la
 // devuelve a su sitio con un aviso. Movil y escritorio.
 

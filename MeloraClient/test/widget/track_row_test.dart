@@ -1,4 +1,4 @@
-// Pruebas de `TrackRow` (bloque B4b): el botón de acción sale del estado
+// Pruebas de `TrackRow`: el botón de acción sale del estado
 // de la pista sin mezclar `failed` y `needsPick`, la barra de descarga y el
 // ecualizador aparecen cuando corresponde, y las dos vías del menú de
 // acciones (`⋯` y pulsación larga) llegan al mismo `onLongPress`.
@@ -71,7 +71,7 @@ Finder _likedDot() => find.byWidgetPredicate(
 );
 
 void main() {
-  // M8 C9a: el like sale de `user_state` de la fila, no del objeto Track.
+  // El like sale de `user_state` de la fila, no del objeto Track.
   testWidgets('una fila con user_state.isLiked se pinta con like', (
     WidgetTester tester,
   ) async {
@@ -231,7 +231,7 @@ void main() {
     expect(find.byType(EqualizerBars), findsOneWidget);
   });
 
-  // Regresión D-122: el ecualizador tiene que moverse por lo que dice el
+  // Regresión: el ecualizador tiene que moverse por lo que dice el
   // reproductor local (`isPlaying`), nunca por `item.playbackState` -- ese
   // campo es la foto que trae el servidor y para un catálogo real se queda
   // en `idle` para siempre, aunque la pista esté sonando aquí mismo.

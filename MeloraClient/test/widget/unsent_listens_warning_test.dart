@@ -1,4 +1,4 @@
-// M29 P12b: antes de borrar las escuchas sin enviar, Sign out, Sign out
+// Antes de borrar las escuchas sin enviar, Sign out, Sign out
 // everywhere y Change server avisan. Con 0 pendientes actúan como siempre.
 library;
 
@@ -46,8 +46,8 @@ class _FakeSession extends SessionController {
   int revokes = 0;
   int serverChanges = 0;
 
-  /// CF-17: lo que hace la raiz cuando el `logout` de `changeServer` recibe
-  /// 401 (CF-16): llevar al login y desmontar la pantalla que lo pidio.
+  /// Lo que hace la raiz cuando el `logout` de `changeServer` recibe
+  /// 401: llevar al login y desmontar la pantalla que lo pidio.
   bool endsSessionDuringChangeServer = false;
   late GoRouter router;
 
@@ -330,7 +330,8 @@ void main() {
             pending: count,
           );
           await scene.trigger(tester);
-          // Un solo fotograma, sin avanzar el reloj: R1 pide <= 100 ms.
+          // Un solo fotograma, sin avanzar el reloj:
+          // la respuesta debe llegar en <= 100 ms.
           await tester.pump();
 
           expect(find.text(scene.title), findsOneWidget);

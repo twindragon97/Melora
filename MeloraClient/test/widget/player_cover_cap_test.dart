@@ -1,4 +1,4 @@
-// M27 C8 (D-247.3): la portada del reproductor móvil no pasa de
+// La portada del reproductor móvil no pasa de
 // max(400, 1200 / devicePixelRatio) px lógicos, así que una tableta nunca
 // pide más de 1200 px físicos. Los móviles no cambian.
 

@@ -1,4 +1,4 @@
-// M19 C6b: la búsqueda (móvil y escritorio) superpone el estado del almacén de
+// La búsqueda (móvil y escritorio) superpone el estado del almacén de
 // descargas sobre sus filas locales y externas. `applyChanged` cambia las dos
 // sin pasar por el controlador de búsqueda.
 

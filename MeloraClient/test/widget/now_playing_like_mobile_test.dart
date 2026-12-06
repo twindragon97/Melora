@@ -1,7 +1,7 @@
-// M10 C3 (T1): el corazón del mini-reproductor y del reproductor completo
-// escribe en el servidor por `LibrarySavesController`, no en el estado de
-// atrezo de `LibraryController`. Con una pista real el `PUT` tiene que llegar
-// al repositorio; antes de C3 el toque sólo cambiaba un conjunto en memoria.
+// El corazón del mini-reproductor y del reproductor completo escribe en el
+// servidor por `LibrarySavesController`, no en el estado de atrezo de
+// `LibraryController`. Con una pista real el `PUT` tiene que llegar al
+// repositorio.
 
 import 'dart:io';
 

@@ -1,6 +1,6 @@
-// Regresión D-136 (móvil): `_upNextItems` construía "Next up" con
+// Regresión (móvil): `_upNextItems` construía "Next up" con
 // `CatalogController.buildTrackListItems`, que descarta en silencio
-// cualquier id que no esté en el catálogo simulado de M0 -- y una pista real
+// cualquier id que no esté en el catálogo simulado -- y una pista real
 // del servidor nunca lo está. La fila no se pintaba en blanco, como en el
 // panel de escritorio: directamente no existía, así que tampoco se podía
 // tocar. Ahora `_upNextItems` solo delega en `buildTrackListItems` lo que esa
@@ -17,7 +17,7 @@ import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
-/// Una pista que nunca está en el catálogo simulado de M0 -- igual que
+/// Una pista que nunca está en el catálogo simulado -- igual que
 /// cualquier pista que de verdad viene del servidor.
 const Track _serverOnlyTrack = Track(
   id: 'server-track-not-in-mock-catalog',

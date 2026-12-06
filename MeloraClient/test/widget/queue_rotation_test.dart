@@ -1,8 +1,7 @@
-// M15 C2: tocar una fila en cola rota su lote. En las listas el
+// Tocar una fila en cola rota su lote. En las listas el
 // repositorio recibe `rotateBulkItem(bulk, pista)`; en Downloads, `rotateJob`.
 // Sin optimismo: la respuesta sube el suelo del almacen, y un doble toque es
-// una sola peticion. Todo contra el repositorio falso: el servidor todavia no
-// tiene estos endpoints.
+// una sola peticion. Todo contra el repositorio falso.
 
 import 'dart:async';
 

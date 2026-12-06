@@ -1,4 +1,4 @@
-// M10 C4: el like de las filas de pista. La acción (menú `⋯` móvil, menú de
+// El like de las filas de pista. La acción (menú `⋯` móvil, menú de
 // escritorio y corazón de la fila de escritorio) sólo se ofrece si la fila
 // trae `like` en `available_actions`; el texto Like/Unlike, el corazón y el
 // punto rosa del móvil salen de `likedOverrides[id] ?? row.userState.isLiked`,

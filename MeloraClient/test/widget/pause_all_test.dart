@@ -1,7 +1,6 @@
-// M15 C3: «Pause all / Resume all» en Downloads, en escritorio y en
+// «Pause all / Resume all» en Downloads, en escritorio y en
 // movil. La etiqueta sale de `paused_by_you` del servidor, sin optimismo: solo
-// cambia con la respuesta. Contra el repositorio falso: el servidor todavia no
-// tiene estos endpoints.
+// cambia con la respuesta. Contra el repositorio falso.
 
 import 'dart:async';
 
@@ -211,7 +210,7 @@ void main() {
         await tester.pump();
 
         expect(queue.calls, <String>['pause']);
-        // D-241: el boton ya cambio, antes de que el servidor conteste.
+        // El boton ya cambio, antes de que el servidor conteste.
         expect(find.text(AppStrings.resumeAll), findsOneWidget);
         expect(find.text(AppStrings.pauseAll), findsNothing);
         expect(

@@ -1,4 +1,4 @@
-// D-258 (C2): una fila que el servidor marca como retirada del proveedor se
+// Una fila que el servidor marca como retirada del proveedor se
 // pinta apagada con «No longer available», sin Download, y la etiqueta llega a
 // los lectores de pantalla. Cubre el parseo y las dos presentaciones.
 

@@ -107,7 +107,7 @@ void main() {
         ),
       ],
     );
-    // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3).
+    // `signIn` ya no acepta sesión sin `server` conectado.
     await container
         .read(sessionControllerProvider.notifier)
         .connect('https://melora.test');

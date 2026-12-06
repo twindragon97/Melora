@@ -1,8 +1,8 @@
 /// Cerrar **otra** sesión desde la app, contra el servidor real.
 ///
-/// Existe por un fallo que encontró el owner el 2026-09-27 y que ninguna
-/// prueba con dobles podía ver: tocó una sesión de su lista, desaparecieron
-/// las dos filas, y en el servidor **no se revocó nada**. El `DELETE` se
+/// Existe por un fallo que ninguna prueba con dobles podía ver: al tocar una
+/// sesión de la lista desaparecían las dos filas, y en el servidor **no se
+/// revocó nada**. El `DELETE` se
 /// rechazaba con `401 auth.token_invalid` —una rotación había sustituido el
 /// access token mientras la petición iba de camino— y el interceptor tomaba
 /// ese código por sesión muerta: ni reintentaba, ni avisaba, y de paso

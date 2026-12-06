@@ -1,6 +1,6 @@
-/// Los permisos que la app recibe son los que el servidor decide (M5 §4).
+/// Los permisos que la app recibe son los que el servidor decide.
 ///
-/// **La prueba que demuestra M5 entero es la segunda**: una cuenta Listener
+/// **La prueba que importa es la segunda**: una cuenta Listener
 /// real entra y la app se queda sin un solo permiso de administración. Con
 /// dobles esto no prueba nada -- el doble devuelve lo que le pidas --, así
 /// que tiene que ser contra el servidor de verdad y con dos cuentas de
@@ -15,7 +15,7 @@
 ///     --dart-define=MELORA_LIVE_LISTENER_PASSWORD=`contraseña`
 ///
 /// La cuenta de oyente se crea desde el servidor con
-/// `melora create-user --role listener` (M5 §11, P1).
+/// `melora create-user --role listener`.
 ///
 /// Un fichero por ejecución: el servidor corta en el sexto login por minuto.
 library;

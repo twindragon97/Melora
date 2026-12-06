@@ -1,4 +1,4 @@
-// M29 CF-12: la respuesta visible de «Sign out» y «Sign out everywhere».
+// La respuesta visible de «Sign out» y «Sign out everywhere».
 //  * Sign out: el aviso aparece en el primer fotograma, en móvil y escritorio.
 //  * Sign out everywhere: ocupado mientras espera, y si el servidor no
 //    confirma, no navega y deja una marca persistente.

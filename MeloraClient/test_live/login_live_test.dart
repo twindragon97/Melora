@@ -8,7 +8,7 @@
 /// un login correcto deja la sesión donde debe.
 ///
 /// **Las credenciales no viven aquí.** Poner una contraseña en un fichero
-/// versionado es exactamente lo que `.claude/rules/security.md` prohíbe, así
+/// versionado es exactamente lo que no se debe hacer, así
 /// que se pasan al ejecutar:
 ///
 ///   flutter test test_live/login_live_test.dart \
@@ -72,8 +72,8 @@ void main() {
     final LoginSuccess success = result as LoginSuccess;
     expect(success.response.accessToken, isNotEmpty);
     expect(success.response.sessionId, isNotEmpty);
-    // 900 s es lo que fija la especificación de M3; si el servidor cambia el
-    // TTL sin que el cliente se entere, esto lo detecta.
+    // 900 s es el TTL esperado del access token; si el servidor lo cambia
+    // sin que el cliente se entere, esto lo detecta.
     expect(success.response.expiresInSeconds, 900);
   });
 
@@ -119,8 +119,8 @@ void main() {
     final SessionState state = container.read(sessionControllerProvider);
     expect(state.phase, ConnectionPhase.authenticated);
     expect(state.tokens, isNotNull);
-    // El token vive solo en memoria en M3 (§6): lo que se comprueba aquí es
-    // que existe en el estado, no que se haya guardado en ningún sitio.
+    // Lo que se comprueba aquí es que el token existe en el estado, no que
+    // se haya guardado en ningún sitio.
     expect(state.user?.username, _username);
   });
 }

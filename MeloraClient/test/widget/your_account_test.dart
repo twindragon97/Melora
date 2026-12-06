@@ -1,4 +1,4 @@
-// M24a-1b C1: «Your account» con datos reales. «Use my history» pasa por
+// «Your account» con datos reales. «Use my history» pasa por
 // `DioPersonalizationSettingsRepository` real con un adaptador que responde con
 // la forma del servidor (`{"use_listening_history": bool}`).
 library;
@@ -194,7 +194,7 @@ void main() {
         await _pump(tester, shell);
         expect(find.text(AppStrings.profileAccount), findsOneWidget);
         expect(find.text('Joel R'), findsOneWidget);
-        // D09: escritorio añade el host del servidor; el 09 móvil sólo el rol.
+        // Escritorio añade el host del servidor; móvil sólo el rol.
         expect(
           find.text(
             shell == MeloraShell.desktop ? 'Owner · melora.test' : 'Owner',

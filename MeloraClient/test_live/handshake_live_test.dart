@@ -1,9 +1,10 @@
 /// Prueba de integración real: MeloraClient contra un MeloraServer levantado.
 ///
-/// Todo lo demás de M2 se prueba con dobles, que es lo correcto para una
-/// batería que debe correr sin infraestructura. Pero un doble solo demuestra
-/// que el cliente hace lo que yo creo que hace el servidor; esta prueba es la
-/// única que demuestra que **los dos contratos coinciden de verdad**.
+/// Todo lo demás del handshake se prueba con dobles, que es lo correcto para
+/// una batería que debe correr sin infraestructura. Pero un doble solo
+/// demuestra que el cliente hace lo que yo creo que hace el servidor; esta
+/// prueba es la única que demuestra que **los dos contratos coinciden de
+/// verdad**.
 ///
 /// Vive en `test_live/`, fuera de `test/`, a propósito: `flutter test` no la recoge, así que la
 /// batería normal sigue sin depender de que haya nada levantado y sin
@@ -59,9 +60,10 @@ void main() {
     expect(handshake.productId, 'melora');
     expect(handshake.apiVersion, 'v1');
     expect(handshake.authenticationRequired, isTrue);
-    // Vacía en M2: no existe todavía ninguna función opcional que anunciar.
+    // Vacía mientras el servidor no tenga credenciales de Last.fm
+    // configuradas: sin ellas no anuncia ninguna función opcional.
     expect(handshake.serverFeatures, isEmpty);
-    // SemVer completa, no una cadena cualquiera (D-77).
+    // SemVer completa, no una cadena cualquiera.
     expect(handshake.minimumClientVersion, matches(RegExp(r'^\d+\.\d+\.\d+')));
   });
 

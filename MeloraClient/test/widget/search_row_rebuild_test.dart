@@ -1,4 +1,4 @@
-// M19 R9-L2: una fila de búsqueda observa sólo las entradas de su clave en el
+// Una fila de búsqueda observa sólo las entradas de su clave en el
 // almacén; el progreso de otra fila no la reconstruye.
 
 import 'package:flutter/material.dart';

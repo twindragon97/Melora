@@ -1,4 +1,4 @@
-// M10 v2 C4: el servidor deduplica dentro de las dos listas de artistas
+// El servidor deduplica dentro de las dos listas de artistas
 // y marca la fila externa con `catalog_artist_id`. El cliente lo parsea sin
 // romperse, no repite al artista aunque el servidor lo mande en las dos, y
 // cada fila abre su destino: externa -> página viva, local -> ruta del
@@ -32,7 +32,7 @@ SearchResponse _response() => SearchResponse.fromJson(<String, dynamic>{
   'albums': _emptyBucket(),
   'artists': <String, dynamic>{
     'on_your_server': <dynamic>[
-      // Resuelto por UC1: un servidor anterior lo mandaría también aquí.
+      // Un servidor anterior lo mandaría también aquí.
       <String, dynamic>{'id': 'a-acdc', 'name': 'AC/DC'},
       <String, dynamic>{'id': 'a-queen', 'name': 'Queen'},
     ],
@@ -154,7 +154,7 @@ void main() {
         expect(find.text('catalog:a-queen'), findsOneWidget);
       });
 
-      // D-211: un artista no "vive" en el servidor; la distinción es de las
+      // Un artista no "vive" en el servidor; la distinción es de las
       // canciones. Esta respuesta solo trae artistas, así que no debe haber
       // ninguna etiqueta de servidor ni su subtítulo.
       testWidgets('la lista de artistas no lleva etiquetas de servidor', (
