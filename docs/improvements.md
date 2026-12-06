@@ -7320,3 +7320,26 @@ aviso. Paridad pendiente.
 - La e2e elige la copia más reciente por orden de nombre (vale con un solo directorio de instancia) y deja las copias
   exportadas (sin clave) en el `tmp_path` de pytest. No se probó la variante del README con bind-mount de un fichero
   del anfitrión, sólo el volumen con nombre.
+
+## 121. Proxy de confianza (P10, ADR-0049): lo que P19 tiene que decir y lo que queda (2026-12-06)
+
+Revisión y auditoría de `e8eb8453..626e1bbc` (P10): PASS y PASS condicionado. **Condición de la auditoría: P19
+(`deploy/PARAMETERS.md`) recoge estas advertencias** sobre `MELORA_TRUSTED_PROXIES`:
+- Poner **sólo la IP del proxy tal como la ve `api`** (una IP o un `/32`), no la red entera del compose ni la LAN.
+  Si todos los saltos son de confianza, Uvicorn toma el elemento **más a la izquierda**, que pone el cliente.
+- Con proxy activo, **no publicar el 8000** a la red (o sólo en `127.0.0.1`, con loopback y la pasarela fuera de la
+  lista). En Docker Desktop las conexiones al puerto publicado llegan desde la pasarela del bridge: si esa pasarela
+  está en la lista, cualquiera que salte el proxy falsifica su IP.
+- El proxy debe **añadir** la IP del cliente (nginx `$proxy_add_x_forwarded_for`; Caddy y Traefik por defecto), no
+  reenviar la cabecera del cliente tal cual ni usar sólo `X-Real-IP`; si no, el cliente elige su clave de límite.
+- Si el proxy llega por IPv6 o IPv4 mapeada (`::ffff:a.b.c.d`), poner esa forma; ampliar la lista no es el arreglo.
+- Cómo comprobarlo: una petición con `X-Forwarded-For: 1.2.3.4` directa al puerto y otra a través del proxy, y mirar
+  en el access log qué IP queda.
+
+Abierto (bajo):
+- **A. `0.0.0.0/0` y `::/0` se aceptan** y equivalen al `*` que se rechaza. Arreglo previsto tras P11: rechazar
+  prefijo 0.
+- **B. Falta la prueba del camino activado**: que `load_settings()` lee la variable y que `run()` pasa
+  `proxy_headers=True` y la lista a Uvicorn. Hoy, quitar cualquiera de los dos cables no pone nada en rojo.
+- C. Se aceptan IPv6 con zona (`fe80::1%eth0`), que no coinciden con nada. `pyproject` admite `uvicorn>=0.32,<1.0`:
+  las 24 pruebas contra el middleware real son las que vigilan que la semántica no cambie al actualizar.

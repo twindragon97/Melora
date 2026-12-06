@@ -6,18 +6,28 @@ un único proceso `api`. No hay varias instancias hoy, así que un almacén
 compartido (Redis u otro) sería complejidad sin problema que resolver
 todavía; cuando la haya, cambia la implementación y no el contrato.
 
-**No lee `X-Forwarded-For`.** La IP se toma de `scope["client"]`, es decir,
-de la conexión TCP tal como Uvicorn la entrega a la aplicación ASGI. Detrás
-de un proxy inverso mal configurado eso cuenta la IP del proxy, no la del
-cliente real; es una decisión deliberada (§2.3 de la especificación de M2),
-no un olvido: confiar en esa cabecera sin configuración explícita del
-despliegue permitiría a cualquiera falsear su IP y esquivar el límite. Que
-`scope["client"]` no sea Uvicorn el que reescribe desde `X-Forwarded-For` lo
-garantiza `proxy_headers=False` en `entrypoints/api_entrypoint.py` (revisión
-de seguridad de M2, A3): sin ese `False` explícito, el proxy de confianza de
-Uvicorn (activo por defecto) reescribe `scope["client"]` cuando el origen
-encaja con `forwarded_allow_ips`, y la decisión de este docstring deja de
-sostenerla el código para sostenerla un valor por defecto de una dependencia.
+**No lee `X-Forwarded-For` por sí mismo.** La IP se toma de `scope["client"]`.
+Quién lo rellena depende del despliegue y lo decide `MELORA_TRUSTED_PROXIES`
+en `entrypoints/api_entrypoint.py`:
+
+- **Sin la variable** (`proxy_headers=False` explícito) `scope["client"]` es la
+  conexión TCP tal cual. Detrás de un proxy inverso eso cuenta la IP del
+  proxy, así que todos los clientes comparten cupo. Es deliberado: confiar en
+  la cabecera sin configuración explícita permitiría a cualquiera falsear su
+  IP y esquivar el límite.
+- **Con la variable**, el `ProxyHeadersMiddleware` de Uvicorn, que va por fuera
+  de esta aplicación, reescribe `scope["client"]` con la IP más a la derecha
+  que no sea de confianza cuando el origen de la conexión sí lo es. Este módulo
+  recibe entonces la IP real sin tocar la cabecera. Si ese elemento no es una
+  IP, Uvicorn lo entrega tal cual: `_rate_limit_key_host` lo trata como clave
+  literal, es decir, como un cubo propio, sin excepción.
+
+Si el proxy de confianza reenvía la cabecera del cliente sin añadir la suya,
+quien controle el último elemento elige su propio cubo y esquiva el límite:
+el proxy debe añadir siempre la IP que ve.
+
+La IP no se persiste: ni se escribe en base ni en registros; vive solo en las
+claves de `_windows`, en memoria del proceso.
 
 Ventana fija, no deslizante: más simple de razonar y de implementar, y el
 error que comete en el borde de la ventana (permitir una ráfaga doble justo

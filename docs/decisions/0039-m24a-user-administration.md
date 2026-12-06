@@ -735,3 +735,22 @@ Lo único que propone este ADR por su cuenta, y queda dicho como propio:
   cruzadas no interbloquean.
 - Revisar §4 y los límites por IP al cerrar M26 (D-109).
 - Revisar §6 si M25, al implementar la lectura, encuentra que algún `payload` no basta para reaplicar.
+
+## Nota de cierre, 2026-12-06 (M26 P10 y P11)
+
+M26 P10 y P11 cierran la revisión que §4 y la tabla de riesgos dejaban para M26 (D-109):
+
+- **Qué cambió.** La variable `MELORA_TRUSTED_PROXIES` (IP o CIDR, validada al arrancar) activa el
+  `ProxyHeadersMiddleware` de Uvicorn solo para esos orígenes, y el middleware reescribe `scope["client"]` con la IP
+  más a la derecha que no sea de confianza. Sin la variable no se lee ninguna `X-Forwarded-*` (`proxy_headers=False`)
+  y el comportamiento es el de antes. `RateLimitMiddleware` y las claves de cliente de `register` y `redeem` no leen
+  la cabecera: reciben la IP real porque `scope["client"]` ya viene reescrito. Detrás del túnel con la variable bien
+  puesta, el límite por IP deja de ser global; sin ella, el riesgo «el límite por IP es global» sigue como estaba.
+- **Exenciones de N2.** Siguen siendo correctas con IP real: se eximen del cupo de 5/h solo los códigos canjeables
+  ahora, y el cupo de 5/min por IP de la ruta se aplica a toda petición. Con IP real el cupo deja de agotarse entre
+  clientes distintos, que es lo que la tabla de riesgos pedía revisar. Salvedad de despliegue: si el proxy de
+  confianza reenvía `X-Forwarded-For` sin añadir la IP que ve, quien controle el último elemento elige su cubo y
+  esquiva los cupos por IP; también un elemento que no es IP se entrega tal cual y cuenta como cubo propio, sin
+  excepción.
+- **Ninguna IP se persiste.** El limitador y los cupos de `register` y `redeem` guardan la clave solo en memoria del
+  proceso; no se escribe en base ni en registros.
