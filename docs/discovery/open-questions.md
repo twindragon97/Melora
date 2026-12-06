@@ -4699,6 +4699,13 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-451 · M26: `PUID`/`PGID` se quedan en el compose mínimo (2026-12-06, decidida)
+
+P18a (`5c318957`) puso en la imagen `PUID=1000`/`PGID=1000` como defecto. Para P18b, el owner elige, con la opción
+recomendada, que **`PUID: ${PUID:-1000}` y `PGID: ${PGID:-1000}` sigan visibles en el ancla de aplicación del compose**,
+junto a las dos rutas del anfitrión a las que afectan: son lo que arregla una carpeta de pistas de otro usuario (su
+fallo en ZimaOS). Se descartó sacarlos a `PARAMETERS.md`.
+
 ### D-450 · M26: el `postgres` de desarrollo lleva también CHOWN y FOWNER (2026-12-06, decidida)
 
 La revisión de D-449 midió que, con sólo DAC_OVERRIDE/SETGID/SETUID, el arranque oficial de la imagen no puede
