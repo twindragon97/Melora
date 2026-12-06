@@ -76,7 +76,7 @@ def test_clean_start_is_healthy_and_login_works(compose_stack):
     )
     assert status == 401, f"una contraseña incorrecta dio {status}"
     assert (body or {}).get("code") == "auth.invalid_credentials", "el rechazo no lleva el código esperado"
-    assert "access_token" not in (body or {})
+    assert "access_token" not in (body or {}), "el rechazo devolvió un token"
 
 
 def test_authenticated_reads_work_without_internet(compose_stack):
