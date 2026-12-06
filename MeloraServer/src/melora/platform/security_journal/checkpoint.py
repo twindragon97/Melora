@@ -1,7 +1,7 @@
 """Checkpoint del diario de seguridad con MAC (D-90, spec m24a-users §1.3).
 
 `{last_generation, last_sha256, mac}` en un fichero propio del volumen `keyring`. `write_checkpoint` lo escribe;
-`read_checkpoint` y `classify_checkpoint` lo validan al arrancar (M25 P5).
+`read_checkpoint` y `classify_checkpoint` lo validan al arrancar.
 
 La clave del MAC es la subclave de `MISC` con una etiqueta propia y congelada, como hace `check_value` del
 llavero: asi no se anade un sexto proposito congelado a `KeyPurpose` (que `test_keyring` fija con vectores) y el

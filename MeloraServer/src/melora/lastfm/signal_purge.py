@@ -37,7 +37,7 @@ RELINK_GRACE_PERIOD = timedelta(days=7)
 #: Con qué frecuencia el worker busca gracias vencidas; el plazo es de días, no hace falta más.
 PURGE_INTERVAL = timedelta(hours=1)
 
-#: Lo publicado cuando no queda fila de readiness y sigue habiendo vínculo (§2.1).
+#: Lo publicado cuando no queda fila de readiness y sigue habiendo vínculo.
 PUBLISHED_AFTER_PURGE_LINKED = ("insufficient", "insufficient_signals")
 PUBLISHED_AFTER_UNLINK = ("insufficient", "not_linked")
 
@@ -105,7 +105,7 @@ async def purge_and_publish(
 ) -> PurgeCounts:
     """Purga y avisa por `NOTIFY` (que sólo sale al confirmar) si lo publicado cambia."""
     counts = await purge_user_signals(connection, user_id)
-    # Sin fila de readiness lo publicado ya equivale a `published_after` (§2.1), así que no hay cambio.
+    # Sin fila de readiness lo publicado ya equivale a `published_after`, así que no hay cambio.
     if always_notify or (counts.previous_published or published_after) != published_after:
         await notify_status_changed(connection, user_id, *published_after)
     return counts

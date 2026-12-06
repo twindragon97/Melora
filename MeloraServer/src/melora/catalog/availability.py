@@ -1,4 +1,4 @@
-"""`TrackAvailability` compartida, derivada solo de assets (ADR-0001 §7, M6 §3.1).
+"""`TrackAvailability` compartida, derivada solo de assets.
 
 **Nunca de jobs** (D-83): un job de adquisición en vuelo no existe para esta
 proyección, sea cual sea su estado. En M6 la semilla no inserta ningún
@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 class TrackAvailability(StrEnum):
     """Los tres valores de ADR-0001 §7 / ADR-0011 §8. `metadata_only` es
-    normal, no un error (D-38, D-41, D-44).
+    normal, no un error.
     """
 
     METADATA_ONLY = "metadata_only"
@@ -67,7 +67,7 @@ async def load_track_availability(
     El resultado siempre trae una entrada por cada id de `track_ids`, aunque
     la pista no tenga ninguna fila en `track_asset`: el llamador no debería
     tener que distinguir "no hay fila" de "`metadata_only`", que es
-    exactamente lo mismo desde este contrato (ADR-0001 §7).
+    exactamente lo mismo desde este contrato.
     """
     if not track_ids:
         return {}
@@ -89,7 +89,7 @@ class PlayableAsset:
 
     Par inseparable a propósito, no dos campos sueltos: un `asset_id` sin la
     duración con la que se midió su fichero no sirve para dibujar la barra de
-    progreso (ADR-0011 §7.1), y dos campos independientes arriesgarían que uno
+    progreso, y dos campos independientes arriesgarían que uno
     quedara `None` mientras el otro no, algo que aquí no puede pasar porque
     `duration_ms_measured` es columna `NOT NULL` de `audio_asset` (migración
     `0006_catalog.py`).
@@ -99,15 +99,15 @@ class PlayableAsset:
     duration_ms_measured: int
 
 
-# El asset que una fila de pista referencia para reproducir (ADR-0011 §7.1),
-# junto con su duración medida (D-126): se trae en la misma consulta porque
+# El asset que una fila de pista referencia para reproducir,
+# junto con su duración medida: se trae en la misma consulta porque
 # ya toca `audio_asset`, sin abrir una segunda. Solo assets `available`: es la
 # misma condición que hace `available` a la pista en
 # `_AVAILABILITY_BY_TRACK_SQL`, de modo que "hay referencia de audio" y "la
 # disponibilidad compartida es `available`" nunca discrepan. Si una pista
 # tiene varios, gana el primario, luego el enlazado más recientemente, y el id
 # como último desempate para que la elección sea determinista entre llamadas.
-# Es dato de la pool compartida: no lee `job` ni `job_requester` (D-83).
+# Es dato de la pool compartida: no lee `job` ni `job_requester`.
 _PLAYABLE_ASSET_BY_TRACK_SQL = text(
     "SELECT DISTINCT ON (ta.track_id) ta.track_id, a.id AS asset_id, "
     "a.duration_ms_measured "

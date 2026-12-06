@@ -1,4 +1,4 @@
-"""Proyección de fila de `TrackList` por usuario (ADR-0011 §10.1-§10.2, §10.5-§10.6).
+"""Proyección de fila de `TrackList` por usuario.
 
 Vive en `interfaces/http/`, no en `catalog/`, a propósito: ADR-0003 asigna
 esta composición al **read model de `melora-api`, por petición y por
@@ -12,7 +12,7 @@ para un solicitante concreto, y por eso es HTTP/API, no Catalog.
 
 Sin ningún import de FastAPI ni de SQL: es dominio puro sobre los valores que
 el llamador ya resolvió, para que se pueda probar entero sin base de datos
-ni framework web (ADR-0010 §1.4).
+ni framework web.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ from melora.platform.timestamps import format_contract_timestamp
 
 
 class RowAvailability(StrEnum):
-    """Los siete valores de `track_list_item.availability` (ADR-0011 §10.2).
+    """Los siete valores de `track_list_item.availability`.
 
     Proyección **por usuario**, derivada y nunca editable -- distinta de
     `TrackAvailability` (`catalog/availability.py`), que es la compartida e
@@ -77,7 +77,7 @@ class OwnJobPhase(StrEnum):
     NEEDS_PICK = "needs_pick"
 
 
-# Paso 3 de la escalera (ADR-0011 §10.2): a qué `OwnJobPhase` se proyecta cada
+# Paso 3 de la escalera: a qué `OwnJobPhase` se proyecta cada
 # `JobState` **no terminal** de un job con solicitante propio vivo. Los
 # valores coinciden a propósito con los de `OwnJobPhase` -- ver su docstring
 # en `track_row.py` sobre por qué `requested`/`resolving` son `matching`,
@@ -107,7 +107,7 @@ def own_job_phase(state: JobState | None) -> OwnJobPhase | None:
 
 
 class OwnBatchItemPhase(StrEnum):
-    """Qué cuenta, para la fila, el ítem **propio y vivo** de un lote (M14 §3.5).
+    """Qué cuenta, para la fila, el ítem **propio y vivo** de un lote.
 
     Es la proyección de `bulk_download_item.state` (+ `deferred_reason`) a lo
     que la escalera entiende. `fulfilled` y `cancelled` no tienen fase: no
@@ -225,8 +225,8 @@ class RowAvailabilityInputs:
     rellenar cada uno a mano sin ambigüedad sobre qué representa. En M6 las
     tres últimas entradas llegan siempre en su valor "ninguna"
     (`has_own_pending_pick=False`, `own_active_job_phase=None`,
-    `own_last_attempt_failed=False`): no existen todavía el matching (M11)
-    ni la descarga (M13), pero son parámetros reales del contrato, no un
+    `own_last_attempt_failed=False`): no existen todavía el matching
+    ni la descarga, pero son parámetros reales del contrato, no un
     hueco que se omite.
     """
 
@@ -235,13 +235,13 @@ class RowAvailabilityInputs:
     shared_availability: TrackAvailability
 
     #: Paso 2: pick pendiente **del propio solicitante**, de identidad o de
-    #: fuente (ADR-0005 §10, D-33). Nunca el pick de otro usuario.
+    #: fuente. Nunca el pick de otro usuario.
     has_own_pending_pick: bool
 
     #: Paso 3: solicitud propia activa y, si la hay, en qué fase está su job.
     #: `None` cuando no hay solicitud propia activa -- lo que incluye el
     #: caso en que exista un job global activo cuyos únicos solicitantes son
-    #: otros usuarios (D-83): esa situación no se representa aquí más que
+    #: otros usuarios: esa situación no se representa aquí más que
     #: por la ausencia de solicitud propia.
     own_active_job_phase: OwnJobPhase | None
 
@@ -257,7 +257,7 @@ class RowAvailabilityInputs:
 def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     """La precedencia de cinco pasos de ADR-0011 §10.2, en orden y sin excepciones.
 
-    Es una regla de privacidad, no una conveniencia (D-83): el paso 5 --sin
+    Es una regla de privacidad, no una conveniencia: el paso 5 --sin
     solicitud propia y sin audio, `not_available` sea cual sea el estado
     global del job-- es lo que impide que un usuario deduzca que otro está
     descargando algo. Por eso se escribe la escalera entera, evaluada en
@@ -460,9 +460,9 @@ def _is_permitted(action: str, permissions: frozenset[Permission]) -> bool:
 
 
 def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] | None:
-    """`audio` de la fila (ADR-0011 §7.1): `{"asset_id": ..., "duration_ms": ...}` o `None`.
+    """`audio` de la fila: `{"asset_id": ..., "duration_ms": ...}` o `None`.
 
-    Lleva el identificador y la duración **medida** del fichero (D-126), y
+    Lleva el identificador y la duración **medida** del fichero, y
     **nunca el ticket**: un ticket de audio dura 6 h y firmar uno por fila en
     una lista larga sería firmar cientos que nadie usará; se pide al ir a
     reproducir, por `POST /api/v1/media/tickets`. La duración sí viaja aquí,
@@ -543,7 +543,7 @@ def _album_object(
     album_title: str | None,
     artwork: dict[str, object] | None,
 ) -> dict[str, object] | None:
-    """`null` si la pista no tiene `album_track` (ADR-0020 §1.1): la que se da de
+    """`null` si la pista no tiene `album_track`: la que se da de
     alta desde la búsqueda nunca lo tiene y aun así debe salir en «On your server».
     """
     if album_id is None:
@@ -617,7 +617,7 @@ def download_progress_body(
     Sólo con la fila en `downloading` y con bytes de un job **propio** (D-83:
     quien llama sólo pasa los del usuario). `progress_percent` va de 0 a 100,
     como el ejemplo del ADR y el `percent` de `/me/downloads`, y es `None` sin
-    `total_bytes` (D-37). Velocidad y ETA (M16) vienen ya proyectadas en
+    `total_bytes`. Velocidad y ETA vienen ya proyectadas en
     `progress`, o `None` sin aviso fresco. `phase` y `state` son los del job (M19 S7a2); el cliente
     instalado lee por clave, así que las claves nuevas no le estorban.
     """
@@ -661,7 +661,7 @@ def track_list_item_body(
     download_progress: OwnJobProgress | None = None,
     has_own_active_job: bool = False,
 ) -> dict[str, object]:
-    """La fila `TrackListItem` (ADR-0011 §10.1), común a todas las listas.
+    """La fila `TrackListItem`, común a todas las listas.
 
     `user_state` es obligatorio a propósito (m10-saves §2.2.4): una lista nueva
     que se olvide de componerlo falla al construirse en vez de emitir `false`.

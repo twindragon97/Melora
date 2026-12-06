@@ -5,7 +5,7 @@ en el catálogo externo con el mismo servicio que la búsqueda, decide con una r
 buscador de matching (`matching/resolver.py::_pick_album`, D-108), más estricta (ver
 `is_confident_match`) y, si la confianza es alta, guarda por el camino de D-257 (`ExternalAlbumSaver`, el mismo del `PUT`).
 
-No crea `playlist_import` ni origen (ADR-0032 §5). Este módulo no nombra a Spotify: eso vive en el
+No crea `playlist_import` ni origen. Este módulo no nombra a Spotify: eso vive en el
 proveedor.
 """
 

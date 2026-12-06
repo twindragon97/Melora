@@ -6,11 +6,11 @@ sesión: leer lo propio no exige `library.manage.own`. Los metadatos se cargan
 **por id, sin filtro de visibilidad** (`load_local_track_metadata` y
 `load_track_projections` no lo tienen; el filtro D-150 vive en
 `search_local_tracks`), así que una pista likeada que dejó de verse **sigue** en
-la página (§2.2.2). `contains` solo mira `track_like` del solicitante.
+la página. `contains` solo mira `track_like` del solicitante.
 
 Escrituras (S5): `PUT` y `DELETE /api/v1/me/library/tracks?id=<uuid>`. El `user_id` sale de la
 sesión; el id de la pista va en la **query** y no en la ruta, porque la ruta sale
-en los logs junto a la petición y la query se tapa entera (M8 §1.1). Sin cuerpo:
+en los logs junto a la petición y la query se tapa entera. Sin cuerpo:
 `RequestBodyLimitMiddleware` rechaza con 413 un `PUT` con cuerpo no vacío
 (`LIBRARY_WRITE_BODY_LIMIT_BYTES = 0`) antes de leerlo. `DELETE` está en
 `_BODYLESS_METHODS`, que sólo le aplica el tope global: un `DELETE` con cuerpo
@@ -134,7 +134,7 @@ _CONTAINS_PATH = _TRACKS_PATH + "/contains"
 #: `contains` pregunta por los corazones de una pantalla, no por la biblioteca.
 MAX_CONTAINS_IDS = 50
 #: Prefijo del `item_id` de Liked: la clave primaria hace imposible repetir una
-#: pista, pero ADR-0011 §10.1 prohíbe `item_id == track_id` (§2.2.2).
+#: pista, pero ADR-0011 §10.1 prohíbe `item_id == track_id`.
 LIKED_ITEM_ID_PREFIX = "liked-"
 
 # Ausente o mal formado: el 422 `validation_error` común.
@@ -174,7 +174,7 @@ def liked_tracks_body(
     all_liked_track_ids: list[UUID],
     artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
-    """Sobre de Liked Songs (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
+    """Sobre de Liked Songs. Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite."""
     items: list[dict[str, object]] = []
     for liked in page:
         track = metadata.get(liked.track_id)
@@ -190,7 +190,7 @@ def liked_tracks_body(
                     audio=projection.audio,
                     permissions=permissions,
                     item_id=LIKED_ITEM_ID_PREFIX + str(liked.track_id),
-                    # Ordinal 1-based dentro de la página: no es identidad (§2.2.2).
+                    # Ordinal 1-based dentro de la página: no es identidad.
                     position=len(items) + 1,
                     # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.
                     user_state=user_states[liked.track_id],
@@ -231,7 +231,7 @@ def saved_albums_body(
     artwork: RequestArtwork | None = None,
     browse_ids: dict[UUID, str] | None = None,
 ) -> dict[str, object]:
-    """Sobre de álbumes guardados (§2.2.2). Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite.
+    """Sobre de álbumes guardados. Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite.
 
     `browse_id` (aditivo, D-257): sólo en los álbumes que son copia de uno externo; en el resto
     la clave **no se emite** (el cliente instalado ignora claves desconocidas, y así `null` no
@@ -264,7 +264,7 @@ def followed_artists_body(
     artists: dict[UUID, ArtistSummary],
     artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
-    """Sobre de artistas seguidos (§2.2.2). Sin metadatos (FK `RESTRICT`) se omite."""
+    """Sobre de artistas seguidos. Sin metadatos (FK `RESTRICT`) se omite."""
     items: list[dict[str, object]] = []
     for followed in page:
         artist = artists.get(followed.artist_id)
@@ -358,7 +358,7 @@ def build_library_router(
         try:
             async with engine.connect() as connection:
                 # Los contadores son de las relaciones, no de lo visible hoy: una
-                # pista likeada sin audio o que dejó de verse sigue contando (§2.2.1).
+                # pista likeada sin audio o que dejó de verse sigue contando.
                 content = {
                     "liked_tracks": await count_liked_tracks(connection, session.user_id),
                     "playlists": await count_live_playlists(connection, session.user_id),
@@ -465,7 +465,7 @@ def build_library_router(
             )
         try:
             async with engine.connect() as connection:
-                # Solo `track_like` del solicitante, sin visibilidad (§2.2.3).
+                # Solo `track_like` del solicitante, sin visibilidad.
                 # R1 (m24d-merge §2.6): se pregunta por las vigentes, pero se responde con las
                 # claves pedidas; el cliente instalado descarta las que no pidió.
                 live_ids = await resolve_live_track_ids(connection, track_ids)
@@ -493,7 +493,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # Con bloqueo (M24d §4.6): sustituye a la resolución del borde, que no esperaba al merge.
+                # Con bloqueo: sustituye a la resolución del borde, que no esperaba al merge.
                 track_id = await lock_live_track_id(connection, track_id)
                 # Antes de escribir: la FK lanzaría `IntegrityError` con una pista inexistente.
                 if not await is_track_addable_by_user(
@@ -525,7 +525,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # Con bloqueo (M24d §4.6): sin él, el `DELETE` sobre A no quita nada y el `204` miente.
+                # Con bloqueo: sin él, el `DELETE` sobre A no quita nada y el `204` miente.
                 track_id = await lock_live_track_id(connection, track_id)
                 if await delete_like(connection, session.user_id, track_id):
                     await enqueue_unlove(connection, session.user_id, track_id)
@@ -548,7 +548,7 @@ def build_library_router(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
                 page = fetched[:limit]
-                # Sin filtro de visibilidad: un álbum guardado sigue en la lista (§2.2.2).
+                # Sin filtro de visibilidad: un álbum guardado sigue en la lista.
                 cards = await load_albums_with_primary_artist(
                     connection, [saved.album_id for saved in page]
                 )
@@ -588,7 +588,7 @@ def build_library_router(
                     connection, session.user_id, cursor=cursor, limit=limit + 1
                 )
                 page = fetched[:limit]
-                # Sin filtro de visibilidad: un artista seguido sigue en la lista (§2.2.2).
+                # Sin filtro de visibilidad: un artista seguido sigue en la lista.
                 artists = await load_artist_summaries(
                     connection, [followed.artist_id for followed in page]
                 )
@@ -686,7 +686,7 @@ def build_library_router(
                     connection, session.user_id, live_artist_id
                 )
                 if followed_at is None:
-                    # Seguir exige lo que tiene página para este usuario (D-193): un artista
+                    # Seguir exige lo que tiene página para este usuario: un artista
                     # oculto responde igual que uno inexistente, como `GET /artists/{id}`.
                     if live_artist_id not in await load_visible_artist_summaries(
                         connection, [live_artist_id]

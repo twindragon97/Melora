@@ -1,5 +1,5 @@
 """Lectura consistente con versión: la transacción de las rutas de lectura de
-«mis descargas» (ADR-0027 §4).
+«mis descargas».
 
 `consistent_read` es el único sitio que abre esa transacción (`versioned_read` y
 las lecturas de la cola del admin la usan). La restricción de

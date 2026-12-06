@@ -7,7 +7,7 @@ Los cuatro son autenticados (`Depends(require_session)`): ninguno está en
 falla la build si a alguno se le olvida -- es justo el invariante para el
 que existe esa prueba.
 
-M4 no autoriza nada (§1.1): las cuatro rutas actúan solo sobre datos del
+M4 no autoriza nada: las cuatro rutas actúan solo sobre datos del
 propio portador (`AuthenticatedSession.user_id`/`session_id`), nunca sobre un
 identificador que llegue del cliente sin comprobar propiedad primero. El
 único `403` de M4 no existe -- el rechazo es siempre `401` (sesión inválida,
@@ -120,7 +120,7 @@ def _not_found_response(request_id: str | None) -> JSONResponse:
 
 
 class RevokeSessionsRequestBody(BaseModel):
-    """Cuerpo de `POST /api/v1/me/sessions/revoke` (§7.5): conjunto cerrado,
+    """Cuerpo de `POST /api/v1/me/sessions/revoke`: conjunto cerrado,
     ampliable de forma aditiva (ADR-0011 §1/§5). Un valor fuera de
     `{"others", "all"}` es `422 validation_error`, no un `400` de dominio.
     """

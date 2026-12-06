@@ -1,8 +1,8 @@
-"""Lo necesario para servir los bytes de un asset (ADR-0008 §5.2).
+"""Lo necesario para servir los bytes de un asset.
 
 Una sola fila de `audio_asset` lo contiene todo: ruta relativa, tamaño, datos
 técnicos y hash. Se selecciona **solo** eso: `source_kind`, `source_ref`,
-`acquired_at` y el solicitante son atribución (D-45) y no deben ni llegar a la
+`acquired_at` y el solicitante son atribución y no deben ni llegar a la
 capa que arma la respuesta, para que no puedan filtrarse por descuido.
 """
 
@@ -26,7 +26,7 @@ DEFAULT_MEDIA_ROOT = Path("/data/media")
 
 #: `container` es la extensión con la que se publicó (`acquisition/publication.py`),
 #: no un tipo MIME. Conjunto cerrado: un contenedor que no está aquí no se sirve
-#: con un tipo inventado ni con `application/octet-stream` (ADR-0008 §5.2).
+#: con un tipo inventado ni con `application/octet-stream`.
 _CONTENT_TYPE_BY_CONTAINER: dict[str, str] = {
     "webm": "audio/webm",
     "m4a": "audio/mp4",

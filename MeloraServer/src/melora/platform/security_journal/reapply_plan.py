@@ -126,7 +126,7 @@ class TransferOwnership:
 
 @dataclass(frozen=True, slots=True)
 class UnlinkExternalAccount:
-    """Fail safe (ADR-0012): la copia es anterior a la desvinculacion y trae la credencial otra vez; se elimina."""
+    """Fail safe: la copia es anterior a la desvinculacion y trae la credencial otra vez; se elimina."""
 
     subject: SubjectRef
     provider: str
@@ -135,7 +135,7 @@ class UnlinkExternalAccount:
 
 @dataclass(frozen=True, slots=True)
 class MarkCredentialMustChange:
-    """Fail safe: la copia trae el hash ANTERIOR al cambio y el diario no lleva el hash (D-88), asi que no se puede
+    """Fail safe: la copia trae el hash ANTERIOR al cambio y el diario no lleva el hash, asi que no se puede
     restaurar el nuevo; lo unico seguro es marcar al sujeto para que sustituya la contrasena que ha vuelto."""
 
     subject: SubjectRef

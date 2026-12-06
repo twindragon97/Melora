@@ -1,4 +1,4 @@
-"""La guarda de reautenticación reciente (ADR-0006 §8): la escalera, escrita una vez.
+"""La guarda de reautenticación reciente: la escalera, escrita una vez.
 
 Una operación crítica exige, **en este orden**:
 

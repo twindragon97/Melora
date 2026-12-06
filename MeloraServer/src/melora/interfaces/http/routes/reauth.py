@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/reauth` (M5b §4, ADR-0006 §8): confirmar la contraseña de la sesión.
+"""`POST /api/v1/auth/reauth`: confirmar la contraseña de la sesión.
 
 Exige una sesión válida y **nada más** (`requires_session_only`): reautenticarse
 a uno mismo no es ninguno de los 25 permisos del catálogo y no debe serlo. No

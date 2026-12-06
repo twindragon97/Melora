@@ -342,7 +342,7 @@ class ScrobbleSender:
         if gate_error_code is not None:
             try:
                 if gate_error_code == _SIGNATURE_INVALID:
-                    # Solo llega aquí con la sonda confirmando el 13 (ADR-0034).
+                    # Solo llega aquí con la sonda confirmando el 13.
                     await self._gate.record_signature_stop()
                 else:
                     await self._gate.record_auth_failure(

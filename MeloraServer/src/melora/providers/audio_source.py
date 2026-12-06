@@ -35,7 +35,7 @@ class AudioSourceCapabilities:
     """ADR-0002 §2.2: qué sabe hacer una `AudioSource` concreta.
 
     v1 solo tiene `YouTubeMusicAudioSource` (remota). `LocalLibrarySource`
-    (D-16) queda fuera de v1; cuando exista, declarará `local_scan=True` y
+    queda fuera de v1; cuando exista, declarará `local_scan=True` y
     `remote_acquisition=False`.
     """
 
@@ -70,7 +70,7 @@ class ProbeResult:
 @dataclass(frozen=True, slots=True)
 class AcquisitionProgress:
     """Un punto del progreso, medido por la fuente -- nunca inventado por quien
-    llama (D-37). Cualquier campo es `None` cuando yt-dlp no lo sabe todavía
+    llama. Cualquier campo es `None` cuando yt-dlp no lo sabe todavía
     (el literal `NA`); un `None` convertido a `0` sería una barra de progreso
     que miente.
     """
@@ -97,7 +97,7 @@ OnProgress = Callable[[AcquisitionProgress], None]
 class AcquisitionRequest:
     """Lo mínimo que `acquire()` necesita para traer un fichero.
 
-    No es la fila de `acquisition_job` (ADR-0005 §1): esa fila tiene columnas
+    No es la fila de `acquisition_job`: esa fila tiene columnas
     de máquina de estados, reintentos y lease que no son asunto de la fuente
     de audio. `destination_dir` es un directorio de trabajo **temporal**; la
     ruta final del asset publicado la decide la publicación atómica, que es
@@ -126,7 +126,7 @@ class AcquiredAudio:
 
 
 class AudioSourceError(ProviderError):
-    """Fallo de una `AudioSource`, ya clasificado con `FailureClass` (ADR-0005 §8).
+    """Fallo de una `AudioSource`, ya clasificado con `FailureClass`.
 
     A diferencia de `providers/errors.py`, que modela la taxonomía con una
     jerarquía de tipos (`UpstreamUnavailable`, `RateLimited`, `UpstreamChanged`),
@@ -147,7 +147,7 @@ class AudioSourceError(ProviderError):
     ) -> None:
         super().__init__(message)
         self.failure_class = failure_class
-        #: Señal al freno de instancia (ADR-0028 §4.1). Va aparte de la clase
+        #: Señal al freno de instancia. Va aparte de la clase
         #: porque `bot_check` y `rate_limited` no se distinguen por ella.
         self.scheduler_outcome = scheduler_outcome
 

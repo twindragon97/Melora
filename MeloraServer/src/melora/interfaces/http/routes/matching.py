@@ -1,9 +1,9 @@
 """`POST /api/v1/tracks/{track_id}/resolution`, `GET /api/v1/resolutions/{id}`,
-`POST /api/v1/resolutions/{id}/choice` (M12, ADR-0011).
+`POST /api/v1/resolutions/{id}/choice`.
 
 Las tres exigen **`downloads.request`** y no solo sesión. Pedir identificar una
 pista es el primer paso de una descarga, y ese permiso es concedible y retirable
-por usuario (ADR-0006 §1): un oyente al que se le ha retirado no puede meter
+por usuario: un oyente al que se le ha retirado no puede meter
 grabaciones en la pool compartida por la puerta de atrás de «solo estaba
 mirando». Leer el expediente y elegir van con el mismo permiso porque son partes
 de la misma solicitud; `downloads.manage.own` queda para cancelar y reintentar,
@@ -13,7 +13,7 @@ que es M13 y después.
 `store.read_state` exigen `requested_by_user_id` en la firma y sin valor por
 defecto (hallazgo M11-7), así que estas rutas no pueden olvidarlo: olvidarlo es
 un error de tipos. Lo que sí es responsabilidad de aquí es no distinguir «no
-existe» de «no es tuya» -- las dos salen `404` (ADR-0011 §2) --, porque la
+existe» de «no es tuya» -- las dos salen `404` --, porque la
 diferencia le diría a quien prueba identificadores que ha acertado con uno.
 
 **La confianza sale en banda, nunca como número** (D-33, D-110 punto 1). El
@@ -124,7 +124,7 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
 
 
 def _not_found_response(request_id: str | None) -> JSONResponse:
-    """Una sola respuesta para «no existe» y «no es tuya» (ADR-0011 §2)."""
+    """Una sola respuesta para «no existe» y «no es tuya»."""
     return problem_response(
         status_code=404,
         title="No encontrado",
@@ -140,7 +140,7 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
     `score` y `breakdown` viajan porque la invariante 4 pide que la decisión sea
     reproducible desde lo guardado y porque las degradaciones solo se entienden
     con ellos. Lo que no viaja es un porcentaje: `band` es lo que la interfaz
-    debe enseñar (D-33).
+    debe enseñar.
     """
     # Tres estados, no un booleano (hallazgo CR-3). `video_type` es
     # `str | None` en el contrato del proveedor, y colapsarlo con `==` hacía
@@ -173,7 +173,7 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
 
 
 def _dossier_body(dossier: dict[str, object]) -> dict[str, object]:
-    """Cuerpo del expediente, repartido por «elegible al leer» (ADR-0020 §4.1.4).
+    """Cuerpo del expediente, repartido por «elegible al leer».
 
     `candidates` es lo elegible; lo ocupado va a `discarded`. El
     `discard_reason` de cada fila es **el motivo al leer**: el guardado, o
@@ -265,7 +265,7 @@ def build_matching_router(
                 user_id=session.user_id,
                 session_id=session.session_id,
             )
-            # Tras el COMMIT de la acción, transacción nueva (ADR-0027 §4).
+            # Tras el COMMIT de la acción, transacción nueva.
             version = await service.read_download_version(user_id=session.user_id)
         except UnknownTrackError:
             return problem_response(
@@ -290,7 +290,7 @@ def build_matching_router(
             content={
                 "version": version,
                 # `null` cuando la pista ya tenía identidad y no se abrió
-                # expediente (F1): no hay nada que leer, porque hoy no se
+                # expediente: no hay nada que leer, porque hoy no se
                 # decidió nada. El cliente solo necesita el identificador
                 # cuando hay que preguntar.
                 "id": str(outcome.resolution_id) if outcome.resolution_id else None,

@@ -88,7 +88,7 @@ async def put_external_follow(
     """Sigue al artista y devuelve `followed_at`; si ya lo seguía, la fecha **original**.
 
     Si ya lo seguía, `name` y `artwork_id` se ignoran: no hay `UPDATE` y la foto del
-    nombre es la del primer seguimiento. `artwork_id` (M27) lo resuelve la ruta desde las
+    nombre es la del primer seguimiento. `artwork_id` lo resuelve la ruta desde las
     imagenes del proveedor, nunca el cliente.
     """
     lookup = {"user_id": user_id, "provider": EXTERNAL_PROVIDER, "browse_id": browse_id}

@@ -4,7 +4,7 @@ Dice qué sesión espera el cambio de qué carátula, para que el *hub* mande `a
 **sólo** a los streams que lo anotaron (D-46/D-47/D-83: el interés de una sesión nunca provoca
 un evento a otra sesión ni a otro usuario, ni siquiera a otra sesión del mismo usuario).
 
-Vive en la memoria de la instancia: hay un solo proceso (§0), no hace falta tabla. Tras un
+Vive en la memoria de la instancia: hay un solo proceso, no hace falta tabla. Tras un
 reinicio se pierde y el cliente lo recupera al reabrir el stream (R-M4), porque la renovación
 vuelve a anotar.
 
@@ -20,7 +20,7 @@ import time
 from collections.abc import Callable, Iterable
 from uuid import UUID
 
-# 1800: un `V` se sirve sin ticket, nada refresca su interés, y vaciar el carril del relleno tarda ~1000 s (D-252, H2).
+# 1800: un `V` se sirve sin ticket, nada refresca su interés, y vaciar el carril del relleno tarda ~1000 s.
 INTEREST_TTL_SECONDS = 1800.0
 MAX_INTERESTS_PER_SESSION = 2000
 

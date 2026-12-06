@@ -1,8 +1,8 @@
-"""Límite de 60/min por sesión en `POST /api/v1/auth/refresh` (M4 §7.2).
+"""Límite de 60/min por sesión en `POST /api/v1/auth/refresh`.
 
 ADR-0011 §6 fija el límite del endpoint en 60/min **por sesión**; la clave
 del contador es el prefijo `session_id` (sin guiones) de la cadena
-presentada (§4.1), porque hace falta saber de qué sesión se trata **antes**
+presentada, porque hace falta saber de qué sesión se trata **antes**
 de validar el hash completo -- el propio motivo por el que el `session_id`
 viaja en claro en el prefijo. Manipular el prefijo no autentica nada (el
 hash de la cadena completa no coincidiría con ningún `refresh_token`), así

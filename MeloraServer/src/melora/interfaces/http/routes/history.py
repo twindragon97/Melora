@@ -3,7 +3,7 @@
 Solo sesión de usuario: la consulta usa el `user_id` de la sesión, nunca uno de
 la URL. `melora/playback` devuelve escuchas; **esta ruta compone** las filas con
 la misma función que el catálogo y la búsqueda (`local_track_row`), así que la
-disponibilidad es la del usuario que mira (D-83).
+disponibilidad es la del usuario que mira.
 
 **Pista ya no visible.** Una escucha se queda en el historial aunque la pista
 haya perdido el audio: sale con su fila y `availability` por usuario

@@ -51,9 +51,9 @@ class RequestArtwork:
     external: dict[str, ArtworkRef] = field(default_factory=dict)
     #: Carátulas pedidas por su propio id (las promovidas de la biblioteca externa), por el id pedido.
     by_id: dict[UUID, ArtworkRef] = field(default_factory=dict)
-    #: `V` de las filas externas sin `artwork_id`, por la clave primaria de la fila (D-252).
+    #: `V` de las filas externas sin `artwork_id`, por la clave primaria de la fila.
     virtual_rows: dict[UUID, ArtworkRef] = field(default_factory=dict)
-    #: Teselas del mosaico de cada playlist pedida, por id de playlist (M28). Nunca se esperan.
+    #: Teselas del mosaico de cada playlist pedida, por id de playlist. Nunca se esperan.
     playlist_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
     #: Teselas del mosaico de cada mix pedido, por id de mix (M23b S14). Nunca se esperan.
     mix_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
@@ -248,7 +248,7 @@ class ArtworkServing:
     async def _with_waited_blurhashes(
         self, session: AuthenticatedSession, artwork: RequestArtwork
     ) -> RequestArtwork:
-        """Espera acotada de [DA-2] (§1.9), ya fuera de la transacción de lectura de la ruta."""
+        """Espera acotada de [DA-2], ya fuera de la transacción de lectura de la ruta."""
         assert self._wait is not None
         refs: list[ArtworkRef | None] = []
         for track_refs in artwork.tracks.values():

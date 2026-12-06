@@ -1,7 +1,7 @@
 """Seleccion bloqueada de los jobs fallidos a reintentar (M24c-6 §6.2 y §6.3.1, Decision 3).
 
 Usa los mismos fragmentos de `failed_predicate` que las cifras de la cola admin, para que el
-`expected` del POST case con el numero que ve el admin. Orden de bloqueos (ADR-0028 §2.5): la
+`expected` del POST case con el numero que ve el admin. Orden de bloqueos: la
 clave 5 de cada usuario, ordenados, y despues las filas de job; los caminos de usuario toman en
 ese mismo orden, asi que no hay ciclos.
 

@@ -1,6 +1,6 @@
 """El bucle del worker: reclama un job, descarga, publica. ADR-0005 §9.
 
-Encargo de M13 citado literalmente en el prompt de la tarea (ADR-0005 §9):
+Encargo de M13 citado literalmente en el prompt de la tarea:
 reclamación con `SELECT ... FOR UPDATE SKIP LOCKED` + lease condicional, con
 la descarga **siempre después del commit**; heartbeat que renueva el lease
 sin tocar el lock del planificador; reaper que recupera leases vencidos y
@@ -16,7 +16,7 @@ verificado) y, si hiciera falta una función nueva del store, decirlo en el
 informe en vez de improvisarla. Las operaciones de este módulo (reclamar,
 renovar lease, leer/escribir progreso, decidir reintento/fallo/poison,
 reclamar leases vencidos) no tienen hoy ninguna función equivalente en
-`store.py` -- sólo existen las de admisión y retirada (ADR-0005 §3 y §7). Así
+`store.py` -- sólo existen las de admisión y retirada. Así
 que el SQL de este encargo vive **aquí**, en el módulo nuevo que el encargo sí
 autoriza a crear, en vez de en los cuatro ficheros marcados como
 no-tocar. Es una decisión de este implementador, no una cita del ADR, y se
@@ -102,7 +102,7 @@ logger = logging.getLogger(__name__)
 #: fichero descargado, nunca este directorio entero.
 _DEFAULT_TMP_JOBS_ROOT = Path("/data/tmp/jobs")
 
-#: v1 tiene una sola fuente de audio (D-02, D-16): no hay todavía ningún
+#: v1 tiene una sola fuente de audio: no hay todavía ningún
 #: `source_kind` que leer de `AudioSource.capabilities`, así que se fija aquí
 #: igual que ya hacen las pruebas de `publication.py`. El día que haya una
 #: segunda fuente, esto se convierte en un atributo del adaptador.
@@ -150,7 +150,7 @@ class JobInput:
     expected_duration_ms: int
 
 
-# --- Backoff (ADR-0005 §8), pura y sin reloj real ---------------------------
+# --- Backoff, pura y sin reloj real ---------------------------
 
 
 def compute_backoff(
@@ -161,7 +161,7 @@ def compute_backoff(
 ) -> timedelta:
     """`base * 2**(attempt_no - 1)`, topado, con jitter ±`jitter_fraction`
     (ADR-0005 §8). No hay suelo para `rate_limited`: lo que impide golpear a
-    YouTube es el freno de instancia (ADR-0028 §4.3).
+    YouTube es el freno de instancia.
 
     `attempt_no` es el número de intento que se **va a hacer** (1 para el
     primer reintento, no 0): así `attempt_no=1` da `base_seconds` sin topar
@@ -291,7 +291,7 @@ def decide_lease_expiry_disposition(
     )
 
 
-# --- Progreso acotado (ADR-0005 §11), pura y sin reloj real -----------------
+# --- Progreso acotado, pura y sin reloj real -----------------
 
 
 class ProgressThrottle:
@@ -460,7 +460,7 @@ async def _report_to_scheduler(
     puede haber SQL.
 
     Devuelve el evento de salud de la función, sin registrarlo: la transacción
-    de cierre se repite (F7) y el aviso debe salir una vez por intento, con
+    de cierre se repite y el aviso debe salir una vez por intento, con
     `_log_scheduler_health` tras `_run_closing_transaction`.
 
     Lanza `AttemptLostError` con `MLR02`; cualquier otro error se propaga.
@@ -580,7 +580,7 @@ async def _claim_jobs(
     decide, aparte, cuándo empezar a descargar (ver el docstring del módulo).
     La lista que vuelve nunca está vacía: sin jobs, es la centinela.
 
-    `55P03` y `40P01` (ADR-0028 §2.5) son contención esperada, no un fallo:
+    `55P03` y `40P01` son contención esperada, no un fallo:
     equivalen a «vacío, reintentar tras el sondeo» y no se registran. `MLR09`
     sí se registra (sólo el código, sin más datos). Cualquier otro error se
     propaga.
@@ -743,7 +743,7 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
         )
 
 
-#: M24d S7c (§4.5): relectura **con la fila bloqueada** justo antes de publicar.
+#: M24d S7c: relectura **con la fila bloqueada** justo antes de publicar.
 #: `_is_cancel_requested` lee sin bloqueo y antes de `publish_audio`, que tarda
 #: (ffprobe, hash, rename): un merge que levante `cancel_requested` o cancele el
 #: job en ese intervalo no se veía. `FOR KEY SHARE` es el modo más débil que
@@ -761,7 +761,7 @@ async def _publication_is_cancelled(
 ) -> bool:
     """`True` si el job ya no debe publicar: `cancelled` o `cancel_requested`.
 
-    `validating` **no** cuenta, a propósito (D-367): el merge lo deja terminar y
+    `validating` **no** cuenta, a propósito: el merge lo deja terminar y
     el fichero se publica sobre la absorbida, para no tirar trabajo hecho.
     """
     row = (
@@ -945,7 +945,7 @@ class AcquisitionWorker:
         # admite: su parámetro tiene un `Path` concreto por defecto, no una
         # rama de `None`).
         self._media_root = media_root
-        # Intentos que ya no se pueden cancelar por lease perdida (F13): han
+        # Intentos que ya no se pueden cancelar por lease perdida: han
         # empezado a publicar o a cerrar. Se llena en `_mark_past_cancellation`
         # y se vacía en `_process_claimed_job`.
         self._uncancellable_attempts: set[tuple[uuid.UUID, int]] = set()
@@ -1292,7 +1292,7 @@ class AcquisitionWorker:
         # *antes* de la de cierre: el informe de la de cierre toma la fila del
         # planificador hasta el `COMMIT` (D2-S.5) y no puede esperar a ffprobe,
         # al hash ni al `rename`. Si el cierre pierde el intento, el asset ya
-        # publicado se queda en la pool compartida (D-03), como siempre.
+        # publicado se queda en la pool compartida, como siempre.
         #
         # `media_root` sólo se pasa si hay uno inyectado: `publish_audio`
         # no tiene una rama de `None` para este parámetro (a diferencia
@@ -1452,7 +1452,7 @@ class AcquisitionWorker:
         scheduler_outcome: SchedulerOutcome = SchedulerOutcome.NEUTRAL,
     ) -> None:
         """`scheduler_outcome` es la señal al freno de instancia: la decide el
-        clasificador del proveedor (ADR-0028 §4.1); todo fallo que no viene de
+        clasificador del proveedor; todo fallo que no viene de
         él (validación, plazo, identidad) es `neutral`.
 
         `failure_reason`, tal como llega aquí, es el detalle **crudo** de
@@ -1664,7 +1664,7 @@ class AcquisitionWorker:
             attempt_no,
         )
 
-    # --- Reaper: leases vencidos (ADR-0005 §9) ------------------------------
+    # --- Reaper: leases vencidos ------------------------------
 
     async def reap_expired_leases(self) -> int:
         """Recupera todos los jobs cuyo lease ya venció. Devuelve cuántos.
@@ -1673,7 +1673,7 @@ class AcquisitionWorker:
         `FOR UPDATE SKIP LOCKED` de cada iteración no mantiene bloqueada
         ninguna fila más tiempo del que tarda su propio `UPDATE`, y varios
         reapers (de varios procesos) pueden correr a la vez sin pisarse --
-        el reaper **no** necesita el lock del planificador (ADR-0005 §9).
+        el reaper **no** necesita el lock del planificador.
         """
         recovered = 0
         while await self._reap_one_expired_lease():
@@ -1792,7 +1792,7 @@ class AcquisitionWorker:
 
     async def run_forever(self, stop_event: asyncio.Event) -> None:
         """Reclama y procesa jobs hasta el apagado, con el reaper corriendo
-        en su propio ritmo (ADR-0028 §7).
+        en su propio ritmo.
 
         Un único bucle de reclamación pide `slots libres` jobs a la vez y
         lanza cada uno en su propia tarea (con su latido y su `attempt_no`).

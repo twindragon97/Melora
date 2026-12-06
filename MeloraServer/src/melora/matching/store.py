@@ -1,7 +1,7 @@
 """Guardar y leer el expediente de una resolución (migración `0011`).
 
 Lo que se persiste no es «el resultado»: es **el razonamiento**. Invariante 4
-del contrato (§14): *toda decisión automática debe ser reproducible a partir del
+del contrato: *toda decisión automática debe ser reproducible a partir del
 desglose guardado*. Por eso se escriben también los candidatos descartados con
 su motivo -- §13.3.3 y §5.2 --, y el objetivo tal y como se buscó, aunque sea
 redundante con el catálogo: los datos del catálogo pueden cambiar, y entonces la
@@ -42,7 +42,7 @@ _TAKEN_REASON = DiscardReason.TAKEN_BY_OTHER_TRACK.value
 
 
 class VideoIdTakenByOtherTrackError(MeloraError):
-    """Ese `video_id` ya es de otra pista (ADR-0020 §4.1.1).
+    """Ese `video_id` ya es de otra pista.
 
     Tras este error la transacción de quien llama **está abortada** en
     PostgreSQL: cada llamador decide cómo salir. No lleva la pista que lo tiene
@@ -138,7 +138,7 @@ async def record_candidates(
 ) -> None:
     """Escribe las filas `match_candidate` de un expediente ya insertado.
 
-    Separado de `save` para el runner de importaciones (M20), cuyo expediente nace
+    Separado de `save` para el runner de importaciones, cuyo expediente nace
     `queued` con la fila y recibe sus candidatos cuando el resolvedor lo procesa.
     """
     # El elegido va primero, pero desde M7 S3 su `rank` es su posición en
@@ -245,7 +245,7 @@ async def record_confirmed_match(
     confidence: str,
     resolution_id: uuid.UUID | None = None,
 ) -> bool:
-    """Afirma que esta pista canónica **es** esta grabación (D-84).
+    """Afirma que esta pista canónica **es** esta grabación.
 
     Separado de `save` a propósito: guardar un expediente es registrar lo que se
     pensó; escribir aquí es afirmar una identidad en la pool **global**. Que
@@ -423,7 +423,7 @@ async def find_pending_for_track(
     )
 
 
-#: Los `video_id` que son de **otra** pista (ADR-0020 §4.1.3). Global y no por
+#: Los `video_id` que son de **otra** pista. Global y no por
 #: candidato porque los candidatos no se conocen antes de llamar al proveedor.
 _SELECT_OCCUPIED_SQL = text(
     "SELECT video_id FROM track_recording WHERE track_id <> :track_id"
@@ -480,7 +480,7 @@ async def has_eligible_candidate(
 
     Elegible: no está ocupado ahora **y** no quedó descartado como
     `taken_by_other_track` cuando se guardó. Los descartados por otros motivos
-    (palabra negativa...) siguen siendo elegibles a mano (§5.2) mientras su
+    (palabra negativa...) siguen siendo elegibles a mano mientras su
     vídeo siga libre. Con `occupied` (la lectura global de `request`) se usa tal
     cual; sin él se lee solo para los vídeos del expediente.
     """
@@ -754,7 +754,7 @@ _SETTLE_QUEUED_SQL = text(
     f"WHERE id = :id AND track_id IS NULL AND state IN ({_OPEN_IMPORT_STATES})"
 )
 
-# La elección manual sobre un expediente sin pista (ADR-0032 §3.1). Condicionada al estado y a que
+# La elección manual sobre un expediente sin pista. Condicionada al estado y a que
 # siga sin pista: es la guarda frente a dos elecciones a la vez.
 _SETTLE_CHOSEN_TRACKLESS_SQL = text(
     "UPDATE match_resolution SET state = 'resolved_manual', chosen_video_id = :chosen_video_id, "
@@ -812,7 +812,7 @@ async def _fill_items(
     target_resolution_id: uuid.UUID,
     resolution_id: uuid.UUID,
 ) -> CursorResult:
-    """Rellena las filas de playlist con la pista **viva**, bloqueada en esta transacción (M24d §4.6)."""
+    """Rellena las filas de playlist con la pista **viva**, bloqueada en esta transacción."""
     return await connection.execute(
         _FILL_ITEMS_SQL,
         {
@@ -852,7 +852,7 @@ async def settle_chosen_trackless(
     """Cierra como `resolved_manual` un expediente sin pista y rellena sus filas de playlist.
 
     Devuelve cuántas filas rellenó; -1 si el expediente ya no estaba pendiente (otra elección ganó)
-    y no se escribió nada. No sube `playlist.revision` (ADR-0032 §2).
+    y no se escribió nada. No sube `playlist.revision`.
     """
     # M24d §4.6: el expediente y las filas de playlist llevan la **misma** pista viva, bloqueada desde aqui.
     track_id = await lock_live_track_id(connection, track_id)

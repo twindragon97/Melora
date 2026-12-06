@@ -2,7 +2,7 @@
 
 Nada de lo que hay aquí nombra al proveedor concreto: el resto de MeloraServer
 consume `PlaylistImportResult` y captura `PlaylistImportError`, y no ve ni
-rutas, ni claves, ni cabeceras del origen (D-40, ADR-0002).
+rutas, ni claves, ni cabeceras del origen.
 
 La señal más importante es `INCOMPLETE_RESULT`: una lectura cortada **falla
 entera** (D-283.5). Nunca se devuelve una playlist recortada como si fuera

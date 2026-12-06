@@ -71,7 +71,7 @@ async def list_download_targets(
 ) -> list[DownloadTarget]:
     """Importaciones del usuario cuyas filas apuntan a `resolution_id`.
 
-    Una lista: la misma canción en dos importaciones comparte expediente (ADR-0032 §3.3), y cada
+    Una lista: la misma canción en dos importaciones comparte expediente, y cada
     importación tiene su lote. Se lee **antes** de rellenar las filas, porque la reutilización de un
     mapeo cambia su `resolution_id`.
     """

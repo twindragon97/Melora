@@ -1,6 +1,6 @@
-"""Comparación SemVer (D-77): usada por la puerta de versión de cliente.
+"""Comparación SemVer: usada por la puerta de versión de cliente.
 
-Python puro, sin dependencia del framework web (ADR-0010 §1.4): esta lógica
+Python puro, sin dependencia del framework web: esta lógica
 la usa `interfaces/http/client_version_gate.py`, pero no le pertenece a esa
 capa, así que vive aquí junto al resto de configuración/plataforma.
 

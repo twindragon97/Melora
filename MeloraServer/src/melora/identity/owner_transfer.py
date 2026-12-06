@@ -12,7 +12,7 @@ Una transacción, en este orden (el índice único `ux_app_user_single_owner` de
 2. Degradar al Owner actual a `admin`.
 3. Promover al destino a `owner`.
 4. `permissions_version += 1` en ambos (en los mismos `UPDATE`).
-5. Sesiones y familias de refresh del **nuevo** Owner revocadas (ADR-0006 §2).
+5. Sesiones y familias de refresh del **nuevo** Owner revocadas.
 6. Resets de credencial pendientes sobre/emitidos por ambos, e invitaciones que el saliente ya no puede ofrecer.
 7. Auditoría `owner.transfer` y `stage` del diario.
 8. Avisos `pg_notify` (se entregan al confirmar); commit y, ya fuera, `flush` del diario.
@@ -193,7 +193,7 @@ class OwnerTransferService:
                         change_summary=ChangeSummary.role_changed(Role.ADMIN, Role.OWNER),
                     ),
                 )
-                # El digest se lee de la base y el payload lo lleva en hexadecimal (ADR-0039 §8).
+                # El digest se lee de la base y el payload lo lleva en hexadecimal.
                 digest = (await connection.execute(_READ_DIGEST_HEX_SQL, {"user_id": target_id})).scalar_one()
                 if digest is None:
                     raise ValueError("owner_transferred: el destino no tiene subject_digest")

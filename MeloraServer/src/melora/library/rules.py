@@ -15,7 +15,7 @@ NAME_MAX_LENGTH = 100
 DESCRIPTION_MAX_LENGTH = 300
 MAX_ITEMS_PER_PLAYLIST = 10_000
 MAX_PLAYLISTS_PER_USER = 1_000
-# Posiciones de una playlist que se miran para buscar las 4 carátulas del mosaico (M28).
+# Posiciones de una playlist que se miran para buscar las 4 carátulas del mosaico.
 MOSAIC_SCAN_LIMIT = 50
 
 # `Cc` (controles) y `Cf` (formato: U+200B, U+202E...) no se pintan y permiten

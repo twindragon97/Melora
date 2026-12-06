@@ -31,7 +31,7 @@ Decisiones propias de esta pieza (el spec no las fija):
 - `bulks` es la lista releída completa (los activos más los de la última foto),
   no una diferencia: el cliente no tiene noción de «lote retirado». De la foto
   sólo se arrastran los lotes **vivos**: uno cerrado se envía una vez, en estado
-  cerrado, y se descarta (R11-B2).
+  cerrado, y se descarta.
 - El progreso no entra en la comparación del delta (ver `PROGRESS_FIELDS`): va
   por `download.progress`.
 - Una suscripción es atómica bajo el lock de lectura del hub: relee, manda el
@@ -381,7 +381,7 @@ class UserHub:
                 self._remember(reading)
 
     def remove_subscriber(self, subscriber: Subscriber) -> bool:
-        """Idempotente (R11-B5): devuelve si estaba."""
+        """Idempotente: devuelve si estaba."""
         try:
             self._subscribers.remove(subscriber)
         except ValueError:
@@ -412,7 +412,7 @@ class UserHub:
             if reading.version < previous.version:
                 return None
             # Una pausa o un freno del planificador no suben la versión pero sí
-            # cambian el `queue_wait` de las filas (M24c §2.5): con la misma
+            # cambian el `queue_wait` de las filas: con la misma
             # versión sólo se envía si el contenido cambió.
             if reading.version == previous.version and not _content_changed(previous, reading):
                 return None
@@ -428,7 +428,7 @@ class UserHub:
         job = self._live_jobs.get(notice.job_id)
         if job is None or not self._subscribers:
             return
-        # Defensa en profundidad (D-233): hoy una fila «Paused by you» se proyecta
+        # Defensa en profundidad: hoy una fila «Paused by you» se proyecta
         # `queued` y `_live_job_of` ya la descarta, pero si algún día entrara aquí
         # el progreso (y la velocidad/ETA) del job real, que es de otros, le
         # llegaría a quien lo tiene en pausa. Mejor no emitir nada.
@@ -557,7 +557,7 @@ class HubRegistry:
     scheduler_notices: int = 0
     #: Quién espera qué carátula; sin él `artwork.changed` no se entrega a nadie.
     interest: ArtworkInterest | None = None
-    #: Sesiones de admin que esperan eventos de la cola de descargas (M24c-1b).
+    #: Sesiones de admin que esperan eventos de la cola de descargas.
     admin_queue_interest: AdminQueueInterest | None = None
     #: Sesiones de admin que esperan eventos de una cuenta concreta de la cola (M24c-4 S5b).
     admin_account_interest: AdminAccountInterest | None = None
@@ -756,7 +756,7 @@ class HubRegistry:
         se reconstruyen campo a campo, sin el `user_id`.
 
         El interés de admin se borra **antes** de mirar si hay hub: un admin puede tener interés
-        anotado sin un stream abierto en este proceso (§1.6)."""
+        anotado sin un stream abierto en este proceso."""
         if self.admin_queue_interest is not None and event.type in (
             EVENT_PERMISSIONS_CHANGED,
             EVENT_STATUS_CHANGED,
@@ -969,7 +969,7 @@ class HubRegistry:
 
     def _cancel_tracked(self, hub: UserHub) -> "asyncio.Task[None]":
         """Cancela y deja que la tarea salga sola de `_closing` al terminar: si
-        no, retendría el hub y su última foto para siempre (R11-A1)."""
+        no, retendría el hub y su última foto para siempre."""
         task = hub.cancel()
         task.add_done_callback(self._closing.discard)
         return task

@@ -1,4 +1,4 @@
-"""AT-7 (M5 §5.3): lo declarado y lo comprobado tienen que coincidir.
+"""AT-7: lo declarado y lo comprobado tienen que coincidir.
 
 AT-4 exige que toda ruta **declare** algo. AT-6 exige que toda ruta no pública
 dependa de `require_session`. Ninguna mira si el permiso que una ruta dice

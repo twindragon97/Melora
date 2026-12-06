@@ -150,7 +150,7 @@ async def read_mirror_state_if_present(engine: AsyncEngine) -> MirrorState | Non
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _FileTail | None:
-    """Senal S4 (ADR-0010 §3.3.3): lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
+    """Senal S4: lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
 
     Devuelve la cola leida (`None` si el fichero esta ausente o vacio) para que quien la necesite no vuelva a
     leer el fichero bajo su cerrojo.
@@ -605,7 +605,7 @@ async def verify_journal(
     # leer el fichero primero y el espejo despues puede dar un falso "perdio lineas" (el espejo avanzo entre
     # las dos lecturas). Al reves, el fichero solo puede ir por delante, que se tolera.
     state = await read_mirror_state(engine)
-    # La lectura toma el bloqueo del diario (H2) y puede esperar: fuera del bucle de eventos.
+    # La lectura toma el bloqueo del diario y puede esperar: fuera del bucle de eventos.
     window = await asyncio.to_thread(_verify_file, state, journal_file, keyring, checkpoint_file)
     if window is None:
         return  # caso normal (G == cola): ni se leen filas ni se valida la cadena entera

@@ -1,7 +1,7 @@
 """`VariantDescriptor` y `variant_key` (ADR-0001 §3, M6 §7 paso 3).
 
-`variant_key` es parte **pública** del contrato de API (ADR-0011 §8) y la
-clave de convergencia de las descargas (ADR-0001 §8, ADR-0011 §4a): dos
+`variant_key` es parte **pública** del contrato de API y la
+clave de convergencia de las descargas: dos
 solicitudes de la misma variante tienen que converger en el mismo job para
 siempre, así que **este valor no puede cambiar nunca** para la misma
 variante, aunque cambie la implementación. Por eso cada decisión de aquí está

@@ -45,7 +45,7 @@ async def purge_resurrected_identities(engine: AsyncEngine, pseudonyms_by_user_i
 
     Como el borrado normal, y en su orden: marca la pausa de cola de la cuenta y avisa al planificador, borra el
     estado privado y llama a `public.delete_user_account` en modo reconciliacion (0079), que seudonimiza la
-    auditoria ANTES de borrar la fila (ADR-0006 §13.3). No escribe una entrada de auditoria por identidad: la
+    auditoria ANTES de borrar la fila. No escribe una entrada de auditoria por identidad: la
     reconciliacion se audita una vez, en el paso 8.
 
     Idempotente: una identidad que ya no esta cuenta como `already_absent`. Si una falla, falla la reconciliacion

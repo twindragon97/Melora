@@ -139,7 +139,7 @@ async def run_event_stream(
         },
     )
     if stream_ttl_seconds < min_ttl_for_snapshot_seconds:
-        # Queda menos vida que el margen: no se paga la foto (R12-B2, R13-B1). El vigilante cierra con
+        # Queda menos vida que el margen: no se paga la foto. El vigilante cierra con
         # `token_expired`; aquí sólo se espera a que lo cancelen.
         await asyncio.Event().wait()
     try:

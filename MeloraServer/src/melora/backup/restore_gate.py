@@ -1,4 +1,4 @@
-"""Compuerta de restauración (ADR-0004 §8.3): qué señales indican una reconciliación pendiente.
+"""Compuerta de restauración: qué señales indican una reconciliación pendiente.
 
 Sólo evalúa; no decide qué hacer. La decisión (fallar el arranque hoy, reconciliar cuando
 exista) es del llamador. Evalúa S1, S2, S3 y S5.
@@ -90,7 +90,7 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
     if not signals:
         return RestoreGateResult(RestoreGateStatus.OPEN, ())
 
-    # S5 sólo cuenta con reconciliación pendiente (§8.3), y entonces es fallo cerrado.
+    # S5 sólo cuenta con reconciliación pendiente, y entonces es fallo cerrado.
     if readings.tombstone_key_versions - readings.keyring_versions:
         signals.append(RestoreSignal.S5_MISSING_KEY_VERSION)
         return RestoreGateResult(RestoreGateStatus.CLOSED_FAILURE, tuple(signals))

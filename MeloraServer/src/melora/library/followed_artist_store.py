@@ -3,10 +3,10 @@
 Misma forma que `like_store`: todo va por el `user_id` de la sesión, recibe una
 conexión y el commit es del llamador. No mira si el artista se ve: quién puede
 *seguir* (`artist_visible_sql`) lo decide la ruta (S9) antes de `put_follow`, y
-lo ya seguido se lista aunque haya dejado de verse (§2.2.2).
+lo ya seguido se lista aunque haya dejado de verse.
 
 El listado trae `album_count` en la **misma consulta**: los álbumes cuyo
-`primary_artist_id` es el artista, la regla de la página del artista (§1.1). Es
+`primary_artist_id` es el artista, la regla de la página del artista. Es
 la única lectura de una tabla del catálogo que hace `library`, y la pide la
 especificación para no hacer una consulta por artista. Los metadatos del
 artista los compone la API (frontera 2 de ADR-0003).
@@ -111,7 +111,7 @@ async def followed_at_of_artist(
 ) -> datetime | None:
     """Fecha en que el usuario empezó a seguir al artista, o `None` si no lo sigue.
 
-    Es lo que necesita la página de un artista para su `user_state` (§2.2.5).
+    Es lo que necesita la página de un artista para su `user_state`.
     """
     result = await connection.execute(
         _SELECT_FOLLOW_DATE, {"user_id": user_id, "artist_id": artist_id}

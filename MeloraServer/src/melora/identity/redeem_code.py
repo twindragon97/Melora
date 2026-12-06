@@ -1,7 +1,7 @@
 """Códigos canjeables de un solo uso (ADR-0039 §2, D-331.2).
 
-Módulo puro, sin E/S. Lo usan las invitaciones (M24a-3) y el reset de
-contraseña (M24a-4), así que no sabe nada de invitaciones.
+Módulo puro, sin E/S. Lo usan las invitaciones y el reset de
+contraseña, así que no sabe nada de invitaciones.
 
 Formato: 128 bits de un CSPRNG en base32 Crockford, 26 caracteres. El hash
 es SHA-256 del código normalizado y sin sal: con 128 bits de entropía no hay

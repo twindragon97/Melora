@@ -1,6 +1,6 @@
 """Comprueba si la versión de esquema de la base coincide con la del código.
 
-Consumidor único: `melora worker` (ADR-0010 §3.3.2). Es una comprobación de
+Consumidor único: `melora worker`. Es una comprobación de
 **solo lectura** con el rol `melora_worker`: el worker nunca migra.
 """
 

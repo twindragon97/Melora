@@ -1,4 +1,4 @@
-"""`GET /healthz`: 200 sin cuerpo (ADR-0011 §6).
+"""`GET /healthz`: 200 sin cuerpo.
 
 Endpoint público de la lista cerrada de `interfaces/http/public_endpoints.py`
 (ADR-0011 §6): no declara capacidad requerida y por eso queda exento de la

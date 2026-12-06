@@ -218,7 +218,7 @@ def _signed_for_stream(
 
     El evento del *hub* es el mismo objeto para todos los streams del usuario y es la base
     del delta siguiente, así que nunca se firma en el sitio. Sin llavero el stream sigue:
-    las filas salen sin URL y el cliente recurre a la renovación (§1.8).
+    las filas salen sin URL y el cliente recurre a la renovación.
     """
     if artwork is None or (frame.type not in _ROW_FRAME_TYPES and frame.type != ARTWORK_CHANGED):
         return frame

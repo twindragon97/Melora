@@ -96,7 +96,7 @@ class DownloadRow:
     #: La fila está en la `Q` de un lote (en cola, con lote, no suelta, no
     #: «Paused by you»): tocarla rota. Se serializa como `reprioritizable`.
     is_reprioritizable: bool = False
-    #: `#n` (ADR-0028 §5.3), lo pone `merge_download_rows` al ordenar.
+    #: `#n`, lo pone `merge_download_rows` al ordenar.
     queue_position: int | None = None
     #: Sólo filas que se ven `queued`; `None` en el resto. Lo pone `merge_download_rows`.
     queue_wait: QueueWait | None = None
@@ -112,7 +112,7 @@ class DownloadRow:
 
     @property
     def is_paused_by_you(self) -> bool:
-        """Interno, no se serializa: la fila se ve «Paused by you» (D-233)."""
+        """Interno, no se serializa: la fila se ve «Paused by you»."""
         return self.job is not None and is_paused_by_you(
             self.job.requester_state, self.job.state
         )
@@ -177,7 +177,7 @@ def _queue_order(
 def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, DownloadRow] | None:
     # D-233: con la solicitud propia `paused` decide la proyección, no el job real.
     paused_by_you = is_paused_by_you(snapshot.requester_state, snapshot.state)
-    # `Q` (ADR-0028 §5.3): solicitud propia `active` sobre un job `queued`.
+    # `Q`: solicitud propia `active` sobre un job `queued`.
     is_in_queue = snapshot.state is JobState.QUEUED and snapshot.requester_state is RequesterState.ACTIVE
     is_reprioritizable = is_in_queue and snapshot.is_rotatable
     state = JobState.QUEUED if paused_by_you else snapshot.state
@@ -205,7 +205,7 @@ def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, Download
         if is_in_queue
         else None,
         is_reprioritizable=is_reprioritizable,
-        # Lote que gobierna el rango de la solicitud PROPIA (D-34); sólo en filas
+        # Lote que gobierna el rango de la solicitud PROPIA; sólo en filas
         # rotables, para que el cliente reproduzca la rotación con varios lotes.
         bulk_id=snapshot.eff_bulk_id if is_reprioritizable else None,
     )
@@ -381,7 +381,7 @@ def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
     you» (`queue_order`) se reparten **los huecos que ya ocupaban** en el orden de
     §5.2 de ADR-0028; el resto, incluida toda fila «Paused by you», conserva su
     sitio, que no depende del estado real de su job. Una fila «Matching…» en `Q`
-    (D-243) se recoloca igual, pero no tiene `#n` ni consume número: `#n` es el
+    se recoloca igual, pero no tiene `#n` ni consume número: `#n` es el
     índice 1-based entre las filas que se ven `queued`, en ese orden.
     """
     queued_slots = [index for index, row in enumerate(rows) if row.queue_order is not None]

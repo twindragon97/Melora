@@ -101,7 +101,7 @@ async def resolve_with_getaddrinfo(host: str) -> list[str]:
 
 
 def is_allowed_address(text: str) -> bool:
-    """Lista de permitidas: `is_global` también para toda IPv4 embebida (M2)."""
+    """Lista de permitidas: `is_global` también para toda IPv4 embebida."""
     try:
         address = ipaddress.ip_address(text)
     except ValueError:
@@ -270,7 +270,7 @@ class ImageFetcher:
 
 
 async def read_capped(response: _StreamedResponse, max_bytes: int) -> bytes:
-    """Lee hasta `max_bytes` de bytes ya decodificados; pasarse es un error (M1)."""
+    """Lee hasta `max_bytes` de bytes ya decodificados; pasarse es un error."""
     chunks: list[bytes] = []
     total = 0
     async for chunk in response.aiter_bytes():

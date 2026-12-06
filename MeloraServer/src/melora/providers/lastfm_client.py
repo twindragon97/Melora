@@ -61,7 +61,7 @@ _INSTANCE_REJECTED = frozenset({10, 13, 26})
 _PERMANENT = frozenset({2, 3, 5, 6, 7, 27})
 USER_AGENT = "Melora-Server (self-hosted music server)"
 
-# Escrituras del worker (ADR-0034 §6): un plazo corto convertiría una respuesta lenta en
+# Escrituras del worker: un plazo corto convertiría una respuesta lenta en
 # `unconfirmed`, así que lectura 15 s y total 30 s. Now Playing se queda en los de auth.
 WRITE_TIMEOUT = httpx.Timeout(3.0, read=15.0)
 WRITE_TOTAL_DEADLINE_SECONDS = 30.0
@@ -115,7 +115,7 @@ class LastFmErrorKind(StrEnum):
 
 
 class Delivery(StrEnum):
-    """Si la petición pudo llegar a Last.fm (ADR-0034 §6). Ante la duda, `MAYBE_DELIVERED`:
+    """Si la petición pudo llegar a Last.fm. Ante la duda, `MAYBE_DELIVERED`:
     un error aquí pierde un scrobble, no lo duplica."""
 
     NOT_SENT = "not_sent"
@@ -308,7 +308,7 @@ class LastFmClient:
         )
 
     def read(self, method: str, params: dict[str, str]) -> dict[str, object]:
-        """Lectura pública (M23a §5.2): POST sin `api_sig` ni `sk`, `api_key` y parámetros en el cuerpo.
+        """Lectura pública: POST sin `api_sig` ni `sk`, `api_key` y parámetros en el cuerpo.
 
         POST y no GET para que la clave no llegue a la URL que httpx registra. Devuelve el JSON o
         lanza `LastFmReadError`; un 200 con `error` en el cuerpo es un error, nunca un vacío (DM-7).
@@ -430,7 +430,7 @@ def _checked_body(method: str, status_code: int, body: object) -> dict[str, obje
     if isinstance(body, dict) and "error" in body:
         raise _error_from_code(method, body["error"])
     if status_code == 400 and method in _WRITE_METHODS:
-        # HTTP 400 sin código legible: Last.fm lo rechazó (ADR-0034 §6).
+        # HTTP 400 sin código legible: Last.fm lo rechazó.
         raise LastFmError(LastFmErrorKind.PERMANENT, None, Delivery.REJECTED)
     if status_code != 200 or not isinstance(body, dict):
         raise LastFmError(LastFmErrorKind.UNAVAILABLE)
@@ -503,7 +503,7 @@ def parse_scrobble_response(body: object, sent_timestamps: list[str]) -> list[Sc
     """Casa la respuesta de `track.scrobble` con lo enviado, por `timestamp` y nunca por posición.
 
     No lanza: lo que no se entiende deja todo el lote `unconfirmed` (spec M22 §7.2), que nunca se
-    reenvía solo. La respuesta no viene en el orden enviado (M5).
+    reenvía solo. La respuesta no viene en el orden enviado.
     """
     try:
         results = _match_scrobble_entries(body, sent_timestamps)

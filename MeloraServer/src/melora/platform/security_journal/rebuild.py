@@ -1,4 +1,4 @@
-"""Reconstruccion del diario de seguridad desde el espejo de la base (M25 P9, ADR-0004 §8.7).
+"""Reconstruccion del diario de seguridad desde el espejo de la base.
 
 Caso: se pierde el volumen `instance`, la base esta intacta y NO se ha restaurado. El arranque falla cerrado (S4)
 y el operador declara que la base no se restauro. Cada linea se recalcula byte a byte desde su fila del espejo

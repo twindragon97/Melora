@@ -3,7 +3,7 @@
 Orden, de lo barato a lo caro:
 
 1. Mapeo ya resuelto para la referencia de origen (de cualquiera): se abre la pista **sin llamar al
-   proveedor**. La respuesta nunca dice de quién vino el mapeo (ADR-0032 §2).
+   proveedor**. La respuesta nunca dice de quién vino el mapeo.
 2. Expediente abierto propio en `needs_choice`: hay que elegir versión, no se vuelve a buscar.
 3. Si no, se lee la pista del proveedor (a través del puerto), se crea/reutiliza el expediente de
    importación propio y se resuelve **en la propia petición** con `ResolutionService.resolve_queued`

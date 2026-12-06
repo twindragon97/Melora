@@ -1,4 +1,4 @@
-"""Perfiles de reproducción que se pueden pedir (ADR-0008 §4.3).
+"""Perfiles de reproducción que se pueden pedir.
 
 Conjunto cerrado: `prf` va dentro de la firma del ticket y la ruta de bytes lo
 compara tal cual, así que un perfil que el servidor no publica no puede

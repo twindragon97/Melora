@@ -72,7 +72,7 @@ def select_on_demand_radio(
 ) -> tuple[TrackKey, ...]:
     """Las pistas candidatas de la radio, en orden y con la de entrada la primera.
 
-    Sin `recent_tracks` ni solape: la radio la pide el usuario (§4.6) y reenviar la lista entera cada turno es lo
+    Sin `recent_tracks` ni solape: la radio la pide el usuario y reenviar la lista entera cada turno es lo
     que permite al publicador añadir sólo lo que falta.
     """
     tracks = select_radio_mix(

@@ -152,7 +152,7 @@ class PostgresReadinessEvaluator:
         async with self._engine.begin() as connection:
             link_status = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).scalar_one_or_none()
             if link_status != "linked":
-                return None  # auth_error conserva lo publicado (§6); sin vínculo no hay fila que recrear
+                return None  # auth_error conserva lo publicado; sin vínculo no hay fila que recrear
             row = (await connection.execute(_LOCK_READINESS, {"user_id": user_id})).mappings().first()
             if row is None:
                 return None

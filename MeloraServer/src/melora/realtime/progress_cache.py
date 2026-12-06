@@ -25,7 +25,7 @@ MAX_CACHED_JOBS = 1024
 
 # El worker numera sus avisos de uno en uno; un salto mayor dentro del mismo
 # intento es un aviso inventado que, de guardarse, haría rechazar todos los
-# avisos reales de ese intento por tener un `seq` menor (A8-H1).
+# avisos reales de ese intento por tener un `seq` menor.
 MAX_SEQ_JUMP = 10_000
 
 
@@ -78,7 +78,7 @@ class ProgressCache:
         return self._points.get(job_id)
 
     def age_of(self, job_id: uuid.UUID) -> float | None:
-        """Segundos desde que llegó el aviso guardado; `None` si no hay (M16 §1.2)."""
+        """Segundos desde que llegó el aviso guardado; `None` si no hay."""
         arrived = self._arrivals.get(job_id)
         return None if arrived is None else self._clock() - arrived
 

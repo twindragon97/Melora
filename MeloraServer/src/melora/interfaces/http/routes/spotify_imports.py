@@ -124,7 +124,7 @@ def preview_body(
 
 
 def paused_until_of(request: Request, user_id: uuid.UUID, record: ImportRecord) -> datetime | None:
-    """Hasta cuándo el runner salta a este usuario por el tope diario (§2.5), si le quedan filas.
+    """Hasta cuándo el runner salta a este usuario por el tope diario, si le quedan filas.
 
     El runner puede no existir (aplicaciones de prueba): entonces no hay pausa que contar.
     """

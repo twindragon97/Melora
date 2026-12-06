@@ -145,7 +145,7 @@ class LastFmGate:
         return await self._store.read_state()
 
     async def record_auth_failure(self, error: LastFmError) -> None:
-        """Registra un fallo de auth fuera de la sonda: 29 abre, 26/10 paran. Un 13 solo no para (ADR-0034)."""
+        """Registra un fallo de auth fuera de la sonda: 29 abre, 26/10 paran. Un 13 solo no para."""
         if error.error_code == CODE_RATE_LIMIT:
             await self._store.record_rate_limit(self._wait_for)
             return
@@ -156,7 +156,7 @@ class LastFmGate:
             await self._store.record_stop(reason)
 
     async def record_signature_stop(self) -> None:
-        """Parada `bad_signature`: solo tras una confirmación del 13 (ADR-0034 §2): la sonda del worker o el
+        """Parada `bad_signature`: solo tras una confirmación del 13: la sonda del worker o el
         Test de proveedores de la API (ADR-0042 §2, DM-13).
 
         Asimetría deliberada: `auth.getToken` desde `link_service` ignora un 13 suelto

@@ -241,7 +241,7 @@ def build_external_library_router(
 
     `artwork` (M27 S9b): sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
     `artwork_backfill` (S-bf2): las filas servidas sin `artwork_id` se encolan para resolverse.
-    `album_import_daily_cap` (D-257): albumes creados por usuario y 24 h en `PUT /external-albums`.
+    `album_import_daily_cap`: albumes creados por usuario y 24 h en `PUT /external-albums`.
     """
     router = APIRouter()
     require_downloads_request = require_permission(Permission.DOWNLOADS_REQUEST)
@@ -324,7 +324,7 @@ def build_external_library_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
         request_id = request_id_of(request)
-        # Antes de cualquier consulta o llamada al proveedor (§7.6).
+        # Antes de cualquier consulta o llamada al proveedor.
         if not is_artist_browse_id(browse_id):
             return _invalid_browse_id_response(request_id)
         allowed, retry_after_s = write_rate_limiter.hit(str(session.user_id))

@@ -80,7 +80,7 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
 
 **Re-sellado: ahora hay estado, pero sólo informa.** La práctica pide además que
 la credencial se trate como comprometida tras usarse: el reset deja la cuenta en
-`credential_state = 'must_change'` (D-105) y el login lo devuelve en
+`credential_state = 'must_change'` y el login lo devuelve en
 `user.credential_state`. El servidor **no restringe ninguna operación** por ello
 (decisión del owner: el cliente aún no tiene la pantalla de cambio forzoso, y
 restringir lo dejaría fuera de su instancia). Cambiar la contraseña por cualquier
@@ -271,7 +271,7 @@ def _database_failure(exc: Exception, *, changed_nothing: bool) -> BreakGlassErr
 async def _flush_journal_after_commit(engine: AsyncEngine) -> None:
     """Anexa la linea al diario tras el commit; un fallo NO aborta el break-glass.
 
-    `credential_changed` es restrictiva (ADR-0039 §6, B1): la contraseña ya cambio y el Owner tiene que poder
+    `credential_changed` es restrictiva: la contraseña ya cambio y el Owner tiene que poder
     entrar. La linea queda pendiente y la recoge el vaciado periodico de `api` (y la alarma de salud la
     muestra). Solo la clase del error al log: el mensaje puede llevar rutas.
     """
@@ -311,7 +311,7 @@ def validate_new_owner_password(new_password: NewOwnerPassword) -> None:
     """La política de contraseñas de siempre, **antes** de tocar la base.
 
     Un break-glass no es excusa para una credencial débil: la del Owner es la de
-    mayor privilegio de la instancia (ADR-0006 §4).
+    mayor privilegio de la instancia.
     """
     try:
         validate_password_policy(

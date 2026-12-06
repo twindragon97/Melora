@@ -279,7 +279,7 @@ class YouTubeMusicCatalogProvider:
             )
 
     async def duration_of(self, video_id: str) -> int | None:
-        """`get_song(video_id).videoDetails.lengthSeconds` (D-112).
+        """`get_song(video_id).videoDetails.lengthSeconds`.
 
         Es la única fuente fiable de la duración de un vídeo suelto: los
         estantes de búsqueda la dan o no según cuál sea, y el del *Top result*
@@ -308,7 +308,7 @@ class YouTubeMusicCatalogProvider:
             return _duration_s({"duration_seconds": details.get("lengthSeconds")})
 
     async def get_song_details(self, video_id: str) -> SongDetails:
-        """Un `get_song` traducido con desconfianza (M7 S6). No decide nada (D-153).
+        """Un `get_song` traducido con desconfianza (M7 S6). No decide nada.
 
         A diferencia de `duration_of`, un `video_id` mal formado **lanza**: aquí
         el id viene del cliente, y devolver algo vacío lo haría pasar por un
@@ -399,7 +399,7 @@ class YouTubeMusicCatalogProvider:
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
         # El resolvedor lo saca de `search_albums`; la página externa de álbum
         # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia
-        # el upstream si no se valida aquí (M11-9). Sin E/S.
+        # el upstream si no se valida aquí. Sin E/S.
         _require_browse_id(browse_id, ALBUM_BROWSE_ID_PATTERN)
         try:
             raw = await self._call(
@@ -424,7 +424,7 @@ class YouTubeMusicCatalogProvider:
                 for row in _rows(raw.get("tracks") or (), what="get_album.tracks")
                 # Las pistas de un álbum de un solo artista no repiten el
                 # crédito: viene en el álbum. Sin este relevo, verificar el
-                # artista en la etapa E (D-108) rechazaría discos enteros por un
+                # artista en la etapa E rechazaría discos enteros por un
                 # dato que el proveedor sí da, solo que un nivel más arriba.
                 if (candidate := _track_from_row(row, fallback_artists=album_artists))
                 is not None
@@ -446,7 +446,7 @@ class YouTubeMusicCatalogProvider:
         expected_count: int,
         fallback_artists: tuple[ArtistRef, ...],
     ) -> tuple[CandidateTrack, ...]:
-        """Las grabaciones de audio de un álbum, en orden (ADR-0021 §1).
+        """Las grabaciones de audio de un álbum, en orden.
 
         `playlist_id` es el `audioPlaylistId` de `get_album`; se valida antes de
         llamar (sin E/S si no casa), igual que el `browse_id`.
@@ -504,7 +504,7 @@ class YouTubeMusicCatalogProvider:
     async def get_artist(
         self, browse_id: str, *, language: str = DEFAULT_LANGUAGE
     ) -> ArtistPage:
-        """La página de un artista (M7 S20); lleva las imágenes normalizadas (M27).
+        """La página de un artista (M7 S20); lleva las imágenes normalizadas.
 
         `browse_id` inválido lanza `UpstreamChanged` **sin llamar** a ytmusicapi.
 
@@ -592,7 +592,7 @@ class YouTubeMusicCatalogProvider:
             _raise_reclassified(exc, what)
 
     async def _call_click(self, operation: Callable[[], _T], *, what: str) -> _T:
-        """Como `_call`, para un clic del usuario (ADR-0020 §6.1).
+        """Como `_call`, para un clic del usuario.
 
         Cupo propio, timeout corto que cubre también la espera del cupo, y los
         permisos se sueltan **cuando termina el hilo**, no cuando vence el
@@ -698,7 +698,7 @@ def _rows(raw: Any, *, what: str) -> tuple[dict[str, Any], ...]:
     # El `limit` que se pide es una petición, no un límite aplicado: nada obliga
     # al proveedor a respetarlo. El tope se aplica **aquí**, antes de traducir,
     # porque cada fila traducida después pasa por un analizador de títulos que
-    # corre en el bucle de eventos (M11-2).
+    # corre en el bucle de eventos.
     rows = tuple(row for row in raw if isinstance(row, dict))
     if len(rows) > _MAX_ROWS:
         logger.warning(
@@ -1036,7 +1036,7 @@ def _video_id(raw: Any) -> str | None:
 
     Longitud **exacta** y alfabeto cerrado. Aceptar cualquier cosa larga
     trasladaba el fallo a la escritura, donde aborta la transacción que el
-    expediente comparte con la operación del usuario (M11-2).
+    expediente comparte con la operación del usuario.
     """
     text = _text(raw)
     if text is None or not _VIDEO_ID_PATTERN.fullmatch(text):

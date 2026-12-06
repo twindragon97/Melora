@@ -9,7 +9,7 @@ Exige `users.delete` y reautenticación reciente (en ese orden: `auth.permission
 - `409 users.last_owner`: la función SQL rechazó borrar al último Owner; no se tocó nada.
 - `500 users.delete_failed` sin `Retry-After`: la función SQL rechazó el borrado por integridad
   (`ME009`-`ME013`); no es transitorio, no se invita a reintentar.
-- `503 journal.unavailable`: borrar es expansiva y el diario no está disponible; no se empezó (B1).
+- `503 journal.unavailable`: borrar es expansiva y el diario no está disponible; no se empezó.
 """
 
 from __future__ import annotations

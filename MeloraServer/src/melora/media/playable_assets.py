@@ -1,4 +1,4 @@
-"""¿Cuáles de estos assets se pueden reproducir hoy? (ADR-0001 §7, ADR-0008 §5).
+"""¿Cuáles de estos assets se pueden reproducir hoy?.
 
 Un asset es reproducible si su fila de `audio_asset` está en `available`: la
 misma condición que `catalog/availability.py` usa para decir `available` de

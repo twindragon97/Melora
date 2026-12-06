@@ -24,14 +24,14 @@ STATUS_OK = "ok"
 STATUS_EMPTY = "empty"
 STATUS_UNKNOWN = "unknown"
 
-#: Clase de prioridad del pacer para el grafo (§3).
+#: Clase de prioridad del pacer para el grafo.
 GRAPH_PRIORITY = Priority.P4
-#: Errores 6 seguidos en `artist.*` a partir de los cuales se avisa: sería un fallo nuestro de parámetros (§6).
+#: Errores 6 seguidos en `artist.*` a partir de los cuales se avisa: sería un fallo nuestro de parámetros.
 UNKNOWN_STREAK_ALERT = 50
 
 SIMILAR_LIMIT = "20"
 TOP_TRACKS_LIMIT = "50"
-#: Refresco con datos; vacío o desconocido se reintenta antes (§3).
+#: Refresco con datos; vacío o desconocido se reintenta antes.
 FILLED_REFRESH = timedelta(days=30)
 EMPTY_REFRESH = timedelta(days=7)
 #: Tras un vacío que conservó las filas previas se reintenta pronto (CF6, como `user.*`): el segundo vacío ya borra.
@@ -112,7 +112,7 @@ def pool_top_tracks_work(
     deferred: Mapping[tuple[str, str], datetime],
     now: datetime,
 ) -> list[GraphWork]:
-    """`top_tracks` que faltan o vencieron de los artistas del pool de Discovery, en el orden del pool (§7.1)."""
+    """`top_tracks` que faltan o vencieron de los artistas del pool de Discovery, en el orden del pool."""
     work: list[GraphWork] = []
     for seed in pool:
         known = cached.get(seed.artist_key)
@@ -184,7 +184,7 @@ def status_for(row_count: int) -> str:
 def replaces_rows(new_status: str, previous_status: str | None) -> bool:
     """¿Esta lectura sustituye las filas hijas? Un vacío o desconocido sobre datos `ok` las conserva (DM-7).
 
-    La caché es compartida y `artist.getSimilar`, como el de pistas, se vacía sin error (R1): el primer vacío
+    La caché es compartida y `artist.getSimilar`, como el de pistas, se vacía sin error: el primer vacío
     no puede borrar el grafo de todos. El segundo consecutivo, con el estado previo ya `empty`/`unknown`, sí.
     """
     if new_status == STATUS_OK:

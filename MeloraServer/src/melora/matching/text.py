@@ -47,7 +47,7 @@ class TagKind(StrEnum):
     dentro este módulo, y viene del baseline §2.4 y §10:
 
     - **Sustantiva**: marca *otra grabación*. Un desacuerdo cuesta −40 en el
-      score (§6.3) y en la práctica descarta.
+      score y en la práctica descarta.
     - **Cosmética**: la misma grabación con otro envoltorio. Se tolera.
 
     El baseline trata `remaster`, `radio edit`, `extended`, `deluxe` y
@@ -239,7 +239,7 @@ class ParsedTitle:
 
 
 def parse_title(title: str) -> ParsedTitle:
-    """Parte un título en núcleo, etiquetas e invitados (§2.6).
+    """Parte un título en núcleo, etiquetas e invitados.
 
     Esto es lo que resuelve de un golpe la fragilidad principal del baseline
     (§10): allí «Song (Live)» y «Song - Live» se tratan distinto, porque la
@@ -292,7 +292,7 @@ def _tags_in(block: str) -> set[TagKind]:
 
     La frontera es lo que impide el falso positivo clásico del baseline:
     «Storm (Olive Edition)» **sí** es «Storm», porque «Olive» no es la palabra
-    «live» (§2.4).
+    «live».
     """
     text = lax(block)
     found: set[TagKind] = set()
@@ -357,7 +357,7 @@ def _granularities(name: str) -> set[str]:
     algunos nombres: «Tyler, The Creator». Partir siempre arregla «A, B» y
     rompe a Tyler -- quedaría `{tyler, the creator}`, que no solapa con el
     `{tyler the creator}` de un candidato que lo escriba sin coma. Es un falso
-    negativo real del baseline (§2.2) que partir, por sí solo, no arregla.
+    negativo real del baseline que partir, por sí solo, no arregla.
 
     Conservar las dos granularidades lo resuelve sin aflojar nada: el filtro de
     artista exige **al menos un nombre idéntico**, así que añadir el nombre
@@ -372,9 +372,9 @@ def _granularities(name: str) -> set[str]:
 
 
 def names_equivalent(left: str, right: str) -> bool:
-    """La regla de equivalencia del baseline (§2.3), con su semántica exacta.
+    """La regla de equivalencia del baseline, con su semántica exacta.
 
-    Se conserva **tal cual** porque es el filtro duro de título (§5.3) y D-60
+    Se conserva **tal cual** porque es el filtro duro de título y D-60
     dice no cambiar el comportamiento base sin datos. Lo que Melora añade va en
     el score, no aquí: endurecer este filtro sí cambiaría qué se descarta.
 

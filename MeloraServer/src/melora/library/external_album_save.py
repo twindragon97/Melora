@@ -1,4 +1,4 @@
-"""Guardar un álbum externo: la parte transaccional de `PUT /me/library/external-albums` (D-257 §2).
+"""Guardar un álbum externo: la parte transaccional de `PUT /me/library/external-albums`.
 
 Pasos 3, 6 y 7 de la especificación `saved-album-import.md`; la red (`fetch_album`)
 queda fuera y la hace la ruta entre el paso 3 y el 6. Sin E/S de red.
@@ -38,7 +38,7 @@ from melora.platform.errors import MeloraError
 
 ALBUM_IMPORT_PROVIDER = "youtube_music"
 
-#: Álbumes creados por usuario y 24 h (D-257); `MELORA_ALBUM_IMPORT_DAILY_CAP` lo cambia.
+#: Álbumes creados por usuario y 24 h; `MELORA_ALBUM_IMPORT_DAILY_CAP` lo cambia.
 DEFAULT_ALBUM_IMPORT_DAILY_CAP = 20
 
 ALBUM_IMPORT_DAILY_CAP_ERROR_CODE = "catalog.album_import_daily_cap"

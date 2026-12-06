@@ -1,4 +1,4 @@
-"""AT-4 (ADR-0010 §1.5): recorrido del registro de rutas en arranque.
+"""AT-4: recorrido del registro de rutas en arranque.
 
 Falla si alguna ruta no declara la capacidad que exige (`capability.py`) y
 no está en la lista cerrada de endpoints públicos de ADR-0011 §6

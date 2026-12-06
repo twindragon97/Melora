@@ -1,6 +1,6 @@
 """Errores de dominio del núcleo técnico.
 
-Ninguna excepción de este módulo depende del framework web (ADR-0010 §1.4):
+Ninguna excepción de este módulo depende del framework web:
 la capa `interfaces/http/` es responsable de traducirlas a respuestas HTTP
 cuando corresponda; los entrypoints de consola las traducen a códigos de
 salida distintos de cero.
@@ -23,7 +23,7 @@ class KeyringUnavailableError(ConfigurationError):
     Subclase de `ConfigurationError` para que los entrypoints, que ya la
     traducen a una salida distinta de cero, la traten igual sin código nuevo.
     Tiene tipo propio para que un test pueda afirmar **este** fallo cerrado
-    (D-91) y no cualquier otro error de configuración: un test que aceptara
+    y no cualquier otro error de configuración: un test que aceptara
     `ConfigurationError` a secas aprobaría también con una clave mal escrita.
     """
 

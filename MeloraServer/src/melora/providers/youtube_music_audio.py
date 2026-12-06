@@ -7,7 +7,7 @@ de este módulo, Melora no sabe que yt-dlp existe.
 **Subproceso, nunca la API de Python en proceso** (ADR-0010 §3.5 y §4.2): el
 binario vive en un entorno virtual propio y aislado, y nunca se importa. Eso
 es lo que permite que la cadena de adquisición se actualice en caliente
-(M24b) sin reiniciar el proceso `worker`, y es lo que hace que la batería de
+sin reiniciar el proceso `worker`, y es lo que hace que la batería de
 pruebas de este módulo corra sin yt-dlp instalado: lo que se prueba es el
 parseo de texto, nunca una ejecución real.
 
@@ -55,12 +55,12 @@ from melora.providers.audio_source import (
 #: instalada.
 _IMAGE_BINARY_PATH = IMAGE_BINARY_PATH
 
-#: Deno se queda siempre en la imagen (ADR-0010 §4.2, D-160): el actualizador
+#: Deno se queda siempre en la imagen: el actualizador
 #: instala yt-dlp pero no Deno, así que, sea cual sea el binario de yt-dlp
 #: resuelto (`current` incluido), el runtime de JavaScript es este.
 _IMAGE_DENO_PATH = Path("/opt/toolchain/ytdlp/bin/deno")
 
-#: Interruptor del actualizador (ADR-0010 §4.2). Apagado, `current` se ignora
+#: Interruptor del actualizador. Apagado, `current` se ignora
 #: y solo cuenta el binario fijado de la imagen. Se lee en cada resolución,
 #: igual que `current`, para que cambiarlo no exija reiniciar el worker.
 AUTO_UPDATE_ENV = "MELORA_YTDLP_AUTO_UPDATE"
@@ -132,7 +132,7 @@ _OPUS_CODEC = "opus"
 #: en `0` sería una barra de progreso que miente (D-37, m13-download.md §4.4).
 _NA = "NA"
 
-#: Configuración de robustez, no expresión protegida (D-01): se toman los
+#: Configuración de robustez, no expresión protegida: se toman los
 #: mismos números que mide Downtify porque son hechos sobre la red, no código.
 #: `--no-playlist` evita que una URL que resultara ser de una lista de
 #: reproducción se tragara más de una pista por job.
@@ -153,7 +153,7 @@ def _auto_update_enabled() -> bool:
     global _unknown_switch_value_warned
     if raw not in _AUTO_UPDATE_ON_VALUES and not _unknown_switch_value_warned:
         _unknown_switch_value_warned = True  # una vez por proceso, como `current` inválido
-        # Fail-open a propósito (ADR-0010 §4.2), pero un typo en el interruptor
+        # Fail-open a propósito, pero un typo en el interruptor
         # no puede pasar callado. No es secreto; se trunca por si acaso.
         logger.warning(
             "%s tiene un valor no reconocido (%r); se trata como encendido",
@@ -313,7 +313,7 @@ _YOUTUBE_ERROR_LINE = re.compile(r"^ERROR: \[youtube\] (?P<line_video_id>[^\s:]+
 @dataclass(frozen=True, slots=True)
 class ClassifiedFailure:
     """Lo que el clasificador saca de un `stderr`: la clase del **job** y la
-    señal que ese mismo texto manda al freno de instancia (ADR-0028 §4.1).
+    señal que ese mismo texto manda al freno de instancia.
     Van juntas porque `bot_check` y `rate_limited` no se distinguen por clase
     (`bot_check` conserva `FORBIDDEN`)."""
 
@@ -346,7 +346,7 @@ def _error_lines(stderr_text: str, video_id: str | None) -> str:
 def _classify_stderr(stderr_text: str, video_id: str | None = None) -> ClassifiedFailure:
     """Clasifica un fallo de yt-dlp por el texto de `stderr` -- el código de
     salida es `1` para todo y no discrimina nada (medido 2026-10-11,
-    m13-download.md §4.5) -- y decide la señal al freno (ADR-0028 §4.1).
+    m13-download.md §4.5) -- y decide la señal al freno.
 
     Sólo se mira dentro de las líneas `ERROR:` (`_error_lines`).
 
@@ -406,7 +406,7 @@ def _parse_probe_stdout(stdout_text: str) -> ProbeResult:
 
 
 class YouTubeMusicAudioSource:
-    """`AudioSource` v1 (ADR-0002 §2.2, D-02, D-16): yt-dlp como subproceso."""
+    """`AudioSource` v1: yt-dlp como subproceso."""
 
     capabilities = AudioSourceCapabilities(
         remote_acquisition=True,
@@ -474,7 +474,7 @@ class YouTubeMusicAudioSource:
         self, request: AcquisitionRequest, on_progress: OnProgress | None = None
     ) -> AcquiredAudio:
         # El directorio de trabajo es responsabilidad de quien pide la
-        # adquisición (ADR-0005), pero yt-dlp necesita que exista antes de
+        # adquisición, pero yt-dlp necesita que exista antes de
         # escribir en él.
         request.destination_dir.mkdir(parents=True, exist_ok=True)
         output_template = str(request.destination_dir / "%(id)s.%(ext)s")

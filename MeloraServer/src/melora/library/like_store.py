@@ -2,10 +2,10 @@
 
 Todo va por el `user_id` de la sesión y recibe una conexión: el commit es del
 llamador. No mira la visibilidad de la pista: lo que ya es del usuario se lista
-y se consulta aunque haya dejado de verse (§2.2). Quién puede *dar* like
+y se consulta aunque haya dejado de verse. Quién puede *dar* like
 (`is_track_addable_by_user`) lo decide la ruta antes de llamar a `put_like`.
 
-Este módulo no importa `playback` ni `catalog` (M9 §2.1); el cursor viene de
+Este módulo no importa `playback` ni `catalog`; el cursor viene de
 `platform/pagination.py`. No registra nada: un like es dato privado.
 """
 
@@ -110,7 +110,7 @@ async def put_like(
 async def delete_like(
     connection: AsyncConnection, user_id: uuid.UUID, track_id: uuid.UUID
 ) -> bool:
-    """Quita el like y dice si había algo que quitar; si no, 204 igualmente (§2.2)."""
+    """Quita el like y dice si había algo que quitar; si no, 204 igualmente."""
     track_id = await lock_live_track_id(connection, track_id)  # M24d §4.6: el merge ya movió el like de A a B
     result = await connection.execute(_DELETE_LIKE, {"user_id": user_id, "track_id": track_id})
     return result.rowcount > 0
@@ -167,7 +167,7 @@ async def liked_among(
 async def load_user_states(
     connection: AsyncConnection, user_id: uuid.UUID, track_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, TrackUserState]:
-    """`user_state` de cada pista de una página, en una sola consulta (§2.2.4).
+    """`user_state` de cada pista de una página, en una sola consulta.
 
     `in_library` es el like **o** estar en una playlist viva del usuario. Toda
     pista pedida tiene entrada, esté o no en la biblioteca.

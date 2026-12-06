@@ -288,7 +288,7 @@ def decide_turn_end(
     `decided` es todo lo decidido (R0, R2, resuelto o rechazado en el turno, duración nula). `cycle_turns_before`
     son los turnos del ciclo sin éste; el turno suma uno salvo DM-63 (propio: se compara `>= 6` ya con él).
     `tag_fill_requested` es el `needs_tag_fill` que dejó un turno anterior. `published` es lo que el publicador
-    confirmó (R2-H3): una acción planificada cuyo `append` no añadió nada nuevo no cuenta.
+    confirmó: una acción planificada cuyo `append` no añadió nada nuevo no cuenta.
 
     Un mix está hecho con 25 pistas, totalmente decidido (los `Unqueried` cuentan como no decididos) o, en una
     regeneración, con `cycle_turns >= REGEN_FILL_MAX_TURNS`.

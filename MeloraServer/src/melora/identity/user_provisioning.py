@@ -1,4 +1,4 @@
-"""Alta de un usuario desde la consola del servidor (M5 §11, P1).
+"""Alta de un usuario desde la consola del servidor.
 
 **Por qué existe.** M5 es autorización, y con una sola cuenta —el Owner, con
 todos los permisos— no hay forma de comprobar que funciona: un Listener que ve
@@ -17,7 +17,7 @@ no prueba nada: se salta el hasheo Argon2id y la política de contraseñas, así
 que el usuario resultante no podría iniciar sesión y la prueba sería falsa.
 Este camino es el mismo que usará el producto.
 
-No crea Owners: el Owner nace en el arranque (ADR-0006 §7) y hay como mucho
+No crea Owners: el Owner nace en el arranque y hay como mucho
 uno, garantizado por un índice único parcial. Pedirlo aquí es un error de uso,
 y se dice como tal en vez de dejar que reviente contra el índice.
 """
@@ -123,7 +123,7 @@ async def create_user(settings: Settings, new_user: NewUser, keyring: Keyring) -
 
     Usa el rol `melora_owner` de PostgreSQL, no el de la aplicación: dar de
     alta usuarios es una operación de operador, y `melora_app` no tiene por
-    qué poder hacerlo (ADR-0004 §7.1).
+    qué poder hacerlo.
     """
     validate_new_user(new_user)
 

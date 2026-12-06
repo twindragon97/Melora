@@ -214,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Antes de `load_settings()`, a proposito: retirar el aviso solo toca el directorio de instancia (ruta fija) y no
     # necesita configuracion. Tras restaurar, la instancia puede estar a medio configurar, y un comando que no arranca
-    # empuja al operador al `rm` a mano, que no deja constancia (D-398).
+    # empuja al operador al `rm` a mano, que no deja constancia.
     if args.command == "lastfm" and args.lastfm_command == "dismiss-purge-notice":
         return _lastfm_dismiss_purge_notice(args)
 
@@ -1374,7 +1374,7 @@ def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
     que no tiene sentido correr con la configuracion rota (a diferencia de `lastfm dismiss-purge-notice`).
 
     Orden de las guardas (ninguna toca nada; las que rechazan salen 2 salvo donde se dice): bandera -> servicios
-    parados -> terminal interactivo (D-404) -> `instance_id` tecleado -> seleccion -> segunda confirmacion si es
+    parados -> terminal interactivo -> `instance_id` tecleado -> seleccion -> segunda confirmacion si es
     `all` -> servicios parados DE NUEVO (las preguntas duran minutos).
     La de terminal va justo antes de la primera pregunta y no antes: asi a quien le falte un requisito se le dice
     ese, y no que le falta un TTY.
@@ -1727,7 +1727,7 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
     Orden de las guardas (ninguna toca nada; las que rechazan salen 2 salvo donde se dice): servicios parados ->
     marcador `restore-pending` (presente o indeterminable) -> estado de reconciliacion en la base (pendiente/en
-    curso/fallida) -> terminal interactivo (D-404) -> `instance_id` tecleado -> declaracion tecleada de que la base
+    curso/fallida) -> terminal interactivo -> `instance_id` tecleado -> declaracion tecleada de que la base
     NO se restauro -> servicios parados DE NUEVO (las preguntas duran minutos). La de terminal va justo antes de la
     primera pregunta y no antes: asi a quien le falte un requisito se le dice ese, y no que le falta un TTY. Las dos senales de restauracion van ANTES de cualquier pregunta: la declaracion tecleada sola
     deja que un operador equivocado destruya la prueba que usa la compuerta (S2 compara espejo con diario y la
@@ -2224,7 +2224,7 @@ def _stdin_is_terminal() -> bool:
 
 def _require_interactive_terminal() -> bool:
     """`False` (y mensaje) si la entrada no es un terminal. Las declaraciones tecleadas son la ceremonia de una orden
-    destructiva: `printf '...' | melora ...` las cumpliria sin que nadie las teclee (D-404)."""
+    destructiva: `printf '...' | melora ...` las cumpliria sin que nadie las teclee."""
     if _stdin_is_terminal():
         return True
     print(
@@ -2772,7 +2772,7 @@ _DISMISSAL_AUDIT_TIMEOUT_SECONDS = 10.0
 
 
 def _record_dismissal_audit_row() -> bool:
-    """Escribe la fila `lastfm.purge_notice.dismissed` (D-399). Devuelve si quedó escrita; **nunca lanza**: la
+    """Escribe la fila `lastfm.purge_notice.dismissed`. Devuelve si quedó escrita; **nunca lanza**: la
     retirada del aviso ya ocurrió y no se deshace ni se niega por un fallo de la base. Carga la configuración aquí y
     no en `main`, a propósito: tras restaurar la instancia puede estar a medio configurar y retirar el aviso no puede
     depender de ello. Con tope de tiempo: una base caída no debe colgar la consola. Sólo la clase del error al log."""
@@ -2802,7 +2802,7 @@ def _record_dismissal_audit_row() -> bool:
 
 
 def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
-    """`melora lastfm dismiss-purge-notice --yes` (D-398, D-399). Retira el aviso y no toca ningún dato del proveedor.
+    """`melora lastfm dismiss-purge-notice --yes`. Retira el aviso y no toca ningún dato del proveedor.
     El fichero de retiradas funciona sin base; la fila de auditoría se escribe además, si la base está disponible.
     Sin `--yes` sólo explica, como `purge-data`: la explicación es lo que dice que retirarlo no cumple la obligación."""
     from melora.lastfm.purge_pending_marker import (
@@ -2931,7 +2931,7 @@ def _load_verified_keyring(settings: Settings) -> Keyring:
 
 
 def _create_user(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora create-user`, el alta mínima de M5 (§11, P1).
+    """`melora create-user`, el alta mínima de M5.
 
     Import perezoso por el mismo motivo que `api`: este módulo lo carga
     también `melora worker`, y arrastrarle el hasheo de contraseñas y el
@@ -2973,7 +2973,7 @@ def _create_user(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora delete-user`, la eliminación de consola (ADR-0006 §13.3).
+    """`melora delete-user`, la eliminación de consola.
 
     Import perezoso por el mismo motivo que `create-user`.
 
@@ -3021,7 +3021,7 @@ def _delete_user(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _break_glass(settings: Settings) -> int:
-    """`melora break-glass`, el reset de emergencia del Owner (D-101).
+    """`melora break-glass`, el reset de emergencia del Owner.
 
     Import perezoso por el mismo motivo que `create-user`. La semántica de "un
     solo uso" y la política de auditoría están en `owner_break_glass`.
@@ -3051,7 +3051,7 @@ def _break_glass(settings: Settings) -> int:
         return 2
 
     # Antes de pedir nada al operador: sin llavero verificado el diario no puede registrar el
-    # cambio (ADR-0039 B1) y la orden se niega. `api` tampoco arrancaria sin el.
+    # cambio y la orden se niega. `api` tampoco arrancaria sin el.
     try:
         keyring = _load_verified_keyring(settings)
     except ConfigurationError as exc:

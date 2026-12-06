@@ -1,4 +1,4 @@
-"""Traduce todo lo que FastAPI/Starlette generan solas a `problem+json` (ADR-0011 §2).
+"""Traduce todo lo que FastAPI/Starlette generan solas a `problem+json`.
 
 Sin este módulo, un 404 o 405 de enrutado, un 422 de validación de FastAPI o
 una excepción no controlada salían con la forma por defecto de Starlette
@@ -50,7 +50,7 @@ from melora.realtime.stream_registry import RETRY_AFTER_SECONDS, EventStreamUnav
 
 logger = logging.getLogger(__name__)
 
-# M4 §3.3: igual que el login (M3 §3.3), un fallo de base de datos al
+# M4 §3.3: igual que el login, un fallo de base de datos al
 # validar la sesión es `503`, nunca un veredicto sobre la credencial.
 _SESSION_VALIDATION_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
@@ -185,7 +185,7 @@ async def _handle_session_authentication_error(
 ) -> Response:
     """M4 §3.2: los seis rechazos de `require_session`, traducidos a `401`.
 
-    `detail` es texto neutro: `exc.code` ya es el contrato (ADR-0011 §2) que
+    `detail` es texto neutro: `exc.code` ya es el contrato que
     distingue token ausente, inválido, caducado o sesión terminada; no hay
     nada más que decir sin arriesgar divulgación (§3.2, por qué los tres
     motivos de "sesión terminada" comparten un único `code`).

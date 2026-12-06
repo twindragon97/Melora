@@ -1,4 +1,4 @@
-"""Retencion de copias: se guardan las `RETAINED_BACKUP_COUNT` mas recientes y se borran las sobrantes (D-392).
+"""Retencion de copias: se guardan las `RETAINED_BACKUP_COUNT` mas recientes y se borran las sobrantes.
 
 Una copia es BUENA si y solo si su directorio no acaba en `.partial` ni en `.purging`, su nombre es una marca de
 tiempo (`TIMESTAMP_FORMAT`) no futura, su `manifest.json` se lee y valida, es coherente con su sitio y su nombre y el

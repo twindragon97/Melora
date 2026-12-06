@@ -1,4 +1,4 @@
-"""`GET /api/v1/artists` y `GET /api/v1/artists/{artist_id}` (M6 §4, ADR-0011 §8 y §10.1).
+"""`GET /api/v1/artists` y `GET /api/v1/artists/{artist_id}`.
 `GET /api/v1/albums/{ref}` ya no vive aquí: lo sirve `routes/albums.py` (vista única).
 
 Los tres son **session-only** (`requires_session_only()`): ADR-0006 §1 no
@@ -164,7 +164,7 @@ def _format_date(value: date | None) -> str | None:
 
 
 class ListArtistsQuery(BaseModel):
-    """Parámetros de `GET /api/v1/artists` (ADR-0011 §3).
+    """Parámetros de `GET /api/v1/artists`.
 
     Sin `le=` en `limit` a propósito: el tope de 200 ya lo aplica
     `catalog/queries.py:_clamp_limit`, en el dominio. Repetirlo aquí -- con

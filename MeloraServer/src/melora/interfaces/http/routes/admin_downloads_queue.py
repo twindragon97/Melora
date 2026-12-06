@@ -119,8 +119,8 @@ def build_admin_downloads_queue_router(
         session: AuthenticatedSession = Depends(require_session),
         register: bool = True,
     ) -> JSONResponse:
-        # `register` (D-345) dice si esta llamada anota el interés de la sesión en los eventos de
-        # admin (§1.5). Se anota en el cuerpo, es decir, después de la dependencia de permiso:
+        # `register` dice si esta llamada anota el interés de la sesión en los eventos de
+        # admin. Se anota en el cuerpo, es decir, después de la dependencia de permiso:
         # un 403 nunca llega aquí. Un valor no booleano da 422.
         if register:
             interest.register(session.session_id, session.user_id)

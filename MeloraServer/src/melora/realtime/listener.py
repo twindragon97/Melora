@@ -171,7 +171,7 @@ class AccountLinkChange:
 
 @dataclass(frozen=True)
 class AccountEvent:
-    """Un cambio de cuenta (ADR-0039 §7). El aviso no está autenticado: sólo sirve para enrutar
+    """Un cambio de cuenta. El aviso no está autenticado: sólo sirve para enrutar
     a los streams de `user_id` y cerrarlos; el cliente relee el estado real de la base."""
 
     user_id: uuid.UUID

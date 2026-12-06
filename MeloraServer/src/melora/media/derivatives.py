@@ -4,7 +4,7 @@ Se generan en la primera petición desde el `original` y se guardan en
 `<h[0:2]>/<h>/<perfil>.webp`; son desechables. **Nunca se sirve el original**: esta clase
 sólo devuelve bytes de derivados.
 
-- Todo el trabajo de Pillow va por `image_cpu` (M4), esperando hueco como mucho 2 s (M6).
+- Todo el trabajo de Pillow va por `image_cpu`, esperando hueco como mucho 2 s.
 - *Single-flight* por `(hash, perfil)`: las peticiones simultáneas comparten una generación
   y una que se cansa no la cancela.
 - Escritura a un temporal del mismo sistema de ficheros con `O_EXCL` y `rename` (L5).
@@ -146,7 +146,7 @@ class ArtworkDerivatives:
         return (usage.total_bytes + new_bytes) * STORAGE_FACTOR > self._limits.storage_budget_bytes
 
     async def _fits_budget(self, new_bytes: int) -> bool:
-        """Mismo criterio que la ingesta (M3): si no cabe, un desalojo LRU y una medición más."""
+        """Mismo criterio que la ingesta: si no cabe, un desalojo LRU y una medición más."""
         try:
             if not await self._exceeds_budget(new_bytes):
                 return True

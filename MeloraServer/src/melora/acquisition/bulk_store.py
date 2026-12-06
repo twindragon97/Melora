@@ -391,10 +391,10 @@ async def mark_bulk_cancelled(
 async def cancel_live_items_for_job(
     connection: AsyncConnection, *, user_id: uuid.UUID, job_id: uuid.UUID
 ) -> int:
-    """Para la cancelación de un job suelto (D-237): cierra como `cancelled` los
+    """Para la cancelación de un job suelto: cierra como `cancelled` los
     items `active` o `needs_pick` del usuario que apuntan a ese job **y** los
     `deferred` de su misma pista (`track_id`, `variant_key` del job). Un diferido
-    no tiene `job_id` (ADR-0028 §5.1), así que sin esto el drenador lo volvería a
+    no tiene `job_id`, así que sin esto el drenador lo volvería a
     pedir y la fila reaparecería tras cancelar. Siempre filtra por el `user_id`
     del lote. Devuelve cuántos.
 
@@ -1065,7 +1065,7 @@ _FIND_OWN_LIVE_ITEMS_SQL = text(
 async def find_own_live_items_by_track(
     connection: AsyncConnection, *, user_id: uuid.UUID, track_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, list[tuple[str, str | None]]]:
-    """`(state, deferred_reason)` de los ítems **propios** vivos, por pista (M14 §3.5).
+    """`(state, deferred_reason)` de los ítems **propios** vivos, por pista.
 
     Una sola consulta para N pistas. El filtro `b.user_id = :user_id` es la
     frontera de D-83: el lote de otro usuario sobre la misma pista no produce
@@ -1087,7 +1087,7 @@ async def find_own_live_items_by_track(
 
 # ---------------------------------------------------------------------------
 # Lecturas de las listas (M14 S7b): `active_bulk`, `cancelled` y el estado de
-# las filas externas. Todas filtran por `user_id` (D-83).
+# las filas externas. Todas filtran por `user_id`.
 # ---------------------------------------------------------------------------
 
 
@@ -1160,7 +1160,7 @@ async def list_own_download_items(
 
     El filtro `b.user_id = :user_id` es la frontera de D-83: el lote de otro
     usuario no produce fila. Los lotes cancelados no cuentan; los terminados
-    sí mientras no se purguen (§19.3).
+    sí mientras no se purguen.
     """
     rows = (await connection.execute(_LIST_OWN_DOWNLOAD_ITEMS_SQL, {"user_id": user_id})).all()
     return [
@@ -1205,7 +1205,7 @@ async def read_own_video_ids_by_track(
     keys: Collection[tuple[uuid.UUID, str | None]],
 ) -> dict[tuple[uuid.UUID, str | None], str]:
     """`(track_id, variant_key) -> external_video_id` de los items **propios**
-    con pista, en cualquier estado salvo lote cancelado (D-83), acotado a `keys`.
+    con pista, en cualquier estado salvo lote cancelado, acotado a `keys`.
 
     Un item `active` o `fulfilled` ya no sale de `list_own_download_items`, pero
     `assign_track` conserva su `external_video_id`; sin esto la fila del job

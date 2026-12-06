@@ -141,7 +141,7 @@ def build_media_artwork_router(
         if artwork is None:
             return _pending(request)
         if artwork.survivor_is_alias:
-            # La compresión de caminos lo impide (§1.5); si pasa, no se sigue un segundo salto.
+            # La compresión de caminos lo impide; si pasa, no se sigue un segundo salto.
             logger.error("media.artwork: la superviviente %s es un alias", artwork.survivor_id)
             return _pending(request)
 

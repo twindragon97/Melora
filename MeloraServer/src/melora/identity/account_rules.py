@@ -108,7 +108,7 @@ def validate_email(email: str) -> None:
     """Comprobación deliberadamente mínima.
 
     No se valida contra una gramática de correo completa a propósito: en v1 no
-    hay SMTP (D-75), así que el correo no se usa para enviar nada y una
+    hay SMTP, así que el correo no se usa para enviar nada y una
     validación estricta solo serviría para rechazar direcciones válidas y
     raras. Lo que se comprueba es que tenga la forma que una persona espera
     ver.

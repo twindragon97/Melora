@@ -44,7 +44,7 @@ from melora.platform.errors import DatabaseUnavailableError
 logger = logging.getLogger(__name__)
 
 JANITOR_INTERVAL_SECONDS: Final = 3600.0
-#: `artwork_ttl` (D-59): siete días desde el último acceso.
+#: `artwork_ttl`: siete días desde el último acceso.
 ARTWORK_TTL_SECONDS: Final = 7 * 24 * 3600
 BATCH_SIZE: Final = 500
 #: Un lote de desalojo LRU: el del momento (paso 2) y el de la pasada si hay exceso.
@@ -102,7 +102,7 @@ def _not_referenced(column: str) -> str:
     return _NOT_REFERENCED.format(resolved=_RESOLVED_REFERENCES, column=column)
 
 
-# Una `temporary_ttl` con referencia pasa a `persistent`, esté caducada o no (§1.11.1). En
+# Una `temporary_ttl` con referencia pasa a `persistent`, esté caducada o no. En
 # un solo sentido: nunca vuelve a temporal.
 _PROMOTE_SQL = text(
     f"""
@@ -157,7 +157,7 @@ _EVICT_EXPIRED_SQL = text(
     )
 )
 
-# Presupuesto (ADR-0007 §8.4): las menos recientes primero, caducadas o no.
+# Presupuesto: las menos recientes primero, caducadas o no.
 _EVICT_LRU_SQL = text(_eviction_sql("", "a.last_accessed_at ASC, a.id ASC"))
 
 # Tras el desalojo otra fila puede haber publicado el mismo hash (vuelta con el hash de otra,
@@ -264,7 +264,7 @@ class ArtworkJanitor:
         await self._enforce_budget()
 
     async def make_room(self) -> int:
-        """Desalojo LRU de **un lote**, para que el paso 2 lo llame antes de negarse (M3).
+        """Desalojo LRU de **un lote**, para que el paso 2 lo llame antes de negarse.
 
         Devuelve cuántas filas se desalojaron. Nunca toca una `persistent`.
         """

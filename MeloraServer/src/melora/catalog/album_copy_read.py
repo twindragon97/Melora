@@ -42,7 +42,7 @@ class CopyPosition:
 @dataclass(frozen=True, slots=True)
 class AlbumCopy:
     album_id: uuid.UUID
-    #: `None`: convertida sin lista de pistas (§6); se sirve la página viva.
+    #: `None`: convertida sin lista de pistas; se sirve la página viva.
     fetched_at: datetime | None
     title: str
     release_year: int | None

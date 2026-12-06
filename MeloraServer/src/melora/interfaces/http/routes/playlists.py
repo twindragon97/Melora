@@ -4,15 +4,15 @@
 sesión de usuario: el `user_id` sale de la sesión. `melora/library` devuelve
 registros; **esta ruta compone** las filas con la misma función que el
 catálogo y el historial (`local_track_row`), así que la disponibilidad es la del
-usuario que mira (D-83).
+usuario que mira.
 
 Escrituras (S4): `POST`, `PATCH`, `DELETE` exigen `playlists.manage.own`, un
 limitador por usuario y, en `PATCH`, `If-Match` (428 si falta, 409 si es vieja).
 El tope de 8 KiB del cuerpo lo aplica `RequestBodyLimitMiddleware` antes de que
 nada lea el cuerpo.
 
-Ajena, borrada e inexistente dan el mismo 404 (§2.5). La visibilidad D-150 se
-comprobó al añadir (§2.2.2), así que aquí no se vuelve a filtrar: una pista
+Ajena, borrada e inexistente dan el mismo 404. La visibilidad D-150 se
+comprobó al añadir, así que aquí no se vuelve a filtrar: una pista
 que estuvo en la playlist sigue saliendo.
 
 Privacidad: ningún registro lleva nombre, descripción ni ids de pista.
@@ -94,7 +94,7 @@ logger = logging.getLogger(__name__)
 
 PLAYLISTS_PATH = "/api/v1/me/playlists"
 _PATH = PLAYLISTS_PATH
-#: Mayor cuerpo válido: nombre de 100 + descripción de 300 caracteres (§2.2).
+#: Mayor cuerpo válido: nombre de 100 + descripción de 300 caracteres.
 PLAYLIST_WRITE_BODY_LIMIT_BYTES = 8 * 1024
 
 # Una revisión entre comillas, fuerte: `*` y los débiles (`W/"7"`) no se aceptan.
@@ -290,7 +290,7 @@ _ORIGIN_URL_BUILDERS = {"spotify": spotify_playlist_url}
 
 
 def _origin_body(origin: PlaylistOrigin | None) -> dict[str, object] | None:
-    """Origen de una playlist importada; la URL canónica se deriva del id (ADR-0032 §1)."""
+    """Origen de una playlist importada; la URL canónica se deriva del id."""
     if origin is None:
         return None
     return {
@@ -329,7 +329,7 @@ def _active_import_body(active: ActiveImport | None) -> dict[str, object] | None
 def playlist_summary_body(
     summary: PlaylistSummary, artwork_tiles: list[dict[str, object]]
 ) -> dict[str, object]:
-    """Resumen de §2.2.1. `artwork` es `null` en M9; `artwork_tiles` va siempre (M28)."""
+    """Resumen de §2.2.1. `artwork` es `null` en M9; `artwork_tiles` va siempre."""
     return {
         "id": str(summary.id),
         "name": summary.name,
@@ -697,7 +697,7 @@ def build_playlists_router(
 
         try:
             async with engine.begin() as connection:
-                # Con bloqueo (M24d §4.6): sustituye a la resolución del borde, que no esperaba al merge.
+                # Con bloqueo: sustituye a la resolución del borde, que no esperaba al merge.
                 track_id = await lock_live_track_id(connection, body.track_id)
                 # D-150: inexistente y no visible dan lo mismo.
                 if not await is_track_addable_by_user(connection, session.user_id, track_id):

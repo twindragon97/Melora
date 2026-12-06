@@ -88,7 +88,7 @@ async def probe_spotify_import(read_head: Callable[[str], Awaitable[PlaylistHead
     return OK if head.sample else ProbeOutcome("failed", "unexpected_response")
 
 
-#: Traducción de los códigos de Last.fm a motivos del Test (§2.4). El 4 solo llega con `auth.getToken`.
+#: Traducción de los códigos de Last.fm a motivos del Test. El 4 solo llega con `auth.getToken`.
 _LASTFM_REASONS: Final = {
     CODE_INVALID_KEY: "invalid_key",
     CODE_AUTH_FAILED: "invalid_key",

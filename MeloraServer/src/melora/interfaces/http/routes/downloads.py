@@ -142,10 +142,10 @@ def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
 
     `speed_bps` y `eta_s` son `null` aquí: la velocidad no se persiste, viaja
     en el aviso en memoria, y los de una fila viva los pone
-    `_download_list_row_body` desde la proyección (M16).
+    `_download_list_row_body` desde la proyección.
     """
     if is_paused_by_you(snapshot.requester_state, snapshot.state):
-        # D-233: «Paused by you» se ve igual sea cual sea el job real (D-34); el
+        # D-233: «Paused by you» se ve igual sea cual sea el job real; el
         # cuerpo es el de un job en cola recién admitido, con bytes en 0 como
         # `_fresh_admission_body` para no romper al cliente que los lee como int.
         return {
@@ -355,7 +355,7 @@ def _download_body_from_ensured(result: EnsuredAvailability) -> dict[str, object
 
 def _fresh_admission_body(result: EnsuredAvailability, variant_key: str) -> dict[str, object]:
     """El `download` de una admisión recién creada, sea cual sea el estado real
-    del job: solo los identificadores son propios (ADR-0020 §3.3).
+    del job: solo los identificadores son propios.
     """
     assert result.job_id is not None
     return {
@@ -377,7 +377,7 @@ async def _own_download_body(
     service: AcquisitionService, result: EnsuredAvailability, *, user_id: UUID
 ) -> tuple[int, dict[str, object]]:
     """`(version, download)` leídos juntos, en una transacción nueva tras el
-    `COMMIT` de la admisión (ADR-0027 §4)."""
+    `COMMIT` de la admisión."""
     assert result.job_id is not None
     versioned = await service.read_own_download_versioned(job_id=result.job_id, user_id=user_id)
     snapshot = versioned.snapshot
@@ -481,7 +481,7 @@ async def ensured_availability_response(
     código ni el progreso de un job ajeno delatan que otro pidió la pista antes.
     """
     if result.outcome is EnsureOutcome.ALREADY_IN_POOL:
-        # Sin job que leer: `track_id` ya es el vigente (E1), y es lo
+        # Sin job que leer: `track_id` ya es el vigente, y es lo
         # único que el cliente necesita para refrescar la fila que tenía
         # pintada como no disponible.
         return JSONResponse(
@@ -691,10 +691,10 @@ def build_downloads_router(
         job_id: Annotated[UUID, Path()],
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
-        """Un job propio por id, terminales incluidos (D-161): el listado sólo
+        """Un job propio por id, terminales incluidos: el listado sólo
         trae los no terminales, así que sin esta ruta el cliente no sabría en
         qué acabó un job que desaparece de él. "No existe" y "no es mío" dan
-        el mismo `404` (D-83): sin oráculo de existencia de jobs ajenos.
+        el mismo `404`: sin oráculo de existencia de jobs ajenos.
         """
         request_id = _request_id(request)
         try:
@@ -746,7 +746,7 @@ def build_downloads_router(
             # valor sería deshacer esa garantía en la única capa que sí la
             # puede filtrar (un `403`/`404` confirmaría que el job existe).
             await service.withdraw_request(job_id=job_id, user_id=session.user_id)
-            # Tras el COMMIT de la retirada, transacción nueva (ADR-0027 §4):
+            # Tras el COMMIT de la retirada, transacción nueva:
             # la versión es del propio usuario y existe siempre, así que no
             # distingue «no existe» / «no es mío» / «ya retirado».
             version = await service.read_download_version(user_id=session.user_id)

@@ -3,9 +3,9 @@
 Estante «Recently played» de Home: **contextos** (álbum o artista), no pistas.
 Se derivan de las mismas escuchas del historial (`playback.history_store`,
 ventana de 30 días, últimas `SCAN_LIMIT`), y **esta ruta compone** con el
-catálogo (ADR-0003): `playback` no importa `catalog`.
+catálogo: `playback` no importa `catalog`.
 
-Reglas de derivación (§2.4.2, M9 §2.3): contexto `playlist` ⇒ esa playlist si es viva y
+Reglas de derivación: contexto `playlist` ⇒ esa playlist si es viva y
 del usuario (nombre leído por id; borrada o ajena se salta); `album` ⇒ ese álbum; `artist` ⇒ ese
 artista; `liked_songs` ⇒ la tarjeta de Liked Songs (una por usuario, sin id, con
 `track_count` de sus likes; sale aunque sea 0 y nunca cae al álbum de la pista);
@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 _PATH = "/api/v1/me/recently-played"
 DEFAULT_LIMIT = 10
 MAX_LIMIT = 20
-#: Cota del recorrido (§2.4.2): últimas escuchas de la ventana que se examinan.
+#: Cota del recorrido: últimas escuchas de la ventana que se examinan.
 SCAN_LIMIT = 500
 
 #: `(kind, id)`; `liked_songs` no tiene id: hay una Liked por usuario.
@@ -198,7 +198,7 @@ def _external_album_artwork(
 ) -> dict[str, object] | None:
     """Copia del catálogo (cadena normal del álbum, que ya acuña el `V` si falta); si no, la pista escuchada.
 
-    Nunca se acuña un `V` desde el browse id: es compartido entre usuarios (D-252).
+    Nunca se acuña un `V` desde el browse id: es compartido entre usuarios.
     """
     if artwork is None:
         return None
@@ -299,7 +299,7 @@ def build_recently_played_router(
                 artists = await load_artist_bodies(
                     connection, artist_ids, artwork=request_artwork
                 )
-                # Solo las vivas y del usuario: borrada o ajena no sale (M9 §2.3).
+                # Solo las vivas y del usuario: borrada o ajena no sale.
                 playlists = {
                     summary.id: playlist_summary_body(
                         summary,
@@ -311,7 +311,7 @@ def build_recently_played_router(
                         _ids_of_kind(keys, "playlist"),
                     )
                 }
-                # Con 0 likes la tarjeta sale igual: lo que se reprodujo fue Liked (§2.3).
+                # Con 0 likes la tarjeta sale igual: lo que se reprodujo fue Liked.
                 liked_track_count = (
                     await count_liked_tracks(connection, session.user_id)
                     if any(key[0] == _LIKED_SONGS for key, _ in keys)

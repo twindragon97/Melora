@@ -22,7 +22,7 @@ IMAGE_CPU_THREADS: Final = 4
 
 
 class ImageCpuBusyError(Exception):
-    """No hubo hueco en `image_cpu` dentro de la espera máxima (M6)."""
+    """No hubo hueco en `image_cpu` dentro de la espera máxima."""
 
 
 class ImageCpu:

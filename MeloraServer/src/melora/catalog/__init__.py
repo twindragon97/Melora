@@ -1,4 +1,4 @@
-"""Dominio de catálogo compartido: artista, álbum, pista (M6).
+"""Dominio de catálogo compartido: artista, álbum, pista.
 
 Python puro: nada de aquí importa FastAPI ni nada de `interfaces/` (AT-1..
 AT-3 lo comprueban por análisis estático). `docs/specifications/m6-catalog.md`

@@ -32,7 +32,7 @@ _DELETE_OLD_TERMINAL_INVITATIONS = text(
     "OR expires_at < :cutoff"
 )
 
-# M24a-4 S5b (B7): en la misma pasada y con la misma retención se purgan los resets de credencial terminales
+# M24a-4 S5b: en la misma pasada y con la misma retención se purgan los resets de credencial terminales
 # (usados, revocados o caducados). Un reset vivo no cumple ninguna rama. El módulo conserva su nombre.
 _DELETE_OLD_TERMINAL_CREDENTIAL_RESETS = text(
     "DELETE FROM credential_reset WHERE "

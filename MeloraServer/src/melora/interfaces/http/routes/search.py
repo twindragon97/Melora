@@ -9,7 +9,7 @@ consulta que no se va a pintar no se paga. Los demás bloques viajan vacíos.
 
 **`q`.** Se recorta y debe quedar entre 1 y 200 caracteres, sin caracteres de
 control y con la forma normalizada acotada (`search.query_text`); si no, 422.
-El tope es de esta frontera (§4.3): S11/S12 solo normalizan.
+El tope es de esta frontera: S11/S12 solo normalizan.
 
 **Fallo externo.** Nunca cambia el código: S13 ya lo devuelve como `status`, y la
 respuesta es 200 con lo local.

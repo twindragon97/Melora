@@ -1,1 +1,1 @@
-"""Copias de seguridad (M25, ADR-0044)."""
+"""Copias de seguridad."""

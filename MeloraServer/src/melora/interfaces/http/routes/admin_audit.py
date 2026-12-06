@@ -6,7 +6,7 @@ congelado de ADR-0006 §1 (`audit.read`, Admin y Owner). Lo declara con
 AT-7 ve por primera vez su caso positivo contra código de producción.
 
 Es de **solo lectura**: no hay ni habrá aquí un `POST`, `PUT`, `PATCH` ni
-`DELETE`, tampoco para el Owner (§13.6). Las únicas modificaciones de la
+`DELETE`, tampoco para el Owner. Las únicas modificaciones de la
 auditoría son internas (`pseudonymize_audit` y la purga por retención).
 
 Traduce HTTP puro. Qué se lee y cómo se pagina vive en `audit/reading.py`; aquí

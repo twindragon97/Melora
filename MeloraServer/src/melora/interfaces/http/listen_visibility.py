@@ -1,6 +1,6 @@
 """Visibilidad al guardar una escucha (M8, hallazgos H1 de auditoría y H3 de revisión).
 
-`playback` no importa `catalog` ni `interfaces` (ADR-0003), así que la regla de
+`playback` no importa `catalog` ni `interfaces`, así que la regla de
 visibilidad no puede vivir en `listen_store`: la aplica la ruta antes de
 llamarle. No hay SQL nuevo, solo las dos reglas existentes:
 
@@ -33,7 +33,7 @@ TRACK_VISIBLE_TO_USER_SQL = text(
 )
 ARTIST_VISIBLE_SQL = text(f"SELECT 1 FROM artist a WHERE a.id = :id AND {artist_visible_sql('a')}")
 
-# Añadir a una playlist (D-177) admite pistas sin audio, así que no sirve la
+# Añadir a una playlist admite pistas sin audio, así que no sirve la
 # condición de la escucha. Invariante: se puede añadir exactamente lo que puede
 # salir como fila de catálogo para el usuario, porque `add_to_playlist` se anuncia
 # en esas filas. Desde M10 incluye las de Liked: «ya likeada por ti», para que un

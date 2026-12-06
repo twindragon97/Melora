@@ -88,7 +88,7 @@ _SELECT_CHAINS_SQL = text(
     "WHERE t.id IN :track_ids"
 ).bindparams(bindparam("track_ids", expanding=True))
 
-# Teselas del mosaico de playlists (M28 §2.1): las primeras `scan_limit` posiciones de
+# Teselas del mosaico de playlists: las primeras `scan_limit` posiciones de
 # cada lista, de **este** usuario y no borrada. Misma cadena que las pistas.
 _SELECT_PLAYLIST_TILES_SQL = text(
     f"SELECT pi.playlist_id AS group_id, {_LINK_SELECTS} "
@@ -296,7 +296,7 @@ def chains_from_row(row: dict[str, object]) -> TrackArtworkRefs:
     )
 
 
-#: Teselas que forman un mosaico completo (M28 §2.1).
+#: Teselas que forman un mosaico completo.
 MOSAIC_TILES: Final = 4
 
 

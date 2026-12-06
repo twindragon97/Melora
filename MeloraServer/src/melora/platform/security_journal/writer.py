@@ -3,9 +3,9 @@
 Este es el UNICO modulo que inserta en `security_journal_entry`, actualiza `security_journal_state` o abre
 `journal.jsonl`; una prueba de arquitectura lo vigila. Tres operaciones:
 
-- `preflight`: antes de abrir la transaccion de la operacion (B1).
+- `preflight`: antes de abrir la transaccion de la operacion.
 - `stage`: dentro de la transaccion del llamante, y es **el ultimo bloqueo** (N5).
-- `flush`: despues del commit; vacia todas las pendientes en orden de `generation` (B2).
+- `flush`: despues del commit; vacia todas las pendientes en orden de `generation`.
 
 `stage` es la fuente de verdad (espejo transaccional); `flush` es idempotente: si un vaciado se interrumpe
 entre el anexado y el marcado de `journaled_at`, el siguiente lee la ultima linea del fichero y solo marca
@@ -88,7 +88,7 @@ class KindClass(StrEnum):
     DELETION = "deletion"
 
 
-# Clases fijas por tipo (ADR-0039 §6, B1).
+# Clases fijas por tipo.
 _FIXED_CLASSES: Mapping[str, KindClass] = {
     "credential_changed": KindClass.RESTRICTIVE,
     "user_disabled": KindClass.RESTRICTIVE,
@@ -547,7 +547,7 @@ class ServiceFlush:
 
 @dataclass(frozen=True, slots=True)
 class ReconciliationFlush:
-    """Politica del paso 2 de la reconciliacion (ADR-0004 §8.4): admite el fichero por delante del espejo.
+    """Politica del paso 2 de la reconciliacion: admite el fichero por delante del espejo.
 
     Es la condicion que DEFINE una base restaurada de una copia anterior (`J_max > H_db`), asi que aqui no es
     corrupcion. No es una validacion mas debil, es otra y mas especifica: una pendiente que ya esta en el fichero

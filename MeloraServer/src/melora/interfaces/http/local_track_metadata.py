@@ -8,7 +8,7 @@ pista que el catálogo de M6** (`track_row.track_object_body`).
 Todo lo que lee es catálogo compartido: ningún dato de este módulo depende de
 quién busca.
 
-**Álbum de una pista.** `album_track` es N:M (ADR-0001 §2): una grabación puede
+**Álbum de una pista.** `album_track` es N:M: una grabación puede
 estar en el álbum original y en un recopilatorio. La fila de pista lleva un solo
 álbum, así que se elige de forma determinista: el de fecha de lanzamiento más
 antigua (los sin fecha, al final) y, a igualdad, el de menor `id`. Una pista que

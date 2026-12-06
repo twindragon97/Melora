@@ -73,7 +73,7 @@ class RealtimeRuntime:
     read_queue_usage: Callable[[], Awaitable[float]]
     #: Interés por sesión en carátulas (S11b): lo anotan las respuestas, lo consume el hub.
     artwork_interest: ArtworkInterest
-    #: Interés de admin en la cola de descargas (M24c-1b): lo anota la ruta, lo consume el hub.
+    #: Interés de admin en la cola de descargas: lo anota la ruta, lo consume el hub.
     admin_queue_interest: AdminQueueInterest
     #: Interés de admin en una cuenta de la cola (M24c-4 S5b).
     admin_account_interest: AdminAccountInterest
@@ -84,7 +84,7 @@ class RealtimeRuntime:
 def deliver_and_close_account_streams(
     event: AccountEvent, hubs: HubRegistry, streams: StreamRegistry | None
 ) -> None:
-    """Entrega el cambio de cuenta a los streams del usuario y cierra los afectados al momento (B4).
+    """Entrega el cambio de cuenta a los streams del usuario y cierra los afectados al momento.
 
     - `status_changed` y `permissions_changed`: se cierran todos los streams del usuario (el cliente
       reabre y la base decide; ADR-0009 §3).

@@ -69,9 +69,9 @@ def normalize_v1(value: str) -> str:
     """La normalización de la **versión 1**, congelada para siempre.
 
     Existe separada de `normalize_title`/`normalize_name` por un motivo
-    concreto: `variant_key` (ADR-0001 §3) aplica `normalize` a
+    concreto: `variant_key` aplica `normalize` a
     `version_label`, y `variant_key` **no puede cambiar nunca** -- es la clave
-    de convergencia de las descargas (ADR-0011 §8). Si `variant_key` llamara a
+    de convergencia de las descargas. Si `variant_key` llamara a
     `normalize_title`, el día que M11 le añada la extracción de variante y la
     separación de `feat.` **cambiarían todas las claves ya emitidas**: la misma
     grabación pasaría a tener dos identidades de variante y dos jobs que no
@@ -124,7 +124,7 @@ def normalize_v1(value: str) -> str:
 
 
 def normalize_title(title: str) -> str:
-    """`track.title_normalized` / `album.title_normalized` (M6 §2.2).
+    """`track.title_normalized` / `album.title_normalized`.
 
     Apunta a la versión **vigente** del normalizador, hoy `normalize_v1`.
     Cuando M11 suba `NORMALIZER_VERSION`, esta función pasa a la nueva versión
@@ -134,7 +134,7 @@ def normalize_title(title: str) -> str:
 
 
 def normalize_name(name: str) -> str:
-    """`artist.name_normalized` (M6 §2.2).
+    """`artist.name_normalized`.
 
     Función separada de `normalize_title`, aunque hoy hagan lo mismo: ADR-0001
     §4 paso 6 ya anticipa reglas propias de artista (separadores `&`/`and`/

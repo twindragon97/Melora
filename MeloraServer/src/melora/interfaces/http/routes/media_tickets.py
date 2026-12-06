@@ -1,7 +1,7 @@
-"""`POST /api/v1/media/tickets` (M17 P2, ADR-0011 §7 y §7.1, ADR-0006 §9).
+"""`POST /api/v1/media/tickets`.
 
 El cliente pide, **al ir a reproducir**, un ticket por cada referencia
-explícita que lista. No existe un ticket "para todo" (ADR-0006 §9.1): cada
+explícita que lista. No existe un ticket "para todo": cada
 ticket vale para un asset, un perfil, un usuario y la sesión que lo pidió.
 
 Garantías que esta capa no delega en quien llame:

@@ -1,4 +1,4 @@
-"""Cabeceras base presentes en toda respuesta (ADR-0011 §2.2), no solo en el handshake.
+"""Cabeceras base presentes en toda respuesta, no solo en el handshake.
 
 `X-Request-Id` y `Cache-Control: private` se agrupan en un solo middleware
 porque las dos son "valores por defecto de toda respuesta" del mismo párrafo
@@ -66,7 +66,7 @@ REQUEST_ID_HEADER = "X-Request-Id"
 _MAX_ACCEPTABLE_LENGTH = 200
 
 
-# Rutas cuyas respuestas, éxito o error, van `no-store` (M24c §0.3). Las dependencias
+# Rutas cuyas respuestas, éxito o error, van `no-store`. Las dependencias
 # y el enrutado rechazan antes de llegar al handler de la ruta, así que la cabecera
 # solo puede decidirse aquí. No se generaliza a todas las rutas: el `private` del
 # resto tiene pruebas que lo comprueban. M24b §0.2 añade el estado de administración

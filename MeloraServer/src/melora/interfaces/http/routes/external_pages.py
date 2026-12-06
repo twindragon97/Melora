@@ -36,14 +36,14 @@ artista del catálogo al que corresponde (`follow_identity`). Una conexión cort
 
 **Álbum (S20').** La página de álbum lleva `user_state {is_saved, saved_at}` y
 `available_actions` (`save_album` con `library.manage.own`), con la misma
-mecánica; sin identidad de álbum (D-207).
+mecánica; sin identidad de álbum.
 
 **Lookup (M10 v2 S1).** `POST /api/v1/catalog/track-rows/lookup` devuelve, por
 `video_id`, la fila de pista del catálogo o `null`. Solo base de datos: sin
 proveedor ni cupo (sondeo del álbum externo). Misma visibilidad y misma fila que
 las páginas (`compose_catalog_rows_by_video_id`).
 
-**Género (S15).** `GET /api/v1/genres/{genre}` (§3.1.3) vive aquí porque es el
+**Género (S15).** `GET /api/v1/genres/{genre}` vive aquí porque es el
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
 
@@ -571,7 +571,7 @@ async def _album_user_state(
     session: AuthenticatedSession,
     album_id: UUID | None = None,
 ) -> tuple[dict[str, object], list[str]]:
-    """`user_state` y `available_actions` de la página externa del álbum (D-207, D-257).
+    """`user_state` y `available_actions` de la página externa del álbum.
 
     Con copia (`album_id`), guardado es una fila de `saved_album`; guardar sólo exige
     `library.manage.own`. Sin copia nada puede estar guardado y guardar crearía la copia,
@@ -628,7 +628,7 @@ def _copy_rows(
     """Las filas de la copia en orden; una pista no visible no sale.
 
     Una posición que el proveedor ya no lista lleva `upstream: {"available": false}`
-    (sin fecha: [A3]) y no ofrece descarga, porque no hay de dónde bajarla (D-258).
+    (sin fecha: [A3]) y no ofrece descarga, porque no hay de dónde bajarla.
     """
     rows: list[dict[str, object]] = []
     for position in copy.positions:

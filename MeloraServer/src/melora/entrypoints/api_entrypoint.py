@@ -7,13 +7,13 @@ Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
    de `melora_owner` siguen en `settings` (`owner_database_url`: versiones de
    clave, valor de comprobación y motor de la reconciliación); se descartan
    justo antes de servir.
-2. Bootstrap del Owner (ADR-0006 §7), con el rol `melora_app`, bajo el
+2. Bootstrap del Owner, con el rol `melora_app`, bajo el
    advisory lock de la clave 2. Si no hay Owner activo y faltan o son
    inválidas las variables `MELORA_OWNER_*`, la preparación falla y el
    puerto no se abre.
 6. Solo entonces lanzar Uvicorn, que sirve como `melora_app`.
 
-Entre los pasos 1 y 2 corre la compuerta de restauración (D-86, ADR-0004 §8.3). Con una
+Entre los pasos 1 y 2 corre la compuerta de restauración. Con una
 reconciliación pendiente la ejecuta (§8.4, `backup/reconciliation_run.py`) y vuelve a
 evaluar la compuerta: si sigue cerrada, la preparación falla. Un fallo cerrado por S5 falla
 sin intentar reconciliar.
@@ -121,7 +121,7 @@ class ShutdownAwareServer(uvicorn.Server):
         self._shutdown_event = shutdown_event
         self._restore_stop_event = restore_stop_event
         self._loop: asyncio.AbstractEventLoop | None = None
-        #: Verdadero si la parada la pidió la defensa `LISTEN` de restauración (M25 P4).
+        #: Verdadero si la parada la pidió la defensa `LISTEN` de restauración.
         self.stopped_for_restore = False
 
     async def serve(self, sockets: Any = None) -> None:
@@ -138,7 +138,7 @@ class ShutdownAwareServer(uvicorn.Server):
                 watch.cancel()
 
     async def _exit_when_restore_detected(self, restore_stop_event: asyncio.Event) -> None:
-        """Parada ordenada cuando otra réplica inicia una restauración (ADR-0010 §3.3.1).
+        """Parada ordenada cuando otra réplica inicia una restauración.
 
         `should_exit` hace que Uvicorn cierre el socket y apague; `shutdown_event` termina los
         streams SSE, que de otro modo agotarían `timeout_graceful_shutdown`.
@@ -384,7 +384,7 @@ async def _prepare(settings: Settings) -> None:
     """Preparacion de `api`: migrar, llavero, relleno, verificar diario, compuerta de restauracion,
     inicializar diario y Owner.
 
-    Con una reconciliacion pendiente la ejecuta (§8.4); si la compuerta sigue cerrada despues,
+    Con una reconciliacion pendiente la ejecuta; si la compuerta sigue cerrada despues,
     la preparacion falla con `RestoreGateClosed` y el puerto no se abre.
 
     `ConfigurationError` del bootstrap (variables ausentes o inválidas) se
@@ -398,7 +398,7 @@ async def _prepare(settings: Settings) -> None:
 
     keyring = await _load_keyring_or_fail(settings)
 
-    # El relleno va primero (M24a-1a §1.3) y sin llavero no hay relleno: el fallo de
+    # El relleno va primero y sin llavero no hay relleno: el fallo de
     # `_load_keyring_or_fail` ya ha detenido el arranque (B1 de ADR-0039 §6).
     try:
         await backfill_subject_digests(settings, keyring)
@@ -408,7 +408,7 @@ async def _prepare(settings: Settings) -> None:
         # interrumpido el vaciado convertiria la cola en «corrupto» y la compuerta nunca se evaluaria).
         # Si S4 se niega no se ha creado aun un Owner.
         await verify_security_journal(settings, keyring, default_checkpoint_file())
-        # Despues de verificar (S2 y S5 leen el diario) y antes del Owner (ADR-0004 §8.4).
+        # Despues de verificar (S2 y S5 leen el diario) y antes del Owner.
         await _require_open_restore_gate(settings, keyring)
         # Antes del bootstrap: `journal_initialized` debe ser la generacion 1.
         await initialize_security_journal(settings, keyring)

@@ -1,4 +1,4 @@
-"""Bootstrap del Owner (ADR-0006 §7), fase de preparación de `melora api`.
+"""Bootstrap del Owner, fase de preparación de `melora api`.
 
 Se ejecuta con el rol **`melora_app`** (ADR-0004 §7.1 lo asigna
 explícitamente), bajo `pg_advisory_xact_lock(2, 0)` (clave 2 del registro
@@ -18,7 +18,7 @@ con el lock tomado:
    Owner y se registra `users.bootstrap.owner_created`.
 
 Además de la línea de log, escribe la entrada de auditoría `users.create`
-(ADR-0006 §13.1) en la misma transacción. La línea de log no es auditoría: no
+en la misma transacción. La línea de log no es auditoría: no
 es *append-only*, no tiene retención propia y no sobrevive a la rotación de
 ficheros (§4.4 de la especificación).
 """
@@ -100,7 +100,7 @@ class OwnerBootstrapConfig:
 
 
 def _read_secret(variable_name: str) -> str | None:
-    """Lee `variable_name`, admitiendo la variante `..._FILE` (ADR-0006 §7).
+    """Lee `variable_name`, admitiendo la variante `..._FILE`.
 
     Definir la variable y su `_FILE` a la vez es un error de configuración
     explícito, no una precedencia silenciosa: quien lo hace probablemente no
@@ -154,7 +154,7 @@ def reject_unedited_owner_placeholders() -> None:
 
 def _validate_owner_username(username: str) -> None:
     # Las reglas viven en `account_rules` porque el comando de creación de
-    # usuarios (M5) crea cuentas por otro camino y tiene que aplicar
+    # usuarios crea cuentas por otro camino y tiene que aplicar
     # exactamente las mismas. Aquí solo se les antepone de dónde vino el dato.
     try:
         validate_username(username)

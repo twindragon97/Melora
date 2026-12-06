@@ -399,7 +399,7 @@ async def append_missing_tombstones(engine: AsyncEngine, journal_file: Path) -> 
 
     Checkpoint: este camino NO lo toca. En una restauracion no se anexa nada, asi que no hay cola nueva que
     apuntar y el checkpoint vino con el volumen de instancia, igual que el fichero; reescribirlo aqui podria tapar
-    justo la discrepancia que la validacion de arranque (P5) debe ver. Si el fichero iba por detras y se anexo,
+    justo la discrepancia que la validacion de arranque debe ver. Si el fichero iba por detras y se anexo,
     el siguiente vaciado de servicio lo pone al dia (N2: tambien sin anexar).
     """
     file_fields = await asyncio.to_thread(read_journal_fields, journal_file)
@@ -660,7 +660,7 @@ async def replay_journal_into_mirror(engine: AsyncEngine, journal_fields: list[d
 async def contain_resurrected_identities(
     connection: AsyncConnection, keyring: Keyring, records: list[EffectiveRecord]
 ) -> ContainmentResult:
-    """Paso 4, fase A (ADR-0004 §8.4, D-89, D-385): contiene antes de purgar, en la transaccion de quien llama.
+    """Paso 4, fase A: contiene antes de purgar, en la transaccion de quien llama.
 
     1. Busca POR DIGEST, nunca por `user_id`: calcula el digest de cada `user_id` de `app_user` con cada version de
        clave presente en los registros vigentes y lo compara con el de cada registro (NO lee

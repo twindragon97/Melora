@@ -25,7 +25,7 @@ from melora.providers.catalog import (
     SongDetails,
 )
 
-#: Tope de caracteres de título y de nombre de artista (ADR-0020 §1.1). Se corta,
+#: Tope de caracteres de título y de nombre de artista. Se corta,
 #: no se descarta: el cliente lo pinta como texto plano.
 MAX_TEXT_LENGTH = 500
 
@@ -34,7 +34,7 @@ MAX_TEXT_LENGTH = 500
 MAX_DURATION_SECONDS = 24 * 60 * 60
 
 _PLAYABLE_STATUS = "OK"
-# M11 aún no extrae la variante del título (ADR-0001 §4): hasta entonces toda
+# M11 aún no extrae la variante del título: hasta entonces toda
 # pista materializada es la versión original sin etiqueta.
 _DEFAULT_VERSION_TYPE = "original"
 _UNKNOWN_EXPLICITNESS = "unknown"
@@ -60,7 +60,7 @@ class NotOfficialVideoError(MeloraError):
 
 
 class VideoNotAudioError(MeloraError):
-    """Videoclip oficial (OMV): no se descarga desde un resultado de búsqueda (D-162).
+    """Videoclip oficial (OMV): no se descarga desde un resultado de búsqueda.
 
     Se rechaza antes de escribir nada; la grabación se obtiene por su audio (ATV).
     """

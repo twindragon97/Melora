@@ -3,7 +3,7 @@
 Misma forma que `like_store`: todo va por el `user_id` de la sesión, recibe una
 conexión y el commit es del llamador. No mira si el álbum existe ni si se ve:
 quién puede *guardar* lo decide la ruta (S9) antes de `put_saved_album`, y lo ya
-guardado se lista aunque haya dejado de verse (§2.2.2). Devuelve sólo ids y
+guardado se lista aunque haya dejado de verse. Devuelve sólo ids y
 fechas; los metadatos del álbum los compone la API (frontera 2 de ADR-0003).
 
 No importa `playback` ni `catalog` y no registra nada: guardar un álbum es dato
@@ -115,7 +115,7 @@ async def saved_at_of_album(
 ) -> datetime | None:
     """Fecha en que el usuario guardó el álbum, o `None` si no lo tiene guardado.
 
-    Es lo que necesita la página de un álbum para su `user_state` (§2.2.5).
+    Es lo que necesita la página de un álbum para su `user_state`.
     """
     result = await connection.execute(
         _SELECT_SAVE_DATE, {"user_id": user_id, "album_id": album_id}

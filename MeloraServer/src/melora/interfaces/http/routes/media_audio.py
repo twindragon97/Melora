@@ -1,16 +1,16 @@
-"""`GET`/`HEAD /api/v1/media/audio/{asset_id}` (M17 P3, ADR-0008 §5.2, ADR-0006 §9).
+"""`GET`/`HEAD /api/v1/media/audio/{asset_id}`.
 
-Sirve los bytes de un asset ya materializado, con `Range`. Solo T0 y T1 (D-120):
+Sirve los bytes de un asset ya materializado, con `Range`. Solo T0 y T1:
 el fichero tal cual. No hay transcodificación, ni caché de ella, ni ffmpeg; los
 perfiles que la exigirían no están en `PLAYBACK_PROFILES` y vuelven con D-72.
 
 La autorización (`media_authorization.authorize_audio_request`) es una
 dependencia de la ruta y por tanto **se resuelve antes de este handler**: el
-ticket y la sesión se validan antes de mirar `Range` (ADR-0006 §9.6).
+ticket y la sesión se validan antes de mirar `Range`.
 
 Qué no aparece nunca en la respuesta: atribución, solicitante, popularidad ni
 actividad de otros usuarios (frontera 3 de ADR-0003, D-45, D-47), ni si la
-instancia usa credenciales Premium (D-71). El lector de `audio_asset` ni
+instancia usa credenciales Premium. El lector de `audio_asset` ni
 siquiera selecciona esas columnas. Y el ticket no se escribe en ningún log.
 
 Un asset `available` cuyo fichero falta, cambió de tamaño o tiene un contenedor
@@ -49,7 +49,7 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 #: El contenido de un asset y perfil no cambia (el `ETag` sale de su hash), y
 #: no se anuncia más vida que la del ticket que lo autorizó: una caché del
 #: cliente nunca conserva el audio más allá de la autorización que lo sirvió.
-#: `private`, nunca `public` (D-25): una caché compartida revelaría catálogo.
+#: `private`, nunca `public`: una caché compartida revelaría catálogo.
 _CACHE_CONTROL = f"private, max-age={int(AUDIO_TICKET_TTL.total_seconds())}, immutable"
 
 

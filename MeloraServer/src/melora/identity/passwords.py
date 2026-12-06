@@ -1,4 +1,4 @@
-"""Hash y verificación de contraseñas con Argon2id (ADR-0006 §4).
+"""Hash y verificación de contraseñas con Argon2id.
 
 Reglas que este módulo implementa, todas de `docs/specifications/m3-login.md`
 §2:
@@ -46,7 +46,7 @@ _DEFAULT_TIME_COST = 3
 _DEFAULT_PARALLELISM = 1
 _DEFAULT_MAX_CONCURRENCY = 2
 
-# Mínimo duro vigente de OWASP para Argon2id (M3 §2.1). Por debajo, el
+# Mínimo duro vigente de OWASP para Argon2id. Por debajo, el
 # servidor no arranca: bajarlo en silencio es exactamente el fallo que este
 # mínimo existe para evitar.
 HARD_MINIMUM_MEMORY_KIB = 19456

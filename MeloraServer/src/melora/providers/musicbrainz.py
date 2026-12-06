@@ -6,7 +6,7 @@ Solo habla con MusicBrainz y no escribe nada: quien decide cuando consultar
 no reintenta: devuelve `RATE_LIMITED` con el `Retry-After` y deja la espera a
 quien lo llama.
 
-Ningun fallo se confunde con "no existe" (ADR-0002 §5). `UNAVAILABLE` es "no hay
+Ningun fallo se confunde con "no existe". `UNAVAILABLE` es "no hay
 respuesta util sobre nadie" (red, timeout, plazo total, 5xx): no dice nada del canal.
 `UNUSABLE` es "respondio, pero no se puede usar" (4xx inesperado, cuerpo roto o
 demasiado grande): el worker lo cuenta contra el tope de intentos de esa fila.

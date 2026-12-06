@@ -49,7 +49,7 @@ _PATH = "/api/v1/me/now-playing"
 MIN_INTERVAL_SECONDS = 2.0
 #: Tope de usuarios recordados; al llegar se olvidan los que ya vencieron.
 _MAX_TRACKED_USERS = 4096
-#: Sólo estos dos códigos actúan sobre la puerta desde aquí; 10 y 13 no (ADR-0034 §6).
+#: Sólo estos dos códigos actúan sobre la puerta desde aquí; 10 y 13 no.
 _GATE_CODES = frozenset({CODE_SUSPENDED, CODE_RATE_LIMIT})
 
 _LINK_TABLE = "lastfm_link"

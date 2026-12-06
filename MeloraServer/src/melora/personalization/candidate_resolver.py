@@ -1,7 +1,7 @@
 """Resolver un candidato de mix contra YouTube Music (M23b S9d, spec m23b §4 pasos 4 a 6).
 
 Una función, un candidato con duración. El bucle de turnos, la selección y la publicación son de
-otras piezas. Imita `matching/service.py:resolve_queued` (M20): `rank_candidates` -> `decide` ->
+otras piezas. Imita `matching/service.py:resolve_queued`: `rank_candidates` -> `decide` ->
 `get_song_details` -> `plan_materialization` -> `prepare_materialization_plan` (red, fuera de
 transacción) -> una transacción que materializa **y** escribe la memoria `resolved`.
 """
@@ -38,7 +38,7 @@ from melora.providers.errors import ProviderError, RateLimited
 
 logger = logging.getLogger(__name__)
 
-#: Vídeos que `plan_materialization` rechaza (D-153): no valen para el catálogo.
+#: Vídeos que `plan_materialization` rechaza: no valen para el catálogo.
 _MATERIALIZATION_REJECTIONS = (
     NotOfficialVideoError,
     VideoNotAudioError,
@@ -89,14 +89,14 @@ async def resolve_candidate(
 ) -> CandidateOutcome:
     """Resuelve un candidato. Tabla del paso 6:
 
-    - metadatos insuficientes: memoria `rejected` antes de reservar (H9);
+    - metadatos insuficientes: memoria `rejected` antes de reservar;
     - reserva denegada (sin ficha, disyuntor): `NO_BUDGET`, sin red ni memoria;
     - reserva retenida sólo por el espaciado: `SPACING` con los segundos que faltan, sin red ni memoria;
     - confianza alta: materializa (actor de sistema) y escribe `resolved` en **la misma
       transacción: `RESOLVED` con `track_id`;
     - media o baja (cualquier otro estado con ranking, o metadatos insuficientes): sin catálogo,
       memoria `rejected`;
-    - rechazo de `plan_materialization` (D-153): memoria `rejected`;
+    - rechazo de `plan_materialization`: memoria `rejected`;
     - `NO_CANDIDATES`: memoria `no_match`;
     - `TRANSIENT_FAILURE` que no es `RateLimited`, o `ProviderError` en detalles o plan:
       sin memoria, `TRANSIENT`;

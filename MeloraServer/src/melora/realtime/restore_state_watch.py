@@ -1,4 +1,4 @@
-"""Escucha de `restore_reconciliation_state` en `api` (M25 P4, ADR-0010 §3.3.1).
+"""Escucha de `restore_reconciliation_state` en `api`.
 
 Segunda mitad de la defensa `LISTEN`: la migracion 0085 emite
 `pg_notify('restore_reconciliation_state', NEW.state)` en cada cambio de estado de

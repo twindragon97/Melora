@@ -134,7 +134,7 @@ def album_metadata(album: AlbumDetail) -> AlbumMetadata:
     """Valida y normaliza los metadatos del álbum, sin mirar las posiciones.
 
     Es la primera mitad de `plan_album_import` y la usa también el refresco cuando
-    la sustitución OMV falló: se aplican sólo los metadatos (§3.3, R3).
+    la sustitución OMV falló: se aplican sólo los metadatos.
     """
     if len(album.tracks) > MAX_ALBUM_POSITIONS:
         raise AlbumNotImportableError("El álbum tiene demasiadas posiciones.")

@@ -1,4 +1,4 @@
-"""Eliminación de un usuario desde la consola del servidor (ADR-0006 §13.3).
+"""Eliminación de un usuario desde la consola del servidor.
 
 Es el camino de consola, igual que `create_user` lo es del alta: M24a trae los
 permisos, la API y la pantalla; esto es la vía soportada mientras tanto. Y es

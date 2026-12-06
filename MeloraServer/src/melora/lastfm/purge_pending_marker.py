@@ -96,14 +96,14 @@ _RECORDABLE_KINDS = frozenset(
     }
 )
 
-# Historial de retiradas del aviso (D-398). Acotado: ~70 bytes por linea, 50 lineas caben de sobra en el tope de lectura.
+# Historial de retiradas del aviso. Acotado: ~70 bytes por linea, 50 lineas caben de sobra en el tope de lectura.
 DISMISSALS_LEDGER_NAME = "lastfm-purge-dismissals"
 _DISMISSALS_KEPT = 50
 _DISMISSALS_READ_LIMIT = 16384
 # Una linea legitima mide ~70 bytes; lo que no encaje con esta forma no es historial y se descarta al reescribir.
 _DISMISSAL_LINE_MAX = 120
 _DISMISSAL_LINE_SHAPE = re.compile(r"([0-9T:.+Z-]{19,40}) retirado tipo=([a-z-]{1,30})", re.ASCII)
-# Advertencia de ambos avisos: borrar el fichero a mano no esta prohibido, pero no deja constancia (D-398).
+# Advertencia de ambos avisos: borrar el fichero a mano no esta prohibido, pero no deja constancia.
 _HAND_DELETE_WARNING = (
     "No borres este fichero a mano (rm): el comando de retirada es lo que deja constancia de que lo evaluaste;\n"
     "borrado a mano no queda ningun rastro de que el aviso existio ni de que alguien lo quito.\n"
@@ -577,7 +577,7 @@ def _commit_dismissal_trace(instance_directory: Path, temporary: Path) -> Dismis
 
 
 def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | None = None) -> DismissOutcome:
-    """Retira el aviso SIN tocar ningun dato del proveedor, a peticion del operador (D-398). A diferencia de
+    """Retira el aviso SIN tocar ningun dato del proveedor, a peticion del operador. A diferencia de
     `clear_purge_pending_marker` (que lo borra tras purgar y no propaga fallos), aqui un fallo SI se propaga: salir
     con exito dejando el aviso puesto seria mentir al operador.
 

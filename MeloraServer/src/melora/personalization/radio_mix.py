@@ -7,7 +7,7 @@ necesita una semilla, no sabe de dónde viene.
 - Semilla (§4.1 paso 2): la de más escuchas recientes con grafo, que no sea semilla de un Artist mix y distinta de la
   radio anterior si hay otra. Como la identidad es la semilla y la semilla rota, mientras la radio publicada no venza se
   conserva su semilla (`held`): sin eso, cada turno elegiría otra y publicaría una radio nueva por turno.
-- Material (§4.4): `RADIO_SEED_SHARE` (20 %) del propio artista y el resto de sus similares por `match`; dentro de cada
+- Material: `RADIO_SEED_SHARE` (20 %) del propio artista y el resto de sus similares por `match`; dentro de cada
   artista, primero las no conocidas (radio premia lo desconocido), y luego las conocidas por `familiaridad`.
 """
 
@@ -64,7 +64,7 @@ def radio_seed_state(
 
     Una radio `system` vigente (sin vencer) conserva su semilla, se esté llenando o no; la vencida es la que se va a
     sustituir y por eso no debe repetirse. Que siga llenándose no la mantiene viva: con un grafo pequeño puede no
-    llegar nunca al objetivo y entonces nunca rotaría (§4.4).
+    llegar nunca al objetivo y entonces nunca rotaría.
     """
     held: str | None = None
     previous: str | None = None

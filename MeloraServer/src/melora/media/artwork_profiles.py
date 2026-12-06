@@ -1,6 +1,6 @@
 """Escalera de perfiles de carátula (M27 spec §2.4, D-247.2).
 
-Los nombres son opacos para el cliente: nunca codifica las cifras (ADR-0007 §9). Las
+Los nombres son opacos para el cliente: nunca codifica las cifras. Las
 cifras son el lado mayor máximo del derivado; un original menor no se amplía.
 """
 

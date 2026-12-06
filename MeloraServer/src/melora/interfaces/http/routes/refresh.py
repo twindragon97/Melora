@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/refresh` (M4 §4 y §7.2): rotación, gracia y reutilización.
+"""`POST /api/v1/auth/refresh`: rotación, gracia y reutilización.
 
 Endpoint público (`interfaces/http/public_endpoints.py`): no exige `Bearer`,
 el propio refresh token en el cuerpo es la credencial -- AT-6 lo exime por
@@ -49,7 +49,7 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 
 class RefreshRequestBody(BaseModel):
-    """Cuerpo de `POST /api/v1/auth/refresh` (§7.2): un único campo, siempre
+    """Cuerpo de `POST /api/v1/auth/refresh`: un único campo, siempre
     en el cuerpo, nunca en la URL ni en una cabecera propia.
     """
 

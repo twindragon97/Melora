@@ -5,7 +5,7 @@ decodifica en `image_cpu` y el BlurHash **se devuelve en memoria**. Un escritor
 único lo guarda después, en un `UPDATE` por lote, y avisa con
 `notify_artwork_changed`. Ninguna miniatura pide una conexión del pool.
 
-Trabajo acotado (M5): una cola global de pendientes que, al llenarse, **descarta
+Trabajo acotado: una cola global de pendientes que, al llenarse, **descarta
 la más antigua** (no se pierde nada: el paso 2 calcula el BlurHash desde la
 portada), un tope de miniaturas por sesión y *single-flight* por `artwork_id`.
 La API es un único proceso, así que todo esto vive en memoria.
@@ -115,7 +115,7 @@ class BlurhashBatchWriter:
         self._max_pending = max_pending
         self._flush_seconds = flush_seconds
         self._batch_size = batch_size
-        # Despierta al paso 2 en cuanto termina un lote del paso 1 (§1.5).
+        # Despierta al paso 2 en cuanto termina un lote del paso 1.
         self._on_flushed = on_flushed
         self._pending: dict[UUID, str] = {}
         self._is_full = asyncio.Event()
@@ -220,7 +220,7 @@ class ArtworkThumbnailIngest:
     ) -> asyncio.Future[str | None]:
         """El BlurHash en memoria, o `None` si no se pudo o no se encoló.
 
-        El futuro no se cancela si quien espera se cansa (§1.9): el trabajo sigue
+        El futuro no se cancela si quien espera se cansa: el trabajo sigue
         en segundo plano y el escritor guarda el resultado. Envolverlo con
         `asyncio.wait(..., timeout=...)` y no con `wait_for`.
         """
@@ -337,7 +337,7 @@ class ArtworkThumbnailIngest:
 # --- Paso 2: la portada buena (S5a) ---------------------------------------------------
 
 LEASE_SECONDS: Final = 60
-#: Espera máxima del *fetch-through* de la ruta de bytes (ADR-0007 §10).
+#: Espera máxima del *fetch-through* de la ruta de bytes.
 FETCH_THROUGH_WAIT_SECONDS: Final = 3.0
 IDLE_WAKE_SECONDS: Final = 10.0
 BUDGET_REFUSAL_DELAY_SECONDS: Final = 30 * 60
@@ -346,7 +346,7 @@ DEFAULT_FETCH_WORKERS: Final = 2
 MAX_FETCH_ATTEMPTS: Final = 6
 CONSECUTIVE_NOT_FOUND_LIMIT: Final = 2
 MAX_REMEMBERED_NOT_FOUND: Final = 4096
-#: El original más sus derivados WebP, estimados como máximo igual de grandes (§1.5, M3).
+#: El original más sus derivados WebP, estimados como máximo igual de grandes.
 STORAGE_FACTOR: Final = 2
 PERSISTENT_WARNING_RATIO: Final = 0.8
 # Espera tras el intento 1, 2, 3, 4 y 5; el sexto fallo es definitivo.
@@ -357,7 +357,7 @@ _MIME_TYPE_BY_FORMAT: Final = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP":
 
 @dataclass(frozen=True, slots=True)
 class ArtworkStorageLimits:
-    """`artwork_storage_budget` y `artwork_min_free_bytes` de la spec §1.5 (M3)."""
+    """`artwork_storage_budget` y `artwork_min_free_bytes` de la spec §1.5."""
 
     storage_budget_bytes: int
     min_free_bytes: int
@@ -412,7 +412,7 @@ class ArtworkFetcher:
     ) -> None:
         # Desalojo LRU de un lote (S12): se intenta una vez antes de negarse por presupuesto.
         self._make_room = make_room
-        # Sólo para el paquete de prueba del owner (§10 E3): la configuración ya lo
+        # Sólo para el paquete de prueba del owner: la configuración ya lo
         # deja a 0 fuera de desarrollo.
         self._dev_fetch_delay_seconds = dev_fetch_delay_seconds
         self._store = store
@@ -426,7 +426,7 @@ class ArtworkFetcher:
         self._free_bytes = free_bytes
         self._wake_event = asyncio.Event()
         self._tasks: list[asyncio.Task[None]] = []
-        # Dos 404 seguidos en todas las fuentes cierran la fila (§1.5). No hay columna
+        # Dos 404 seguidos en todas las fuentes cierran la fila. No hay columna
         # para contarlos: es memoria de la instancia, y el tope de 6 intentos es la
         # red de seguridad si se pierde al reiniciar.
         self._not_found_streak: dict[UUID, int] = {}

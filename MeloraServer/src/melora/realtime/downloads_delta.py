@@ -71,7 +71,7 @@ def compute_delta(
             "row_state": removed_row_states.get(key, ROW_STATE_WITHOUT_TRACK),
         }
         if _is_import_pick(old):
-            # El cliente casa estas filas por `resolution|<id>` (M20 §9.6); el resto de
+            # El cliente casa estas filas por `resolution|<id>`; el resto de
             # entradas conserva su forma de siempre.
             entry["resolution_id"] = old["resolution_id"]
         removed.append(entry)

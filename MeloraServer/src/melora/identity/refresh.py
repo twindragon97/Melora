@@ -1,7 +1,7 @@
 """Refresh rotatorio: rotación atómica, ventana de gracia y detección de
 reutilización (M4 §4, paso 4 de `docs/specifications/m4-sessions.md` §9).
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí. La capa
+Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La capa
 HTTP (`interfaces/http/routes/refresh.py`) traduce el cuerpo de la petición a
 la cadena presentada y el `RefreshResult` de `RefreshService.rotate` a
 `problem+json`; este módulo no conoce el transporte.
@@ -15,7 +15,7 @@ parcial de un solo Owner (m3-login §5.1) y el de un solo `active` por sesión
 
 ## Cómo se cumple la atomicidad de la rotación
 
-El "camino correcto" (§4.2) no hace un `SELECT` seguido de un `UPDATE`
+El "camino correcto" no hace un `SELECT` seguido de un `UPDATE`
 condicionado en Python (una carrera clásica: dos transacciones podrían leer
 el mismo estado antes de que ninguna escriba). En vez de eso, hace un único
 `UPDATE ... WHERE token_hash = :h AND status = 'active'` -- una operación
@@ -29,7 +29,7 @@ posible coincidencia. De dos transacciones concurrentes presentando el
 - La segunda espera el bloqueo, y cuando lo obtiene, la condición
   `status = 'active'` ya no se cumple (la primera ya la puso `rotated`): su
   `UPDATE` afecta 0 filas. No es un error: cae exactamente en la ventana de
-  gracia (§4.3), porque `used_at` es recientísimo y la familia sigue viva.
+  gracia, porque `used_at` es recientísimo y la familia sigue viva.
   Es la prueba de falso positivo 3 de §4.5, verificada contra PostgreSQL de
   verdad en `tests/integration/test_refresh.py`, no simulada con dobles.
 
@@ -40,7 +40,7 @@ La misma técnica (un `UPDATE` condicional con `RETURNING`, nunca un
 token ya rotado, dentro de la gracia, no pueden rotar dos veces el mismo
 `active` ni violar `ux_refresh_token_one_active`.
 
-## La ventana de gracia devuelve un par nuevo, no el mismo par (§4.3)
+## La ventana de gracia devuelve un par nuevo, no el mismo par
 
 Desviación consciente y documentada de ADR-0006 §6, ver la especificación:
 guardar el par anterior en claro para poder devolverlo tal cual rompería
@@ -56,7 +56,7 @@ detectada (§4.4, última fila de la tabla; §7.2). Un `code` propio para la
 reutilización le diría a quien la provocó que ha saltado el detector; el
 cliente legítimo hace lo mismo con las dos (re-autenticar), así que
 distinguirlas no le sirve de nada. La cuenta no activa tiene
-`auth.account_disabled` (M24a-2), y solo se devuelve si el refresh token
+`auth.account_disabled`, y solo se devuelve si el refresh token
 existe y pertenece a esa sesión.
 """
 
@@ -126,7 +126,7 @@ _REVOKE_REASON_EXPIRED = "expired"
 
 @dataclass(frozen=True, slots=True)
 class IssuedRefresh:
-    """El par nuevo emitido por una rotación exitosa (§7.2)."""
+    """El par nuevo emitido por una rotación exitosa."""
 
     session_id: UUID
     access_token: str = field(repr=False)
@@ -144,7 +144,7 @@ class RefreshSuccess:
 class RefreshRejected:
     """Un intento de refresh que no produce un par nuevo. `code` es uno de
     `auth.refresh_token_invalid`, `auth.refresh_token_expired` o
-    `auth.session_revoked` (§7.2).
+    `auth.session_revoked`.
     """
 
     code: str
@@ -255,7 +255,7 @@ def _rejection_for_dead_session(session_row: RowMapping | None) -> RefreshReject
 
 
 class RefreshService:
-    """Orquesta un intento de refresh: rotación, gracia y reutilización (§4).
+    """Orquesta un intento de refresh: rotación, gracia y reutilización.
 
     Una instancia por proceso `api`, como `LoginService` y `SessionValidator`:
     no guarda estado mutable entre peticiones (a diferencia de esos dos, no
@@ -311,7 +311,7 @@ class RefreshService:
             except _RotationAborted as aborted:
                 return aborted.result
 
-    # -- El camino correcto (§4.2): el `UPDATE` atómico encontró un `active`. --
+    # -- El camino correcto: el `UPDATE` atómico encontró un `active`. --
 
     async def _finish_after_primary_hit(
         self, connection: object, row: RowMapping, now: datetime
@@ -405,7 +405,7 @@ class RefreshService:
             # revocación de familia. Encontrado en la revisión de M4.
             return RefreshRejected(REFRESH_TOKEN_EXPIRED)
 
-        # Reutilización real (§4.4): `rotated` fuera de la ventana de gracia,
+        # Reutilización real: `rotated` fuera de la ventana de gracia,
         # o `revoked` por cualquier otro motivo con la familia todavía viva (no
         # debería ocurrir con la propia escritura de este servicio, que siempre
         # revoca sesión y tokens juntos -- pero si ocurriera por cualquier otra
@@ -441,7 +441,7 @@ class RefreshService:
         session_row: RowMapping,
         now: datetime,
     ) -> RefreshResult:
-        """Rota el `active` **actual** de la familia (§4.3): no el token que
+        """Rota el `active` **actual** de la familia: no el token que
         se presentó (ya `rotated`), sino el que lo sustituyó. Mismo
         `UPDATE` condicional que `_rotate`, para la misma garantía de
         atomicidad frente a dos gracias concurrentes de la misma familia.
@@ -465,7 +465,7 @@ class RefreshService:
             # Repetir la sentencia toma una instantánea nueva, que ya ve al
             # sustituto. Reproducido 20 de 20 veces en la revisión de M4, y
             # el síntoma era el peor posible: un reintento honesto recibía
-            # `session_revoked` y el cliente borraba su credencial (§4.5).
+            # `session_revoked` y el cliente borraba su credencial.
         if active_row is None:
             # Agotados los intentos. Ahora sí es un estado que no se sabe
             # explicar -- la invariante de esquema garantiza como mucho un

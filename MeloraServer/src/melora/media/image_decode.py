@@ -362,7 +362,7 @@ def _encode_avatar(square: Image.Image) -> ProcessedAvatar:
     buffer = io.BytesIO()
     if keeps_transparency and rgba is not None:
         # `convert` conserva `info`, incluido el `icc_profile` del iCCP subido: se vacia y, ademas, se
-        # le dice a `save` que no escriba ninguno (F4).
+        # le dice a `save` que no escriba ninguno.
         rgba.info.clear()
         rgba.save(buffer, format="PNG", optimize=True, icc_profile=None)
         content_type = "image/png"

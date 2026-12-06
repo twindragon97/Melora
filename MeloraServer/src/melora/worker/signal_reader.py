@@ -3,7 +3,7 @@
 Un turno es de un usuario `linked` con trabajo vencido y hasta `calls_per_turn` llamadas. Toda lectura
 sale por `LastFmClient.read` y por el `LastFmPacer`: se pide permiso antes de cada llamada y, si se
 deniega, el turno acaba sin esperar. El disyuntor abierto o la parada de instancia detienen el turno
-antes de empezar. Ningún error cambia `lastfm_link` (§6).
+antes de empezar. Ningún error cambia `lastfm_link`.
 
 Logs: sólo el usuario de Melora, la señal y los códigos. Nunca el nombre de Last.fm ni lo leído.
 El grafo compartido por artista (S8) se lee con lo que sobra del presupuesto del turno, tras las señales del
@@ -275,7 +275,7 @@ class SignalReader:
                 outcome = await self._read_one(turn, due)
             else:
                 # Las señales del usuario van primero, luego el grafo de las semillas, los `top_tracks` del pool de
-                # Discovery, las etiquetas del relleno y al final las duraciones de los mixes (§3, §7.1): las de
+                # Discovery, las etiquetas del relleno y al final las duraciones de los mixes: las de
                 # Discovery necesitan esas pistas y las filas de las etiquetas aportan duraciones (DM-64).
                 # La semilla de una radio `on_demand` en llenado va antes que las del perfil (m23c §4.5). Tras leer
                 # su `similar` se vuelve a pedir la demanda: sólo entonces se conocen los similares.

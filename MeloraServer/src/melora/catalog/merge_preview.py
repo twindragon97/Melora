@@ -8,7 +8,7 @@ Lo que no puede divergir del merge de verdad (`catalog_merge_tracks`, 0071):
   superviviente, si no la absorbida, si no `none`.
 - `cancels_download` es `download_cancelled` del merge: un job vivo de la absorbida en un estado que el
   merge cancela (`requested`, `resolving`, `queued`, `awaiting_pick`, `paused`) o en `downloading`, donde
-  solo levanta la bandera pero también marca `download_cancelled`. `validating` se deja terminar (D-367) y
+  solo levanta la bandera pero también marca `download_cancelled`. `validating` se deja terminar y
   **no** cuenta.
 
 El servidor solo propone `suggested_survivor_id`; el merge usa el par que mande el cliente.
@@ -152,7 +152,7 @@ class ArtistMergePreview:
 
 
 def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -> UUID:
-    """§5.3 (D-365), en este orden: (1) la que tiene enlaces (MBID o canal de YouTube Music), (2) la de más
+    """§5.3, en este orden: (1) la que tiene enlaces (MBID o canal de YouTube Music), (2) la de más
     pistas, (3) la más antigua. El `id` desempata solo para que el resultado sea determinista."""
     best = min(
         (absorbed, survivor),
@@ -163,7 +163,7 @@ def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -
 
 # El `ORDER BY` del canal es para que la pantalla no cambie sola: no hay indice unico por artista para ese
 # proveedor y el merge (paso 11d) mueve todas las referencias al superviviente, asi que puede haber varias.
-# `mbid` es el identificador EFECTIVO (D-376), el mismo que usa el bloqueo: se lee de `ref_mbid` y
+# `mbid` es el identificador EFECTIVO, el mismo que usa el bloqueo: se lee de `ref_mbid` y
 # `channel_mbid` (`ARTIST_MBID_CTES`) para que no haya dos nociones de «el identificador del artista». Manda la
 # referencia `musicbrainz` sobre el que resuelve el canal, porque es la que mira la funcion del merge; dentro de
 # cada origen, `ORDER BY mbid` hace determinista el caso de varios valores.

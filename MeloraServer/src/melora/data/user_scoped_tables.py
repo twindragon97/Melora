@@ -1,9 +1,9 @@
-"""Registro único de tablas por usuario (ADR-0004 §7, D-86).
+"""Registro único de tablas por usuario.
 
 Toda tabla de datos por usuario lleva `user_id` (directo o por cadena de
 propiedad) y se declara aquí. Tres consumidores lo usan: la prueba de
 aislamiento de D-03, la prueba de borrado de D-24 y el paso de verificación
-de la reconciliación de restauración (M25). Una tabla con una columna
+de la reconciliación de restauración. Una tabla con una columna
 `user_id` que no esté en este registro debe hacer fallar la build: es
 exactamente lo que comprueba
 `tests/integration/test_user_scoped_tables_registry.py` contra un esquema
@@ -13,7 +13,7 @@ real.
 usuario (igual que `user_tombstone`, que tampoco tiene `user_id`, ADR-0004
 §7).
 
-`refresh_token` (M4 §2.2) **tampoco** entra, y no es un olvido: su criterio
+`refresh_token` **tampoco** entra, y no es un olvido: su criterio
 de pertenencia es `session_id`, no `user_id` -- no tiene columna `user_id`
 en absoluto, ni siquiera indirecta, porque el borrado de un usuario ya le
 llega por la cascada `app_user -> session -> refresh_token`
@@ -43,7 +43,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # M13. **Aquí y sólo aquí vive la atribución de una descarga** (D-45): qué
     # usuario pidió qué. El job es de la instancia y es compartido; esta fila
     # es lo único que dice quién espera, y por eso es dato privado del usuario
-    # (D-34, D-46) y se va con él al borrarlo (D-24).
+    # y se va con él al borrarlo.
     #
     # El `acquisition_job` **no** entra, y la distinción es la que sostiene
     # D-03: el job es un objeto compartido sin dueño, y borrar un usuario no
@@ -51,28 +51,28 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # que se borra es su relación con ella; si no queda ninguna, la
     # reconciliación de ADR-0005 §9 cancela el job.
     "job_requester": "user_id",
-    # M15 S1 (ADR-0028 §2.1): el cobro de equidad y la pausa propia de un usuario.
+    # M15 S1: el cobro de equidad y la pausa propia de un usuario.
     "user_scheduler_state": "user_id",
-    # M7 S19 (D-148): el texto que un usuario buscó es dato privado suyo.
+    # M7 S19: el texto que un usuario buscó es dato privado suyo.
     "recent_search": "user_id",
-    # M8 S1 (D-163): lo que un usuario escuchó es dato privado suyo.
+    # M8 S1: lo que un usuario escuchó es dato privado suyo.
     "listen": "user_id",
-    # M9 S1 (D-175): las playlists son datos del usuario. `playlist_item` no entra:
+    # M9 S1: las playlists son datos del usuario. `playlist_item` no entra:
     # no tiene `user_id`, le llega por la cascada `app_user -> playlist -> playlist_item`.
     "playlist": "user_id",
-    # M20 S1 (ADR-0032 §4): el trabajo de importar una playlist de Spotify es del usuario.
+    # M20 S1: el trabajo de importar una playlist de Spotify es del usuario.
     "playlist_import": "user_id",
-    # M10 S1 (ADR-0024): lo que un usuario guardó es dato privado suyo.
+    # M10 S1: lo que un usuario guardó es dato privado suyo.
     "track_like": "user_id",
     "saved_album": "user_id",
     "followed_artist": "user_id",
-    # M10 S14 (ADR-0024 §9): los artistas externos que un usuario sigue son dato privado suyo.
+    # M10 S14: los artistas externos que un usuario sigue son dato privado suyo.
     "followed_external_artist": "user_id",
     # M14 S1 (m14-download-all §2): lo que un usuario pidió descargar en bloque es
     # atribución privada suya. `bulk_download_item` no entra: no tiene `user_id`,
     # le llega por la cascada `app_user -> bulk_download_request -> item`.
     "bulk_download_request": "user_id",
-    # M19 S1a (ADR-0027 §2): el contador de versión de las descargas de un usuario.
+    # M19 S1a: el contador de versión de las descargas de un usuario.
     "user_download_version": "user_id",
     # M21 S3 (ADR-0033 punto 4): el vínculo con Last.fm y la vinculación en curso son
     # del usuario. Llevan su `sk` y su token cifrados: borrar al usuario los borra.
@@ -106,7 +106,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     # M24a-1b S3 (m24a-users §2.2): la foto de perfil de un usuario es suya; el fichero vive
     # en disco y lo barre S4.
     "user_avatar": "user_id",
-    # M24a-4 S1a (ADR-0039 §3): los resets emitidos sobre un usuario son suyos; los que emitió
+    # M24a-4 S1a: los resets emitidos sobre un usuario son suyos; los que emitió
     # se van por la cascada de `created_by_user_id`.
     "credential_reset": "user_id",
 }

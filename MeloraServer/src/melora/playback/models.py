@@ -54,7 +54,7 @@ class IncomingListen:
     duration_ms: int
     context_kind: str
     context_ref: str | None = None
-    #: Solo `external_album`: el título del álbum que ve el oyente (D-215).
+    #: Solo `external_album`: el título del álbum que ve el oyente.
     context_title: str | None = None
 
 

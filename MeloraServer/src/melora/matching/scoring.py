@@ -1,4 +1,4 @@
-"""Filtros duros, score por componentes y banda de confianza (§5, §6.3, §13).
+"""Filtros duros, score por componentes y banda de confianza.
 
 El orden importa y es el del baseline: **primero los filtros, después el score**.
 Un candidato que falla un filtro no resta puntos, desaparece -- y se guarda con su
@@ -6,7 +6,7 @@ motivo, porque §13.3.3 pide poder enseñarlo.
 
 La diferencia de fondo con Downtify: allí el score es una distancia sin acotar
 donde *menor gana*, mezcla segundos con puntos y no modela versión, explicit ni
-tipo de vídeo (§6.1). Aquí es 0–100, *mayor gana*, por componentes y explicable.
+tipo de vídeo. Aquí es 0–100, *mayor gana*, por componentes y explicable.
 Eso no es estética: sin acotar no se puede mapear a Alta/Media/Baja, y sin
 componentes no se puede decir por qué.
 """
@@ -207,7 +207,7 @@ def band_of(
 
     # §13.2 exige degradar los casos **sin verificación de artista**, y el
     # componente a 0 es exactamente eso: o el objetivo no trajo artistas -- y
-    # entonces el filtro duro se satisfizo por vacuidad (§5.4) --, o no hubo
+    # entonces el filtro duro se satisfizo por vacuidad --, o no hubo
     # solape. En los dos casos nadie ha comprobado que esto sea de quien dice
     # ser, y la pool de audio es global: asociarlo solo contamina a todos.
     if breakdown.artists == 0:
@@ -260,8 +260,8 @@ def band_of(
     # Lo que a Downtify le preocupaba -- separar el estudio del directo, del
     # recopilatorio y de la regrabación, que comparten título, artista y
     # duración casi idéntica -- en Melora lo paran **antes** dos cosas que
-    # Downtify no tiene: el filtro duro de título (§5.3) y el parser de
-    # etiquetas de versión (§2.6), que rechazan el directo, el remix y el
+    # Downtify no tiene: el filtro duro de título y el parser de
+    # etiquetas de versión, que rechazan el directo, el remix y el
     # karaoke antes de puntuar. La red del álbum estaba puesta detrás de una
     # mejor.
 
@@ -355,7 +355,7 @@ def _version_points(
     if target.tags == candidate.tags:
         return weights.version_tags_match
     # El candidato añade solo etiquetas cosméticas: ni premio ni castigo, que
-    # es como las trata el baseline (§10.3, §10.5, §10.6).
+    # es como las trata el baseline.
     return 0
 
 

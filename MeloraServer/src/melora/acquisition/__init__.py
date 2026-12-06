@@ -1,4 +1,4 @@
-"""Adquisición de audio: la cola de descargas y su worker (M13, ADR-0005).
+"""Adquisición de audio: la cola de descargas y su worker.
 
 Es la única parte de Melora con trabajo largo, hostil y **compartido entre
 usuarios**. De ahí las dos reglas que gobiernan el módulo entero:

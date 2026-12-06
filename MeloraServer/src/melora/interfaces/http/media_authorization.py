@@ -79,7 +79,7 @@ async def authorize_audio_request(
     # su parámetro de camino (la actual es `/api/v1/media/audio/{asset_id}`,
     # pero una futura no tiene por qué coincidir) pasaría a resolverse como
     # parámetro de *query* -- un valor que elige quien llama, no el camino que
-    # de verdad sirve el manejador (ADR-0008 §5.2). Un nombre distinto falla
+    # de verdad sirve el manejador. Un nombre distinto falla
     # cerrado aquí en vez de abrirse a la query.
     asset_id = request.path_params.get("asset_id")
     if asset_id is None:
@@ -130,7 +130,7 @@ async def authorize_artwork_request(
     ticket: str | None = Query(default=None),
     authorization: str | None = Header(default=None),
 ) -> None:
-    """Como `authorize_audio_request`, para carátulas (M27 §1.8).
+    """Como `authorize_audio_request`, para carátulas.
 
     Exige sesión viva, **no** `playback.use`. `artwork_id` y `profile` se leen
     de `request.path_params` por la misma razón que `asset_id` arriba: no

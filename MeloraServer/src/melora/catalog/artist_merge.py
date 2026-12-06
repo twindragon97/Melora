@@ -7,7 +7,7 @@ falla se deshace todo.
 
 No se parametriza `TrackMerge`: las dos funciones SQL tienen columnas de retorno y tablas bloqueadas distintas. La
 traduccion de errores si es la misma (`track_merge._translate`, que ya conoce `P0M11`), asi que las dos rutas
-responden igual ante el mismo `SQLSTATE`. Nunca se registra ni se devuelve el mensaje de PostgreSQL (H8).
+responden igual ante el mismo `SQLSTATE`. Nunca se registra ni se devuelve el mensaje de PostgreSQL.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ class ArtistMerge:
                     ).one()
         except SQLAlchemyError as exc:
             translated = _translate(exc)
-            # Solo el error generico conserva la causa; los de dominio no arrastran el mensaje de PostgreSQL (H8).
+            # Solo el error generico conserva la causa; los de dominio no arrastran el mensaje de PostgreSQL.
             raise translated from (exc if isinstance(translated, DatabaseUnavailableError) else None)
         except OSError as exc:
             raise DatabaseUnavailableError("No se pudo fusionar: la base de datos no respondio.") from exc

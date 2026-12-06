@@ -32,7 +32,7 @@ _PHASE_ORDER: Mapping[JobPhase, int] = {
 
 
 def percent_of(bytes_done: int, bytes_total: int | None) -> float | None:
-    """ADR-0005 §11, regla dura (D-37): sin `bytes_total` no hay `percent`.
+    """ADR-0005 §11, regla dura: sin `bytes_total` no hay `percent`.
 
     `bytes_total == 0` cae también en `None` y no en una división por cero
     disimulada: un total de cero bytes es un dato degenerado, no un progreso
@@ -63,7 +63,7 @@ SPEED_STALE_S = 5.0
 
 
 def eta_seconds(bytes_done: int, bytes_total: int | None, speed_bps: int | None) -> int | None:
-    """`ceil((total - hecho) / velocidad)`; `None` sin total (D-37) o sin velocidad."""
+    """`ceil((total - hecho) / velocidad)`; `None` sin total o sin velocidad."""
     if not bytes_total or not speed_bps:
         return None
     return math.ceil(max(0, bytes_total - bytes_done) / speed_bps)
@@ -97,7 +97,7 @@ def project_job_progress(
 
     `notice_age_s`: segundos desde que llegó el aviso (`None` = recién llegado).
     `is_paused_by_me`: el solicitante lo tiene en «Paused by you»; el job real
-    puede seguir descargando para otro usuario y su velocidad no es suya (§8).
+    puede seguir descargando para otro usuario y su velocidad no es suya.
     """
     persisted_phase = phase.value if isinstance(phase, JobPhase) else None
     persisted = _persisted_progress(bytes_done, bytes_total, persisted_phase, current_attempt)
@@ -165,7 +165,7 @@ def discard_settled_notice(
     """Borra el aviso de un job que la foto ya no ve `downloading`, salvo que la
     foto vaya por detrás del aviso: si el aviso es de un intento posterior al
     último que ve la foto, el worker ya emite el siguiente intento y el aviso
-    sigue siendo válido (A8-F3).
+    sigue siendo válido.
 
     Un aviso con `attempt_no` más de uno por encima del último intento de la foto
     no es el «siguiente intento» de nadie (el worker abre el intento `latest + 1`),

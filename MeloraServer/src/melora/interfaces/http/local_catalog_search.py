@@ -11,7 +11,7 @@ esto son solo funciones de consulta, y la conexión la abre el llamador.
 único sitio de esa regla. Un artista creado por una búsqueda y sin audio queda
 oculto igual que en Catalogue.
 
-**Álbumes.** No hay filtro de visibilidad: RS no crea álbumes (ADR-0020 §1.1),
+**Álbumes.** No hay filtro de visibilidad: RS no crea álbumes,
 así que todo álbum existe por siembra o importación y es visible. `album` no
 tiene `merged_into_id` (`track` y `artist` sí), así que tampoco hay nada que
 excluir por fusión.

@@ -3,7 +3,7 @@
 Las rutas de `/me/bulk-downloads` no abren transacciones (patrón de
 `routes/downloads.py`): lo hace esta clase, que une el lote con sus items y con
 el estado de sus jobs y delega el cálculo en `acquisition/bulk_state.py`, la
-definición única de «en curso». Todas las lecturas filtran por `user_id` (D-83).
+definición única de «en curso». Todas las lecturas filtran por `user_id`.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class BulkReader:
 
     async def body_of(self, bulk: BulkSnapshot) -> VersionedBulkBody:
         """El cuerpo de un lote que acaba de devolver el servicio, con la
-        versión del usuario leída en la misma transacción nueva (ADR-0027 §4).
+        versión del usuario leída en la misma transacción nueva.
         """
         try:
             async with versioned_read(self._engine, user_id=bulk.user_id) as (

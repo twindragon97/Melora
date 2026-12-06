@@ -1,4 +1,4 @@
-"""Los datos de identidad que `/me/bootstrap` devuelve (M5 §4.1).
+"""Los datos de identidad que `/me/bootstrap` devuelve.
 
 Aparte de `permission_store.py` porque son dos preguntas distintas -- "quién
 eres" y "qué puedes hacer" -- y solo una de las dos la necesita la guarda de
@@ -32,7 +32,7 @@ class UserProfile:
     """Identidad visible del usuario autenticado.
 
     Sin `status`: si la cuenta no estuviera activa, la validación de sesión ya
-    habría rechazado la petición (M4 §3.2). Devolverlo aquí sería publicar un
+    habría rechazado la petición. Devolverlo aquí sería publicar un
     campo que siempre vale lo mismo.
     """
 

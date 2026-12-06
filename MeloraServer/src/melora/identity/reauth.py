@@ -1,6 +1,6 @@
-"""Reautenticación para operaciones críticas (ADR-0006 §8).
+"""Reautenticación para operaciones críticas.
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI aquí. La capa HTTP traduce el
+Domain puro: nada de FastAPI aquí. La capa HTTP traduce el
 resultado de `ReauthService.reauthenticate` y aplica `reauth_is_fresh` a la
 sesión que ya validó `require_session`.
 
@@ -9,7 +9,7 @@ Dos piezas separadas a propósito:
 - `ReauthService` **escribe** `session.reauth_at`, y solo si la contraseña de
   la cuenta dueña de la sesión es correcta.
 - `reauth_is_fresh` **decide**, y es una función pura: la frescura se calcula en
-  el servidor y por petición (§8) a partir de la columna, nunca de algo que el
+  el servidor y por petición a partir de la columna, nunca de algo que el
   cliente diga o recuerde.
 
 Por qué el verificador de contraseñas se comporta como el del login aunque aquí

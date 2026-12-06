@@ -97,7 +97,7 @@ _MAX_PROVIDER_ATTEMPTS = 5
 #: rinde en unos quince minutos en vez de reintentar para siempre.
 _RETRY_BACKOFF_BASE_SECONDS = 60
 
-#: Freno tras `RateLimited` (ADR-0005 §13): 60 s y se duplica en cada 429
+#: Freno tras `RateLimited`: 60 s y se duplica en cada 429
 #: seguido hasta 30 minutos; una llamada que sale bien lo reinicia. Sin esto el
 #: drenador volvería a un proveedor que acaba de limitarlo en cada turno.
 _RATE_LIMIT_COOLDOWN_BASE_SECONDS = 60
@@ -744,7 +744,7 @@ class BulkDrainer:
         provider = self._catalog_provider()
         try:
             details = await self._call_provider(lambda: provider.get_song_details(video_id))
-            # Validación pura (D-153) antes de la segunda llamada, que se
+            # Validación pura antes de la segunda llamada, que se
             # esperaría 6 s de ritmo por un vídeo que se va a rechazar.
             plan_materialization(details)
             # El ritmo y el plazo se aplican solo a la petición real del

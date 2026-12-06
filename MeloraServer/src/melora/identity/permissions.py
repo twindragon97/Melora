@@ -1,4 +1,4 @@
-"""Catálogo de permisos, paquetes de rol y reglas de objetivo (M5 §3).
+"""Catálogo de permisos, paquetes de rol y reglas de objetivo.
 
 Todo lo de este módulo está **congelado por el contrato de API**: los
 identificadores de `Permission` viajan literalmente en `permissions[]` de
@@ -40,7 +40,7 @@ class Role(StrEnum):
 
 
 class Permission(StrEnum):
-    """Los 25 identificadores del catálogo congelado (ADR-0006 §1).
+    """Los 25 identificadores del catálogo congelado.
 
     Enumeración y no cadenas sueltas para que una errata sea un error de
     importación y no un permiso que nadie tiene: un `"users.raed"` mal escrito
@@ -55,7 +55,7 @@ class Permission(StrEnum):
     PLAYBACK_USE = "playback.use"
     PROFILE_MANAGE_OWN = "profile.manage.own"
 
-    # Descargas (ADR-0005 §12)
+    # Descargas
     DOWNLOADS_REQUEST = "downloads.request"
     DOWNLOADS_MANAGE_OWN = "downloads.manage.own"
     DOWNLOADS_QUEUE_READ = "downloads.queue.read"
@@ -134,8 +134,8 @@ ROLE_PACKAGES: Mapping[Role, frozenset[Permission]] = {
     Role.OWNER: _OWNER_PACKAGE,
 }
 
-#: Los roles que `melora create-user` puede crear (M5 §11, P1). El Owner
-#: queda fuera: nace en el arranque (ADR-0006 §7) y hay como mucho uno,
+#: Los roles que `melora create-user` puede crear. El Owner
+#: queda fuera: nace en el arranque y hay como mucho uno,
 #: garantizado por un índice único parcial.
 #:
 #: Vive aquí y no junto al comando porque este módulo solo importa de la
@@ -180,7 +180,7 @@ def resolve_permissions(
     usuario, queda retirado. Resolverlo al revés convertiría cada revocación en
     papel mojado en cuanto el rol la contradijera, que es el caso normal.
 
-    No se persiste el resultado (M5 §2.2): un conjunto de permisos efectivos
+    No se persiste el resultado: un conjunto de permisos efectivos
     guardado hay que reescribirlo en cada usuario al cambiar un paquete, y un
     duplicado que se mantiene a mano se desincroniza en silencio -- dando
     acceso de más o de menos sin producir ningún error.
@@ -263,11 +263,11 @@ REASON_MISSING_PERMISSION = "auth.permission_denied"
 #: El traspaso de Owner sólo admite como destino a un Admin (activo: lo desactivado lo frena `TARGET_DISABLED`).
 REASON_TARGET_NOT_ACTIVE_ADMIN = "users.target_not_active_admin"
 
-#: Los roles a los que se puede asignar (ADR-0039 §8): nunca desde ni hacia
+#: Los roles a los que se puede asignar: nunca desde ni hacia
 #: `owner`, que solo cambia con `owner.transfer`.
 ASSIGNABLE_ROLES: frozenset[Role] = frozenset({Role.LISTENER, Role.ADMIN})
 
-#: Conjunto **cerrado** de permisos que se pueden retirar por usuario (D-35).
+#: Conjunto **cerrado** de permisos que se pueden retirar por usuario.
 #: Declarado en código y no en base de datos: ampliarlo es una decisión de
 #: producto que pasa por revisión, no una fila.
 REVOCABLE_PERMISSIONS: frozenset[Permission] = frozenset(
@@ -346,7 +346,7 @@ def can_act_on(
     if action is UserAction.VIEW:
         return _ALLOWED
 
-    # Nadie es objetivo de una acción administrativa sobre sí mismo (B3): lo
+    # Nadie es objetivo de una acción administrativa sobre sí mismo: lo
     # propio va por `/me/*`.
     if actor.id == target.id:
         return ActOnDecision(False, REASON_TARGET_IS_SELF)
@@ -423,7 +423,7 @@ def _decide_with_permission(
         return decision
     if _REQUIRED_PERMISSION[action] not in actor_effective:
         return ActOnDecision(False, REASON_MISSING_PERMISSION)
-    # Sólo un Admin recibe el rol de Owner (ADR-0039 §8); `OwnerTransferService` lo revalida con la fila bloqueada.
+    # Sólo un Admin recibe el rol de Owner; `OwnerTransferService` lo revalida con la fila bloqueada.
     # Va tras el permiso: quien no puede traspasar no debe ver un motivo sobre el destino.
     if action is UserAction.MAKE_OWNER and target.role is not Role.ADMIN:
         return ActOnDecision(False, REASON_TARGET_NOT_ACTIVE_ADMIN)

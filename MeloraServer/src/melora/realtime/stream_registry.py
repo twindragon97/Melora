@@ -37,7 +37,7 @@ class StreamTicket:
         #: Se activa cuando un stream más nuevo de la misma sesión lo desplaza.
         self.superseded = asyncio.Event()
         #: Se activa cuando un cambio de cuenta (desactivación, permisos, sesión revocada) exige
-        #: cerrar el stream ya, sin esperar a la revalidación periódica (ADR-0039 §7, B4).
+        #: cerrar el stream ya, sin esperar a la revalidación periódica.
         self.account_closed = asyncio.Event()
 
     def release(self) -> None:

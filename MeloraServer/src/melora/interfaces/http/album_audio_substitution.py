@@ -1,4 +1,4 @@
-"""Sustitución de videoclips de un álbum por sus versiones de audio (ADR-0021 §1).
+"""Sustitución de videoclips de un álbum por sus versiones de audio.
 
 Vive junto a `external_track_filter` porque se aplica en el mismo punto (`fetch_album`): el
 contenido del álbum que ve el cliente. Es pura y no conoce al proveedor.

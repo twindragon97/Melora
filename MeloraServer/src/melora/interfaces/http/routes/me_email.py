@@ -3,7 +3,7 @@
 Exige una sesión válida y nada más (`requires_session_only`). La lógica vive en
 `identity/email_change.py`; aquí sólo se traduce HTTP.
 
-- Contraseña actual errónea: `403 auth.invalid_current_password`, **nunca** `401` (M24a §0.3).
+- Contraseña actual errónea: `403 auth.invalid_current_password`, **nunca** `401`.
 - `400 users.email_invalid` no calcula Argon2: la sintaxis va primero.
 - `409 users.email_taken`: otra cuenta tiene ese correo, sin distinguir mayúsculas.
 - Límite por cuenta, 5/min, con el mismo limitador que `me_password` y, además, 5/min por IP en

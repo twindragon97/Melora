@@ -30,7 +30,7 @@ _O_BINARY = getattr(os, "O_BINARY", 0)
 
 @dataclass(frozen=True, slots=True)
 class JournalExport:
-    """El bloque `journal_export` del manifiesto (docs/specifications/m25-backup.md)."""
+    """El bloque `journal_export` del manifiesto."""
 
     file: str
     sha256: str

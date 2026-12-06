@@ -1,7 +1,7 @@
 """Sesiones y logout: los cuatro endpoints de M4 §7.3-§7.5 y
 `revoke_sessions_for_user` (M4 §6, paso 5 de `docs/specifications/m4-sessions.md` §9).
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí. La capa
+Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La capa
 HTTP (`interfaces/http/routes/sessions.py`) traduce las peticiones y los
 resultados de este módulo a JSON y a los códigos concretos del contrato.
 
@@ -20,7 +20,7 @@ la usa, nunca repite las dos sentencias por separado (misma solución que
 se reutiliza esa función porque vive en otro módulo con otro ciclo de vida,
 pero la SQL es deliberadamente la misma).
 
-## `revoke_sessions_for_user`: sin llamador de producción para `account_disabled` (§6.4)
+## `revoke_sessions_for_user`: sin llamador de producción para `account_disabled`
 
 Esta función existe para que las tres operaciones de §6.2 (cerrar esta,
 cerrar las demás, cerrar todas) compartan una sola implementación de "revocar
@@ -33,9 +33,9 @@ todavía ninguna ruta que desactive una cuenta (§6.4, §10 punto 9). Cuando
 M24a exista, llama a esta misma función con `reason="account_disabled"` y sin
 `except_session_id`.
 
-## `device_name`/`platform`: lo que dijo el cliente, no una identidad (§7.4)
+## `device_name`/`platform`: lo que dijo el cliente, no una identidad
 
-`SessionSummary` los expone tal cual se guardaron en el login (M3):
+`SessionSummary` los expone tal cual se guardaron en el login:
 diagnóstico para el usuario, nunca una comprobación del servidor -- dos
 móviles del mismo modelo aparecen con el mismo nombre y eso es correcto. El
 identificador real de una sesión es su `id`.
@@ -67,7 +67,7 @@ from melora.audit.store import best_effort_audit, record
 from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.platform.errors import DatabaseUnavailableError
 
-# Conjunto cerrado de `revoke_reason` (§6.3). Columna interna: no se expone
+# Conjunto cerrado de `revoke_reason`. Columna interna: no se expone
 # en ninguna respuesta de la API en M4; sirve para diagnóstico del operador y
 # para que M5b tenga qué auditar. `refresh_reuse` y `expired` son de
 # `identity/refresh.py`, no de aquí.
@@ -103,7 +103,7 @@ __all__ = [
 
 @dataclass(frozen=True, slots=True)
 class SessionSummary:
-    """Una fila de `GET /me/sessions` (§7.4)."""
+    """Una fila de `GET /me/sessions`."""
 
     id: UUID
     device_name: str
@@ -262,10 +262,10 @@ async def revoke_sessions_for_user(
     on_revoked: Callable[[AsyncConnection, int], Awaitable[None]] | None = None,
 ) -> int:
     """Revoca todas las sesiones vivas de `user_id`, salvo `except_session_id`
-    si se da, y con ellas todo su `refresh_token` no revocado (§6.4).
+    si se da, y con ellas todo su `refresh_token` no revocado.
 
     Devuelve cuántas sesiones estaban vivas y se revocaron -- lo mismo que
-    `revoked_count` de `POST /me/sessions/revoke` (§7.5): repetir la llamada
+    `revoked_count` de `POST /me/sessions/revoke`: repetir la llamada
     con el mismo `user_id` devuelve `0`, la operación es idempotente sin
     cabecera de idempotencia.
 
@@ -292,7 +292,7 @@ async def revoke_sessions_for_user(
 
 
 class SessionService:
-    """Orquesta las operaciones de sesión del propio solicitante (M4 §6-7).
+    """Orquesta las operaciones de sesión del propio solicitante.
 
     Una instancia por proceso `api`, mismo patrón que `LoginService`,
     `SessionValidator` y `RefreshService`: sin estado mutable entre
@@ -310,7 +310,7 @@ class SessionService:
     async def list_sessions(
         self, user_id: UUID, current_session_id: UUID
     ) -> list[SessionSummary]:
-        """`GET /me/sessions` (§7.4): solo las vivas (§2.1) del solicitante,
+        """`GET /me/sessions`: solo las vivas del solicitante,
         `last_seen_at` descendente. Nunca lee sesiones de otro usuario: el
         `WHERE user_id = :user_id` es la frontera entera.
         """
@@ -345,7 +345,7 @@ class SessionService:
         ]
 
     async def logout(self, session_id: UUID) -> None:
-        """`POST /api/v1/auth/logout` (§6.1, §7.3): cierra **esta** sesión.
+        """`POST /api/v1/auth/logout`: cierra **esta** sesión.
 
         `session_id` viene de `AuthenticatedSession`, ya autenticado por
         `require_session` -- no hace falta comprobar propiedad, es la sesión
@@ -373,10 +373,10 @@ class SessionService:
     async def revoke_one(
         self, *, user_id: UUID, session_id: UUID, requester_session_id: UUID
     ) -> RevokeOneResult:
-        """`DELETE /me/sessions/{session_id}` (§7.5): revoca **una** sesión
+        """`DELETE /me/sessions/{session_id}`: revoca **una** sesión
         concreta, comprobando en la misma transacción que pertenece a
         `user_id` -- nunca se revoca una sesión ajena, y "no existe" y "no es
-        tuya" producen el mismo `SessionNotFound` (ADR-0011 §2).
+        tuya" producen el mismo `SessionNotFound`.
 
         `requester_session_id` es la sesión desde la que se pide, que puede ser
         otra distinta de `session_id`; solo se usa para atribuir la auditoría.
@@ -423,7 +423,7 @@ class SessionService:
     async def revoke_scope(
         self, *, user_id: UUID, requester_session_id: UUID, scope: str
     ) -> int:
-        """`POST /me/sessions/revoke` (§6.2, §7.5): `scope="others"` deja viva
+        """`POST /me/sessions/revoke`: `scope="others"` deja viva
         la sesión del solicitante; `scope="all"` la incluye -- tras eso, el
         propio portador queda fuera en la siguiente petición.
 

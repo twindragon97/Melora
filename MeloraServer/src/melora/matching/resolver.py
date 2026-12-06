@@ -1,6 +1,6 @@
 """El resolvedor: etapas, fusión de candidatos y la decisión final.
 
-Invariante 6 (§14): **no conoce Spotify ni YouTube Music.** Recibe un objetivo y
+Invariante 6: **no conoce Spotify ni YouTube Music.** Recibe un objetivo y
 un `MusicCatalogProvider`. Eso es lo que permite el banco de regresión sin red:
 el proveedor de las pruebas es una lista en memoria.
 
@@ -8,7 +8,7 @@ el proveedor de las pruebas es una lista en memoria.
 
 1. *Se fusionan las etapas en vez de cortocircuitar.* El baseline para en cuanto
    la etapa A produce algo aceptable, y **nunca mira B** -- así que puede ganar un
-   candidato peor que uno que existía y no se llegó a ver (§3.2). Aquí A y B se
+   candidato peor que uno que existía y no se llegó a ver. Aquí A y B se
    lanzan **las dos siempre**, se deduplican por vídeo y se puntúan juntas.
    Cuesta una llamada más por resolución, y ése es el precio de no elegir a
    ciegas.
@@ -19,7 +19,7 @@ el proveedor de las pruebas es una lista en memoria.
    docstring que promete lo que el código no hace es el patrón más caro de este
    proyecto.
 2. *Se conserva más de uno.* El baseline devuelve un `videoId` y tira el resto;
-   «Needs your pick» necesita una lista que enseñar (§13.3).
+   «Needs your pick» necesita una lista que enseñar.
 
 **Lo que no cambia:** los estantes, su orden y sus límites son los del baseline
 (D-60), incluida la etapa A **sin filtro** -- la única que incluye la tarjeta
@@ -70,7 +70,7 @@ class Ranking:
 
     `ranked` son los supervivientes del filtro **y nada mas** (cada uno con su
     `rank`); `filtered` lo que un filtro duro descarto. Se separan porque la
-    guarda del segundo candidato solo mira `ranked` (ADR-0020 §4.1.3), y porque
+    guarda del segundo candidato solo mira `ranked`, y porque
     decidir otra vez con otros ocupados no necesita volver al proveedor.
     """
 
@@ -303,7 +303,7 @@ async def _gather(
         return passing, rejected
 
     if query:
-        # Etapas A y B, **las dos siempre**, y se fusionan (§4.3). El baseline
+        # Etapas A y B, **las dos siempre**, y se fusionan. El baseline
         # para en A y nunca mira B, con la consecuencia que él mismo documenta
         # (§3.2): puede ganar un candidato peor que uno que existía y no se
         # llegó a ver. Son dos llamadas en vez de una, y ése es el precio
@@ -419,7 +419,7 @@ async def _fill_missing_durations(
     provider: MusicCatalogProvider,
     settings: MatchingSettings,
 ) -> bool:
-    """Pide la duración de los candidatos que llegaron sin ella (D-112).
+    """Pide la duración de los candidatos que llegaron sin ella.
 
     **Por qué hace falta.** El estante del *Top result* no devuelve duración
     nunca -- medido: 11 de 11 filas en tres consultas --, y los de canciones y
@@ -486,7 +486,7 @@ def _rank(
 
     El baseline desempata por «el orden en que lo devolvió el buscador», es
     decir, por la relevancia de YouTube Music, que es opaca y cambia con el
-    tiempo. Su propia consecuencia documentada (§7.2): *el algoritmo no es
+    tiempo. Su propia consecuencia documentada: *el algoritmo no es
     determinista entre ejecuciones*. Aquí el orden del proveedor sigue estando,
     pero como **último** criterio: primero audio oficial, luego menor diferencia
     de duración, luego álbum coincidente.
@@ -566,7 +566,7 @@ def _wins_clearly(ranked: list[ScoredCandidate], settings: MatchingSettings) -> 
     son exactamente una duda razonable.
 
     **Hoy es una segunda línea de defensa, no un camino que se recorra.** El
-    filtro duro de título (§5.3) ya rechaza cualquier candidato cuyas etiquetas
+    filtro duro de título ya rechaza cualquier candidato cuyas etiquetas
     sustantivas no coincidan con las del objetivo, así que todos los
     supervivientes llegan con las mismas y esta comparación nunca dispara. Se
     queda porque §5.3 contempla **no aplicar** el filtro de título con metadatos
@@ -603,7 +603,7 @@ async def _album_rescue(
     provider: MusicCatalogProvider,
     settings: MatchingSettings,
 ) -> tuple[tuple[CandidateTrack, ...], bool]:
-    """Etapa E, endurecida en sus **dos** saltos (D-108).
+    """Etapa E, endurecida en sus **dos** saltos.
 
     El baseline acepta el álbum comparando solo el título -- el artista va en la
     consulta pero nunca se comprueba en el resultado -- y después devuelve la
@@ -643,7 +643,7 @@ def _pick_album(
     albums: tuple[AlbumRef, ...],
     settings: MatchingSettings,
 ) -> tuple[AlbumRef | None, bool]:
-    """Salto 1: igualdad estricta de título **y** artista que solape (D-108).
+    """Salto 1: igualdad estricta de título **y** artista que solape.
 
     Devuelve también **si de verdad se verificó el artista**. No es lo mismo que
     tener la bandera puesta: con un objetivo sin artistas no hay contra qué

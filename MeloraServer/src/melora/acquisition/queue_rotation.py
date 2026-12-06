@@ -279,7 +279,7 @@ class QueueRotationService:
         external_video_id: str | None = None,
     ) -> RotationResult:
         """Rota el lote activo poniendo primero el item de `track_id` o, si es una
-        externa aún sin pista (D-243), el de `external_video_id`: exactamente uno.
+        externa aún sin pista, el de `external_video_id`: exactamente uno.
 
         Errores en el orden de ADR-0028 §6: `BulkNotFoundError` (lote ajeno o no
         activo, o referencia que no es item del lote), `NotQueuedError`,
@@ -404,7 +404,7 @@ class QueueRotationService:
         self, *, user_id: uuid.UUID, revision: int, wrote: bool
     ) -> RotationResult:
         """La versión se lee tras el `COMMIT`: los disparadores que la suben son
-        diferidos, y la leída después es >= la que dejó la rotación (ADR-0027 §4).
+        diferidos, y la leída después es >= la que dejó la rotación.
         """
         async with self._engine.connect() as connection:
             version = await read_download_version(connection, user_id=user_id)

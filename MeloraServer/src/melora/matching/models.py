@@ -6,7 +6,7 @@ alternativas había, ni qué descartó. Eso hace imposibles las dos cosas que D-
 exige -- «Needs your pick» y la corrección administrativa posterior --, porque las
 dos necesitan enseñar el razonamiento.
 
-Invariante 4 del contrato (§14): *toda decisión automática debe ser reproducible
+Invariante 4 del contrato: *toda decisión automática debe ser reproducible
 a partir del desglose guardado*. Por eso el desglose no es un log, es parte del
 resultado.
 """
@@ -20,7 +20,7 @@ from melora.providers.catalog import CandidateTrack
 
 
 class Band(StrEnum):
-    """Confianza, nunca un porcentaje (§13.2).
+    """Confianza, nunca un porcentaje.
 
     La interfaz ve Alta/Media/Baja y jamás el score. Enseñar «87 %» invita a
     discutir el número; enseñar «dudoso» invita a mirar la canción, que es lo
@@ -33,7 +33,7 @@ class Band(StrEnum):
 
 
 class ResolutionState(StrEnum):
-    """Los cinco finales del resolvedor (§14), más en qué puede acabar la
+    """Los cinco finales del resolvedor, más en qué puede acabar la
     pregunta.
 
     `TRANSIENT_FAILURE` existe para que un fallo de proveedor **no** pueda
@@ -78,12 +78,12 @@ class RequestKind(StrEnum):
 
     #: Alguien pulsó descargar o reproducir en la app. El de M12.
     USER_PLAY = "user_play"
-    #: Una importación de playlist (M20). Puede no tener pista en el catálogo
+    #: Una importación de playlist. Puede no tener pista en el catálogo
     #: todavía, y entonces el expediente va sin `track_id`.
     IMPORT = "import"
-    #: Sincronización de *loved tracks* de Last.fm (M22).
+    #: Sincronización de *loved tracks* de Last.fm.
     LOVED_SYNC = "loved_sync"
-    #: Una corrección administrativa (M24a).
+    #: Una corrección administrativa.
     ADMIN = "admin"
 
 
@@ -108,7 +108,7 @@ class Stage(StrEnum):
 
 
 class Degradation(StrEnum):
-    """Por qué un candidato no llega a banda Alta (§13.2).
+    """Por qué un candidato no llega a banda Alta.
 
     **Códigos y no frases**, por tres motivos y el primero lo encontró el owner
     mirando la app: las frases estaban en español dentro de una interfaz en
@@ -127,7 +127,7 @@ class Degradation(StrEnum):
 
     #: Falta la duración en alguno de los dos lados: no se pudo comparar.
     DURATION_UNKNOWN = "duration_unknown"
-    #: Dentro del filtro duro, pero fuera del margen de exactitud (§13.1).
+    #: Dentro del filtro duro, pero fuera del margen de exactitud.
     DURATION_NOT_EXACT = "duration_not_exact"
     #: Nadie ha comprobado que sea de quien dice ser (§5.4, hallazgo CR-1).
     ARTIST_UNVERIFIED = "artist_unverified"
@@ -135,9 +135,9 @@ class Degradation(StrEnum):
     NOT_OFFICIAL_AUDIO = "not_official_audio"
     #: Uno dice explicit y el otro clean.
     EXPLICITNESS_CONFLICT = "explicitness_conflict"
-    #: Directo contra estudio, remix contra original (§2.6).
+    #: Directo contra estudio, remix contra original.
     VERSION_TAGS_CONFLICT = "version_tags_conflict"
-    #: Llegó por la ruta de álbum sin que se verificara el artista (D-108).
+    #: Llegó por la ruta de álbum sin que se verificara el artista.
     ALBUM_RESCUE_UNVERIFIED = "album_rescue_unverified"
 
 
@@ -157,7 +157,7 @@ class DiscardReason(StrEnum):
     DURATION_OUT_OF_RANGE = "duration_out_of_range"
     UNAVAILABLE = "unavailable"
     #: Superó los filtros y se puntuó, pero su vídeo ya estaba asociado a otra
-    #: pista (ADR-0020 §4.1.2). Única razón que conserva la puntuación.
+    #: pista. Única razón que conserva la puntuación.
     TAKEN_BY_OTHER_TRACK = "taken_by_other_track"
 
 
@@ -186,7 +186,7 @@ class MatchTarget:
 
 @dataclass(frozen=True, slots=True)
 class ScoreBreakdown:
-    """El score por componentes, que es lo que lo hace explicable (§6.3).
+    """El score por componentes, que es lo que lo hace explicable.
 
     Guardar el total sin las partes serviría para ordenar y para nada más. Con
     las partes, un administrador que corrige una asociación equivocada puede ver
@@ -204,7 +204,7 @@ class ScoreBreakdown:
 
     @property
     def total(self) -> int:
-        """Recortado a 0–100 (§6.3). Acotado para poder mapearse a bandas."""
+        """Recortado a 0–100. Acotado para poder mapearse a bandas."""
         raw = (
             self.title_core
             + self.artists
@@ -239,7 +239,7 @@ class ScoredCandidate:
     band: Band
     stage: Stage
     #: Por qué no pudo ser Alta, aunque el score diera. Se guarda porque es la
-    #: explicación que el usuario necesita cuando le preguntan (§13.2).
+    #: explicación que el usuario necesita cuando le preguntan.
     degradations: tuple[str, ...] = ()
     #: Su posicion en la lista ordenada completa (`ranked`), ocupados incluidos,
     #: asi que con ocupados por encima el elegido ya no es el 0. Lo pone el
@@ -279,7 +279,7 @@ class DiscardedCandidate:
 
 @dataclass(frozen=True, slots=True)
 class Resolution:
-    """El expediente completo de una decisión (§14).
+    """El expediente completo de una decisión.
 
     Es lo que se persiste y lo que M12 enseña. `chosen` solo viene relleno
     cuando el estado es `RESOLVED_AUTO`: en `NEEDS_CHOICE` hay candidatos, pero

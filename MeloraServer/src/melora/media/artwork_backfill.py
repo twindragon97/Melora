@@ -69,12 +69,12 @@ _FILL_SQL: Final = {
     for entity in BackfillEntity
 }
 # La imagen de una canción de YouTube Music es la portada de su álbum, y los álbumes del
-# catálogo no tienen id de proveedor con el que pedirla (F10).
+# catálogo no tienen id de proveedor con el que pedirla.
 # D-255: la portada oficial es la de la grabación de audio (ATV); la de un videoclip es un
 # fotograma. `track.is_official_audio` (ya persistido, sin migración) distingue ambas. Una
 # pista de vídeo sólo rellena el álbum si éste no tiene ninguna pista ATV con grabación a
 # la espera de su carátula; si no, queda `NULL` y la ATV lo rellenará.
-# Pasada de arranque (D-251): el álbum sin carátula toma la de la primera pista de su
+# Pasada de arranque: el álbum sin carátula toma la de la primera pista de su
 # tracklist que la tenga. Idempotente, sin cola ni proveedor, y nunca pisa una existente.
 _FILL_ALBUMS_FROM_TRACKS_SQL = text(
     "UPDATE album SET artwork_id = first_cover.artwork_id "
@@ -87,7 +87,7 @@ _FILL_ALBUMS_FROM_TRACKS_SQL = text(
 )
 # F26/F27: la pasada de arranque acotada a los álbumes de una pista, para no esperar al
 # próximo arranque. Es la única regla de relleno de álbum desde una pista. Una portada de
-# vídeo sólo entra si el álbum no tiene una ATV con grabación aún sin portada (D-255),
+# vídeo sólo entra si el álbum no tiene una ATV con grabación aún sin portada,
 # sin contar la ATV `:released_track_id` (la que el proveedor dejó sin imagen; NULL si no
 # se libera ninguna). Una ATV con portada ya existente (S-bf1) gana siempre por el orden.
 _FILL_ALBUMS_OF_TRACK_FROM_TRACKS_SQL = text(
@@ -331,7 +331,7 @@ class ArtworkBackfillStore:
             )
 
     async def release_albums_of_track(self, track_id: UUID, keyring: Keyring) -> None:
-        """La ATV no tendrá portada: sus álbumes pueden tomar la de un vídeo (F26)."""
+        """La ATV no tendrá portada: sus álbumes pueden tomar la de un vídeo."""
         try:
             async with self._engine.begin() as connection:
                 await self._fill_albums_of_track_from_tracks(
@@ -459,7 +459,7 @@ class ArtworkBackfill:
             lookup = await self._store.lookup(entity, entity_id)
             self._database_down_warned = False
             if lookup is None:
-                # Sin llamada al proveedor no hay ritmo que guardar (§1.4).
+                # Sin llamada al proveedor no hay ritmo que guardar.
                 self._failing_key = None
                 self._queue.settle(key)
                 return 0.0

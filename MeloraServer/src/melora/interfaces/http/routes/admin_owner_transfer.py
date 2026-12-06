@@ -9,7 +9,7 @@ La lógica del traspaso vive en `identity/owner_transfer.py`; aquí sólo se tra
 - contraseña errónea: `403 auth.invalid_current_password`; la sesión NO se cierra.
 - `NotOwner`: `403 auth.permission_denied`; destino inexistente o id mal formado: `404 users.not_found`.
 - destino que no es Admin activo / es el propio actor: `409`.
-- `503 journal.unavailable` (B1) o `503 unavailable` (base caída), ambos con `Retry-After`.
+- `503 journal.unavailable` o `503 unavailable` (base caída), ambos con `Retry-After`.
 
 Nunca se registra la contraseña, ni su longitud, ni identificadores.
 """

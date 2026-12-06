@@ -1,4 +1,4 @@
-"""AT-6 (M4 §3.1, ADR-0011 §6): toda ruta no pública depende de `require_session`.
+"""AT-6: toda ruta no pública depende de `require_session`.
 
 `require_session` (`authentication.py`) es el único sitio del servidor que
 lee `Authorization`. "El router deniega por defecto" deja de ser una frase
@@ -122,10 +122,10 @@ def _depends_on_require_session(route: Any) -> bool:
     if require_session in calls:
         return True
     # La ruta de bytes de audio acepta un MediaTicket en la URL en vez de la
-    # cabecera (ADR-0006 §9.7). Su guarda sustituye a `require_session` solo si
+    # cabecera. Su guarda sustituye a `require_session` solo si
     # la ruta lo declara; una ruta cualquiera que la use sin declararlo no pasa.
     declared = (getattr(route, "openapi_extra", None) or {}).get(CAPABILITY_MARKER)
-    # Conjunto de guardas, cada una emparejada con **su** declaración (M27 §1.8).
+    # Conjunto de guardas, cada una emparejada con **su** declaración.
     guard = _TICKET_GUARD_BY_DECLARATION.get(declared)
     return guard is not None and guard in calls
 

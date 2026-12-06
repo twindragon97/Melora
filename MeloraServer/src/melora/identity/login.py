@@ -1,6 +1,6 @@
-"""Login: verificación de credenciales y emisión de sesión (M3 §3).
+"""Login: verificación de credenciales y emisión de sesión.
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí. La capa
+Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La capa
 HTTP (`interfaces/http/routes/auth.py`) traduce el cuerpo de la petición a
 `LoginCredentials` y el `LoginResult` de `LoginService.attempt_login` a
 `problem+json`; este módulo no conoce el transporte.
@@ -27,7 +27,7 @@ Cómo se cumplen los seis requisitos de no divulgación de
   contraseña, el hash PHC ni el access token a `logging`. Quién registra
   qué es responsabilidad de la capa HTTP.
 
-**Cómo se cumple "al arrancar" (R3) sin `await` en `create_app()`**
+**Cómo se cumple "al arrancar" sin `await` en `create_app()`**
 (revisión de código de M3, A1): la cadena señuelo se calculaba antes de
 forma perezosa, en el primer intento de login del proceso, protegida por un
 `asyncio.Lock`. Medido: la primera petición contra un usuario inexistente
@@ -69,7 +69,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-# 256 bits de entropía (ADR-0006 §5), codificados en base64url sin relleno.
+# 256 bits de entropía, codificados en base64url sin relleno.
 _ACCESS_TOKEN_ENTROPY_BYTES = 32
 
 _UNKNOWN_DEVICE_NAME = "Unknown device"
@@ -170,7 +170,7 @@ def normalize_device_id(device_id: str | None) -> str | None:
 
 
 def normalize_device_name(device_name: str | None) -> str:
-    """`"Unknown device"` si falta o queda vacío tras recortar (§3.1)."""
+    """`"Unknown device"` si falta o queda vacío tras recortar."""
     trimmed = (device_name or "").strip()
     return trimmed if trimmed else _UNKNOWN_DEVICE_NAME
 
@@ -192,7 +192,7 @@ def generate_access_token() -> str:
 
 
 def hash_access_token(access_token: str) -> bytes:
-    """SHA-256 del token en claro: es lo único que persiste `session` (§3.2).
+    """SHA-256 del token en claro: es lo único que persiste `session`.
 
     UTF-8 y no ASCII: un token legítimo solo tiene caracteres ASCII y su
     digest es idéntico con los dos códecs, pero lo que llega aquí es una
@@ -209,7 +209,7 @@ def hash_access_token(access_token: str) -> bytes:
 
 
 def progressive_delay_seconds(failure_count: int) -> float:
-    """Retardo tras el fallo número `failure_count` en la ventana (§3.5).
+    """Retardo tras el fallo número `failure_count` en la ventana.
 
     Sin retardo hasta el fallo 10 (incluido). Desde el 11, crece
     exponencialmente hasta un tope de 10 s: fallo 11 -> 0,5 s; 12 -> 1 s;
@@ -231,9 +231,9 @@ def progressive_delay_seconds(failure_count: int) -> float:
 
 
 class FailedLoginTracker:
-    """Contador de fallos por cuenta, ventana deslizante de 1h (§3.5).
+    """Contador de fallos por cuenta, ventana deslizante de 1h.
 
-    Clave: `lower(trim(username))` **enviado**, exista o no la cuenta (R5):
+    Clave: `lower(trim(username))` **enviado**, exista o no la cuenta:
     si solo contara cuentas reales, el propio retardo sería un oráculo de
     existencia y rompería R4 por la puerta de atrás.
 
@@ -322,7 +322,7 @@ class AuthenticatedUser:
 
 @dataclass(frozen=True, slots=True)
 class IssuedSession:
-    """Los dos tokens que devuelve un login correcto (M4 §7.1).
+    """Los dos tokens que devuelve un login correcto.
 
     Contrato aditivo sobre M3: `refresh_token`/`refresh_expires_in` son
     nuevos, `session_id`/`access_token`/`expires_in` no cambian.
@@ -355,7 +355,7 @@ LoginResult = Union[LoginSuccess, LoginFailed]
 
 
 class LoginService:
-    """Orquesta un intento de login: verificación, retardo y sesión (§3).
+    """Orquesta un intento de login: verificación, retardo y sesión.
 
     Una instancia por proceso `api` (como `Argon2PasswordHasher`): el
     semáforo de concurrencia de Argon2id y el contador de fallos por cuenta
@@ -422,7 +422,7 @@ class LoginService:
         if not (password_matches and account_is_active):
             return await self._reject(username)
 
-        # Rehash en línea (ADR-0006 §4): solo en el mismo login correcto.
+        # Rehash en línea: solo en el mismo login correcto.
         if self._hasher.needs_rehash(row["password_hash"]):
             await self._rehash_password(row["id"], credentials.password)
 

@@ -8,7 +8,7 @@ se traduce HTTP:
   desconocido): `400` con el motivo estable en `code`.
 - regla de objetivo o permiso ausente (incluido `users.permission_not_held`): `403`.
 - objetivo desactivado: `409 users.target_disabled`.
-- expansiva con el diario no disponible: `503 journal.unavailable` sin haber escrito nada (B1).
+- expansiva con el diario no disponible: `503 journal.unavailable` sin haber escrito nada.
 """
 
 from __future__ import annotations

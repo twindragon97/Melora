@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 ACCOUNT_LINKS_CHANNEL: Final = "melora_account_links"
 
-# `auth_error` aún no lo emite nadie (§1.8), pero es parte del contrato con el cliente.
+# `auth_error` aún no lo emite nadie, pero es parte del contrato con el cliente.
 LINK_EVENT_STATES: Final = frozenset({"linked", "unlinked", "pending", "failed", "auth_error"})
 
 _NOTIFY = text("SELECT pg_notify(:channel, :payload)")

@@ -1,7 +1,7 @@
 """«Download all»: crear o unirse a un lote, y cancelarlo (m14 §3.1 y §3.3).
 
 Es un servicio aparte y no métodos de `AcquisitionService` porque este último
-es el pipeline de admisión de **una** pista (E1-E3) y ya pesa casi 800 líneas;
+es el pipeline de admisión de **una** pista y ya pesa casi 800 líneas;
 el lote lo **compone** (llama a `ensure_playable_on`, el núcleo que M13 dejó
 reutilizable sobre una conexión ajena) y añade la lista, el snapshot y los
 items. Sin herencia: recibe el servicio de adquisición.
@@ -363,7 +363,7 @@ class BulkDownloadService:
 
     async def album_copy_track_ids(self, browse_id: str) -> list[uuid.UUID] | None:
         """Pistas de la copia de `browse_id` en orden de álbum, sin las marcadas
-        sin audio (D-258); `None` si no hay copia o se convirtió sin lista de
+        sin audio; `None` si no hay copia o se convirtió sin lista de
         pistas (§6: entonces manda la página viva). No llama al proveedor (S4c).
         """
         try:

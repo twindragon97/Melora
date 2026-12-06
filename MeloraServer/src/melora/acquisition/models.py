@@ -27,7 +27,7 @@ class JobState(StrEnum):
 
     REQUESTED = "requested"
     RESOLVING = "resolving"
-    #: Pick de **fuente**, no de identidad (ADR-0005 §10). En M13 el estado
+    #: Pick de **fuente**, no de identidad. En M13 el estado
     #: existe y **ningún camino lo produce**: con una sola fuente y el criterio
     #: de D-70 siempre hay un stream que domina. Ver `m13-download.md` §2.1.
     AWAITING_PICK = "awaiting_pick"
@@ -42,19 +42,19 @@ class JobState(StrEnum):
 
 #: Los tres estados terminales. Fuera de ellos un job ocupa el único parcial de
 #: `(track_id, variant_key)`, que es la garantía de que dos usuarios no
-#: descargan lo mismo dos veces (ADR-0005 §1).
+#: descargan lo mismo dos veces.
 TERMINAL_STATES = frozenset(
     {JobState.AVAILABLE, JobState.FAILED, JobState.CANCELLED}
 )
 
 #: Los que un worker puede reclamar. `awaiting_pick` y `paused` están
-#: **aparcados**: no consumen slot ni bloquean la cola (D-33).
+#: **aparcados**: no consumen slot ni bloquean la cola.
 CLAIMABLE_STATES = frozenset({JobState.QUEUED})
 
 
 class JobPhase(StrEnum):
     """Detalle dentro de `downloading`, para que la UI pueda decir algo más que
-    «descargando» sin añadir estados a la máquina (ADR-0005 §2).
+    «descargando» sin añadir estados a la máquina.
     """
 
     PROBING = "probing"
@@ -129,7 +129,7 @@ LIVE_REQUESTER_STATES = frozenset(
 )
 
 #: Estados del job que, con la solicitud propia en `paused`, se ven como
-#: «Paused by you» (D-233): el usuario no distingue cuál es el real.
+#: «Paused by you»: el usuario no distingue cuál es el real.
 PAUSED_BY_YOU_JOB_STATES = frozenset(
     {JobState.QUEUED, JobState.DOWNLOADING, JobState.VALIDATING}
 )
@@ -155,7 +155,7 @@ class FailureClass(StrEnum):
     VALIDATION = "validation"
     #: Un job que mata al worker por expiración de lease más veces que
     #: `max_lease_recoveries`, sin dejar nunca un error registrado. Existe para
-    #: cortar el bucle «job que reinicia workers eternamente» (ADR-0005 §8).
+    #: cortar el bucle «job que reinicia workers eternamente».
     POISON = "poison"
 
 
@@ -229,7 +229,7 @@ class BrakeReason(StrEnum):
 
 
 class SchedulerOutcome(StrEnum):
-    """Lo que un intento informa al planificador al cerrarse (ADR-0028 §2.4)."""
+    """Lo que un intento informa al planificador al cerrarse."""
 
     CLEAN = "clean"
     RATE_LIMITED = "rate_limited"
@@ -275,7 +275,7 @@ class BulkDeferredReason(StrEnum):
 
 
 #: Diferidos que el usuario ve como `matching` (esperan identidad o
-#: materialización) y no como cola, aunque sí están en `Q` y rotan (D-243): sin
+#: materialización) y no como cola, aunque sí están en `Q` y rotan: sin
 #: `#n`. Fuente única de la rotación (`queue_rotation`) y de la proyección de
 #: filas (`track_row`).
 MATCHING_DEFERRED_REASONS: frozenset[BulkDeferredReason] = frozenset(
@@ -295,9 +295,9 @@ class BulkFailureClass(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class OwnJobProgress:
-    """`bytes_done`/`bytes_total` del job propio de una pista (ADR-0005 §11).
+    """`bytes_done`/`bytes_total` del job propio de una pista.
 
-    `bytes_total` es `None` mientras el proveedor no lo sabe (D-37).
+    `bytes_total` es `None` mientras el proveedor no lo sabe.
     """
 
     bytes_done: int

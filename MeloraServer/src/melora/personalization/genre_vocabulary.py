@@ -3,7 +3,7 @@
 Entrada: una etiqueta de Last.fm. Salida: su forma canónica de género, o `None` si no es un género.
 Los umbrales (mínimo de artistas, Jaccard) son de la estrategia (S5) y no están aquí.
 
-Orden del filtro (§4.3): normalizar y resolver alias, excluir por categoría, exigir una cabeza de género.
+Orden del filtro: normalizar y resolver alias, excluir por categoría, exigir una cabeza de género.
 
 Decisiones donde la spec no basta (medidas contra INV §6):
 

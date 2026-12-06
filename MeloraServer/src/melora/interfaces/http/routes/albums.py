@@ -1,7 +1,7 @@
 """`GET /api/v1/albums/{ref}`: la vista única de álbum (D-262/D-263, `unified-album-view.md` §2).
 
 Una referencia es un UUID del catálogo o `ytm:{browse_id}` de YouTube Music. El servidor
-elige la fuente (§2.2) y devuelve siempre la misma forma (§2.3):
+elige la fuente y devuelve siempre la misma forma:
 
 1. `ref` inválida: 404 `album.invalid_ref`, sin base de datos ni proveedor.
 2. UUID con fila en `album_provider_ref`: es una copia; se sirve como `ytm:` sin proveedor.
@@ -57,7 +57,7 @@ class AlbumRefParsed:
 
 
 def parse_album_ref(ref: str) -> AlbumRefParsed | None:
-    """UUID desnudo o `ytm:MPREb_…`; cualquier otra cosa es `None` (§1.1)."""
+    """UUID desnudo o `ytm:MPREb_…`; cualquier otra cosa es `None`."""
     if _UUID_PATTERN.fullmatch(ref):
         return AlbumRefParsed(album_id=UUID(ref))
     if _YTM_REF_PATTERN.fullmatch(ref):

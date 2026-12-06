@@ -1,7 +1,7 @@
 """`GET /api/v1/admin/providers` (M24b S3, `m24b-instance.md` §2.3).
 
 Estado de los tres proveedores. Exige `server.status.read`. El servidor da los hechos y el cliente calcula el
-chip (§3.4). El orden es fijo. Sin `failure_reason`, sin ids, sin pistas ni usuarios: solo clases y horas.
+chip. El orden es fijo. Sin `failure_reason`, sin ids, sin pistas ni usuarios: solo clases y horas.
 """
 
 from __future__ import annotations

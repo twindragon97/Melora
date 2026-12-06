@@ -160,7 +160,7 @@ _MARK_PERMANENT_SQL = text(
 #    no se bifurcan. Se lee su propio `merged_into_id` para comprobar que no es alias (L5).
 _LOCK_SURVIVOR_SQL = text("SELECT merged_into_id FROM artwork WHERE id = :survivor_id FOR UPDATE")
 
-# 2. La perdedora pasa a alias y suelta su lease. Nunca se borra (ADR-0007 §1).
+# 2. La perdedora pasa a alias y suelta su lease. Nunca se borra.
 _MERGE_LOSER_SQL = text(
     "UPDATE artwork SET merged_into_id = :survivor_id, "
     "fetch_claimed_until = NULL, next_attempt_at = NULL "

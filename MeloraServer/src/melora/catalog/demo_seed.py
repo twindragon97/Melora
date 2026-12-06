@@ -66,7 +66,7 @@ class ResetWouldTouchForeignRowsError(MeloraError):
       sin nada que lo referencie.
 
     Hoy no es alcanzable porque la semilla es el único escritor de catálogo.
-    Deja de serlo en cuanto exista otro (M11, M13, M20), y el reset **no** tiene
+    Deja de serlo en cuanto exista otro, y el reset **no** tiene
     guarda de entorno -- a propósito, para que siempre se pueda limpiar --, así
     que se puede ejecutar contra una instancia real. Antes de borrar se
     comprueba, y si la cascada se llevaría algo ajeno se para en vez de dejar
@@ -182,7 +182,7 @@ TRACK_QUIET_STATIC = UUID("ccc78b10-899a-55d1-aaca-71851d3f524b")
 #   para `ARTIST_MIDNIGHT_FERRIS`, además del `primary` de `ARTIST_CORAL_STATIC`.
 # - `TRACK_IRON_HALO_EXPLICIT` y `TRACK_IRON_HALO_CLEAN` son la misma
 #   grabación en dos filas de `track` distintas -- mismo título, distinto
-#   `explicitness` y por tanto distinto `variant_key` (ADR-0001 §3): dos
+#   `explicitness` y por tanto distinto `variant_key`: dos
 #   identidades, no una fila con una bandera.
 
 

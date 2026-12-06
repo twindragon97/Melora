@@ -297,7 +297,7 @@ def load_keyring(
       **arrancaría sin quejarse** y dejaría inservibles los secretos de
       instancia, las sesiones de Last.fm y, sobre todo, los `digest_key_version`
       de los tombstones, que no se pueden recalcular porque el `user_id` ya no
-      existe (ADR-0006 §10). Un servidor que "funciona" con una clave que no
+      existe. Un servidor que "funciona" con una clave que no
       descifra nada es peor que uno que no arranca: por eso falla cerrado
       (D-91, ADR-0004 §6.1 punto 4).
     - La señal vive en la base de datos, que es lo que se restaura, y no junto

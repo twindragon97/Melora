@@ -1,4 +1,4 @@
-"""Cambio de la propia contraseña, `POST /api/v1/me/password` (M24a §1.4, ADR-0039 §5).
+"""Cambio de la propia contraseña, `POST /api/v1/me/password`.
 
 Tres fases, en este orden y por esta razón:
 
@@ -10,7 +10,7 @@ Tres fases, en este orden y por esta razón:
    auditoría y, lo último, `stage` del diario (el orden de bloqueo N5 de ADR-0039 §6).
 3. **Tras el commit**: `flush` del diario.
 
-`credential_changed` es una clase restrictiva (B1): si el diario no está disponible la
+`credential_changed` es una clase restrictiva: si el diario no está disponible la
 contraseña se cambia igualmente y el fallo se anota; la línea queda pendiente y la recoge el
 vaciado periódico. Negarse a cambiar una credencial por un fallo del diario dejaría a quien
 sospecha que se la han robado sin poder cerrar la puerta.

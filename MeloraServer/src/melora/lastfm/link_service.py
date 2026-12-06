@@ -67,7 +67,7 @@ T = TypeVar("T")
 #: Cuánto espera el sondeo tras un 14 (aún sin autorizar) cuando el pendiente ya no es reciente.
 POLL_INTERVAL_SECONDS = 30
 #: Mientras el pendiente es reciente se pregunta más a menudo: en escritorio Last.fm no redirige al
-#: navegador y el sondeo es la única vía de vinculación (D-290). Una llamada cada 5 s por pendiente
+#: navegador y el sondeo es la única vía de vinculación. Una llamada cada 5 s por pendiente
 #: queda muy por debajo del límite de Last.fm (unas 5 por segundo y clave).
 FAST_POLL_INTERVAL_SECONDS = 5
 #: Cuánto dura "reciente" desde la creación del pendiente.
@@ -111,7 +111,7 @@ FEATURE_CALLBACK = "lastfm.callback"
 def lastfm_server_features(
     credentials: LastFmCredentials | None, public_url: str | None
 ) -> tuple[str, ...]:
-    """Capacidades del handshake (§1.7): `link` con credenciales; `callback` si además hay URL pública."""
+    """Capacidades del handshake: `link` con credenciales; `callback` si además hay URL pública."""
     if credentials is None:
         return ()
     return (FEATURE_LINK, FEATURE_CALLBACK) if public_url is not None else (FEATURE_LINK,)
@@ -270,7 +270,7 @@ class LastFmLinkService:
     async def confirm(
         self, user_id: uuid.UUID, session_id: uuid.UUID | None, *, include_missing_settings: bool
     ) -> LinkStateView:
-        """«Ya he autorizado» (§1.3). Devuelve el estado resultante."""
+        """«Ya he autorizado». Devuelve el estado resultante."""
         gateway = self._gateway_or_raise()
         hint = await self.confirm_pending(user_id, session_id, gateway)
         if hint is not None:
@@ -323,7 +323,7 @@ class LastFmLinkService:
         raise LastFmUnavailableError
 
     async def confirm_from_callback(self, token: str | None) -> None:
-        """*Callback* público (§1.6): sin sesión, el dueño sale del hash del token.
+        """*Callback* público: sin sesión, el dueño sale del hash del token.
 
         No devuelve nada ni distingue por qué no hizo nada: la página que ve el navegador es siempre la
         misma. Un fallo reintentable de Last.fm deja el pendiente para el botón o el sondeo.
@@ -364,7 +364,7 @@ class LastFmLinkService:
     async def sync_loved_now(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
     ) -> LinkStateView:
-        """«Sync now» de las loved (M22b §4.2). Devuelve el estado ya recalculado (`syncing`)."""
+        """«Sync now» de las loved. Devuelve el estado ya recalculado (`syncing`)."""
         result = await self._store.request_loved_sync_now(user_id)
         if result.refusal is SyncNowRefusal.NOT_LINKED:
             raise LastFmNotLinkedError
@@ -545,7 +545,7 @@ def _last_failure(pending) -> str | None:  # noqa: ANN001
         return None
     if pending.outcome is not None:
         return pending.outcome.value
-    # Caducado que el worker aún no ha cerrado (§1.1).
+    # Caducado que el worker aún no ha cerrado.
     return LastFmPendingOutcome.EXPIRED.value
 
 

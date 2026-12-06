@@ -1,7 +1,7 @@
-"""`POST /api/v1/auth/login` (M3 §3): login del Owner, sin divulgación (§3.4).
+"""`POST /api/v1/auth/login`: login del Owner, sin divulgación.
 
 Endpoint público de la lista cerrada de
-`interfaces/http/public_endpoints.py` (ADR-0011 §6): AT-4 lo acepta sin
+`interfaces/http/public_endpoints.py`: AT-4 lo acepta sin
 declarar capacidad, igual que el handshake.
 
 Toda la lógica de negocio -- verificación de contraseña, coste de
@@ -58,7 +58,7 @@ _NO_STORE = "no-store"
 
 
 class LoginRequestBody(BaseModel):
-    """Cuerpo de `POST /api/v1/auth/login` (§3.1).
+    """Cuerpo de `POST /api/v1/auth/login`.
 
     `password` nunca se recorta ni se normaliza: un espacio final forma
     parte de la contraseña. `username` sí se recorta, y un resultado fuera

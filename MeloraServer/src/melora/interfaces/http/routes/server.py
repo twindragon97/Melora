@@ -1,12 +1,12 @@
-"""`GET /api/v1/server`: handshake público (ADR-0011 §5 y §6; D-23, D-73, D-84).
+"""`GET /api/v1/server`: handshake público.
 
 Endpoint público de la lista cerrada de
 `interfaces/http/public_endpoints.py`: AT-4 lo acepta sin declarar
 capacidad. **Prohibido cualquier estadística, recuento o dato de catálogo**
-(D-23) — esta ruta no lee ninguna tabla, solo configuración estática del
+— esta ruta no lee ninguna tabla, solo configuración estática del
 proceso (`platform/config.py:load_handshake_settings`).
 
-`supported_api_versions[]` no se implementa (ADR-0011 §5): se reserva para
+`supported_api_versions[]` no se implementa: se reserva para
 cuando exista una segunda mayor, y hoy no existe.
 
 **`load_handshake_settings()` se llama una sola vez, al construir la
@@ -36,7 +36,7 @@ def build_server_router(
 ) -> APIRouter:
     """Construye el router del handshake con la configuración ya resuelta.
 
-    `server_features` también se resuelve una vez, al construir la aplicación (M21 §1.7).
+    `server_features` también se resuelve una vez, al construir la aplicación.
     """
     router = APIRouter()
 
@@ -48,7 +48,7 @@ def build_server_router(
             "minimum_client_version": settings.minimum_client_version,
         }
         if settings.server_name:
-            # Campo opcional del contrato (ADR-0011 §5): si no está
+            # Campo opcional del contrato: si no está
             # configurado se omite la clave entera, nunca se envía `null`
             # ni cadena vacía.
             body["server_name"] = settings.server_name

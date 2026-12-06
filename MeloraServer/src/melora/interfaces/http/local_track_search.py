@@ -13,14 +13,14 @@ congelada, ADR-0001 §3), así que además se aplica `immutable_unaccent` (`0018
 da un texto distinto de `casefold`. El GIN de `0018` es sobre
 `immutable_unaccent(columna)`, la misma expresión que la consulta.
 
-**Quién sale (D-150).** Una pista sale solo si es `AVAILABLE` (algún `audio_asset`
+**Quién sale.** Una pista sale solo si es `AVAILABLE` (algún `audio_asset`
 `available`) **o** el usuario que mira tiene una solicitud propia viva sobre un
 job no terminal (el mismo criterio que `acquisition.store.find_own_active_jobs`:
 `job_requester.state IN ('active', 'paused')` y job no terminal; no hay otra
 definición de «relación propia viva» en el código). Una pista de otro usuario sin
 audio, o con un asset en `downloading`, no sale: saldrá como resultado externo.
 
-**Orden (ADR-0020 §3.4).** Solo por similitud descendente, con desempate por
+**Orden.** Solo por similitud descendente, con desempate por
 `track.id`. Nunca `created_at`, popularidad ni número de solicitudes: cualquiera
 de esos órdenes convertiría la posición de una fila en actividad de otros.
 La puntuación de una pista es la mayor de sus tres fuentes (título, algún

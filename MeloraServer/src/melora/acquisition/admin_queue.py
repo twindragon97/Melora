@@ -35,7 +35,7 @@ BrakeState = Literal["none", "active", "recovering"]
 AccountTag = Literal["active", "queued"]
 
 # Un job vivo es el que ocupa la cola: en curso o esperando. `awaiting_pick` queda fuera
-# a propósito, espera al usuario y no a la cola (D-33).
+# a propósito, espera al usuario y no a la cola.
 _RUNNING_STATES_SQL = "('downloading', 'validating')"
 _WAITING_STATES_SQL = "('requested', 'resolving', 'queued', 'paused')"
 

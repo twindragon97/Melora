@@ -166,7 +166,7 @@ def artist_presentation(seed: Seed, display_order: int) -> MixPresentation:
 
 
 def radio_presentation(seed: Seed, display_order: int) -> MixPresentation:
-    """«<Artista> Radio» (§4.4); el origen `system` lo da el ref."""
+    """«<Artista> Radio»; el origen `system` lo da el ref."""
     return MixPresentation(
         title=f"{seed.name} Radio", display_order=display_order, seed_kind=MixSeedKind.ARTIST.value,
         seed_name=seed.name,
@@ -290,7 +290,7 @@ def plan_batch(
         for order, seed in enumerate(select_artist_seeds(profile, similar, artist_mix_max=artist_mix_max))
     }
     refs += list(artist_seeds)
-    # Genre va detrás de Artist y no consume semillas de artista (§4.1). Entran en el plan todas las etiquetas que
+    # Genre va detrás de Artist y no consume semillas de artista. Entran en el plan todas las etiquetas que
     # pasan el filtro por semillas, en orden de puntuación; el tope y el solape de pistas se aplican al montar.
     genre_candidates = {
         seeded_ref(MixKind.GENRE.value, MixOrigin.SYSTEM.value, candidate.genre_key): candidate
@@ -362,7 +362,7 @@ def plan_batch(
             raw = select_genre_mix(
                 profile, genre, tag_tracks, recent_tracks=recent, target=candidate_target, excluded=excluded
             )
-            # Solape de pistas (§4.3): el de menos puntuación cede su sitio a la siguiente etiqueta. Se compara el
+            # Solape de pistas: el de menos puntuación cede su sitio a la siguiente etiqueta. Se compara el
             # material entero, antes del tope de 1 pista común de la familia, que si no lo dejaría siempre en cero.
             if not raw or any(track_overlap(raw, earlier) >= GENRE_MAX_TRACK_OVERLAP for earlier in genre_raw):
                 continue

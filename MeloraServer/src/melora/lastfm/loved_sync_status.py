@@ -22,10 +22,10 @@ REASON_LASTFM_INCOMPLETE = "lastfm_incomplete"
 
 #: Resultados de `loved_incremental` que paran la lectura (DM-14).
 UNREADABLE_OUTCOMES = frozenset({"unreadable", "unknown_user"})
-#: Resultado de `loved_full` que significa lista incompleta o contradictoria (D-320).
+#: Resultado de `loved_full` que significa lista incompleta o contradictoria.
 MALFORMED_OUTCOME = "malformed"
 
-#: «Syncing…» tras un «Sync now» caduca a los 10 min sin lectura (§4.1).
+#: «Syncing…» tras un «Sync now» caduca a los 10 min sin lectura.
 SYNCING_WINDOW = timedelta(minutes=10)
 #: Una «Sync now» aceptada cada 5 min (DM-9, §4.2).
 SYNC_NOW_INTERVAL = timedelta(minutes=5)
@@ -50,7 +50,7 @@ class LovedSyncInputs:
     incremental_failing_since: datetime | None
     #: De `lastfm_signal_sync` `loved_full`.
     full_last_outcome: str | None
-    #: De `lastfm_link.status`: con `auth_error` no se lee nada (R85).
+    #: De `lastfm_link.status`: con `auth_error` no se lee nada.
     link_status: str
     now: datetime
 
@@ -70,7 +70,7 @@ class LovedSyncStatus:
 
 
 #: Vinculado pero el runner aún no ha sembrado `lastfm_loved_sync`: la importación no ha empezado, y con vínculo
-#: el bloque nunca es `null` (§4.1).
+#: el bloque nunca es `null`.
 LOVED_SYNC_NOT_STARTED = LovedSyncStatus(
     state=STATE_IMPORTING, paused_reason=None, total=0, added=0, pending=0, needs_pick=0, not_found=0, failed=0,
     last_synced_at=None, sync_now_available_at=None,
@@ -78,7 +78,7 @@ LOVED_SYNC_NOT_STARTED = LovedSyncStatus(
 
 
 def loved_sync_not_started(link_status: str) -> LovedSyncStatus:
-    """Bloque de un vínculo sin fila en `lastfm_loved_sync`; con `auth_error` ya está pausado (R85)."""
+    """Bloque de un vínculo sin fila en `lastfm_loved_sync`; con `auth_error` ya está pausado."""
     if link_status == LastFmLinkStatus.AUTH_ERROR.value:
         return replace(LOVED_SYNC_NOT_STARTED, state=STATE_PAUSED, paused_reason=REASON_LASTFM_UNREACHABLE)
     return LOVED_SYNC_NOT_STARTED
@@ -127,7 +127,7 @@ def _paused_reason(inputs: LovedSyncInputs) -> str | None:
         or _is_failing_too_long(inputs)
     ):
         return REASON_LASTFM_UNREACHABLE
-    # «Una y otra vez» (D-320) = la última lectura completa acabó `malformed`: cada reintento la reescribe,
+    # «Una y otra vez» = la última lectura completa acabó `malformed`: cada reintento la reescribe,
     # así que una lectura buena posterior la limpia sola. Antes de la importación inicial manda `importing`.
     if inputs.initial_completed_at is not None and inputs.full_last_outcome == MALFORMED_OUTCOME:
         return REASON_LASTFM_INCOMPLETE

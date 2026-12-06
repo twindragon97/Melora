@@ -198,7 +198,7 @@ class UserAccessService:
             AuditAction.USERS_ROLE_CHANGE,
             ChangeSummary.role_changed(before, new_role),
         )
-        # Aviso dentro de la transacción (ADR-0039 §7); lo último que bloquea sigue siendo el `stage` (N5).
+        # Aviso dentro de la transacción; lo último que bloquea sigue siendo el `stage` (N5).
         await notify_permissions_changed(connection, target_id)
         await stage(
             connection,

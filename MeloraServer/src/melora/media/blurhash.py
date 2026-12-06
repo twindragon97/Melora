@@ -5,7 +5,7 @@ Enterprises, https://github.com/woltapp/blurhash). Solo existe la variante que
 usamos: 4 x 3 componentes sobre una imagen RGB de 32 x 32, 28 caracteres.
 
 Recibe pixeles ya decodificados, no bytes comprimidos, asi que no es otra
-superficie de ataque. Retiene el GIL unos milisegundos (ADR-0029 §2.4).
+superficie de ataque. Retiene el GIL unos milisegundos.
 """
 
 from __future__ import annotations

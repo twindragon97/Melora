@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/bootstrap` (M5 §4, ADR-0011 §5).
+"""`GET /api/v1/me/bootstrap`.
 
 Lo que el cliente necesita para dibujarse entero, en una sola llamada. Hasta
 ahora la app **suponía** quién eras: copiaba el usuario de demostración de M0 y
@@ -95,7 +95,7 @@ def build_me_router(
                     # etiqueta. El servidor no lee este campo para decidir
                     # nada: la autorización va por `permissions`.
                     "role": profile.role.value,
-                    # RFC 3339 en UTC (ADR-0011 §1).
+                    # RFC 3339 en UTC.
                     "created_at": profile.created_at.astimezone(
                         timezone.utc
                     ).isoformat().replace("+00:00", "Z"),

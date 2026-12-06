@@ -1,4 +1,4 @@
-"""Copia sincrónica de los ficheros de una copia de seguridad (M25 P2c).
+"""Copia sincrónica de los ficheros de una copia de seguridad.
 
 Copia tres conjuntos desde los volúmenes al directorio `.partial`: `media`,
 `artwork` (sólo `original.*`, sin `avatars/`) y `avatars` (su propio
@@ -16,7 +16,7 @@ Decisiones de seguridad que esta pieza fija:
 - Un fichero que desaparece entre el volcado y la copia se tolera y se anota;
   cualquier otro error de E/S falla.
 
-Enlazado (M25 P7, D-391): con `link_from` (la última copia buena), un fichero de
+Enlazado: con `link_from` (la última copia buena), un fichero de
 `media` o `artwork` cuya ruta relativa ya existe allí se enlaza (enlace duro) en
 vez de duplicarse. La identidad es la ruta, porque el almacén está direccionado
 por contenido (la ruta contiene el hash); no se relee ningún fichero, sólo se

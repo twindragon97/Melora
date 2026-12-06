@@ -1,4 +1,4 @@
-"""`require_session`: la dependencia de sesión (M4 §3.1).
+"""`require_session`: la dependencia de sesión.
 
 Único módulo del servidor que lee la cabecera `Authorization`. Toda ruta
 autenticada la declara como dependencia de FastAPI -- `AT-6`
@@ -45,7 +45,7 @@ class SessionValidationUnavailableError(Exception):
 
     Se traduce a `503`, nunca a `401`: decir que un token es inválido cuando
     en realidad no se pudo comprobar sería mentir sobre la credencial, igual
-    que ya evita `identity/login.py` para el login (M3 §3.3).
+    que ya evita `identity/login.py` para el login.
     """
 
 
@@ -68,7 +68,7 @@ async def require_session(
     background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> AuthenticatedSession:
-    """La única pregunta que M4 autoriza responder (§1.1): ¿quién es el
+    """La única pregunta que M4 autoriza responder: ¿quién es el
     portador de este token y su sesión sigue viva? Nunca decide un permiso.
 
     El validador vive en `request.app.state.session_validator`, resuelto una

@@ -1,4 +1,4 @@
-"""Lectura de los permisos efectivos de un usuario (M5 §3).
+"""Lectura de los permisos efectivos de un usuario.
 
 Separado de `identity/permissions.py` a propósito: allí vive el modelo —el
 catálogo congelado, los paquetes de rol, la resolución y las reglas de

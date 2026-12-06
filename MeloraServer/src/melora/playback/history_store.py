@@ -1,7 +1,7 @@
 """Lectura paginada del historial de escuchas (M8 S4, `m8-library.md` §2.4.1).
 
 Devuelve escuchas (ids, hora, contexto); no compone filas de pista: eso es de la
-ruta (ADR-0003, ADR-0011 §8). Recibe una conexión; el `user_id` es siempre el de
+ruta. Recibe una conexión; el `user_id` es siempre el de
 la sesión. Este módulo no registra nada: una escucha es dato privado.
 
 Orden `(started_at DESC, id DESC)`, el mismo del índice `ix_listen_user_started`.
@@ -59,7 +59,7 @@ class HistoryListen:
 
 
 def window_start(now: datetime) -> datetime:
-    """Ventana móvil de 30 × 24 h, independiente de la zona horaria (D-168)."""
+    """Ventana móvil de 30 × 24 h, independiente de la zona horaria."""
     return now - HISTORY_WINDOW
 
 

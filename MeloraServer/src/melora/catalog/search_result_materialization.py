@@ -8,7 +8,7 @@ deshace con un SAVEPOINT (sin huérfanos y sin `DELETE`) y el clic pasa a ser un
 R0 en la misma transacción, que repite el tope.
 
 R0 no toca la identidad existente; RS escribe `matched_manual` sin
-`resolution_id` sobre una pista creada en el mismo acto (ADR-0020 §1).
+`resolution_id` sobre una pista creada en el mismo acto.
 """
 
 from __future__ import annotations

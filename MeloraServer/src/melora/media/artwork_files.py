@@ -1,6 +1,6 @@
 """Ficheros de los originales de carátula en disco (m27-artwork §1.5, L5).
 
-Los originales viven en `<raíz>/<h[0:2]>/<h>/original.<ext>` (ADR-0007 §4), con `h` el
+Los originales viven en `<raíz>/<h[0:2]>/<h>/original.<ext>`, con `h` el
 SHA-256 en hexadecimal minúscula. La ruta se construye **sólo** con un hash validado y
 una extensión de la lista cerrada: ni una ni otro pueden traer `..`, separadores ni
 nada que no sea hexadecimal o una de las tres extensiones.
@@ -54,7 +54,7 @@ def original_path(root: Path, content_hash: str, extension: str) -> Path:
 
 
 def derivative_path(root: Path, content_hash: str, profile: str) -> Path:
-    """`<h[0:2]>/<h>/<perfil>.webp` (ADR-0007 §4). Los derivados son desechables."""
+    """`<h[0:2]>/<h>/<perfil>.webp`. Los derivados son desechables."""
     if _CONTENT_HASH_PATTERN.fullmatch(content_hash) is None:
         raise InvalidArtworkPathError("content_hash no es un SHA-256 hexadecimal en minúscula")
     if profile not in ARTWORK_PROFILE_NAMES:
@@ -98,7 +98,7 @@ def publish_temp_file(temp_path: Path, destination: Path) -> bool:
 
 def _destination_matches(temp_path: Path, destination: Path) -> bool:
     """`True` si el destino existe y es idéntico al temporal. Si el janitor lo borra entre
-    la comprobación y la comparación cuenta como ausente (M27 H3), no como error."""
+    la comprobación y la comparación cuenta como ausente, no como error."""
     if not destination.is_file():
         return False
     try:

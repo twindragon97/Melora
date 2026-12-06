@@ -234,7 +234,7 @@ class LovedSyncRunner:
 
     @staticmethod
     def _count_like(outcome: LikeWriteResult, result: LovedTurnResult) -> bool:
-        """Cuenta el resultado del escritor; devuelve si cambia la tarjeta (R44)."""
+        """Cuenta el resultado del escritor; devuelve si cambia la tarjeta."""
         if outcome is LikeWriteResult.IMPORTED:
             result.likes_imported += 1
         elif outcome is LikeWriteResult.ALREADY_LIKED:
@@ -256,7 +256,7 @@ class LovedSyncRunner:
         result.notifications += 1
 
     async def run_phase_b(self, result: LovedTurnResult, db_now: Callable[[], Awaitable[datetime]]) -> None:
-        """Paso 6 (§2.2): resuelve el lote global, con tope de tiempo y corte por disyuntor.
+        """Paso 6: resuelve el lote global, con tope de tiempo y corte por disyuntor.
 
         `db_now` lee la hora de la base de datos; la pone `run_turn` (o la inyectada en el constructor).
         """
@@ -278,7 +278,7 @@ class LovedSyncRunner:
             await self._notify_pending(changed_users, result)
 
     async def _notify_pending(self, changed_users: set[uuid.UUID], result: LovedTurnResult) -> None:
-        """Avisa a los usuarios pendientes y los vacía, para que un ítem no se avise dos veces (R73)."""
+        """Avisa a los usuarios pendientes y los vacía, para que un ítem no se avise dos veces."""
         pending = list(changed_users)
         changed_users.clear()
         for user_id in pending:
@@ -315,7 +315,7 @@ class LovedSyncRunner:
                 if not await self._settle_transient_safety_net(item, result, changed_users, db_now):
                     return
                 keep_going = True
-            # El aviso sale en cuanto el ítem cambia la tarjeta, no al final de la fase (R73).
+            # El aviso sale en cuanto el ítem cambia la tarjeta, no al final de la fase.
             await self._notify_pending(changed_users, result)
             if not keep_going:
                 return

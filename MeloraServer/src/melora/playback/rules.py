@@ -28,7 +28,7 @@ PLAYED_OVER_DURATION_TOLERANCE_MS = 5_000
 
 @dataclass(frozen=True, slots=True)
 class ListenWindow:
-    """Límites de hora (§2.3.2); S3 los llevará a ajustes de entorno."""
+    """Límites de hora; S3 los llevará a ajustes de entorno."""
 
     future_margin: timedelta = timedelta(minutes=5)
     max_age: timedelta = timedelta(days=30)

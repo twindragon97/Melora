@@ -160,7 +160,7 @@ class _RollBack(Exception):
 
 
 class InvitationRegisterService:
-    """Una instancia por proceso `api`. `keyring_provider` se lee en cada alta (H1)."""
+    """Una instancia por proceso `api`. `keyring_provider` se lee en cada alta."""
 
     def __init__(
         self,

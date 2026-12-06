@@ -41,7 +41,7 @@ class UnknownTrackError(MeloraError):
     """La pista no existe, o fue fusionada en otra.
 
     Las dos producen el mismo error a propósito: una pista fusionada ya no es
-    una identidad que se pueda resolver (ADR-0001 §9), y distinguirlas en la
+    una identidad que se pueda resolver, y distinguirlas en la
     capa HTTP le contaría a quien pregunta más de lo que necesita saber.
     """
 

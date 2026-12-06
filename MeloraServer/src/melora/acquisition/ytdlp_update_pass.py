@@ -4,7 +4,7 @@ Encadena las piezas ya hechas: limpiar instalaciones a medias, consultar PyPI,
 decidir, instalar, probar y conmutar. No programa nada (quién la llama y cada
 cuánto es otra pieza) y **nunca lanza**: un worker no puede morir por esto.
 
-Regla de seguridad (D-160): ante cualquier fallo `current` no se toca y sigue la
+Regla de seguridad: ante cualquier fallo `current` no se toca y sigue la
 versión activa. El entorno nuevo que no pasa la prueba de humo se borra.
 
 Auditoría solo cuando se instala o se retira algo, o cuando falla: «sin

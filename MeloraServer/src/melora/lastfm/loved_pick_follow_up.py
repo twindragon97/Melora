@@ -34,7 +34,7 @@ class LovedPickFollowUp:
 
         Capturar aquí está justificado: la elección ya está confirmada en su propia transacción y no debe fallar
         por esto; el turno del runner (liquidar/cerrar/like) es la red que lo completa después. El log lleva solo
-        el tipo de la excepción (F6): nunca claves ni nombres.
+        el tipo de la excepción: nunca claves ni nombres.
         """
         try:
             keys = await self._item_store.keys_for_resolution(user_id, resolution_id)

@@ -12,7 +12,7 @@ en varios segundos, y en el peor caso bastantes más.
 
 Se acepta para M12 porque es lo que el prototipo dibuja -- se pulsa descargar y
 la hoja aparece con los candidatos -- y porque la alternativa correcta a largo
-plazo arrastra la cola de trabajos (M15) y el canal de eventos (M19) para que el
+plazo arrastra la cola de trabajos y el canal de eventos para que el
 cliente se entere de que ya está.
 
 **Medido: 2,2 s** para una identificación completa por la ruta HTTP contra la
@@ -36,7 +36,7 @@ aplicación no es infinito. Es el mismo razonamiento que M11-3 con los hilos.
 
 §13.3 punto 5 y D-110 punto 3: resolver identidad y descargar son dos pasos
 distintos, y el segundo es M13. La elección escribe `track_recording` -- la
-afirmación de que esta pista **es** esta grabación, sobre la pool global (D-03)
+afirmación de que esta pista **es** esta grabación, sobre la pool global
 -- marca el expediente como resuelto a mano y deja rastro en la auditoría.
 
 «Ninguna de éstas» marca `dismissed` y **no toca `track_recording`**: no afirma
@@ -115,7 +115,7 @@ _ACTIVE_ACCOUNT_STATUS = "active"
 
 #: Confianza que se escribe en `track_recording` cuando la elección la hace una
 #: persona. `matched_auto` queda para la banda Alta sin intervención, y
-#: `asserted` para lo que afirme un administrador (M24a).
+#: `asserted` para lo que afirme un administrador.
 _MANUAL_CONFIDENCE = "matched_manual"
 _AUTO_CONFIDENCE = "matched_auto"
 
@@ -126,19 +126,19 @@ _PENDING_INDEX = "uq_match_resolution_pending_per_track"
 #: ADR-0020 §4.1.3: como mucho dos intentos de confirmación automática.
 _MAX_AUTO_ATTEMPTS = 2
 
-#: Confianzas con las que una coincidencia confirmada identifica al artista (§7.12).
+#: Confianzas con las que una coincidencia confirmada identifica al artista.
 _IDENTIFYING_CONFIDENCES = frozenset({"asserted", _MANUAL_CONFIDENCE, _AUTO_CONFIDENCE})
 
 
 def channel_to_record(
     chosen: ScoredCandidate, *, asserted: bool, confidence: str
 ) -> str | None:
-    """El canal de YouTube Music que una coincidencia confirmada permite apuntar (§7.12).
+    """El canal de YouTube Music que una coincidencia confirmada permite apuntar.
 
     Sólo si la afirmación quedó en pie, la confianza es de las que identifican,
     la banda es Alta y el candidato es audio oficial (`ATV`): en un videoclip el
-    id de artista no es fiable (§1.3b). El id de artista no decide la
-    coincidencia (ADR-0001): se mira después de decidida.
+    id de artista no es fiable. El id de artista no decide la
+    coincidencia: se mira después de decidida.
     """
     if not asserted or confidence not in _IDENTIFYING_CONFIDENCES:
         return None
@@ -203,7 +203,7 @@ class CandidateNotInDossierError(MeloraError):
 
 
 class VersionTakenByOtherTrackError(MeloraError):
-    """La version elegida ya es de otra pista (ADR-0020 §4.1.4).
+    """La version elegida ya es de otra pista.
 
     Distinta de `ResolutionNotPendingError` (el expediente sigue pendiente, o
     caducó por esto) y de `CandidateNotInDossierError` (el candidato sí está en
@@ -225,7 +225,7 @@ class RequestedResolution:
     """Lo que devuelve pedir una identificación."""
 
     #: `None` cuando la pista ya tenía identidad y no se abrió expediente
-    #: nuevo (F1): no hay nada que leer, porque no se decidió nada hoy.
+    #: nuevo: no hay nada que leer, porque no se decidió nada hoy.
     resolution_id: uuid.UUID | None
     state: ResolutionState
     #: `True` cuando la pista ya tenía una pregunta abierta y no se volvió a
@@ -240,7 +240,7 @@ class RequestedResolution:
     rate_limited: bool = False
 
 
-#: Vídeos que `plan_materialization` rechaza (D-153): no se pueden dar de alta, así que
+#: Vídeos que `plan_materialization` rechaza: no se pueden dar de alta, así que
 #: la fila pasa a preguntar en vez de resolverse sola.
 _MATERIALIZATION_REJECTIONS = (
     NotOfficialVideoError,
@@ -348,7 +348,7 @@ class ResolutionService:
         """Cierra el proveedor si se llegó a construir.
 
         Importa de verdad: el adaptador tiene un `ThreadPoolExecutor` propio
-        (M11-3) y sus hilos son no-demonio, así que sin cerrarlo una llamada
+        y sus hilos son no-demonio, así que sin cerrarlo una llamada
         colgada retrasa la salida del proceso hasta agotar su *timeout*.
         """
         if self._provider is not None:
@@ -363,7 +363,7 @@ class ResolutionService:
         `session_id` se pide porque la afirmación automática también se audita
         (F1), y una entrada de auditoría sin sesión no permitiría saber desde
         qué dispositivo se escribió en la pool compartida. Solo es `None` para
-        el drenador de lotes (M14), cuyo lote puede haberse creado sin sesión
+        el drenador de lotes, cuyo lote puede haberse creado sin sesión
         (`audit_event.actor_session_id` admite NULL).
         """
         # Fase 1: ¿ya hay una pregunta abierta? Conexión corta, sin transacción.
@@ -545,7 +545,7 @@ class ResolutionService:
         user_id: uuid.UUID,
         track_id: uuid.UUID,
     ) -> tuple[Resolution, uuid.UUID, bool]:
-        """Escribe el expediente; devuelve lo que quedó escrito (ADR-0020 §4.1.3).
+        """Escribe el expediente; devuelve lo que quedó escrito.
 
         Una decisión automática se intenta, como mucho dos veces, cada una en su
         propio *savepoint*: `record_confirmed_match` deja la transacción
@@ -658,7 +658,7 @@ class ResolutionService:
         artwork_store: ArtworkStore | None = None,
         system_actor: bool = False,
     ) -> QueuedOutcome:
-        """Resuelve un expediente de importación sin pista (M20 §2.4).
+        """Resuelve un expediente de importación sin pista.
 
         Con `system_actor` el alta la firma el sistema y no pasa por el tope diario
         (loved de Last.fm, D-316 Q2); `cap` no se usa en ese modo.
@@ -766,7 +766,7 @@ class ResolutionService:
         )
 
     async def read_live_track_id(self, *, track_id: uuid.UUID) -> uuid.UUID:
-        """El id vigente de `track_id` (M24d §2.6.1): una pista fusionada se pide por su superviviente.
+        """El id vigente de `track_id`: una pista fusionada se pide por su superviviente.
 
         Va aparte de `request` y no dentro porque el filtro `merged_into_id IS NULL` de `target_source`
         protege a las lecturas; la ruta resuelve en su borde y la consulta recibe ya el id vivo.
@@ -782,7 +782,7 @@ class ResolutionService:
 
         Para las respuestas de acción (`request`, `choose`): un expediente con
         `requested_by_user_id` mueve el contador del usuario, y leída tras el
-        `COMMIT` de la acción la versión es >= la que dejó ella (ADR-0027 §4).
+        `COMMIT` de la acción la versión es >= la que dejó ella.
         """
         try:
             async with versioned_read(self._engine, user_id=user_id) as (_, version):
@@ -796,7 +796,7 @@ class ResolutionService:
         """El expediente de **este** usuario, o `ResolutionNotFoundError`.
 
         Es una lectura para la pantalla: reparte por «elegible al leer»
-        (ADR-0020 §4.1.4) y no escribe. `choose` lee el expediente crudo.
+        y no escribe. `choose` lee el expediente crudo.
         """
         try:
             async with self._engine.connect() as connection:
@@ -844,7 +844,7 @@ class ResolutionService:
         `identity/sessions.py`, que envuelve la suya porque «cerrar una sesión no
         falla porque falle su rastro». Revocar es una acción de seguridad que
         tiene que ocurrir; esto es lo contrario: afirmar una identidad sobre la
-        pool global (D-03) es una acción cuya **evidencia es el punto** (la
+        pool global es una acción cuya **evidencia es el punto** (la
         invariante 4). Si el rastro no se puede escribir, la afirmación no debe
         quedar en pie.
 
@@ -1133,7 +1133,7 @@ class ResolutionService:
     ) -> NoReturn:
         """Tras deshacer la eleccion: caduca si era el ultimo elegible y lanza.
 
-        Transaccion corta aparte (ADR-0020 §4.1.4): el `UPDATE` guardado por
+        Transaccion corta aparte: el `UPDATE` guardado por
         `state = 'needs_choice'` no pisa un expediente que otra peticion ya
         resolvio, y el estado que se dice es el leido despues, el real.
         """

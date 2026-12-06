@@ -12,7 +12,7 @@ pide no hacer.
 
 **Artwork, cuando llegue:** solo referencias (URL y dimensiones), nunca bytes, y
 el fetch lo hace el servidor desde la URL que devuelve el proveedor, jamás desde
-una que mande el cliente (D-41). Downtify tiene ahí un SSRF documentado que
+una que mande el cliente. Downtify tiene ahí un SSRF documentado que
 Melora no reproduce.
 """
 
@@ -23,8 +23,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
 
-#: Lista de permitidos de `videoType` (D-153): audio oficial y videoclip oficial.
-#: Una sola, para la búsqueda y para la materialización (ADR-0020 §1.1).
+#: Lista de permitidos de `videoType`: audio oficial y videoclip oficial.
+#: Una sola, para la búsqueda y para la materialización.
 ALLOWED_VIDEO_TYPES = frozenset({"MUSIC_VIDEO_TYPE_ATV", "MUSIC_VIDEO_TYPE_OMV"})
 OFFICIAL_AUDIO_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_ATV"
 MUSIC_VIDEO_TYPE = "MUSIC_VIDEO_TYPE_OMV"
@@ -53,7 +53,7 @@ class SearchKind(StrEnum):
       completo**.
     - `SONGS`: el estante de canciones. El caso normal.
     - `VIDEOS`: vídeos. Último recurso antes de la ruta de álbum, y sus
-      candidatos degradan la banda (§13.2).
+      candidatos degradan la banda.
     """
 
     TOP = "top"
@@ -62,7 +62,7 @@ class SearchKind(StrEnum):
 
 
 class GenreKey(StrEnum):
-    """Los géneros cuya página se lee (D-151). Cerrado a propósito: el
+    """Los géneros cuya página se lee. Cerrado a propósito: el
     identificador que el proveedor espera para cada uno vive en el adaptador."""
 
     ROCK = "rock"
@@ -85,7 +85,7 @@ class ArtistRef:
 class CandidateTrack:
     """Una grabación concreta que el proveedor ofrece como posible coincidencia.
 
-    Es un **candidato**, no una identidad (D-84): nada de lo que hay aquí afirma
+    Es un **candidato**, no una identidad: nada de lo que hay aquí afirma
     todavía que esto *sea* la canción buscada.
 
     `duration_s` es `None` cuando el proveedor no la da, y eso **no es lo mismo
@@ -184,7 +184,7 @@ class ArtistPage:
     """La página de un artista del proveedor (m7-search §3.1.1), sin artwork (Q8).
 
     `monthly_listeners` es texto del proveedor (`"36.7M"`), no un número: no se
-    interpreta, solo se muestra (D-52). `None` cuando el proveedor no lo da.
+    interpreta, solo se muestra. `None` cuando el proveedor no lo da.
 
     `description` es texto plano de terceros ya normalizado por el adaptador
     (m10-v2-design §C.1); `None` si no hay. No se escribe en los logs.
@@ -206,7 +206,7 @@ class SongDetails:
     """Lo que `get_song` dice de un vídeo (m7-search §3.2, S6).
 
     Es una traducción sin juicio: aquí no se decide si el vídeo se puede dar de
-    alta (D-153), solo se dice qué es. Todo campo que el proveedor no da, o da
+    alta, solo se dice qué es. Todo campo que el proveedor no da, o da
     con una forma que no se entiende, es `None`. `author` es una sola cadena,
     como la entrega el proveedor, no una lista de artistas. `channel_id` es el
     `videoDetails.channelId` solo si tiene forma de id de artista; que sea el
@@ -310,14 +310,14 @@ class MusicCatalogProvider(Protocol):
         expected_count: int,
         fallback_artists: tuple[ArtistRef, ...],
     ) -> tuple[CandidateTrack, ...]:
-        """Las grabaciones de audio de un álbum, en orden (ADR-0021 §1).
+        """Las grabaciones de audio de un álbum, en orden.
 
         `playlist_id` es `AlbumDetail.audio_playlist_id`. Un fallo **lanza**.
         """
         ...
 
     async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
-        """Las canciones (no las listas ni los vídeos) de la página de un género (D-151).
+        """Las canciones (no las listas ni los vídeos) de la página de un género.
 
         Una página que no tiene la forma esperada lanza `UpstreamChanged`.
         """

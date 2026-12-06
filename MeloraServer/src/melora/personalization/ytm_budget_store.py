@@ -21,7 +21,7 @@ YTM_BACKGROUND_CAPACITY = 15
 #: Capacidad del subcubo de loved: su valor por defecto en la migración 0048.
 YTM_BACKGROUND_LOVED_CAPACITY = 5
 YTM_BACKGROUND_MIN_INTERVAL_SECONDS = 5
-#: Parte del tope reservada a loved (ADR-0037 §4). La suma de los dos cubos sigue siendo el tope de ADR-0014.
+#: Parte del tope reservada a loved. La suma de los dos cubos sigue siendo el tope de ADR-0014.
 LOVED_BULK_RESOLUTION_MIN_SHARE = 0.25
 #: Un sello de demanda caduca solo a los 2 min: un runner caído no bloquea los mixes.
 DEMAND_STAMP_TTL_SECONDS = 120
@@ -153,7 +153,7 @@ class PostgresYtmBudgetStore:
         """Cobra una unidad antes de llamar al proveedor (una llamada que falla también la consume).
 
         `loved_*` gasta primero del subcubo y luego del común; `mix` gasta del común y sólo del subcubo si no hay
-        demanda de loved vigente, y no reserva nada mientras `loved_incremental` tenga demanda (ADR-0037 §4).
+        demanda de loved vigente, y no reserva nada mientras `loved_incremental` tenga demanda.
 
         La reserva es una sola sentencia atómica. Si no se concede, una lectura posterior sólo **explica** por qué:
         `DENIED` si no hay unidad, el disyuntor está abierto o la fila `id = 1` no existe (no lanza), y `SPACING`

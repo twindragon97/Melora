@@ -2,7 +2,7 @@
 
 Los routers son `/healthz`, el handshake público `GET /api/v1/server`
 (ADR-0011 §5 y §6), `POST /api/v1/auth/login` (`docs/specifications/m3-login.md`
-§3), `POST /api/v1/auth/refresh` (M4 §4 y §7.2) y, desde el paso 5 de M4 §9,
+§3), `POST /api/v1/auth/refresh` y, desde el paso 5 de M4 §9,
 `POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
 `DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
 (M4 §6-7.5), y desde M6 §7 paso 5 los de navegación de catálogo
@@ -399,7 +399,7 @@ _EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, lim
 _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
 # M24a-1b S2: cambiar el nombre no hace Argon2 pero audita cada cambio: 10/min por cuenta (como el avatar).
 _PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 10
-# M24a-3 N2 (ADR-0039): 5 intentos por hora y por IP con códigos de invitación no canjeables.
+# M24a-3 N2: 5 intentos por hora y por IP con códigos de invitación no canjeables.
 _REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR = 5
 _REGISTER_UNREDEEMABLE_WINDOW_SECONDS = 3600.0
 # M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
@@ -418,11 +418,11 @@ _AVATAR_UPLOAD_BODY_LIMIT = RaisedRouteLimit(
 _REFRESH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/refresh", limit_per_minute=60
 )
-# M21 S6 (ADR-0011 §6): el callback público de Last.fm, 20/min por IP.
+# M21 S6: el callback público de Last.fm, 20/min por IP.
 _LASTFM_CALLBACK_RATE_LIMIT = RateLimitRule(
     method="GET", path=LASTFM_CALLBACK_PATH, limit_per_minute=LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE
 )
-# M24a-3 S4 (ADR-0011 §6): la vista previa de una invitación, 10/min por IP.
+# M24a-3 S4: la vista previa de una invitación, 10/min por IP.
 _INVITATION_PREVIEW_RATE_LIMIT = RateLimitRule(
     method="POST",
     path=INVITATION_PREVIEW_PATH,
@@ -445,7 +445,7 @@ def _build_login_service(engine: AsyncEngine, hasher: Argon2PasswordHasher) -> L
     comparte con `ReauthService` (mismo semáforo de concurrencia para todo el
     proceso: verificar es tan caro en un sitio como en el otro).
 
-    Comparte `engine` con `_build_session_validator` (M4): las dos hablan con
+    Comparte `engine` con `_build_session_validator`: las dos hablan con
     las mismas tablas bajo el mismo rol `melora_app`, y un solo motor por
     proceso es lo que hace que `app.state.login_service.aclose()` (patrón ya
     usado por toda la suite de M3) cierre también el motor que usa
@@ -473,7 +473,7 @@ def _build_login_service(engine: AsyncEngine, hasher: Argon2PasswordHasher) -> L
 
 
 def _build_session_validator(engine: AsyncEngine) -> SessionValidator:
-    """Construye el `SessionValidator` de este proceso (M4 §3.1), sobre el
+    """Construye el `SessionValidator` de este proceso, sobre el
     mismo motor que `_build_login_service` (ver su docstring).
     """
     session_validation_settings = load_session_validation_settings()
@@ -484,7 +484,7 @@ def _build_session_validator(engine: AsyncEngine) -> SessionValidator:
 
 
 def _build_refresh_service(engine: AsyncEngine) -> RefreshService:
-    """Construye el `RefreshService` de este proceso (M4 §4), sobre el mismo
+    """Construye el `RefreshService` de este proceso, sobre el mismo
     motor que `_build_login_service` y `_build_session_validator`: las tres
     hablan con las mismas tablas bajo el mismo rol `melora_app`.
     """
@@ -498,7 +498,7 @@ def _build_refresh_service(engine: AsyncEngine) -> RefreshService:
 
 
 def _build_session_service(engine: AsyncEngine) -> SessionService:
-    """Construye el `SessionService` de este proceso (M4 §6-7), sobre el
+    """Construye el `SessionService` de este proceso, sobre el
     mismo motor que los otros tres: las cuatro hablan con las mismas tablas
     bajo el mismo rol `melora_app`.
     """
@@ -677,7 +677,7 @@ def build_restore_notice_dismissal_auditor(
 
 
 def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el bucle de la copia nocturna si la puerta lo permite (M25 P7)."""
+    """Arranca el bucle de la copia nocturna si la puerta lo permite."""
     nightly_loop = getattr(app.state, "nightly_backup_loop", None)
     if nightly_loop is None:
         return None
@@ -685,7 +685,7 @@ def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_restore_state_watch(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca la defensa `LISTEN` de ADR-0010 §3.3.1 si está activada (M25 P4)."""
+    """Arranca la defensa `LISTEN` de ADR-0010 §3.3.1 si está activada."""
     watcher: RestoreStateWatcher | None = getattr(app.state, "restore_state_watcher", None)
     if watcher is None:
         return None
@@ -735,7 +735,7 @@ async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
 async def _require_open_restore_gate(app: FastAPI) -> None:
     """ADR-0010 §3.3.1 punto 6: si la compuerta no esta abierta, el `lifespan` falla y no se sirve.
 
-    Reutiliza `evaluate_restore_gate`, la misma evaluacion que la preparacion (ADR-0004 §8.5).
+    Reutiliza `evaluate_restore_gate`, la misma evaluacion que la preparacion.
     Una excepcion en el `lifespan` hace que Uvicorn no sirva y que `server.started` quede en falso,
     asi que `api_entrypoint.run` sale con `STARTUP_FAILURE` (R13-M1) y el contenedor lo nota.
 
@@ -796,7 +796,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     **F4** de la auditoría de M12: `app.state.resolution_service` se exponía con
     el comentario «para cerrar su proveedor al terminar» y **nada lo cerraba**,
     porque no había ningún `lifespan` en toda la capa HTTP. Los hilos del
-    adaptador de YouTube Music son no-demonio (M11-3), así que una llamada
+    adaptador de YouTube Music son no-demonio, así que una llamada
     colgada retrasaba la salida del proceso hasta agotar su tiempo de espera de
     red: en un despliegue eso se ve como un contenedor que no se muere.
 
@@ -957,12 +957,12 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
 #: proveedor en el orden de los dos mil segundos.
 _RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
 
-#: `POST /me/downloads` (M13), por usuario y por minuto. Más holgado que el
+#: `POST /me/downloads`, por usuario y por minuto. Más holgado que el
 #: de arriba a propósito: `AcquisitionService.ensure_playable` no llama a
 #: ningún proveedor externo, sólo abre una transacción Postgres corta bajo
 #: un advisory lock, así que no hay una frontera externa que agotar -- el
 #: límite existe para contener un cliente roto en bucle contra la cuota de
-#: solicitudes activas (D-57), no un recurso escaso. Cifra de esta pieza, no
+#: solicitudes activas, no un recurso escaso. Cifra de esta pieza, no
 #: del ADR.
 _DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
 
@@ -1011,7 +1011,7 @@ def create_app(
     funcionaría por accidente y dejaría de funcionar el día que el router
     guarde una referencia distinta.
 
-    `restore_stop_event` lo activa la defensa `LISTEN` (M25 P4) cuando el estado de
+    `restore_stop_event` lo activa la defensa `LISTEN` cuando el estado de
     `restore_reconciliation` deja de ser `idle`; el servidor que lo posee (`api_entrypoint`) pide
     entonces la parada ordenada. Sin él, la defensa queda inerte (nadie la atiende).
 
@@ -1084,7 +1084,7 @@ def create_app(
     session_service = _build_session_service(app_engine)
     permission_store = PermissionStore(app_engine)
     profile_reader = ProfileReader(app_engine)
-    # `melora_app` solo tiene `SELECT` sobre catálogo y medios (M6 §2.4): un
+    # `melora_app` solo tiene `SELECT` sobre catálogo y medios: un
     # motor compartido con el resto de servicios de este proceso, igual que
     # ellos (ver el docstring de `_build_login_service`).
     catalog_store = CatalogStore(app_engine)
@@ -1167,7 +1167,7 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M24a-1b S1. Sin diario ni llavero: el email no es una credencial (ADR-0039 §5).
+    # M24a-1b S1. Sin diario ni llavero: el email no es una credencial.
     app.include_router(
         build_me_email_router(
             EmailChangeService(engine=app_engine, hasher=password_hasher),
@@ -1222,7 +1222,7 @@ def create_app(
     app.state.image_host_limiter = ImageHostLimiter()
     app.state.image_cpu = ImageCpu()
     artwork_store = ArtworkStore(app_engine)
-    # El escritor despierta al paso 2 al terminar cada lote (§1.5); `artwork_fetcher` se
+    # El escritor despierta al paso 2 al terminar cada lote; `artwork_fetcher` se
     # crea más abajo, así que se lee de `app.state` al llamar.
     app.state.thumbnail_ingest = ArtworkThumbnailIngest(
         fetcher=app.state.image_fetcher,
@@ -1961,7 +1961,7 @@ def create_app(
     # como los demás servicios.
     app.state.permission_store = permission_store
     # Para cerrar su proveedor al terminar: el adaptador tiene un pool de
-    # hilos propio y no-demonio (M11-3), y una llamada colgada retrasaría la
+    # hilos propio y no-demonio, y una llamada colgada retrasaría la
     # salida del proceso.
     app.state.resolution_service = resolution_service
     install_error_handlers(app)

@@ -2,12 +2,12 @@
 
 Una transaccion y una conexion, en este orden: (1) la ruta genera el `merge_id` y bloquea las dos filas de
 `track` en orden de id con `lock_timeout`; (2) escribe la auditoria `catalog.track.merged` con ese `merge_id`, que
-la funcion exige (H2); (3) llama a `catalog_merge_tracks`, que hace el resto, **incluida la cancelacion del job**
+la funcion exige; (3) llama a `catalog_merge_tracks`, que hace el resto, **incluida la cancelacion del job**
 (`melora_app` solo tiene `SELECT` sobre `acquisition_job`). Si cualquier paso falla se deshace todo, auditoria y
 cancelacion incluidas: «Nothing was changed».
 
-Traduccion de errores por `SQLSTATE` (§3.2). Nunca se registra ni se devuelve el mensaje ni el detalle de
-PostgreSQL (H8): solo la clase de la excepcion y el `SQLSTATE`.
+Traduccion de errores por `SQLSTATE`. Nunca se registra ni se devuelve el mensaje ni el detalle de
+PostgreSQL: solo la clase de la excepcion y el `SQLSTATE`.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ _INVALID_ARGUMENTS = "P0M21"
 _STALE = "P0M10"
 _INTEGRITY = "P0M23"
 #: Solo `catalog_merge_artists` lo levanta (MBID distinto, paso 5); la de pistas nunca, asi que la tabla sigue
-#: siendo la misma para los dos caminos (§3.2).
+#: siendo la misma para los dos caminos.
 _MBID_CONFLICT = "P0M11"
 
 
@@ -178,7 +178,7 @@ class TrackMerge:
         except SQLAlchemyError as exc:
             translated = _translate(exc)
             # Solo el error generico conserva la causa (la ruta registra su clase y `SQLSTATE`); los de dominio
-            # no arrastran el mensaje de PostgreSQL (H8).
+            # no arrastran el mensaje de PostgreSQL.
             raise translated from (exc if isinstance(translated, DatabaseUnavailableError) else None)
         except OSError as exc:
             raise DatabaseUnavailableError("No se pudo fusionar: la base de datos no respondio.") from exc
@@ -196,7 +196,7 @@ def is_busy(error: BaseException) -> bool:
 
 
 def _translate(error: SQLAlchemyError) -> Exception:
-    """Sin `from error.orig` ni mensaje: el detalle de PostgreSQL no sale (H8)."""
+    """Sin `from error.orig` ni mensaje: el detalle de PostgreSQL no sale."""
     state = sqlstate_of(error)
     if is_busy(error):
         return MergeBusyError(state)

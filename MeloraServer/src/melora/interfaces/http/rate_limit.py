@@ -1,4 +1,4 @@
-"""Límite de peticiones en memoria del proceso, por IP y por ruta (ADR-0011 §2.3 y §6).
+"""Límite de peticiones en memoria del proceso, por IP y por ruta.
 
 **Limitación conocida**, documentada también en
 `docs/specifications/m2-handshake.md` §5: el contador vive en la memoria de

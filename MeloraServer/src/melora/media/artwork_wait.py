@@ -85,7 +85,7 @@ class ArtworkWait:
         """Los BlurHash que llegan a tiempo, por `artwork_id`. Las demás filas siguen en
         segundo plano y su aviso llega por `artwork.changed`.
 
-        El tope por sesión (M5) lo aplica `request_thumbnail`: pasado el tope devuelve un
+        El tope por sesión lo aplica `request_thumbnail`: pasado el tope devuelve un
         futuro ya resuelto a `None`, y aquí esa fila simplemente no aporta BlurHash.
         """
         candidates = self._candidates(refs)
@@ -102,7 +102,7 @@ class ArtworkWait:
     def _candidates(self, refs: Sequence[ArtworkRef | None]) -> list[UUID]:
         """Las `pending` sin BlurHash y sin fallo reciente, sin repetir; las primeras N.
 
-        Un `V` (D-252) no tiene fuente que pedir: se descarta antes del tope para que no
+        Un `V` no tiene fuente que pedir: se descarta antes del tope para que no
         ocupe un hueco de las filas reales."""
         wanted: dict[UUID, None] = {}
         for ref in refs:

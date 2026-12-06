@@ -1,4 +1,4 @@
-"""Guardado de un álbum externo en la Biblioteca (D-257): la única implementación.
+"""Guardado de un álbum externo en la Biblioteca: la única implementación.
 
 La usan `PUT /me/library/external-albums` y `POST /me/spotify-imports/album` (M20 S7, spec §1.6:
 «topes del guardado de D-257 sin cambios»). Lo que varía entre ellas, el permiso de crear, entra

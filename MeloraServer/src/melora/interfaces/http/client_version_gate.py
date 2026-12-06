@@ -1,4 +1,4 @@
-"""`426 client.too_old` (ADR-0011 §5): puerta de versión mínima de cliente.
+"""`426 client.too_old`: puerta de versión mínima de cliente.
 
 Exime deliberadamente el handshake (`GET /api/v1/server`) y el liveness
 (`GET /healthz`): un cliente demasiado antiguo tiene que poder leer el

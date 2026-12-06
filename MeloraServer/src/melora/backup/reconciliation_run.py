@@ -1,4 +1,4 @@
-"""El orquestador de la reconciliacion de restauracion: pasos 0 a 8 en orden (ADR-0004 §8.4, M25 P4).
+"""El orquestador de la reconciliacion de restauracion: pasos 0 a 8 en orden.
 
 Cada paso vive en su modulo; aqui solo esta el orden, la ficha de exclusion, el latido y el fallo marcado.
 

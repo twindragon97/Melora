@@ -49,9 +49,9 @@ _REGENERATION_INTERVALS = {
     MixKind.RADIO.value: RADIO_REGENERATION_INTERVAL,
 }
 
-# Genre (§4.3): 2 por artista. Radio (§4.4): 10 la semilla (el 20 % de 50, el de la radio `on_demand`); el de 2 por
+# Genre: 2 por artista. Radio: 10 la semilla (el 20 % de 50, el de la radio `on_demand`); el de 2 por
 # similar y el 20 % de la sugerida (25) los aplica el selector, igual que en Artist.
-# Artist (§4.2): 10 la semilla y 2 cada similar. Aquí cabe un solo tope, así que es el de la semilla; el de 2 por
+# Artist: 10 la semilla y 2 cada similar. Aquí cabe un solo tope, así que es el de la semilla; el de 2 por
 # similar lo aplica el selector (`artist_mix.py`), que replanifica la lista entera en cada turno.
 _MAX_TRACKS_PER_ARTIST = {
     DAILY: DAILY_MAX_TRACKS_PER_ARTIST,
@@ -149,7 +149,7 @@ _DELETE_SURPLUS_DAILY = text(
     "RETURNING id"
 )
 # Sólo `system`: la radio `on_demand` caduca por su propio plazo de inactividad (m23c §4.5), no por salir de las semillas.
-# Vencido y fuera de `keep`: un mix no desaparece por una escucha suelta sino al llegar su `next_due_at` (§4.1).
+# Vencido y fuera de `keep`: un mix no desaparece por una escucha suelta sino al llegar su `next_due_at`.
 _DELETE_DEPARTED_SEEDED = text(
     "DELETE FROM mix WHERE user_id = :user_id AND seed_key IS NOT NULL AND origin = 'system' "
     "AND next_due_at <= now() AND NOT EXISTS ("

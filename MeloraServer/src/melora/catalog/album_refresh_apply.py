@@ -14,7 +14,7 @@ Dos reglas mandan sobre todo lo demás:
   `album_id` leído de esa fila. Un álbum que no es una copia no se toca nunca.
 
 Nunca se borra: la aplicación no tiene `DELETE`. Una pista existente no se
-reescribe (§1.3); sólo se le rellena la carátula si no tenía.
+reescribe; sólo se le rellena la carátula si no tenía.
 """
 
 from __future__ import annotations

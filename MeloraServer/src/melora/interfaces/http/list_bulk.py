@@ -1,7 +1,7 @@
 """Lo que una lista (playlist, álbum, Liked, álbum externo) dice de «Download all» (M14 S7b).
 
 `active_bulk` y el contador `cancelled` de `download_summary`, los dos del
-usuario que mira (D-83): ningún lote ajeno entra aquí porque todas las lecturas
+usuario que mira: ningún lote ajeno entra aquí porque todas las lecturas
 filtran por `user_id`.
 
 **Qué lote cuenta.** El *activo* del usuario para esa lista si lo hay; si no, el

@@ -1,4 +1,4 @@
-"""¿Sigue viva la sesión a la que está ligado un ticket? (ADR-0006 §9.2).
+"""¿Sigue viva la sesión a la que está ligado un ticket?.
 
 Distinto de `identity/session_validation.py:SessionValidator`: aquel valida un
 access token y busca por su hash; el ticket no lleva access token, lleva un
@@ -95,7 +95,7 @@ class MediaSessionLiveness:
     async def require_session_alive(self, claims: MediaTicketClaims) -> MediaTicketVerification:
         """Como `require_alive`, pero sin exigir `playback.use`.
 
-        Para los tickets de carátula (M27 §1.8): ver una portada no es
+        Para los tickets de carátula: ver una portada no es
         reproducir, y quitar `playback.use` no debe dejar la interfaz sin
         imágenes. Sesión revocada, caducada, de otro usuario o cuenta no activa
         se rechazan igual.

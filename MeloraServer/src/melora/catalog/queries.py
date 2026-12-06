@@ -41,7 +41,7 @@ MAX_LIMIT = 200
 # Separador de campo dentro del cursor decodificado. Un carácter de control
 # (`\x1f`, "unit separator") en vez de un símbolo imprimible como `|`: no
 # puede aparecer en un `name_normalized` real, y aunque apareciera el cursor
-# sigue siendo opaco para el cliente (ADR-0011 §3) -- lo único que importa es
+# sigue siendo opaco para el cliente -- lo único que importa es
 # que el propio servidor pueda deshacer la codificación sin ambigüedad.
 _CURSOR_FIELD_SEPARATOR = "\x1f"
 
@@ -53,7 +53,7 @@ _CURSOR_NAME_MAX_LENGTH = 1024
 
 
 class InvalidCursorError(MeloraError):
-    """Un `cursor` de paginación no se pudo decodificar (ADR-0011 §3).
+    """Un `cursor` de paginación no se pudo decodificar.
 
     No hace falta que el cursor esté firmado -- no es una credencial -- pero
     sí que un valor corrupto o inventado a mano produzca un error de dominio
@@ -129,7 +129,7 @@ def _decode_cursor(cursor: str) -> tuple[str, UUID]:
 
 @dataclass(frozen=True, slots=True)
 class ArtistSummary:
-    """Una fila de `GET /api/v1/artists` (M6 §4)."""
+    """Una fila de `GET /api/v1/artists`."""
 
     id: UUID
     name: str
@@ -164,7 +164,7 @@ class ArtistDetail:
 
 @dataclass(frozen=True, slots=True)
 class VariantFields:
-    """Los campos de `VariantDescriptor` (ADR-0001 §3) ya persistidos en `track`."""
+    """Los campos de `VariantDescriptor` ya persistidos en `track`."""
 
     version_type: str
     explicitness: str
@@ -194,7 +194,7 @@ class AlbumTrack:
     variant_key: str
     availability: TrackAvailability
     #: Asset compartido al que apunta `audio` de la fila, con su duración
-    #: medida (ADR-0011 §7.1, D-126); `None` si no hay asset reproducible.
+    #: medida; `None` si no hay asset reproducible.
     playable_asset: PlayableAsset | None
     artists: tuple[TrackArtistRef, ...]
 
@@ -341,7 +341,7 @@ async def load_artist_summaries(
     """Los artistas de `artist_ids` que existen, **sin** filtro de visibilidad.
 
     Para lo que ya es del usuario: un artista seguido sigue en su lista aunque
-    haya dejado de verse (M10 §2.2.2). Para decidir si algo se puede *mostrar*
+    haya dejado de verse. Para decidir si algo se puede *mostrar*
     o *seguir* se usa `load_visible_artist_summaries`.
     """
     if not artist_ids:
@@ -417,7 +417,7 @@ class CatalogStore:
         return ArtistPage(items=items, next_cursor=next_cursor)
 
     async def get_artist_with_albums(self, artist_id: UUID) -> ArtistDetail:
-        """`GET /api/v1/artists/{id}`: artista + discografía local (M6 §4.1)."""
+        """`GET /api/v1/artists/{id}`: artista + discografía local."""
         try:
             async with self._engine.connect() as connection:
                 artist_row = (
@@ -455,7 +455,7 @@ class CatalogStore:
         )
 
     async def get_album_with_tracks(self, album_id: UUID) -> AlbumDetail:
-        """`GET /api/v1/albums/{id}`: álbum + `TrackListItem`s (M6 §4).
+        """`GET /api/v1/albums/{id}`: álbum + `TrackListItem`s.
 
         La disponibilidad se deriva en la **misma conexión** que el resto de la
         lectura (`load_track_availability`, `catalog/availability.py`), para no

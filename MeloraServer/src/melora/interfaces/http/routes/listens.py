@@ -5,7 +5,7 @@ Solo sesión de usuario: el `user_id` sale de la sesión, nunca del cuerpo. Cada
 lote va en **una** transacción. La ruta no tiene SQL.
 
 **Privacidad.** Una escucha es `UserPrivateState`: ningún registro lleva ids de
-pista ni de escucha, y no hay `audit_event` (ADR-0006).
+pista ni de escucha, y no hay `audit_event`.
 
 **Cuerpo.** El tope de 64 KiB es el global de `RequestBodyLimitMiddleware`,
 que corta con 413 antes de que esta ruta lea nada; 50 ítems caben de sobra.
@@ -128,7 +128,7 @@ def _result_of(outcome: ListenOutcome) -> dict[str, str]:
 async def _record_if_visible(
     connection: AsyncConnection, user_id: UUID, listen: IncomingListen, context: ListenContext
 ) -> ListenOutcome:
-    """Una pista oculta para este usuario (D-150) es `unknown_track`; un artista oculto, `other`."""
+    """Una pista oculta para este usuario es `unknown_track`; un artista oculto, `other`."""
     if not await is_track_visible_to_user(connection, user_id, listen.track_id):
         return ListenOutcome(
             listen.client_listen_id, ListenStatus.REJECTED, RejectionReason.UNKNOWN_TRACK

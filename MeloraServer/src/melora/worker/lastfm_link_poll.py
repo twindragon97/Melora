@@ -82,7 +82,7 @@ class LinkPoller:
             await self._announce(user_id, hint)
 
     async def _confirm_with_permit(self, user_id: uuid.UUID) -> str | None:
-        """Sin permiso (P0) no se llama a Last.fm y el pendiente sigue vencido para el turno siguiente."""
+        """Sin permiso no se llama a Last.fm y el pendiente sigue vencido para el turno siguiente."""
         try:
             async with self._pacer.permit(Priority.P0) as grant:
                 if not grant:

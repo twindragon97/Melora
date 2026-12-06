@@ -49,7 +49,7 @@ class RotateBulkItemBody(BaseModel):
     model_config = {"extra": "forbid"}
 
     track_id: uuid.UUID | None = None
-    #: Para una externa en «Matching…» que aún no tiene pista (D-243).
+    #: Para una externa en «Matching…» que aún no tiene pista.
     external_video_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
 
     @model_validator(mode="after")
@@ -114,7 +114,7 @@ def build_queue_rotation_router(
     on_rotated: Callable[[], None] | None = None,
 ) -> APIRouter:
     """`on_rotated` se llama solo si la rotación escribió (`wrote`): despierta al
-    drenador para que identifique ya lo que acaba de subir (D-243).
+    drenador para que identifique ya lo que acaba de subir.
     """
     router = APIRouter()
 

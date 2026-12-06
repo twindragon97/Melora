@@ -1,6 +1,6 @@
 """Configuración del servidor: lee variables `MELORA_*` del entorno y de `.env`.
 
-Python puro (ADR-0010 §1.4): sin `pydantic`. `.env` nunca se versiona
+Python puro: sin `pydantic`. `.env` nunca se versiona
 (`.claude/rules/security.md`); este módulo lo lee si existe, pero un valor ya
 presente en el entorno del proceso siempre gana sobre el fichero.
 """
@@ -79,38 +79,38 @@ DEFAULT_BACKUP_PASSWORD_FILE = "/run/melora/db/backup/password"
 # funciona, pero el servidor arranca.
 BACKUP_USER = "melora_backup"
 
-# Directorio de destino de las copias de seguridad (ADR-0044). Es un volumen
+# Directorio de destino de las copias de seguridad. Es un volumen
 # propio, fuera de `/data`: un artefacto dentro del árbol respaldado se
-# respaldaría a sí mismo. Ruta fija a propósito (ADR-0044 §3): configurarla
+# respaldaría a sí mismo. Ruta fija a propósito: configurarla
 # permitiría ponerla dentro de `/data` o en la capa efímera del contenedor. La
 # redirección a un disco externo se hace en el compose, no aquí.
 BACKUP_DIR = "/backups"
 
-# Zona horaria en que se interpreta la hora de la copia nocturna (D-395). Un
+# Zona horaria en que se interpreta la hora de la copia nocturna. Un
 # ajuste propio y no `TZ` del servicio, que cambiaria la hora de todos los
 # registros; y no una zona fija en el codigo, porque Melora es autoalojada.
 BACKUP_TIMEZONE_ENV = f"{_ENV_PREFIX}BACKUP_TIMEZONE"
 _DEFAULT_BACKUP_TIMEZONE = "UTC"
 NIGHTLY_BACKUP_ENABLED_ENV = f"{_ENV_PREFIX}NIGHTLY_BACKUP_ENABLED"
 
-# Config del handshake público (M2, ADR-0011 §5): nombres exportados por el
+# Config del handshake público: nombres exportados por el
 # mismo motivo que los de arriba, para que nadie los reescriba a mano.
 MINIMUM_CLIENT_VERSION_ENV = f"{_ENV_PREFIX}MINIMUM_CLIENT_VERSION"
 SERVER_NAME_ENV = f"{_ENV_PREFIX}SERVER_NAME"
 _DEFAULT_MINIMUM_CLIENT_VERSION = "0.1.0"
 
-# Config del login (M3 §3.2, ADR-0006 §5): TTL del access token opaco.
+# Config del login: TTL del access token opaco.
 ACCESS_TOKEN_TTL_SECONDS_ENV = f"{_ENV_PREFIX}ACCESS_TOKEN_TTL_SECONDS"
 _DEFAULT_ACCESS_TOKEN_TTL_SECONDS = 900
 
-# Config de la validación de sesión (M4 §3.4): como mucho una escritura de
+# Config de la validación de sesión: como mucho una escritura de
 # `last_seen_at` cada N segundos por sesión.
 SESSION_LAST_SEEN_THROTTLE_SECONDS_ENV = f"{_ENV_PREFIX}SESSION_LAST_SEEN_THROTTLE_SECONDS"
 _DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
 
-# Config del refresh rotatorio (M4 §4.3 y §5): ventana de gracia y TTL del
+# Config del refresh rotatorio: ventana de gracia y TTL del
 # refresh token según `remember_device`. `MELORA_SESSION_ABSOLUTE_MAX_DAYS`
-# (§5) no está aquí: el tope absoluto se fija una sola vez, al iniciar
+# no está aquí: el tope absoluto se fija una sola vez, al iniciar
 # sesión (login, encargo aparte), y el refresh solo lo **lee** de
 # `session.absolute_expires_at` -- nunca lo recalcula.
 REFRESH_REUSE_GRACE_SECONDS_ENV = f"{_ENV_PREFIX}REFRESH_REUSE_GRACE_SECONDS"
@@ -128,7 +128,7 @@ _DEFAULT_REFRESH_TTL_REMEMBERED_DAYS = 90
 REFRESH_TTL_SESSION_HOURS_ENV = f"{_ENV_PREFIX}REFRESH_TTL_SESSION_HOURS"
 _DEFAULT_REFRESH_TTL_SESSION_HOURS = 24
 
-# Tope absoluto de una sesión con "Remember this device" marcado (M4 §5),
+# Tope absoluto de una sesión con "Remember this device" marcado,
 # fijado una sola vez, al iniciar sesión (`identity/login.py`). Deliberadamente
 # fuera de `RefreshTokenSettings` (ver su docstring): el refresh nunca
 # recalcula este valor, solo lee `session.absolute_expires_at` ya guardado.
@@ -160,7 +160,7 @@ SECRET_KEY_ENV = f"{_ENV_PREFIX}SECRET_KEY"
 # un secreto del anfitrión en su lugar.
 DEFAULT_SECRET_KEY_FILE = "/keyring/secret.key"
 
-# Intervalo entre purgas de retención de la auditoría (ADR-0006 §13.5). Una hora:
+# Intervalo entre purgas de retención de la auditoría. Una hora:
 # la retención se mide en años, así que una entrada caducada que espera unos
 # minutos más no cambia nada, y la purga es una consulta por lote que casi
 # siempre no encuentra filas, de modo que ir más despacio tampoco ahorra nada.
@@ -662,7 +662,7 @@ def load_settings() -> Settings:
         db_name=_optional(DB_NAME_ENV, DEFAULT_DB_NAME),
         # Los nombres de los tres roles se conocen siempre: las migraciones
         # conceden permisos por nombre. Las contraseñas solo las recibe el
-        # proceso que debe usar ese rol (ADR-0004 §7.1).
+        # proceso que debe usar ese rol.
         db_owner=DatabaseRoleCredentials(
             user=_optional(DB_OWNER_USER_ENV, DEFAULT_DB_OWNER_USER),
             password=_read_role_password(
@@ -827,7 +827,7 @@ class HandshakeSettings:
     """Config del handshake público (`GET /api/v1/server`, ADR-0011 §5).
 
     Deliberadamente **independiente** de `Settings`: el handshake es una
-    ruta pública sin sesión (D-23) y no debe requerir que las credenciales
+    ruta pública sin sesión y no debe requerir que las credenciales
     de base de datos estén configuradas para poder responder. Acoplar esto
     a `Settings` habría convertido `create_app()` en una función que ya no
     se puede invocar sin argumentos, y Uvicorn la llama exactamente así
@@ -855,7 +855,7 @@ def load_handshake_settings() -> HandshakeSettings:
 
 @dataclass(frozen=True, slots=True)
 class AccessTokenSettings:
-    """TTL del access token opaco emitido por `POST /api/v1/auth/login` (M3 §3.2).
+    """TTL del access token opaco emitido por `POST /api/v1/auth/login`.
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
     no depende de que las credenciales de base de datos estén configuradas.
@@ -878,7 +878,7 @@ def load_access_token_settings() -> AccessTokenSettings:
 
 @dataclass(frozen=True, slots=True)
 class SessionValidationSettings:
-    """Config de `require_session` (M4 §3.4).
+    """Config de `require_session`.
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
     no depende de que las credenciales de base de datos estén configuradas.
@@ -904,7 +904,7 @@ def load_session_validation_settings() -> SessionValidationSettings:
 
 @dataclass(frozen=True, slots=True)
 class RefreshTokenSettings:
-    """Config de la rotación de `POST /api/v1/auth/refresh` (M4 §4.3 y §5).
+    """Config de la rotación de `POST /api/v1/auth/refresh`.
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`.
 
@@ -945,7 +945,7 @@ def load_refresh_token_settings() -> RefreshTokenSettings:
 
 @dataclass(frozen=True, slots=True)
 class SessionLifetimeSettings:
-    """Tope absoluto de una sesión con "Remember this device" marcado (M4 §5).
+    """Tope absoluto de una sesión con "Remember this device" marcado.
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`.
     """
@@ -969,7 +969,7 @@ def load_session_lifetime_settings() -> SessionLifetimeSettings:
 
 @dataclass(frozen=True, slots=True)
 class KeyringSettings:
-    """De dónde sale la clave maestra (ADR-0006 §10).
+    """De dónde sale la clave maestra.
 
     Independiente de `Settings` por el mismo motivo que `HandshakeSettings`:
     cargar la clave no depende de que las credenciales de base de datos estén
@@ -1006,17 +1006,17 @@ def load_keyring_settings() -> KeyringSettings:
 
 # --- Matching (M11, `matching-baseline.md` §13 y §15) ------------------------
 #
-# Invariante 5 del contrato de matching (§14): **umbrales y pesos son
+# Invariante 5 del contrato de matching: **umbrales y pesos son
 # configuración, no constantes.** Los valores por defecto viven en
 # `matching/settings.py` y son *hipótesis de partida sin datos* -- se eligieron
 # razonando sobre fades, silencios finales y radio edits, no midiendo --, así
 # que compilarlos convertiría una hipótesis en una verdad que nadie podría
-# revisar sin tocar código. El corpus que los calibraría está aplazado (D-60).
+# revisar sin tocar código. El corpus que los calibraría está aplazado.
 #
 # Se declaran **aquí** y no en `matching/settings.py` por una razón concreta:
 # AT-9 escanea este módulo. Un ajuste declarado en un módulo que AT-9 no mira es
 # un ajuste que `docker-compose.yml` puede olvidarse de pasar sin que nada
-# avise, que es exactamente como `MELORA_ENVIRONMENT` (M6) y
+# avise, que es exactamente como `MELORA_ENVIRONMENT` y
 # `MELORA_OWNER_*_FILE` (M5b, CR-F2) acabaron documentados e inconfigurables.
 MATCHING_DURATION_TOLERATED_SECONDS_ENV = f"{_ENV_PREFIX}MATCHING_DURATION_TOLERATED_SECONDS"
 MATCHING_BAND_HIGH_MIN_ENV = f"{_ENV_PREFIX}MATCHING_BAND_HIGH_MIN"
@@ -1027,7 +1027,7 @@ MATCHING_SEARCH_LIMIT_FALLBACK_ENV = (
 )
 MATCHING_SEARCH_LIMIT_ALBUMS_ENV = f"{_ENV_PREFIX}MATCHING_SEARCH_LIMIT_ALBUMS"
 MATCHING_KEEP_CANDIDATES_ENV = f"{_ENV_PREFIX}MATCHING_KEEP_CANDIDATES"
-# Los dos interruptores de marcha atrás (§13, D-60): sin ellos, el día que haya
+# Los dos interruptores de marcha atrás: sin ellos, el día que haya
 # corpus no habría con qué comparar.
 MATCHING_BASELINE_MODE_ENV = f"{_ENV_PREFIX}MATCHING_BASELINE_MODE"
 MATCHING_VERIFY_ALBUM_RESCUE_ENV = f"{_ENV_PREFIX}MATCHING_VERIFY_ALBUM_RESCUE"
@@ -1103,7 +1103,7 @@ def load_matching_settings() -> "MatchingSettings":
     # Suelo real, no `minimum=0` (hallazgo M11-8). Con el corte de banda Alta en
     # cero, **cualquier** candidato con score 0 sería banda Alta y se asociaría
     # solo: una variable de entorno apagaba la invariante 2. Y la pool de audio
-    # es global (D-03), así que una asociación automática equivocada no estropea
+    # es global, así que una asociación automática equivocada no estropea
     # una biblioteca, estropea la de todos.
     high_min = parse_int_env(
         MATCHING_BAND_HIGH_MIN_ENV,
@@ -1128,7 +1128,7 @@ def load_matching_settings() -> "MatchingSettings":
     # Los dos interruptores apagan garantías, así que **se anuncian**. Un modo
     # que relaja la invariante 2 y no deja rastro en el arranque es
     # indistinguible del modo normal una vez que el proceso corre, y eso es lo
-    # que convierte una herramienta de medición en un riesgo silencioso (M11-8).
+    # que convierte una herramienta de medición en un riesgo silencioso.
     baseline_mode = _flag(MATCHING_BASELINE_MODE_ENV, default=defaults.baseline_mode)
     verify_album_rescue = _flag(
         MATCHING_VERIFY_ALBUM_RESCUE_ENV, default=defaults.verify_album_rescue
@@ -1233,7 +1233,7 @@ def load_matching_settings() -> "MatchingSettings":
     )
 
 
-# --- Acquisition (M13, ADR-0005 §5.7, D-57) ---------------------------------
+# --- Acquisition ---------------------------------
 #
 # **La cuota no tiene valor por defecto en código.** El ADR es explícito: "no hay ningún
 # valor rígido en código", y que no haya cuota es una decisión distinta de que
@@ -1292,7 +1292,7 @@ def load_acquisition_settings() -> "AcquisitionSettings":
     )
 
 
-# --- Bucle del worker de adquisición (M13, ADR-0005 §9) ---------------------
+# --- Bucle del worker de adquisición ---------------------
 #
 # A diferencia de la cuota de arriba, el ADR sí da valores de arranque
 # concretos para todos éstos, así que cada uno tiene un valor por defecto en
@@ -1318,7 +1318,7 @@ WORKER_SLOTS_ENV = f"{_ENV_PREFIX}WORKER_SLOTS"
 
 def load_worker_settings() -> "WorkerSettings":
     """Lee el bucle del worker de adquisición: lease, heartbeat, reintentos,
-    backoff y el acotado de progreso (ADR-0005 §9, §8, §11).
+    backoff y el acotado de progreso.
 
     Importación perezosa, mismo motivo que `load_acquisition_settings`: no
     todo proceso que carga este módulo necesita arrastrar el dominio de
@@ -1471,7 +1471,7 @@ def _score_weights(defaults: "ScoreWeights") -> "ScoreWeights":
 def _refuse_weights_that_outrun_the_band_floor(weights: "ScoreWeights") -> None:
     """Que la evidencia parcial no pueda puntuar como la verificada.
 
-    El suelo de `MATCHING_BAND_HIGH_MIN` (M11-8) protege un lado de la
+    El suelo de `MATCHING_BAND_HIGH_MIN` protege un lado de la
     comparación `total >= high_min`. Los pesos son **el otro lado**, así que
     inflar uno tiene el mismo efecto que bajar el corte, y el suelo no lo veía
     (hallazgo S3).
@@ -1650,7 +1650,7 @@ def security_journal_directory() -> Path:
 def backup_volume_directory() -> Path:
     """Directorio del volumen de copias (`/backups`): la raiz de `<raiz>/<instance_id>/<copia>`.
 
-    Sin variable de entorno a proposito (ADR-0044 §3), igual que `security_journal_directory()`: una
+    Sin variable de entorno a proposito, igual que `security_journal_directory()`: una
     ruta configurable permitiria poner las copias dentro del arbol respaldado. Es lo que resuelve el
     defecto del campo `Settings.backup_dir`, de modo que redirigir esta funcion cubre `load_settings()`,
     `create_app()` y `Settings(...)` a mano sin tocar internos del dataclass. Quien pase `backup_dir=`
@@ -1660,7 +1660,7 @@ def backup_volume_directory() -> Path:
 
 
 def security_journal_checkpoint_directory() -> Path:
-    """Directorio del checkpoint del diario (D-90): el volumen `keyring`, junto a la clave maestra.
+    """Directorio del checkpoint del diario: el volumen `keyring`, junto a la clave maestra.
 
     Es el directorio de la ruta por defecto de la clave (`/keyring`), no el de `MELORA_SECRET_KEY_FILE`:
     el checkpoint debe vivir en el volumen que el operador respalda aparte de la base y del diario.
@@ -1795,7 +1795,7 @@ def load_realtime_enabled() -> bool:
     return _flag(REALTIME_ENABLED_ENV, default=True)
 
 
-# --- Defensa LISTEN de la restauracion en el proceso api (M25 P4, ADR-0010 §3.3.1) --
+# --- Defensa LISTEN de la restauracion en el proceso api --
 RESTORE_WATCH_ENABLED_ENV = f"{_ENV_PREFIX}RESTORE_WATCH_ENABLED"
 
 
@@ -1828,7 +1828,7 @@ def load_search_result_daily_cap() -> int:
     )
 
 
-# --- Tope diario de albumes importados al guardar (D-257) ---------------------
+# --- Tope diario de albumes importados al guardar ---------------------
 ALBUM_IMPORT_DAILY_CAP_ENV = f"{_ENV_PREFIX}ALBUM_IMPORT_DAILY_CAP"
 
 
@@ -1918,7 +1918,7 @@ LISTEN_MAX_AGE_DAYS_ENV = f"{_ENV_PREFIX}LISTEN_MAX_AGE_DAYS"
 LISTEN_RATE_LIMIT_PER_MINUTE_ENV = f"{_ENV_PREFIX}LISTEN_RATE_LIMIT_PER_MINUTE"
 
 _LISTEN_FUTURE_MARGIN_SECONDS_BOUNDS = (0, 3600)
-# El mínimo de 14 días es `scrobble_enqueue_window_days` (ADR-0012 §4): por debajo,
+# El mínimo de 14 días es `scrobble_enqueue_window_days`: por debajo,
 # la regla 2 de ese ADR dejaría de valer.
 _LISTEN_MAX_AGE_DAYS_BOUNDS = (14, 365)
 _LISTEN_RATE_LIMIT_PER_MINUTE_BOUNDS = (1, 600)
@@ -2163,7 +2163,7 @@ def load_scrobble_breaker_max_seconds() -> int:
 
 
 def load_pacer_settings() -> PacerSettings:
-    """Presupuesto de peticiones a Last.fm (M23a §11). Hipótesis internas, no límites de Last.fm."""
+    """Presupuesto de peticiones a Last.fm. Hipótesis internas, no límites de Last.fm."""
     from melora.lastfm.pacer import PacerSettings
 
     load_dotenv_into_environ()

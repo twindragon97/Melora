@@ -49,7 +49,7 @@ class ArtistsBusyError(DatabaseUnavailableError):
 # Saltos permitidos al seguir `merged_into_id`. Hoy (antes de 0074) nada comprime cadenas, así que A en B y B en C
 # es un estado posible; 0074 las comprimirá a un salto y entonces el techo solo protegerá de un dato corrupto
 # (un ciclo). Es el mismo en singular y en lote (la singular delega en el lote), a diferencia de los resolvedores
-# de lectura (docs/improvements.md §53).
+# de lectura.
 _MAX_MERGE_HOPS = 20
 
 # Sin tope, un merge colgado dejaría toda escritura sobre esos artistas esperando con su conexión retenida.

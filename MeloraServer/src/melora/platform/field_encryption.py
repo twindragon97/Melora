@@ -1,4 +1,4 @@
-"""Cifrado AEAD de campos guardados en la base (ADR-0033 §2, M21).
+"""Cifrado AEAD de campos guardados en la base.
 
 AES-256-GCM con la subclave del propósito (`Keyring.derive`). Dos funciones,
 `encrypt_field` y `decrypt_field`, y nada más: sin caché de claves, sin
@@ -15,7 +15,7 @@ clave, hace fallar el descifrado. Por eso el id de la fila se conoce antes del
 `INSERT`.
 
 Qué ocurre con la clave: llavero ausente o clave distinta ya lo cubren
-`load_keyring` y `keyring_check` al arrancar (D-91). Una `key_version` que el
+`load_keyring` y `keyring_check` al arrancar. Una `key_version` que el
 llavero no tiene lanza `KeyringUnavailableError` (propaga sin tocar). Una clave
 que existe pero no descifra, o un valor manipulado, lanza `FieldDecryptionError`:
 no se reintenta ni se recupera.

@@ -2,7 +2,7 @@
 
 `GET /api/v1/admin/catalog/merges` y `POST /api/v1/admin/catalog/merges/{merge_id}/undo`. Exigen `catalog.correct`;
 van `no-store` por el prefijo `/api/v1/admin/catalog/`. El registro sirve `kind=track` y `kind=artist` con el mismo
-flujo; el resumen de artista son `{id, name, artwork}` (§2.1).
+flujo; el resumen de artista son `{id, name, artwork}`.
 """
 
 from __future__ import annotations

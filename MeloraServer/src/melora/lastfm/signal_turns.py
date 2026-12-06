@@ -31,10 +31,10 @@ RECENT = "recent"
 PAGE_LIMIT = "200"
 RECENT_WINDOW = timedelta(days=30)  # DM-20
 
-#: `next_due_at` lleva jitter de hasta +10 % (§3).
+#: `next_due_at` lleva jitter de hasta +10 %.
 MAX_DUE_JITTER_FRACTION = 0.10
 
-#: Refresco de cada señal (§3).
+#: Refresco de cada señal.
 REFRESH_EVERY: dict[str, timedelta] = {
     "top_artists_1month": timedelta(hours=24),
     "top_artists_overall": timedelta(days=7),
@@ -51,7 +51,7 @@ SIGNAL_PRIORITY: dict[str, Priority] = {
     LOVED_FULL: Priority.P5,
 }
 
-#: Tras 4/9/13/17, un perfil inexistente o un vacío sospechoso (§6): un día.
+#: Tras 4/9/13/17, un perfil inexistente o un vacío sospechoso: un día.
 UNREADABLE_RETRY = timedelta(hours=24)
 UNKNOWN_USER_RETRY = timedelta(hours=24)
 FAILURE_BACKOFF_BASE = timedelta(seconds=60)
@@ -83,7 +83,7 @@ class DueSignal:
 
 @dataclass(frozen=True, slots=True)
 class ErrorPlan:
-    """Qué anotar y a quién avisar tras un error de lectura. Ninguno toca el vínculo (§6)."""
+    """Qué anotar y a quién avisar tras un error de lectura. Ninguno toca el vínculo."""
 
     outcome: str
     next_due_at: datetime
@@ -121,7 +121,7 @@ def next_due_after_success(signal: str, now: datetime, jitter_fraction: float) -
 
 
 def failure_backoff(failures_including_this: int, jitter_fraction: float) -> timedelta:
-    """`min(6 h, 60 s · 2^(n-1))` con jitter (§6); `n` ya cuenta el fallo actual."""
+    """`min(6 h, 60 s · 2^(n-1))` con jitter; `n` ya cuenta el fallo actual."""
     doublings = min(max(failures_including_this - 1, 0), _MAX_DOUBLINGS)
     return min(FAILURE_BACKOFF_MAX, FAILURE_BACKOFF_BASE * 2**doublings) * (1 + _bounded(jitter_fraction))
 
@@ -139,7 +139,7 @@ def plan_read_error(
     if kind is LastFmReadErrorKind.INSTANCE_REJECTED:
         return ErrorPlan("transient", now + failure_backoff(1, jitter_fraction), False, error.error_code, True)
     if kind in (LastFmReadErrorKind.UNREADABLE, LastFmReadErrorKind.UNKNOWN_ENTITY):
-        # Una lectura sin firma no prueba nada de la firma: sin parada (§6).
+        # Una lectura sin firma no prueba nada de la firma: sin parada.
         return ErrorPlan("unreadable", now + UNREADABLE_RETRY, True, None, False)
     outcome = "malformed" if kind is LastFmReadErrorKind.MALFORMED else "transient"
     backoff = failure_backoff(consecutive_failures + 1, jitter_fraction)

@@ -89,7 +89,7 @@ class LovedResolver:
                 else:
                     expired = await self._case_store.expire_own_case(item, open_case.case_id)
                 if not expired:
-                    # El usuario eligió entre la lectura y el cierre (R35): manda su elección, no el acierto.
+                    # El usuario eligió entre la lectura y el cierre: manda su elección, no el acierto.
                     picked = await self._case_store.closed_case_pick(item, open_case.case_id)
                     if picked is not None:
                         return LovedOutcome(

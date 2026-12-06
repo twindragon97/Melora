@@ -47,7 +47,7 @@ Reglas de este modulo:
 * **Operaciones que no tocan rol, estado ni permisos** (ni entran en `retains_owner` ni en `touched_user_ids`):
   `UnlinkExternalAccount` purga los datos privados del proveedor con la misma funcion que el camino vivo, y
   `MarkCredentialMustChange` pone `app_user.credential_state = 'must_change'` (D-105: solo informa). Una base
-  restaurada trae hashes antiguos y el diario registra `credential_changed` sin el hash (D-88), asi que marcar es lo unico
+  restaurada trae hashes antiguos y el diario registra `credential_changed` sin el hash, asi que marcar es lo unico
   seguro. A una identidad resucitada no se le reaplica ninguna de las dos.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
 """
@@ -136,7 +136,7 @@ async def reapply_security_state(
     # La resolucion de sujetos recalcula digests con las claves del llavero, asi que un usuario cuya version de clave
     # almacenada no esta en el llavero no puede casar nunca y "no se resuelve" dejaria de significar "no esta en la
     # base". El entrante de un traspaso es el unico sujeto cuya version no viene en la linea, asi que la guarda por
-    # linea no lo protege. Misma politica que la senal S5 con los tombstones (ADR-0010 §3.3.3).
+    # linea no lo protege. Misma politica que la senal S5 con los tombstones.
     #
     # Depende de `backfill_subject_digests`, que `api_entrypoint.py` ejecuta ANTES de reconciliar: `digest_key_version`
     # es nullable (0055) y una cuenta sin relleno no tiene version. Se comprueba aparte para que "el relleno no ha
@@ -238,7 +238,7 @@ async def reapply_security_state(
             external_unlinks += 1
             continue
         if isinstance(operation, MarkCredentialMustChange):
-            # Solo informa (D-105): no restringe nada, tampoco al Owner, asi que no entra en `retains_owner` ni en
+            # Solo informa: no restringe nada, tampoco al Owner, asi que no entra en `retains_owner` ni en
             # `touched_user_ids`. Una identidad resucitada se va a purgar: no se le reaplica nada.
             if user_id in resurrected_user_ids:
                 resurrected_skipped += 1

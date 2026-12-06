@@ -5,9 +5,9 @@ El worker comprueba que su esquema coincide con el del código (ADR-0010
 ordenado:
 
 - El bucle de latido/mantenimiento de M1 (`run_idle_loop`): late en el log y
-  ejecuta la purga por retención de la auditoría (ADR-0006 §13.5), que corre
+  ejecuta la purga por retención de la auditoría, que corre
   aquí y no en `api` porque `audit_purge_expired_batch` está concedida solo a
-  `melora_worker` (ADR-0004 §7.1).
+  `melora_worker`.
 - El bucle de adquisición de M13 (`AcquisitionWorker.run_forever`, ADR-0005
   §9): reclama, descarga y publica jobs de la cola, con su reaper de leases
   vencidos corriendo dentro.
@@ -197,7 +197,7 @@ async def run_idle_loop(
     """
     next_purge_at = monotonic()
     while not stop_event.is_set():
-        # Late aunque la cola de adquisición (M13) corra en su propio bucle,
+        # Late aunque la cola de adquisición corra en su propio bucle,
         # aparte: este latido es sólo el de mantenimiento de M1 (purga de
         # auditoría), no un indicador de si hay jobs en curso.
         logger.info("heartbeat: mantenimiento en marcha")
@@ -252,7 +252,7 @@ def _lastfm_poll_loops(
     )
     if shutdown_hooks is not None:
         shutdown_hooks.append(service.shutdown)
-    # Único por worker: sondeo, scrobbles y love comparten el cerrojo y las cubetas (M23a §5.1).
+    # Único por worker: sondeo, scrobbles y love comparten el cerrojo y las cubetas.
     pacer = LastFmPacer(PostgresPacerStore(engine), load_pacer_settings())
     poller = LinkPoller(
         store,

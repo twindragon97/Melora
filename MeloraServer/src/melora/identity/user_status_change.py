@@ -237,7 +237,7 @@ class UserStatusService:
                         ),
                     ),
                 )
-                # Los avisos (ADR-0039 §7) van dentro de la transacción: se entregan sólo al confirmar.
+                # Los avisos van dentro de la transacción: se entregan sólo al confirmar.
                 # Desactivar avisa del estado y de cada sesión cerrada; reactivar sube la versión de permisos.
                 if disable:
                     await notify_account_disabled(connection, target_id)

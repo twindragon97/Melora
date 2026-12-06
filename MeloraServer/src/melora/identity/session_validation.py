@@ -1,11 +1,11 @@
-"""Validación de sesión (M4 §3.2): comprobación de estado y expiración.
+"""Validación de sesión: comprobación de estado y expiración.
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí. La
+Domain puro: nada de FastAPI/Starlette/Pydantic aquí. La
 capa HTTP (`interfaces/http/authentication.py`) traduce el resultado a un
 `401 problem+json` concreto, o deja pasar la petición con una
 `AuthenticatedSession`.
 
-"Viva" es una sola condición en todo el servidor (M4 §2.1):
+"Viva" es una sola condición en todo el servidor:
 `revoked_at IS NULL AND now() < expires_at`. Los seis rechazos de esta
 comprobación, en el orden fijado por la especificación:
 
@@ -13,7 +13,7 @@ comprobación, en el orden fijado por la especificación:
    de llegar aquí: sin token no hay nada que consultar.
 2. Ningún `session` con ese hash de token -> `TOKEN_INVALID`.
 3. `access_token_expires_at` ya pasado -> `TOKEN_EXPIRED`. Distinto de
-   `TOKEN_INVALID` a propósito: el interceptor del cliente (M4 §8.2) necesita
+   `TOKEN_INVALID` a propósito: el interceptor del cliente necesita
    saber si merece la pena refrescar, y quien recibe la respuesta ya tenía el
    token, así que no es una fuga.
 4. `session.revoked_at IS NOT NULL` -> `SESSION_REVOKED`.
@@ -64,7 +64,7 @@ _SELECT_SESSION_BY_ACCESS_TOKEN_SQL = text(
 
 # `last_seen_at < :threshold`, no `<=`: a igualdad exacta (el mismo instante
 # ya escrito por una petición concurrente) no hace falta repetir la
-# escritura (§3.4).
+# escritura.
 _TOUCH_LAST_SEEN_SQL = text(
     "UPDATE session SET last_seen_at = :now "
     "WHERE id = :id AND last_seen_at < :threshold"
@@ -73,11 +73,11 @@ _TOUCH_LAST_SEEN_SQL = text(
 
 @dataclass(frozen=True, slots=True)
 class AuthenticatedSession:
-    """Lo único que devuelve una sesión válida (M4 §3.1).
+    """Lo único que devuelve una sesión válida.
 
-    `role` se lee para poder incluirlo en un futuro `403` (M5) y **no** se
+    `role` se lee para poder incluirlo en un futuro `403` y **no** se
     compara contra cadenas aquí (ADR-0006 §1: la comprobación nunca compara
-    nombres de rol) ni viaja al cliente (§1.1). M4 no autoriza nada.
+    nombres de rol) ni viaja al cliente. M4 no autoriza nada.
     """
 
     user_id: UUID

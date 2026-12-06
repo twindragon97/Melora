@@ -15,7 +15,7 @@ from melora.lastfm.signal_turns import failure_backoff
 from melora.matching.models import ResolutionState
 from melora.matching.service import QueuedOutcome
 
-#: Al llegar a este número de fallos transitorios seguidos el ítem pasa a `failed` (§5).
+#: Al llegar a este número de fallos transitorios seguidos el ítem pasa a `failed`.
 LOVED_MAX_TRANSIENT_FAILURES = 5
 
 
@@ -51,7 +51,7 @@ def translate_queued(
     *,
     daily_cap_until: datetime | None = None,
 ) -> LovedOutcome:
-    """Traduce lo que devolvió `resolve_queued` (§5).
+    """Traduce lo que devolvió `resolve_queued`.
 
     `QueuedOutcome` no trae el hueco del tope diario, así que el llamante pasa
     `daily_cap_until`. D-316 Q2 materializa el loved como actor de sistema sin tope diario,

@@ -1,1 +1,1 @@
-"""Tiempo real de las descargas (M19, ADR-0027)."""
+"""Tiempo real de las descargas."""

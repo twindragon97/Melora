@@ -10,7 +10,7 @@ from enum import Enum, StrEnum
 
 @dataclass(frozen=True, slots=True)
 class TrackUserState:
-    """Estado de la pista para el solicitante (M10 §2.2.4): del par, no de la lista."""
+    """Estado de la pista para el solicitante: del par, no de la lista."""
 
     is_liked: bool
     added_at: datetime | None
@@ -19,7 +19,7 @@ class TrackUserState:
 
 class WriteStatus(Enum):
     OK = "ok"
-    # Inexistente, ajena o borrada: indistinguibles a propósito (§2.2).
+    # Inexistente, ajena o borrada: indistinguibles a propósito.
     NOT_FOUND = "not_found"
     REVISION_CONFLICT = "revision_conflict"
     UNKNOWN_TRACK = "unknown_track"
@@ -31,7 +31,7 @@ class WriteStatus(Enum):
 
 @dataclass(frozen=True)
 class PlaylistOrigin:
-    """De dónde se importó la playlist (0042); la URL se deriva, no se guarda (ADR-0032 §1)."""
+    """De dónde se importó la playlist (0042); la URL se deriva, no se guarda."""
 
     provider: str
     external_id: str

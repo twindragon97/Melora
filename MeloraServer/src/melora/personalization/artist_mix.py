@@ -2,9 +2,9 @@
 
 Sin base, sin red y sin reloj. Propone pistas por clave `(artist_key, title_key)`; no las resuelve.
 
-- Semillas (§4.1): de las semillas del perfil, las `artist_mix_max` de mayor `peso(a)` que tengan grafo
+- Semillas: de las semillas del perfil, las `artist_mix_max` de mayor `peso(a)` que tengan grafo
   (>= `MIN_SIMILARS_TO_GROUP` similares en caché), sin repetir artista. Spotify elige «los que más escuchas».
-- Material (§4.2): `ARTIST_MIX_SEED_SHARE` (40 %) del propio artista, conocidas por `familiaridad` y luego
+- Material: `ARTIST_MIX_SEED_SHARE` (40 %) del propio artista, conocidas por `familiaridad` y luego
   `artist.getTopTracks` por `rank`; el resto, de sus similares de un salto con suelo, por `match(semilla, a)`.
 - Tope por artista: 10 la semilla y 2 cada similar.
 - Rotación DM-54 y reglas de diversidad: las de `assemble`.

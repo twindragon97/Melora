@@ -66,7 +66,7 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
 # sembró algo (`ok`, `empty` o `malformed`, terminada antes de `:seeded_before`), (iii) no queda ningún ítem
 # `pending_resolution` y (iv) ninguna loved del usuario carece de ítem. Los demás estados no bloquean.
 # La (ii) NO demuestra que las páginas estén sembradas: `last_success_at` es reloj del worker y anterior a su commit.
-# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta (R55, R80): sin ello, un `malformed`
+# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta: sin ello, un `malformed`
 # persistente dejaría la importación en `importing` para siempre. Con uno transitorio la marca puede llegar antes de que
 # el siguiente barrido completo (que se reprograma pronto) siembre lo que faltaba, y entonces vuelve a haber pendientes.
 # S9: un `loved_full` con `malformed` persistente no puede mostrar «al día».
@@ -125,7 +125,7 @@ _UNMARK_REMOVED_LOCALLY = text(
 # `signal_store` fija `last_success_at` también en un barrido `malformed`; solo `ok` y `empty` son lectura completa buena.
 _FULL_READ_OK_OUTCOME = "ok"
 _FULL_READ_EMPTY_OUTCOME = "empty"
-# Solo lo acepta `mark_initial_completed` (R55); el reintento de `failed` sigue sin contarlo como lectura buena.
+# Solo lo acepta `mark_initial_completed`; el reintento de `failed` sigue sin contarlo como lectura buena.
 _FULL_READ_MALFORMED_OUTCOME = "malformed"
 # Quien vació todos sus loved no tiene filas de señal (M23a las borra), pero sí fila de sync hasta la purga: sin
 # la unión, el runner no limpiaría sus ítems y el resolvedor daría like a algo que acaba de desmarcar (hallazgo R10).
@@ -192,7 +192,7 @@ _NO_WRITE_KINDS = frozenset({LovedOutcomeKind.RATE_LIMITED, LovedOutcomeKind.NO_
 _SETTLE_WAIT_UNTIL = text(
     f"UPDATE lastfm_loved_item SET not_before = :not_before, updated_at = now() {_OWN_PENDING_ITEM}"
 )
-# Espera de duración (D-317): el inicio se fija una vez; COALESCE conserva el de la primera espera.
+# Espera de duración: el inicio se fija una vez; COALESCE conserva el de la primera espera.
 _SETTLE_WAIT_FOR_DURATION = text(
     "UPDATE lastfm_loved_item SET not_before = :not_before, "
     f"awaiting_duration_since = COALESCE(awaiting_duration_since, now()), updated_at = now() {_OWN_PENDING_ITEM}"
@@ -225,7 +225,7 @@ class LovedItem:
     loved_at: datetime | None
     normalizer_version: int
     resolution_class: ResolutionClass
-    # Desde cuándo espera a que se conozca su duración (D-317); el orquestador aplica el límite de 24 h.
+    # Desde cuándo espera a que se conozca su duración; el orquestador aplica el límite de 24 h.
     awaiting_duration_since: datetime | None = None
 
 

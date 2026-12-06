@@ -3,7 +3,7 @@
 Junta las dos mitades que ADR-0006 §9 separa: la firma y el alcance
 (`verify_media_ticket`, sin base de datos) y la sesión viva
 (`MediaSessionLiveness`, con ella). Va **siempre en la aplicación** y antes de
-resolver el rango (ADR-0006 §9.6, ADR-0008 §5.2): un proxy que cacheara por
+resolver el rango: un proxy que cacheara por
 URL serviría bytes a quien ya no puede oírlos.
 """
 

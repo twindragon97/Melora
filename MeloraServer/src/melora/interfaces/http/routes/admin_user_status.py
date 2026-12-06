@@ -7,7 +7,7 @@ Exigen `users.manage`; la lógica (bloqueo N5, reglas de objetivo, sesiones, aud
 - regla de objetivo o permiso: `403` con el motivo estable en `code`.
 - desactivar a quien ya lo está, o reactivar a quien está activo: `409` (`users.target_disabled`,
   `users.target_not_disabled`); no es una prohibición sino un estado que no admite la acción.
-- reactivar con el diario no disponible: `503 journal.unavailable` sin haber tocado nada (B1).
+- reactivar con el diario no disponible: `503 journal.unavailable` sin haber tocado nada.
 """
 
 from __future__ import annotations

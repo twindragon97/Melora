@@ -193,7 +193,7 @@ class ExternalSearchService:
     ) -> FetchedExternal:
         """Primer paso, **sin conexión**: limitador, proveedor y traducción de fallos.
 
-        Puede tardar hasta el cupo del executor (ADR-0020 §6.1); por eso no
+        Puede tardar hasta el cupo del executor; por eso no
         recibe conexión: el llamador no debe tener ninguna prestada mientras espera.
         """
         allowed, _retry_after = self._limiter.hit(str(user_id))
@@ -248,7 +248,7 @@ class ExternalSearchService:
         return await self._read_album(browse_id)
 
     async def fetch_album_for_refresh(self, *, browse_id: str) -> FetchedAlbum:
-        """La misma lectura que `fetch_album` para el refresco de una copia (D-257 §3.3).
+        """La misma lectura que `fetch_album` para el refresco de una copia.
 
         **No toca el cupo por usuario**: el refresco no lo inicia el usuario y no debe
         gastarle ni quitarle búsquedas. Su tope es `AlbumRefreshBudget`, de quien llama.
@@ -272,7 +272,7 @@ class ExternalSearchService:
         )
 
     async def _with_audio_versions(self, album: AlbumDetail) -> tuple[AlbumDetail, bool]:
-        """Cambia los videoclips por su audio (ADR-0021 §1); si falla, el álbum tal cual.
+        """Cambia los videoclips por su audio; si falla, el álbum tal cual.
 
         Devuelve el álbum y si las versiones de audio quedaron resueltas: `False`
         solo cuando la llamada falló con `ProviderError`.

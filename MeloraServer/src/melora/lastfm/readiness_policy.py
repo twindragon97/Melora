@@ -4,7 +4,7 @@ Función pura: sin SQL, reloj ni red. Recibe recuentos, sin nombres de artista n
 el estado del motor, el que se publica, el desglose y la histéresis. El evaluador (S10) lee las
 filas y llama aquí.
 
-Todos los pesos, objetivos y umbrales son hipótesis de partida sin datos (ADR-0014 §4.2): viven en
+Todos los pesos, objetivos y umbrales son hipótesis de partida sin datos: viven en
 `ReadinessConfig`, no dispersos.
 """
 

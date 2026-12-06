@@ -1,4 +1,4 @@
-"""La cuota de solicitudes activas por usuario (D-57), configuración y no constante.
+"""La cuota de solicitudes activas por usuario, configuración y no constante.
 
 ADR-0005 §5.7: *"Configurable a nivel de servidor. No hay ningún valor rígido en
 código."* `max_active_requests_per_user` es `None` cuando el operador no lo ha
@@ -18,7 +18,7 @@ from enum import StrEnum
 
 
 class PreferredSourceFormat(StrEnum):
-    """`acquisition.preferred_source_format` (ADR-0008 §4.4): **qué stream se
+    """`acquisition.preferred_source_format`: **qué stream se
     pide a la fuente**, no una conversión posterior (D-69 la prohíbe).
 
     `AAC` significa AAC-LC en M4A (`mp4a.40.2`), no "cualquier M4A": YouTube
@@ -71,7 +71,7 @@ class WorkerBackoffSettings:
 
 @dataclass(frozen=True, slots=True)
 class WorkerSettings:
-    """Todo lo ajustable del bucle del worker (ADR-0005 §9), en un sitio.
+    """Todo lo ajustable del bucle del worker, en un sitio.
 
     Mismo patrón que `AcquisitionSettings`: el dominio declara la forma,
     `platform/config.py` sabe leer el entorno.
@@ -90,16 +90,16 @@ class WorkerSettings:
     #: el resto, señalada aquí para que se revise si hace falta `NOTIFY/LISTEN`
     #: en vez de sondeo (service.py ya dejó esa puerta abierta sin resolver).
     job_poll_interval_seconds: float = 5.0
-    #: Jobs que un proceso del worker descarga a la vez (ADR-0028 §7). Es el
+    #: Jobs que un proceso del worker descarga a la vez. Es el
     #: número de tareas del proceso; el tope de la instancia lo fija
     #: `max_parallel_jobs` en la base, no `slots × procesos`.
     worker_slots: int = 1
-    #: Tope de intentos (ADR-0005 §8): valor de arranque 5.
+    #: Tope de intentos: valor de arranque 5.
     max_attempts: int = 5
     #: Tope de recuperaciones por lease vencido antes de `poison` (ADR-0005
     #: §8): valor de arranque 3.
     max_lease_recoveries: int = 3
-    #: Progreso acotado (ADR-0005 §11, D-224): como mucho una escritura cada
+    #: Progreso acotado: como mucho una escritura cada
     #: medio segundo...
     progress_min_interval_seconds: float = 0.5
     #: ...o cada punto porcentual, lo que ocurra antes.

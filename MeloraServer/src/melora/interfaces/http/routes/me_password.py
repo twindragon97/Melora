@@ -1,10 +1,10 @@
-"""`POST /api/v1/me/password` (M24a §1.4, ADR-0039 §5): cambiar la propia contraseña.
+"""`POST /api/v1/me/password`: cambiar la propia contraseña.
 
 Exige una sesión válida y nada más (`requires_session_only`): cambiar la propia credencial no
 es ninguno de los permisos del catálogo. Toda la lógica vive en `identity/password_change.py`;
 aquí sólo se traduce HTTP.
 
-- Una contraseña actual errónea es `403 auth.invalid_current_password`, **nunca** `401` (M24a §0.3):
+- Una contraseña actual errónea es `403 auth.invalid_current_password`, **nunca** `401`:
   un `401` hace que el cliente trate la sesión como muerta y la cierre, y quien se equivoca al
   teclear no debe salir de la aplicación.
 - `400 auth.password_policy` no calcula Argon2: la política va primero.
@@ -51,7 +51,7 @@ _NO_STORE = "no-store"
 class ChangePasswordRequestBody(BaseModel):
     """Ninguna se recorta ni se normaliza: un espacio final forma parte de ella.
 
-    `new_password` no lleva `min_length`/`max_length` aquí: la política (ADR-0006 §4) responde
+    `new_password` no lleva `min_length`/`max_length` aquí: la política responde
     `400 auth.password_policy` con su mensaje, no un `422` genérico.
     """
 

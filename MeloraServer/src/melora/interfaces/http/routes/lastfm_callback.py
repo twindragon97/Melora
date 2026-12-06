@@ -1,6 +1,6 @@
 """`GET /api/v1/integrations/lastfm/callback?token=...` (M21 S6, spec §1.6/§2.6, ADR-0033).
 
-Endpoint público de la lista cerrada (ADR-0011 §6): lo abre el navegador del usuario cuando Last.fm
+Endpoint público de la lista cerrada: lo abre el navegador del usuario cuando Last.fm
 lo redirige, sin sesión de Melora. Responde **siempre** lo mismo (200, misma página, mismas
 cabeceras) para token válido, desconocido, caducado, usado o ausente: ni el código ni el cuerpo ni
 el tiempo hasta la primera respuesta dicen si hubo vínculo. El trabajo (buscar por hash, hablar con

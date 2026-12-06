@@ -1,4 +1,4 @@
-"""Parseo tolerante de `X-Melora-Client` (ADR-0011 §1).
+"""Parseo tolerante de `X-Melora-Client`.
 
 Forma esperada: `melora-flutter/<semver> (<plataforma>)`. La cabecera es
 **obligatoria** desde el punto de vista del cliente, pero **tolerante**
@@ -7,7 +7,7 @@ igual, se registra como cliente desconocido y **no obtiene ninguna
 concesión de compatibilidad** — en particular, nunca se le exime de una
 puerta de versión que sí aplicaría a un cliente identificado.
 
-Python puro (ADR-0010 §1.4): ningún import del framework web.
+Python puro: ningún import del framework web.
 """
 
 from __future__ import annotations

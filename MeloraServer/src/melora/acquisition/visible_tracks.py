@@ -1,4 +1,4 @@
-"""Pistas del catálogo «visibles» para un usuario (D-150), en el dominio.
+"""Pistas del catálogo «visibles» para un usuario, en el dominio.
 
 Vivía en `interfaces/http/` porque lo usaba el filtro de resultados externos;
 el servicio de lotes (m14 §3.1, álbum externo) necesita la misma regla y el

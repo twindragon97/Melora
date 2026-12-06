@@ -29,7 +29,7 @@ from melora.catalog.album_import import (
 )
 from melora.providers.catalog import AlbumDetail
 
-#: Espera tras un fallo del proveedor o una sustitución fallida (§3.3): transitorio, se reintenta pronto.
+#: Espera tras un fallo del proveedor o una sustitución fallida: transitorio, se reintenta pronto.
 BACKOFF_WAIT = timedelta(minutes=15)
 #: Espera tras una omisión (no importable, o por encima del tope de posiciones): es determinista,
 #: releer a los 15 min da lo mismo y gasta el presupuesto horario de lecturas.
@@ -83,7 +83,7 @@ class ExistingEntry:
 
 @dataclass(frozen=True, slots=True)
 class NewEntry:
-    """Posición nueva: S5b crea la pista con la lógica del importador (§1.3)."""
+    """Posición nueva: S5b crea la pista con la lógica del importador."""
 
     track_no: int
     position: PlannedPosition

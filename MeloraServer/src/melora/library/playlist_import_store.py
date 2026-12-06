@@ -77,7 +77,7 @@ _INSERT_IMPORTED_ITEM = text(
 )
 
 # Un mapeo ya resuelto por cualquiera: sólo se devuelve el expediente y su pista, nunca de
-# quién fue (ADR-0032 §2). Determinista: la elección manual gana, luego el más antiguo.
+# quién fue. Determinista: la elección manual gana, luego el más antiguo.
 _RESOLVED_MAPPINGS = text(
     "SELECT DISTINCT ON (source_reference) source_reference, id, track_id "
     "FROM match_resolution "
@@ -100,7 +100,7 @@ _INSERT_QUEUED_RESOLUTION = text(
     " 'import', :user_id, 'queued')"
 )
 
-# Las cifras de D-30 se derivan (ADR-0032 §4): filas de la playlist + estado de su expediente
+# Las cifras de D-30 se derivan: filas de la playlist + estado de su expediente
 # + ítems del lote. `already_on_server` = con pista disponible y sin ítem en el lote del trabajo.
 _IMPORT_SELECT = (
     "SELECT pi.id, pi.state, pi.failure_class, pi.origin_provider, pi.origin_external_id, "
@@ -308,7 +308,7 @@ async def _resolution_per_source(
 ) -> dict[str, tuple[uuid.UUID, uuid.UUID | None]]:
     """Para cada `source_uri`: (expediente, pista o None), creando los que falten.
 
-    Orden de preferencia (ADR-0032 §2): mapeo ya resuelto de cualquiera; expediente abierto
+    Orden de preferencia: mapeo ya resuelto de cualquiera; expediente abierto
     del propio usuario; expediente nuevo `queued`.
     """
     references = list(dict.fromkeys(track.source_uri for track in tracks))
@@ -455,7 +455,7 @@ _EXPIRE_STALE_TRANSIENT = text(
 )
 
 # Aparta un expediente que falla de forma inesperada: `transient_failure` ya tiene reintento
-# cada 10 min y caducidad (§9.8), y `updated_at = now()` lo saca del primer puesto de la cola.
+# cada 10 min y caducidad, y `updated_at = now()` lo saca del primer puesto de la cola.
 _PARK_RESOLUTION = text(
     "UPDATE match_resolution SET state = 'transient_failure', failure_kind = :failure_kind, "
     "updated_at = now() WHERE id = :id AND track_id IS NULL AND request_kind = 'import' "

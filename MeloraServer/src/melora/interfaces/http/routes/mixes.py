@@ -3,7 +3,7 @@
 Sólo lectura y sólo del usuario de la sesión: el `user_id` sale de la sesión, nunca de la URL.
 Un mix de otro usuario y uno inexistente dan el **mismo** `404`. Las filas del detalle son las
 de playlist, historial y catálogo (`local_track_row`), así que un job ajeno se ve
-`not_available` con Download (D-83). No hay paginación: un mix tiene como máximo 25 pistas.
+`not_available` con Download. No hay paginación: un mix tiene como máximo 25 pistas.
 
 **Privacidad.** Ningún registro lleva ids de mix ni de pista.
 """

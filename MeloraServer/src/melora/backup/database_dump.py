@@ -388,7 +388,7 @@ async def flush_journal_with_write_engine(settings: Settings, keyring: Keyring) 
     finally:
         await write_engine.dispose()
     if not outcome.checkpoint_attests_tail:
-        # El MAC de la exportacion hace de checkpoint en una maquina limpia (ADR-0044 §7.8): firmar una cola que el
+        # El MAC de la exportacion hace de checkpoint en una maquina limpia: firmar una cola que el
         # checkpoint vigente acaba de rechazar envenenaria la propia copia. Se niega antes de exportar nada.
         raise BackupError(
             "el checkpoint del diario de seguridad no avala la cola actual del diario; no se exporta ni se firma"

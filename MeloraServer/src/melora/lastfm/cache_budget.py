@@ -1,6 +1,6 @@
 """Presupuesto de las cachés de Last.fm (M23b S16, D-64, ADR-0014 §3.1). Parte pura: sin base de datos.
 
-El objetivo interno es 50 MB por instancia (D-64). Cuando lo desalojable pasa de 40 MB se desaloja; una
+El objetivo interno es 50 MB por instancia. Cuando lo desalojable pasa de 40 MB se desaloja; una
 categoría compartida sobre su cuota, o el total a 50 MB, congela esa categoría: no se guarda nada nuevo de
 ella y se deja de pedir a Last.fm.
 
@@ -86,7 +86,7 @@ def is_over_quota(
     quota_bytes: int = QUOTA_BYTES,
     category_quotas: Mapping[str, int] = CATEGORY_QUOTA_BYTES,
 ) -> bool:
-    """¿Se congela `category`? Sólo `graph` y `charts`, por su cuota o por el tope global (D-64).
+    """¿Se congela `category`? Sólo `graph` y `charts`, por su cuota o por el tope global.
 
     `category_bytes` es lo último medido por categoría; una categoría sin medir cuenta como 0.
     """

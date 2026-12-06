@@ -9,7 +9,7 @@ orden es un entero denso 0..n-1; `UNIQUE (playlist_id, position)` es diferido,
 así que desplazar posiciones dentro de la transacción no choca a mitad.
 
 Este módulo no registra nada: nombre, descripción y pistas son datos privados.
-La visibilidad de la pista (D-150) la decide el llamador antes de añadir; aquí
+La visibilidad de la pista la decide el llamador antes de añadir; aquí
 solo se comprueba que exista.
 """
 
@@ -501,7 +501,7 @@ async def update_playlist(
 async def delete_playlist(
     connection: AsyncConnection, user_id: uuid.UUID, playlist_id: uuid.UUID
 ) -> WriteOutcome:
-    """Borrado blando (D-180). Sin comparación de revisión: es recuperable."""
+    """Borrado blando. Sin comparación de revisión: es recuperable."""
     if await _lock(connection, user_id, playlist_id) is None:
         return WriteOutcome(WriteStatus.NOT_FOUND)
     revision = (await connection.execute(_SOFT_DELETE, {"playlist_id": playlist_id})).scalar_one()
@@ -519,7 +519,7 @@ async def add_item(
     max_items: int = MAX_ITEMS_PER_PLAYLIST,
 ) -> WriteOutcome:
     """Añade la pista al final. Sin `allow_duplicate`, una pista ya presente
-    devuelve `ALREADY_PRESENT` sin escribir (D-175)."""
+    devuelve `ALREADY_PRESENT` sin escribir."""
     current = await _lock(connection, user_id, playlist_id)
     if current is None:
         return WriteOutcome(WriteStatus.NOT_FOUND)

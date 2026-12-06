@@ -1,6 +1,6 @@
 """Autoriza una petición de bytes de carátula presentada con un MediaTicket.
 
-Gemelo de `audio_ticket_authorizer.py` (M27 §1.8): firma y alcance sin base de
+Gemelo de `audio_ticket_authorizer.py`: firma y alcance sin base de
 datos (`verify_media_ticket` con `MediaResource.ARTWORK`) y después la sesión
 viva, **en cada petición** (Aud-C7). A diferencia del audio no exige
 `playback.use`: ver una portada no es reproducir.

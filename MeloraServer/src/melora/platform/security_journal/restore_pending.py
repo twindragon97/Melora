@@ -1,4 +1,4 @@
-"""Dejar la restauracion pendiente (M25 P9, ADR-0004 §8.7): comun a reconstruir con bandera y a importar.
+"""Dejar la restauracion pendiente: comun a reconstruir con bandera y a importar.
 
 Ambas ordenes recrean el diario de una base que SI se restauro. Sin una senal, la compuerta abre (S1 vive en el volumen
 perdido, S2 no puede disparar tras recrear el diario, S3 nace `idle`) y las sesiones y refrescos de las cuentas que la

@@ -156,7 +156,7 @@ async def track_variant_key(
     )
 
 
-#: Techo de saltos al seguir `merged_into_id` (ADR-0001 §9). Una fusión real
+#: Techo de saltos al seguir `merged_into_id`. Una fusión real
 #: apunta "hacia adelante" (de la pista retirada a la superviviente), así que
 #: una cadena genuina es corta -- en la práctica 1 salto, rarísimo más de 2.
 #: El techo existe solo para que un dato corrupto (un ciclo, o una cadena
@@ -171,7 +171,7 @@ _SELECT_MERGED_INTO_SQL = text("SELECT merged_into_id FROM track WHERE id = :tra
 async def resolve_live_track_id(
     connection: AsyncConnection, track_id: uuid.UUID
 ) -> uuid.UUID:
-    """E1 (ADR-0005 §3): la identidad **vigente**, siguiendo `merged_into_id`.
+    """E1: la identidad **vigente**, siguiendo `merged_into_id`.
 
     ADR-0001 §9 describe la vigencia como "sigue `merged_into_id`, y también
     `TrackAlias` si existe". `TrackAlias` **no** está implementada todavía
@@ -349,7 +349,7 @@ _COUNT_ACTIVE_REQUESTS_SQL = text(
 
 
 async def count_active_requests(connection: AsyncConnection, *, user_id: uuid.UUID) -> int:
-    """Cuántas solicitudes **activas** tiene ya este usuario (ADR-0005 §5.7).
+    """Cuántas solicitudes **activas** tiene ya este usuario.
 
     Ni diferidas (M14, no existen todavía) ni históricas (`cancelled`, o un
     job ya terminal) cuentan: la tabla de §5.7 las excluye explícitamente.
@@ -410,7 +410,7 @@ async def find_previous_failure(
 #: ninguna descarga arrancaba nunca (medido). Saltar a un estado vacío no es
 #: fidelidad al ADR, es una cola que no avanza. Se escribe aquí, en el propio
 #: `INSERT` de la convergencia, y no con un `UPDATE` aparte al final de la
-#: transacción de admisión: la identidad (E1) ya quedó resuelta antes de
+#: transacción de admisión: la identidad ya quedó resuelta antes de
 #: llegar a este `INSERT`, así que no hay ningún trabajo pendiente que
 #: justifique que la fila pase, ni que sea observable, por `requested` dentro
 #: de esta misma transacción -- un segundo `UPDATE` sería una escritura extra
@@ -644,7 +644,7 @@ async def requeue_job_after_lease_expiry(
     failure_class: str,
     failure_reason: str,
 ) -> None:
-    """Reencola tras un lease vencido que el reaper recupera (ADR-0005 §9),
+    """Reencola tras un lease vencido que el reaper recupera,
     todavía por debajo de `max_lease_recoveries` (`LeaseRequeueDisposition`).
 
     Ver `retry_job_after_transient_failure` sobre por qué las tres rutas de
@@ -673,7 +673,7 @@ async def requeue_job_after_lease_expiry(
 #: nada observable, pero sigue sin añadir una fila -- que es lo único que la
 #: idempotencia exige.
 #:
-#: `loose_requested_at` (D-228, ADR-0028 §5.2): una petición suelta la fija; una
+#: `loose_requested_at`: una petición suelta la fija; una
 #: de lote nunca la quita. Si la fila ya existía por un lote, la suelta también
 #: la adelanta. Se conserva la primera marca: pedir dos veces lo mismo no
 #: retrasa la pista detrás de lo que se pidió en medio.
@@ -689,13 +689,13 @@ _ATTACH_REQUESTER_SQL = text(
     "RETURNING id"
 )
 
-#: Orígenes que ADR-0028 §5.2 llama «suelta» (D-228). Es la excepción
+#: Orígenes que ADR-0028 §5.2 llama «suelta». Es la excepción
 #: declarada a «el origen no es una rama de comportamiento» (ADR-0003 frontera
 #: 12): el ADR de M15 define el rango por origen, y la migración 0035 rellenó
 #: `loose_requested_at` con el mismo criterio.
 LOOSE_ORIGINS = frozenset({RequesterOrigin.PLAY_CONFIRM, RequesterOrigin.EXPLICIT_DOWNLOAD})
 
-#: Derivación única de `eff_*` (ADR-0028 §5.2; ADR-0005 §16.6). Espejo en
+#: Derivación única de `eff_*`. Espejo en
 #: tiempo de ejecución de `_BACKFILL_EFF` de la migración 0035, con una
 #: diferencia: aquella sólo escribía cabezas, ésta también **repone** el valor
 #: por defecto `(-1, NULL, NULL)` cuando ya no hay lote que gobierne o la
@@ -756,7 +756,7 @@ async def recompute_effective_rank(
         {"user_id": user_id, "job_ids": list(set(job_ids))},
     )
 
-#: H3 (ADR-0005 §7.4): si el job estaba `downloading` con `cancel_requested
+#: H3: si el job estaba `downloading` con `cancel_requested
 #: = true` -- el último solicitante pidió cancelar y el worker todavía no
 #: llegó a su punto de control -- y *antes* de eso llega alguien que sí lo
 #: quiere, la bandera deja de significar lo que significaba cuando se puso:
@@ -789,7 +789,7 @@ async def attach_requester(
     interés distinto, no la reactivación del viejo (ADR-0005 §7,
     "cancelar/volver a pedir").
 
-    También limpia `cancel_requested` si estaba puesto (H3): adjuntar a un
+    También limpia `cancel_requested` si estaba puesto: adjuntar a un
     solicitante nuevo es la prueba de que, ahora, alguien sí quiere este job,
     así que una cancelación pedida por quien ya no está no puede seguir en
     pie. Es una decisión de este arreglo, no una cita literal del ADR -- el
@@ -817,7 +817,7 @@ async def attach_requester(
     return row.id
 
 
-# --- Retirada de la solicitud propia (D-35, ADR-0005 §7) ---------------------
+# --- Retirada de la solicitud propia ---------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -847,7 +847,7 @@ async def lock_job(connection: AsyncConnection, *, job_id: uuid.UUID) -> LockedJ
     y no es mío", así que `withdraw_request` tiene que tratar ambos igual.
 
     El `FOR UPDATE` es el mismo recurso que `find_live_job` ya usa y por el
-    mismo motivo (ADR-0005 §7.4): sin bloquear la fila, dos retiradas
+    mismo motivo: sin bloquear la fila, dos retiradas
     concurrentes del mismo job (el único solicitante y, a la vez, alguien que
     está pidiendo de nuevo) podrían entrelazarse de forma que las dos vean
     "todavía queda alguien" o las dos vean "ya no queda nadie", según el orden
@@ -868,12 +868,12 @@ _MARK_REQUESTER_CANCELLED_SQL = text(
     "  AND j.id = jr.job_id "
     # M14 §3.3: cancelar un lote solo retira las solicitudes que el propio lote
     # hizo (`origin = download_all`). `NULL` = sin filtro (la retirada suelta).
-    # Una solicitud que el usuario también pidió suelta (D-228) no es sólo del
+    # Una solicitud que el usuario también pidió suelta no es sólo del
     # lote: cancelar el lote no la retira, aunque su `origin` sea el del lote.
     "  AND (CAST(:only_origin AS text) IS NULL "
     "       OR (jr.origin = CAST(:only_origin AS text) AND jr.loose_requested_at IS NULL)) "
     # Solo se excluye `available`, no los otros dos terminales: un job
-    # `available` ya tiene su audio en la pool (D-03), así que "cancelar" ahí
+    # `available` ya tiene su audio en la pool, así que "cancelar" ahí
     # sería mentir -- no hay nada que cancelar, la descarga terminó bien. En
     # cambio `failed` sí tiene un efecto real que preservar: retirar una
     # solicitud `failed` es lo que permite volver a pedirla (ver
@@ -911,7 +911,7 @@ async def mark_requester_cancelled(
     `RequesterState.FULFILLED` al publicar, ver `models.py`), así que sin este
     filtro el `UPDATE` de arriba *sí* encontraría una fila que marcar y
     `withdraw_request` devolvería `WITHDRAWN` -- un "cancelado" sobre una
-    descarga que ya terminó bien y cuyo audio ya está en la pool (D-03). Por
+    descarga que ya terminó bien y cuyo audio ya está en la pool. Por
     eso el `AND j.state <> 'available'` no es una condición de idempotencia
     como las otras dos: es la que hace que esta función se niegue a mentir.
 
@@ -1023,7 +1023,7 @@ async def record_job_event(
     """Deja constancia en `job_event` (append-only, `0016`) de una transición.
 
     `detail` es texto libre **sin secretos** (cookies, tokens, URLs firmadas):
-    mismo límite que `acquisition_job.failure_reason` (ADR-0005 §11). Esta
+    mismo límite que `acquisition_job.failure_reason`. Esta
     función no lo valida -- confía en quien llama, igual que el resto del
     módulo confía en que `service.py` ya hizo las comprobaciones de dominio
     antes de pedir la escritura.
@@ -1041,7 +1041,7 @@ async def record_job_event(
     )
 
 
-# --- Lecturas para la ruta HTTP de "mis descargas" (M13, ADR-0011 §6) -------
+# --- Lecturas para la ruta HTTP de "mis descargas" -------
 
 
 @dataclass(frozen=True, slots=True)
@@ -1063,9 +1063,9 @@ class OwnDownloadSnapshot:
     bytes_total: int | None
     failure_reason: str | None
     #: Estado de la solicitud **de quien mira**. Con `paused` el job real no se
-    #: puede enseñar tal cual (D-233): ver `models.is_paused_by_you`.
+    #: puede enseñar tal cual: ver `models.is_paused_by_you`.
     requester_state: RequesterState
-    #: Posición de la solicitud propia en la cola (ADR-0028 §5.2). Sólo sirve
+    #: Posición de la solicitud propia en la cola. Sólo sirve
     #: para ordenar y numerar la pantalla Downloads (`download_rows`); los
     #: valores por defecto son los de una solicitud suelta sin fecha.
     eff_local_rank: int = -1
@@ -1132,7 +1132,7 @@ async def read_own_download(
     El `JOIN` con `job_requester` filtrando por `(job_id, user_id)` con
     estado `active`/`paused` es la relación "viva" (m13-download.md §6.2):
     así "no es mío" y "no existe" quedan indistinguibles **por construcción**
-    -- ambos devuelven `None` -- y no por disciplina de quien llama (D-83).
+    -- ambos devuelven `None` -- y no por disciplina de quien llama.
     """
     row = (
         await connection.execute(
@@ -1158,7 +1158,7 @@ async def list_own_downloads(
     """Las solicitudes **vivas** de este usuario sobre un job **no terminal**, y
     solo las suyas.
 
-    El filtro `jr.user_id = :user_id` es la frontera de aislamiento (D-83):
+    El filtro `jr.user_id = :user_id` es la frontera de aislamiento:
     esta consulta no tiene ningún camino para devolver la fila de otro
     usuario, ni aunque comparta el mismo job. `ix_job_requester_user` (`0016`)
     es exactamente el índice pensado para esta consulta -- "la consulta de
@@ -1269,7 +1269,7 @@ async def list_own_failed_jobs(
     ]
 
 
-# --- Lecturas por lote para la proyección de catálogo (M13, ADR-0011 §10.2) -
+# --- Lecturas por lote para la proyección de catálogo -
 #
 # `routes/catalog.py::_track_list_item_body` necesita, por pista, el paso 3
 # (`own_active_job_phase`) y el paso 4 (`own_last_attempt_failed`) de la
@@ -1287,10 +1287,10 @@ class OwnActiveJob:
     state: JobState
     phase: JobPhase | None
     progress: OwnJobProgress
-    #: Estado de la solicitud propia; `paused` oculta el estado real (D-233).
+    #: Estado de la solicitud propia; `paused` oculta el estado real.
     requester_state: RequesterState = RequesterState.ACTIVE
     #: La solicitud propia está `active`, pertenece a un lote (`eff_bulk_id`) y
-    #: no es suelta (`loose_requested_at`): rotar su lote la mueve (ADR-0028 §6).
+    #: no es suelta (`loose_requested_at`): rotar su lote la mueve.
     is_rotatable: bool = False
 
     @property
@@ -1323,7 +1323,7 @@ async def find_own_active_jobs(
     `jr.state IN ('active', 'paused')` es el mismo criterio de "solicitante
     vivo" que ya usan `_FIND_LIVE_REQUESTER_SQL`/`LIVE_REQUESTER_STATES` y
     `list_own_downloads` -- no se inventa uno distinto aquí. Combinado con
-    `jr.user_id = :user_id`, es la frontera de aislamiento (D-83): un job
+    `jr.user_id = :user_id`, es la frontera de aislamiento: un job
     activo cuyos únicos solicitantes vivos sean *otros* usuarios no produce
     ninguna fila para este `user_id`, y su ausencia en el `dict` resultante es
     -- para quien llama -- indistinguible de "no hay ningún job para esta
@@ -1411,14 +1411,14 @@ class InstanceWaitState:
     """Lo que `queue_wait` necesita saber de la instancia, leído una vez.
 
     Sólo booleanos y un entero propio: nada que cuantifique o identifique a otros
-    usuarios (ADR-0005 §5.8). Por defecto, la instancia sin pausa ni freno y sin
+    usuarios. Por defecto, la instancia sin pausa ni freno y sin
     descargas propias en curso.
     """
 
     is_admin_paused: bool = False
     #: `brake_until > now()`: el planificador no arranca nada.
     is_brake_active: bool = False
-    #: Freno terminado pero con escalada vigente: `cap` vale 1 (D-236).
+    #: Freno terminado pero con escalada vigente: `cap` vale 1.
     is_recovering: bool = False
     #: Jobs propios `downloading`/`validating` con solicitud `active`.
     own_in_flight: int = 0

@@ -3,7 +3,7 @@
 Una sola transacción, **sin** `enqueue_love` (anti-bucle: no sale `track.love` hacia Last.fm) y sin la comprobación de
 «pista añadible»: las loved se dan de alta sin audio y aun así se les da like. Si una comprobación falla, no se escribe
 nada (ADR-0012:229). Toda sentencia lleva el `user_id` del propio ítem bloqueado (A1). No emite aviso de tiempo real:
-Liked se refresca con `lastfm.loved_sync.changed` (D-318).
+Liked se refresca con `lastfm.loved_sync.changed`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ class LikeWriteResult(enum.Enum):
     ABORTED_UNLINKED = "aborted_unlinked"
 
 
-#: Resultados que cambian la tarjeta de loved del usuario (R44); NOT_APPLICABLE y ABORTED_UNLINKED no.
+#: Resultados que cambian la tarjeta de loved del usuario; NOT_APPLICABLE y ABORTED_UNLINKED no.
 RESULTS_THAT_CHANGE_CARD = frozenset(
     {LikeWriteResult.IMPORTED, LikeWriteResult.ALREADY_LIKED, LikeWriteResult.ABORTED_SIGNAL_GONE}
 )

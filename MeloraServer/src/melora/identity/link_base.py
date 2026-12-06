@@ -1,4 +1,4 @@
-"""Base de los enlaces de invitación y reset (M24a-3, ADR-0039 §4, B5).
+"""Base de los enlaces de invitación y reset.
 
 Módulo puro: sin E/S y sin DNS. Decide qué base se pone delante del código
 de un enlace y valida la que manda el cliente, que es entrada no confiable:

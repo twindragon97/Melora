@@ -269,7 +269,7 @@ def _parse_metadata(stdout_text: str) -> _ProbedAudio:
 def _validate_stream_shape(*, video_stream_count: int, audio_stream_count: int) -> None:
     """Exactamente un stream de audio y ninguno de vídeo.
 
-    No es cortesía: es lo que hace honesto `format.bit_rate`. Medido (M13):
+    No es cortesía: es lo que hace honesto `format.bit_rate`. Medido:
     un `.mp4` con un stream de vídeo pegado reporta `format.bit_rate =
     106 379`, un número verosímil que no es el bitrate del audio y que nadie
     notaría como roto -- un dato falso que parece bueno es peor que un fallo
@@ -358,7 +358,7 @@ def _derive_container(downloaded_file: Path) -> str:
 def _destination_path(media_root: Path, content_sha256: str, container: str) -> Path:
     """ADR-0004 §3: `<sha256[0:2]>/<sha256[2:4]>/<sha256>.<ext>`.
 
-    La ruta no identifica la pista (ADR-0004 §3): solo depende del hash del
+    La ruta no identifica la pista: solo depende del hash del
     fichero publicado y del container, nunca de `track_id` ni de
     `variant_key`.
     """
@@ -417,7 +417,7 @@ class PublishedAudioAsset:
 #: Paso 5: la fila nace ya `state='available'`, nunca `downloading` seguida
 #: de un `UPDATE` -- para entonces el fichero ya está en su ruta final (paso
 #: 4, siempre antes que esta sentencia). `ON CONFLICT (content_sha256) DO
-#: NOTHING` es la mitad de la deduplicación de bytes (D-69): si otra
+#: NOTHING` es la mitad de la deduplicación de bytes: si otra
 #: publicación concurrente ganó la carrera con el mismo hash, esta sentencia
 #: no falla ni duplica, simplemente no inserta nada y `RETURNING` no da fila.
 _INSERT_AUDIO_ASSET_SQL = text(
@@ -617,7 +617,7 @@ async def publish_audio(
     # volumen de medios si cruza dispositivos (ver su docstring: medido en
     # producción, no una precaución teórica). En cualquiera de los dos
     # caminos, si el destino ya existe lo sustituye sin lanzar: eso es la
-    # deduplicación de bytes funcionando (ADR-0004 §3), no un error -- si el
+    # deduplicación de bytes funcionando, no un error -- si el
     # destino ya estaba ahí es porque otro job bajó exactamente el mismo
     # contenido, su hash coincide con el nuestro por construcción, y
     # sobrescribir con bytes idénticos no cambia nada observable.
@@ -652,7 +652,7 @@ async def publish_audio(
         final_asset_id = inserted_asset_id
         reused_existing_asset = False
     else:
-        # Perdimos la carrera de bytes (D-69): otra publicación, concurrente
+        # Perdimos la carrera de bytes: otra publicación, concurrente
         # o anterior, ya insertó esta misma `content_sha256`. No es un fallo:
         # se reutiliza su fila en vez de duplicar o abortar la publicación de
         # este job -- el fichero de este job ya quedó descartado por el

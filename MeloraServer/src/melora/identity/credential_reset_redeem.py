@@ -14,7 +14,7 @@ No crea sesión: el objetivo no tiene ninguna en esta petición. Nunca se regist
 contraseña; un error de SQLAlchemy lleva los parámetros de la sentencia, así que el llamante recibe
 `DatabaseUnavailableError` con mensaje fijo.
 
-`credential_changed` es restrictiva (B1): si el diario no está disponible antes de empezar, se anota y se sigue;
+`credential_changed` es restrictiva: si el diario no está disponible antes de empezar, se anota y se sigue;
 si `stage` falla dentro de la transacción, ésta se deshace y la ruta responde 503.
 """
 

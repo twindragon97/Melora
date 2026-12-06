@@ -469,7 +469,7 @@ class GenerationTurnRunner:
                 return resolved, stop
 
     async def _resolve_waiting_for_spacing(self, candidate: MixCandidate, deadline: datetime) -> CandidateOutcome:
-        """Resuelve un candidato esperando dentro del turno el espaciado mínimo entre reservas (H1).
+        """Resuelve un candidato esperando dentro del turno el espaciado mínimo entre reservas.
 
         La espera es lo que el servidor dice que falta, con tope en el propio intervalo. Si tras varias esperas
         otro worker sigue ganando la reserva, se trata como presupuesto agotado para no quedar atado al turno.
@@ -493,7 +493,7 @@ class GenerationTurnRunner:
         actions: tuple[PublishAction, ...],
     ) -> None:
         """Quick picks y Because tras publicar un Daily. La publicación ya está confirmada: si esto falla, el turno
-        sigue y registra lo publicado (H7); la excepción queda en el log con su tipo, nunca con su mensaje."""
+        sigue y registra lo publicado; la excepción queda en el log con su tipo, nunca con su mensaje."""
         try:
             await self._renew_quick_picks(guard, inputs, resolved, actions)
             await self._renew_because(guard, inputs)
@@ -507,7 +507,7 @@ class GenerationTurnRunner:
         resolved: Mapping[TrackKey, uuid.UUID],
         actions: tuple[PublishAction, ...],
     ) -> None:
-        """Recalcula las Quick picks al terminar un turno que publicó algún Daily (§3.8). Sin resoluciones nuevas."""
+        """Recalcula las Quick picks al terminar un turno que publicó algún Daily. Sin resoluciones nuevas."""
         if self._recommendation_store is None:
             return
         planned_daily = [
@@ -533,7 +533,7 @@ class GenerationTurnRunner:
         await store.save_quick_picks(guard, picks)
 
     async def _renew_because(self, guard: LinkGuard, inputs: TurnInputs) -> None:
-        """Recalcula «Because you played X» junto a las Quick picks (§3.9). Sin búsquedas: sólo álbumes del catálogo."""
+        """Recalcula «Because you played X» junto a las Quick picks. Sin búsquedas: sólo álbumes del catálogo."""
         if self._recommendation_store is None:
             return
         store = self._recommendation_store

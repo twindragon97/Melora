@@ -5,7 +5,7 @@ Para los candidatos que devuelve el proveedor (`search_tracks`, más adelante
 **pista del catálogo** y qué como **fila externa**. Es la única función que lo
 decide: ningún llamador filtra por su cuenta.
 
-1. **`videoType` permitido (D-153).** Lista de permitidos: solo
+1. **`videoType` permitido.** Lista de permitidos: solo
    `MUSIC_VIDEO_TYPE_ATV` y `MUSIC_VIDEO_TYPE_OMV`. Cualquier otro valor, y también
    un valor ausente o desconocido, queda fuera (ADR-0020 l.106-107): un tipo nuevo
    de YouTube Music no entra por defecto.
@@ -13,7 +13,7 @@ decide: ningún llamador filtra por su cuenta.
    si algún `track_recording.video_id` coincide **y** cumple «On your server» de
    S11 (`ON_YOUR_SERVER_CONDITION_SQL`: audio `available` o solicitud propia viva).
    Tener `track_recording` no basta: la pista de otro usuario sin audio queda como
-   externa (D-150), o su presencia filtraría actividad ajena.
+   externa, o su presencia filtraría actividad ajena.
 3. **El resto**, fila externa sin `track_id`.
 
 El orden del proveedor se conserva en las dos listas. Una sola consulta para todos
@@ -42,7 +42,7 @@ class CatalogTrackMatch:
 
 @dataclass(frozen=True, slots=True)
 class ExternalTrackRow:
-    """Fila externa (§3.1): sin `track_id`, solo lo que dio el proveedor."""
+    """Fila externa: sin `track_id`, solo lo que dio el proveedor."""
 
     video_id: str
     title: str

@@ -34,7 +34,7 @@ _SELECT_REF_SQL = text(
     "SELECT artist_id FROM artist_provider_ref "
     "WHERE provider = :provider AND external_id = :external_id"
 )
-# Lee el nombre del artista de una pista por id; no busca artistas por nombre (D-206).
+# Lee el nombre del artista de una pista por id; no busca artistas por nombre.
 _SELECT_PRIMARY_ARTIST_SQL = text(
     "SELECT track.primary_artist_id AS artist_id, artist.name_normalized "
     "FROM track JOIN artist ON artist.id = track.primary_artist_id "
@@ -130,7 +130,7 @@ class RefOutcome(enum.Enum):
 async def record_youtube_music_ref_if_absent(
     connection: AsyncConnection, *, track_id: uuid.UUID, channel_id: str, credited_name: str
 ) -> bool:
-    """Apunta el canal al artista principal de la pista, si éste no tiene ya uno (§7.12).
+    """Apunta el canal al artista principal de la pista, si éste no tiene ya uno.
 
     Devuelve si se escribió. No escribe, y no es un error, cuando la pista no
     existe, cuando su artista ya tiene referencia de YouTube Music, o cuando el
@@ -160,7 +160,7 @@ async def record_ref_for_artist(
 ) -> RefOutcome:
     """Escribe `(artist_id, youtube_music, channel_id)` y encola MusicBrainz, o dice por qué no.
 
-    Compartida por la coincidencia confirmada (§7.12) y el relleno (S24).
+    Compartida por la coincidencia confirmada y el relleno (S24).
 
     Bloquea aquí y no en el llamador porque el `artist_id` llega de fuera, de una lectura
     anterior (el relleno lo lee en otra transacción): así se protegen todos los llamadores
@@ -218,7 +218,7 @@ async def _insert_artist(
     return artist_id
 
 
-# D-205 (ADR-0025 §5): un canal externo ES el artista A si su id de YTM está
+# D-205: un canal externo ES el artista A si su id de YTM está
 # mapeado a A, o si su búsqueda en MusicBrainz resuelta da un MBID mapeado a A.
 # `external_id` de un MBID se guarda como el texto canónico del uuid.
 _RESOLVE_CHANNELS_SQL = text(

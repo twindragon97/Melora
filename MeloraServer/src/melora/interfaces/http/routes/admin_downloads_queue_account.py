@@ -72,7 +72,7 @@ def build_admin_downloads_queue_account_router(
             account_id = uuid.UUID(user_id)
         except ValueError:
             return _not_found(request_id)
-        # Se anota antes de leer y se relee el permiso, igual que la cola (§1.6.1); lo que no termine
+        # Se anota antes de leer y se relee el permiso, igual que la cola; lo que no termine
         # en 200 (404, 503, fallo del permiso, cancelación o cualquier excepción) olvida la anotación.
         # El olvido es condicionado a esta cuenta: si la misma sesión ya anotó otra mientras esta
         # petición fallaba, esa anotación más nueva se conserva.

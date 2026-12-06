@@ -4,7 +4,7 @@ El rol `melora_owner` (migraciones) construye su propio motor efímero
 (`data/migrate.py`) y `data/schema_version.py` el suyo para `melora_worker`;
 `create_worker_engine` es el motor del bucle del worker.
 
-`create_app_engine` lo usa `identity/bootstrap.py` (M3): el bootstrap del
+`create_app_engine` lo usa `identity/bootstrap.py`: el bootstrap del
 Owner corre como `melora_app`, igual que `api` en servicio, así que
 comparte el mismo motor en vez de construir uno efímero como hacen
 `data/migrate.py` y `data/schema_version.py` para sus roles propios.
@@ -61,7 +61,7 @@ def create_worker_engine(settings: Settings) -> AsyncEngine:
     conexión que un reinicio o un corte de red deja muerta justo cuando hace
     falta. Abrir una nueva por ejecución es barato a esta cadencia.
 
-    Los límites de tiempo del rol (ADR-0028 §2.7) se fijan aquí además de en
+    Los límites de tiempo del rol se fijan aquí además de en
     `01-init-roles.sh`: `melora_owner` no puede hacer `ALTER ROLE` en una
     migración, y el script de inicialización no vuelve a ejecutarse en un
     volumen ya creado. Los valores de `server_settings` van en milisegundos y
@@ -76,7 +76,7 @@ def create_worker_engine(settings: Settings) -> AsyncEngine:
 
 
 def create_reconciliation_engine(settings: Settings) -> AsyncEngine:
-    """Crea el motor con el que `api` ejecuta la reconciliación de restauración (ADR-0004 §8.4).
+    """Crea el motor con el que `api` ejecuta la reconciliación de restauración.
 
     Conecta como `melora_owner` y SOLO sirve para eso: la reconciliación llama a funciones
     `SECURITY DEFINER` (`delete_user_account`, `restore_journal_tombstone`,

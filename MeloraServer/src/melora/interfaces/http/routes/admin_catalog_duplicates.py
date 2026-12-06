@@ -413,7 +413,7 @@ def build_admin_catalog_duplicates_router(
         except MergeStaleError:
             return _merge_problem(409, "Conflicto", "merge.stale", noun.stale_detail, request_id)
         except MergeBusyError as busy:
-            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
+            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no.
             logger.warning(
                 # El `kind` crudo y no la palabra declinada: un log no necesita concordar en genero, y
                 # sustituir el plural dejaba «pistas ocupados».
@@ -495,7 +495,7 @@ def build_admin_catalog_duplicates_router(
         except DuplicateDismissalDeniedError as exc:
             raise PermissionDeniedError(Permission.CATALOG_CORRECT) from exc
         except MergeBusyError as busy:
-            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no (H8).
+            # Solo el SQLSTATE: un interbloqueo recurrente (40P01) tiene que verse; el mensaje de PostgreSQL, no.
             logger.warning(
                 # El `kind` crudo y no la palabra declinada: un log no necesita concordar en genero, y
                 # sustituir el plural dejaba «pistas ocupados».

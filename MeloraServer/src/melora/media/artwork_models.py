@@ -1,4 +1,4 @@
-"""Enums de dominio de las carátulas (M27, ADR-0007 §1).
+"""Enums de dominio de las carátulas.
 
 Atados por AT-11 a las tuplas literales de `0039_artwork` mediante `_PINNED`.
 """

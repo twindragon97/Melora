@@ -81,7 +81,7 @@ _INSERT_RADIO = text(
     ":seed_key, :seed_name, 'on_demand', :entry_kind, :entry_ref, :now) "
     "ON CONFLICT (user_id, kind, origin, seed_key) WHERE seed_key IS NOT NULL DO NOTHING RETURNING id"
 )
-# Ventana deslizante de 24 h sobre el reloj de la base, la misma del tope de álbumes importados (D-257). Se
+# Ventana deslizante de 24 h sobre el reloj de la base, la misma del tope de álbumes importados. Se
 # cuentan las entradas de auditoría y no las filas `mix`: las desalojadas se borran y crear/desalojar rotaría
 # sin límite.
 _COUNT_RECENT_CREATIONS = text(

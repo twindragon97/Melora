@@ -1,7 +1,7 @@
 """Declaración obligatoria de lo que exige cada ruta (D-05, ADR-0010 §1.5 AT-4).
 
 FastAPI resuelve la autorización con `Depends`, y eso es solo una convención:
-nada impide escribir una ruta y olvidar la dependencia (ADR-0010 §1.2). Este
+nada impide escribir una ruta y olvidar la dependencia. Este
 módulo da a cada ruta un sitio único y obligatorio donde declararlo, de forma
 que `capability_audit.py` (AT-4) pueda recorrer el registro de rutas ya
 construido y detectar la que falte.
@@ -28,7 +28,7 @@ la vez**:
   dependencia que comprueba `X`. Salen de la misma llamada, así que no se
   pueden desincronizar.
 - `requires_recent_reauth(Permission.X)` — lo mismo que la anterior y, además,
-  exige una contraseña introducida hace 5 minutos o menos (ADR-0006 §8). Es la
+  exige una contraseña introducida hace 5 minutos o menos. Es la
   forma de toda operación crítica; ver `recent_reauth.py` para la escalera.
 - `requires_session_only()` — basta con estar autenticado. Es el caso de la
   autogestión de sesiones y de `/me/bootstrap`: gestionar **lo tuyo** no es
@@ -67,11 +67,11 @@ CAPABILITY_MARKER = "x-melora-capability"
 SESSION_ONLY = "session-only"
 
 #: Valor declarado por la ruta de bytes de audio, que se autoriza con un
-#: MediaTicket **o** con `Authorization: Bearer` (ADR-0006 §9.7). Lleva guion
+#: MediaTicket **o** con `Authorization: Bearer`. Lleva guion
 #: por la misma razón que `SESSION_ONLY`: no puede confundirse con un permiso.
 MEDIA_TICKET = "media-ticket"
 
-#: Igual para la ruta de bytes de carátula (M27 §1.8): ticket **o** Bearer, sin
+#: Igual para la ruta de bytes de carátula: ticket **o** Bearer, sin
 #: `playback.use`. Declaración distinta de `MEDIA_TICKET` para que AT-6 empareje
 #: cada ruta con **su** guarda y no con cualquiera del conjunto.
 ARTWORK_TICKET = "artwork-ticket"

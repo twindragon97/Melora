@@ -3,7 +3,7 @@
 Misma forma que `track_merge` (y `artist_merge`): una transaccion y una conexion; (1) `lock_timeout` y permiso; (2) se lee el merge
 (si no existe, `404` antes de auditar); (3) se escribe la auditoria `catalog.<kind>.merge_undone` —la accion sale
 del `kind` del merge leido, `_UNDO_ACTION_BY_KIND`, porque es la que la funcion exige— con `resource_id =
-merge_id`, que `catalog_undo_merge` exige (H2); (4) se llama a la funcion, que bloquea las filas (pistas o artistas) ella misma. Si algo
+merge_id`, que `catalog_undo_merge` exige; (4) se llama a la funcion, que bloquea las filas (pistas o artistas) ella misma. Si algo
 falla se deshace todo.
 
 Aqui viven tambien los dos predicados de bloqueo (`later_merge`, `audio_changed`) como SQL sobre `catalog_merge`
@@ -14,7 +14,7 @@ funcion responde `P0M01`/`P0M02`, el admin pulsaria un boton que falla. Ninguno 
 
 Los `SQLSTATE` de dominio (`P0M01`/`P0M02`/`P0M03`) se traducen aqui; el resto (`P0M10`, `P0M21`, `P0M23`,
 `P0M20`, `55P03`, `40P01`) los traduce `track_merge._translate`, la misma tabla de §3.2. Nunca se registra ni se
-devuelve el mensaje de PostgreSQL (H8).
+devuelve el mensaje de PostgreSQL.
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ class MergeUndo:
                 raise MergeUndoBlockedError(reason, blocking) from None
             translated = _translate(exc)
             # Solo el error generico conserva la causa (la ruta registra su clase y `SQLSTATE`); los de dominio
-            # no arrastran el mensaje de PostgreSQL (H8).
+            # no arrastran el mensaje de PostgreSQL.
             raise translated from (exc if isinstance(translated, DatabaseUnavailableError) else None)
         except OSError as exc:
             raise DatabaseUnavailableError("No se pudo deshacer: la base de datos no respondio.") from exc

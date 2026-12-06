@@ -129,7 +129,7 @@ def _client_network(client: str) -> str:
 class MediaTicketRedactionFilter(logging.Filter):
     """Tapa la query entera de la línea de petición del log de acceso.
 
-    El MediaTicket viaja en la URL (ADR-0006 §9) y Uvicorn registra la ruta
+    El MediaTicket viaja en la URL y Uvicorn registra la ruta
     **con su query**: sin esto, cada reproducción dejaría una credencial viva,
     válida hasta 6 h, en los logs. Se tapa en el filtro y no se desactiva el log
     de acceso porque este sigue siendo útil para el operador.

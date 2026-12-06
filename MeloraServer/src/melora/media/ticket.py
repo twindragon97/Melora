@@ -1,6 +1,6 @@
-"""MediaTicket con `res=audio`: emitir y verificar (ADR-0006 §9, ADR-0008 §5).
+"""MediaTicket con `res=audio`: emitir y verificar.
 
-Domain puro (ADR-0010 §1.4): nada de FastAPI/Starlette/Pydantic aquí, y nada
+Domain puro: nada de FastAPI/Starlette/Pydantic aquí, y nada
 de base de datos. Que el `sid` siga vivo se comprueba aparte
 (`media/session_liveness.py`), porque eso sí necesita la base.
 
@@ -10,12 +10,12 @@ payload**, no sobre su base64: quien verifica comprueba la firma antes de
 interpretar nada.
 
 La firma cubre `res`, `rid` y `prf` porque están dentro del payload. **No**
-cubre nada de `Range` (ADR-0006 §9.6): es lo que permite el seek y los
+cubre nada de `Range`: es lo que permite el seek y los
 reintentos parciales sin romper la autorización. Esta función no acepta
 cabeceras de rango y no debe aceptarlas.
 
 Para el cliente el ticket es un valor opaco. Nada aquí lo escribe en un log,
-ni la firma, ni la subclave (ADR-0006 §10).
+ni la firma, ni la subclave.
 
 Verificación con la clave **activa** del llavero: un ticket firmado con una
 versión anterior de la clave maestra se rechaza como firma inválida. Con TTL
@@ -43,12 +43,12 @@ from melora.platform.keyring import Keyring, KeyPurpose
 #: rechaza aunque la firma sea válida: no se interpreta lo que no se conoce.
 TICKET_VERSION = 1
 
-#: 6 h (ADR-0006 §9.3): una pista larga, con pausas y reintentos de `Range`,
+#: 6 h: una pista larga, con pausas y reintentos de `Range`,
 #: no puede quedarse sin autorización a mitad. `artwork` y `mosaic` (24 h)
 #: tienen su propia pieza; aquí solo se emite `audio`.
 AUDIO_TICKET_TTL = timedelta(hours=6)
 
-#: 24 h (ADR-0006 §9): una carátula se cachea en el cliente y no tiene pausas.
+#: 24 h: una carátula se cachea en el cliente y no tiene pausas.
 ARTWORK_TICKET_TTL = timedelta(hours=24)
 
 #: Valor de `prf` de los tickets de carátula (M27 §1.8, DA-1). Solo lo trata

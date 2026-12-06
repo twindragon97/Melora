@@ -4,7 +4,7 @@
 sin referencia de YouTube Music y con alguna grabación, `get_song` sobre
 sus grabaciones (como mucho `_MAX_RECORDINGS_PER_ARTIST`, por `video_id`) hasta dar con un ATV. Sólo se fía el canal de un ATV (audio oficial): en
 un videoclip `channelId` es el de quien lo subió (m10 §1.3b). Sin ATV no se
-escribe nada y se cuenta; `get_watch_playlist` no se construye hoy (D-162).
+escribe nada y se cuenta; `get_watch_playlist` no se construye hoy.
 
 Corre como `melora_app`: tiene SELECT sobre `track`/`track_recording` e INSERT en
 `artist_provider_ref` y `musicbrainz_lookup`, que es todo lo que necesita.

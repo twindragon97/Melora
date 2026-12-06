@@ -25,7 +25,7 @@ from melora.platform.security_journal.reconcile import EffectiveRecord, JournalR
 # Ademas del registro de §7: la identidad misma y las dos columnas de usuario de la auditoria.
 # `catalog_merge_moved_row` (CASCADE_DELETED_USER_TABLES) NO se recorre, y la razon es SOLO esta: su FK es
 # ON DELETE CASCADE hacia `app_user`, asi que no puede sobrevivir a la fila de `app_user`, que SI se verifica aqui.
-# Antes el comentario daba tambien que `melora_app` no tiene privilegios sobre ella (ADR-0043). Esa razon ya no
+# Antes el comentario daba tambien que `melora_app` no tiene privilegios sobre ella. Esa razon ya no
 # vale --la reconciliacion corre como propietario desde la enmienda de ADR-0004 §8.4-- y la conclusion aguanta por
 # la otra. Queda dicho para que nadie recupere el argumento caduco.
 _FIXED_COLUMNS: tuple[tuple[str, str], ...] = (

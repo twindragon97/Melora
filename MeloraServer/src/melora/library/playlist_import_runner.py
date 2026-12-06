@@ -210,7 +210,7 @@ class PlaylistImportRunner:
     async def _is_at_daily_cap(
         self, lock_connection: AsyncConnection, user_id: uuid.UUID, database_now: datetime
     ) -> bool:
-        """Tope diario de resultados de búsqueda del dueño (§2.5): agotado => se salta a ese
+        """Tope diario de resultados de búsqueda del dueño: agotado => se salta a ese
         usuario hasta que caduque su fila más antigua de la ventana.
         """
         used = await count_search_result_downloads(lock_connection, user_id, database_now)
@@ -226,7 +226,7 @@ class PlaylistImportRunner:
     def _in_turn_order(
         self, queues: dict[uuid.UUID, deque[uuid.UUID]], budget: int
     ) -> list[tuple[uuid.UUID, uuid.UUID]]:
-        """Un expediente por usuario y vuelta (D-56), empezando por el siguiente al último
+        """Un expediente por usuario y vuelta, empezando por el siguiente al último
         servido para que nadie sea siempre el primero.
         """
         users = list(queues)
