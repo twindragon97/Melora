@@ -1,4 +1,4 @@
-"""Acceso de las rutas a la caché de progreso de `app.state.realtime` (M19 S7a2)."""
+"""Acceso de las rutas a la caché de progreso de `app.state.realtime`."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Lectura de «mis descargas» para el hub de tiempo real (M19 S8b, spec m19 §1.2 y §1.5).
+"""Lectura de «mis descargas» para el hub de tiempo real.
 
 Implementa `melora.realtime.hub.DownloadsReader`. Vive aquí y no en `realtime/`
 porque une piezas de `interfaces/http` (fusión de filas, cuerpo de fila, cuerpo
@@ -45,7 +45,7 @@ class DownloadsFeedReader:
         progress_cache: ProgressCache | None,
         artwork_refs: ArtworkRefs | None = None,
     ) -> None:
-        """`artwork_refs`: resuelve las carátulas de las filas externas (M27 S9c). Sin él
+        """`artwork_refs`: resuelve las carátulas de las filas externas. Sin él
         esas filas salen con `artwork: null`. Las filas del *hub* van **sin firmar**: cada
         stream firma las suyas (`routes/events.py`)."""
         self._engine = engine
@@ -139,7 +139,7 @@ class DownloadsFeedReader:
         known_attempts: Mapping[uuid.UUID, acquisition_store.JobAttempts],
     ) -> dict[uuid.UUID, int]:
         """Intento abierto de cada job en `downloading`, en la foto de la
-        transacción: el hub valida con él los avisos de progreso (SA-1). Sólo
+        transacción: el hub valida con él los avisos de progreso. Sólo
         consulta los que `known_attempts` (los jobs con aviso en caché) no trae."""
         downloading = [
             row.job.job_id

@@ -1,10 +1,10 @@
-"""Visibilidad al guardar una escucha (M8, hallazgos H1 de auditoría y H3 de revisión).
+"""Visibilidad al guardar una escucha.
 
 `playback` no importa `catalog` ni `interfaces`, así que la regla de
 visibilidad no puede vivir en `listen_store`: la aplica la ruta antes de
 llamarle. No hay SQL nuevo, solo las dos reglas existentes:
 
-- pista: D-150, `ON_YOUR_SERVER_CONDITION_SQL` (la misma de la búsqueda local);
+- pista: `ON_YOUR_SERVER_CONDITION_SQL` (la misma de la búsqueda local);
 - artista: `artist_visible_sql` (el único sitio de la regla de artistas).
 
 Una pista o un artista ocultos responden **igual que si no existieran**; así la
@@ -36,9 +36,9 @@ ARTIST_VISIBLE_SQL = text(f"SELECT 1 FROM artist a WHERE a.id = :id AND {artist_
 # Añadir a una playlist admite pistas sin audio, así que no sirve la
 # condición de la escucha. Invariante: se puede añadir exactamente lo que puede
 # salir como fila de catálogo para el usuario, porque `add_to_playlist` se anuncia
-# en esas filas. Desde M10 incluye las de Liked: «ya likeada por ti», para que un
-# like que dejó de verse pueda seguir añadiéndose a una playlist y repetirse
-# (§2.2.3). La ingesta de `listen` NO usa esto (H1 de M8). Espera `:user_id`.
+# en esas filas. Incluye las de Liked: «ya likeada por ti», para que un
+# like que dejó de verse pueda seguir añadiéndose a una playlist y repetirse.
+# La ingesta de `listen` NO usa esto. Espera `:user_id`.
 TRACK_ADDABLE_TO_PLAYLIST_SQL = text(
     "SELECT 1 FROM track t WHERE t.id = :track_id "
     f"AND {NOT_MERGED_CONDITION_SQL} AND ("

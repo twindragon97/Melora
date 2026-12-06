@@ -43,13 +43,11 @@ class UnenforcedPermission:
 def _enforced_permissions(route: Any) -> set[Permission]:
     """**Todos** los permisos que la ruta comprueba, no el primero que aparezca.
 
-    Antes devolvía el primero que encontrara recorriendo el árbol con una
-    pila, y el orden de esa pila no es estable ni evidente. Una ruta con dos
-    guardas -- caso legítimo el día que un router aporte una y la ruta otra --
-    podía reportarse como "comprueba otro distinto del declarado" o pasar,
-    según qué rama se visitara antes. Señalado en la revisión de M5: hoy no
-    ocurre porque ninguna ruta tiene dos, y AT-7 nace precisamente para el
-    día que sí.
+    Quedarse con el primero que apareciera al recorrer el árbol con una pila
+    sería frágil: el orden de esa pila no es estable ni evidente. Una ruta
+    con dos guardas -- caso legítimo si un router aporta una y la ruta otra --
+    podría reportarse como "comprueba otro distinto del declarado" o pasar,
+    según qué rama se visitara antes.
     """
     dependant = getattr(route, "dependant", None)
     if dependant is None:
@@ -92,7 +90,7 @@ def find_routes_declaring_unenforced_permissions(
         if declared is None or declared in (SESSION_ONLY, MEDIA_TICKET, ARTWORK_TICKET):
             # Sin declaración lo caza AT-4. `session-only` es una declaración
             # legítima que no nombra ningún permiso: gestionar lo tuyo no es
-            # ninguno de los 25 del catálogo, y no debe serlo. `media-ticket` tampoco
+            # ninguno de los del catálogo, y no debe serlo. `media-ticket` tampoco
             # nombra un permiso: AT-6 comprueba que la guarda de ticket esté.
             continue
 

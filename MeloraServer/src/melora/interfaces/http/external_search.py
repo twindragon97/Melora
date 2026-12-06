@@ -1,28 +1,27 @@
-"""Búsqueda externa: el bloque `not_on_your_server_yet` de `GET /search` (M7 S13).
+"""Búsqueda externa: el bloque `not_on_your_server_yet` de `GET /search`.
 
-`m7-search.md` §3.1 y §4.3 punto 2. Dado un usuario, una consulta ya normalizada
+Dado un usuario, una consulta ya normalizada
 y un `type`, llama al proveedor **solo para los tipos pedidos** y devuelve las
-filas externas más el `external.status`. Sin endpoint: lo monta S14.
+filas externas más el `external.status`. Sin endpoint: lo monta `routes/search.py`.
 
-**Dos pasos (§4.3 punto 8).** `fetch` espera al proveedor y no recibe conexión;
+**Dos pasos.** `fetch` espera al proveedor y no recibe conexión;
 `cross` cruza las pistas con el catálogo y sí la recibe. Así la ruta no retiene
 una conexión del pool durante los hasta 5 s de espera al proveedor.
 
-**Un fallo nunca sale como excepción.** S14 responde 200 con lo local pase lo
+**Un fallo nunca sale como excepción.** La ruta responde 200 con lo local pase lo
 que pase, así que aquí se traduce todo `ProviderError`:
 
 - `UpstreamUnavailable` y `UpstreamChanged` -> `unavailable`, **sin reintentar**
-  (§4.3 punto 2: la consulta se reescribe en cada pulsación, un reintento solo
+  (la consulta se reescribe en cada pulsación, un reintento solo
   multiplica llamadas a un proveedor que ya falló).
 - `RateLimited` del proveedor -> `rate_limited`.
 - Límite por usuario lleno -> `rate_limited` **sin llamar al proveedor**.
 
-**Fallo parcial (decisión de esta pieza).** Con `type=all` se llama a tres
+**Fallo parcial.** Con `type=all` se llama a tres
 métodos; si uno falla y otro no, el resultado es `status` del peor y los tres
-bloques **vacíos**, tal como fija §3.1 («con algo distinto de `ok`, los bloques
-`not_on_your_server_yet` vienen vacíos»). Devolver lo que sí llegó sería más
-útil, pero contradice el contrato que el cliente (C3) ya parsea; cambiarlo es
-una línea aquí y una frase en la especificación. El peor es `unavailable`
+bloques **vacíos**, tal como fija el contrato («con algo distinto de `ok`, los
+bloques `not_on_your_server_yet` vienen vacíos»). Devolver lo que sí llegó sería
+más útil, pero contradice el contrato que el cliente ya parsea. El peor es `unavailable`
 (algo roto) por encima de `rate_limited` (algo que pasa solo).
 
 **Límite por usuario.** Reutiliza `RefreshSessionRateLimiter`, que ya es un
@@ -107,7 +106,7 @@ class ExternalSearchResult:
     status: ExternalStatus
     tracks: tuple[ExternalTrackRow, ...] = ()
     # Pistas del proveedor que ya son del catálogo visible, en su orden. La ruta
-    # las añade a «on your server» si la búsqueda local no las trajo (M7 revisión (a) M1).
+    # las añade a «on your server» si la búsqueda local no las trajo.
     catalog_track_ids: tuple[UUID, ...] = ()
     artists: tuple[ExternalArtistRef, ...] = ()
     albums: tuple[AlbumRef, ...] = ()
@@ -234,11 +233,11 @@ class ExternalSearchService:
         )
 
     async def fetch_album(self, *, user_id: UUID, browse_id: str) -> FetchedAlbum:
-        """Página externa de álbum (M7 S21), **sin conexión** y con el cupo de la búsqueda.
+        """Página externa de álbum, **sin conexión** y con el cupo de la búsqueda.
 
         `browse_id` ya viene validado por la ruta. Un álbum inexistente (`None`
         o `KeyError` traducido) y un fallo del proveedor son lo mismo para el
-        cliente: `unavailable` (m7-search §3.1.1). Para quien llama sí se
+        cliente: `unavailable`. Para quien llama sí se
         distinguen: `NOT_FOUND` es solo `None` del proveedor (404 explícito);
         `ProviderError` y cualquier respuesta rota son `UNAVAILABLE`.
         """
@@ -295,7 +294,7 @@ class ExternalSearchService:
     async def fetch_artist(
         self, *, user_id: UUID, browse_id: str, language: str = DEFAULT_LANGUAGE
     ) -> FetchedArtist:
-        """Página externa de artista (M7 S22): como `fetch_album`, mismo cupo, sin conexión.
+        """Página externa de artista: como `fetch_album`, mismo cupo, sin conexión.
 
         No hay caché de páginas externas, así que el idioma no puede servir una
         página de otro. Si se añade una, su clave debe incluirlo.
@@ -312,7 +311,7 @@ class ExternalSearchService:
         return FetchedArtist(status=ExternalStatus.OK, artist=artist)
 
     async def fetch_genre(self, *, user_id: UUID, genre: GenreKey) -> FetchedGenre:
-        """Página de género (M7 S15): como `fetch_album`, mismo cupo, sin conexión."""
+        """Página de género: como `fetch_album`, mismo cupo, sin conexión."""
         allowed, _retry_after = self._limiter.hit(str(user_id))
         if not allowed:
             return FetchedGenre(status=ExternalStatus.RATE_LIMITED)

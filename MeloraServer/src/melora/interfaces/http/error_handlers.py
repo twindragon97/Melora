@@ -2,11 +2,11 @@
 
 Sin este módulo, un 404 o 405 de enrutado, un 422 de validación de FastAPI o
 una excepción no controlada salían con la forma por defecto de Starlette
-(`{"detail": "..."}`, `application/json` liso). ADR-0011 §2 abre sin
+(`{"detail": "..."}`, `application/json` liso). El contrato de error rige sin
 excepciones ("en toda respuesta ≥ 400"), y un cliente que decide la UI por
 `code` no puede hacerlo si la mitad de los errores no lo llevan.
 
-También resuelve la fila de la matriz de compatibilidad de ADR-0011 §5 para
+También resuelve el caso de la matriz de compatibilidad de versiones para
 una mayor de API que el servidor no sirve: para Starlette, una petición a
 `/api/v2/...` es un 404 de enrutado igual que cualquier otro. Aquí se
 distingue por la forma del camino y se traduce a `api.version_unsupported`
@@ -50,17 +50,17 @@ from melora.realtime.stream_registry import RETRY_AFTER_SECONDS, EventStreamUnav
 
 logger = logging.getLogger(__name__)
 
-# M4 §3.3: igual que el login, un fallo de base de datos al
+# Igual que el login, un fallo de base de datos al
 # validar la sesión es `503`, nunca un veredicto sobre la credencial.
 _SESSION_VALIDATION_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 _API_VERSION_PREFIX_PATTERN = re.compile(r"^/api/v(?P<major>\d+)(?:/|$)")
 
 # Texto fijo por código de estado para la red de seguridad de
-# `HTTPException` (A7): el mensaje de `exc.detail` nunca llega al cuerpo de
+# `HTTPException`: el mensaje de `exc.detail` nunca llega al cuerpo de
 # la respuesta, solo al log. Cubre los códigos que un endpoint de dominio
-# levantaría de forma más probable (autenticación/autorización llegan en
-# milestones posteriores); cualquier otro cae en `_DEFAULT_HTTP_EXCEPTION_MESSAGE`.
+# levantaría de forma más probable; cualquier otro cae en
+# `_DEFAULT_HTTP_EXCEPTION_MESSAGE`.
 _GENERIC_HTTP_EXCEPTION_MESSAGES: dict[int, tuple[str, str]] = {
     400: ("Solicitud incorrecta", "La petición no es válida."),
     401: ("No autenticado", "Se requiere autenticación para acceder a este recurso."),
@@ -138,17 +138,15 @@ async def _handle_http_exception(request: Request, exc: StarletteHTTPException) 
             request_id=_request_id(request),
         )
 
-    # Ningún endpoint de M2 levanta `HTTPException` con otro `status_code`
-    # (no hay autenticación todavía). Esta rama es la red de seguridad para
-    # que, si alguno lo hiciera más adelante, la respuesta siga saliendo en
-    # `problem+json` en vez de colarse con la forma por defecto de Starlette.
+    # Esta rama es la red de seguridad para que cualquier `HTTPException`
+    # con otro `status_code` siga saliendo en `problem+json` en vez de
+    # colarse con la forma por defecto de Starlette.
     #
-    # `title`/`detail` son texto fijo por código de estado (revisión de
-    # código de M2, A7): antes se hacía `title=detail` con `exc.detail` sin
-    # filtrar, así que el primer `HTTPException(500, f"...{secreto}...")` de
-    # M3 habría publicado ese mensaje entero, contra ADR-0011 §2 ("nunca
-    # secretos en `title`, `detail` ni `errors`). El mensaje original solo va
-    # al log, junto al `request_id` para poder correlacionarlo.
+    # `title`/`detail` son texto fijo por código de estado: hacer
+    # `title=detail` con `exc.detail` sin filtrar publicaría entero un
+    # `HTTPException(500, f"...{secreto}...")`, y nunca debe haber secretos
+    # en `title`, `detail` ni `errors`. El mensaje original solo va al log,
+    # junto al `request_id` para poder correlacionarlo.
     logger.info(
         "HTTPException genérica status=%s detail=%r (request_id=%s)",
         exc.status_code,
@@ -183,11 +181,11 @@ async def _handle_validation_error(request: Request, exc: RequestValidationError
 async def _handle_session_authentication_error(
     request: Request, exc: SessionAuthenticationError
 ) -> Response:
-    """M4 §3.2: los seis rechazos de `require_session`, traducidos a `401`.
+    """Los seis rechazos de `require_session`, traducidos a `401`.
 
     `detail` es texto neutro: `exc.code` ya es el contrato que
     distingue token ausente, inválido, caducado o sesión terminada; no hay
-    nada más que decir sin arriesgar divulgación (§3.2, por qué los tres
+    nada más que decir sin arriesgar divulgación (por eso los tres
     motivos de "sesión terminada" comparten un único `code`).
     """
     return problem_response(
@@ -226,10 +224,10 @@ async def _handle_permission_check_unavailable(
 async def _handle_permission_denied(
     request: Request, exc: PermissionDeniedError
 ) -> Response:
-    """M5 §5: autenticado, pero sin el permiso que la ruta exige.
+    """Autenticado, pero sin el permiso que la ruta exige.
 
-    El `403` **no dice qué permiso falta**. ADR-0006 §2 exige que una
-    denegación no revele de más, y enumerarle a quien no puede ver algo el
+    El `403` **no dice qué permiso falta**: una denegación no debe revelar
+    de más, y enumerarle a quien no puede ver algo el
     permiso exacto que le falta es dibujarle el mapa de la instancia: qué
     existe, cómo se llama y qué tendría que conseguir. El permiso sí va al
     log, con el `request_id`, que es donde lo necesita el operador.
@@ -251,7 +249,7 @@ async def _handle_permission_denied(
 async def _handle_recent_reauth_required(
     request: Request, exc: RecentReauthRequiredError
 ) -> Response:
-    """ADR-0006 §8: la sesión y el permiso valen, pero la contraseña no es reciente.
+    """La sesión y el permiso valen, pero la contraseña no es reciente.
 
     El cliente debe pedirla otra vez (`POST /auth/reauth`) **sin** cerrar la
     sesión, por eso no es `401` ni comparte `code` con `auth.permission_denied`.
@@ -303,9 +301,9 @@ async def _handle_event_stream_unavailable(
 
 async def _handle_unexpected_exception(request: Request, exc: Exception) -> Response:
     # El tipo y la traza se registran en el log del servidor junto al
-    # `request_id`; el cuerpo de la respuesta nunca los lleva
-    # (`.claude/rules/security.md`): podrían contener rutas de fichero,
-    # fragmentos de consulta o cualquier otro detalle interno.
+    # `request_id`; el cuerpo de la respuesta nunca los lleva: podrían
+    # contener rutas de fichero, fragmentos de consulta o cualquier otro
+    # detalle interno.
     logger.exception(
         "Excepción no controlada sirviendo %s %s (request_id=%s)",
         request.method,
@@ -331,9 +329,8 @@ async def _handle_unexpected_exception(request: Request, exc: Exception) -> Resp
     # de `ServerErrorMiddleware`, nunca por el `send_with_base_headers` de
     # `ResponseHeadersMiddleware` -- verificado con
     # `test_unhandled_exception_carries_the_base_headers` en
-    # `tests/integration/test_error_handling.py`, que fallaba sin esto
-    # (revisión de seguridad y de código de M2, A4). Por eso este único
-    # manejador replica aquí, a mano, las dos cabeceras base que todo el
+    # `tests/integration/test_error_handling.py`, que fallaba sin esto. Por
+    # eso este único manejador replica aquí, a mano, las dos cabeceras base que todo el
     # resto de respuestas recibe gratis de ese middleware: es justo el caso
     # donde más falta hace `X-Request-Id` para correlacionar con el log.
     request_id = _request_id(request)

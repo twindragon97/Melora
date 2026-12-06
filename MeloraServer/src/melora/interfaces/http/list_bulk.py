@@ -1,4 +1,4 @@
-"""Lo que una lista (playlist, álbum, Liked, álbum externo) dice de «Download all» (M14 S7b).
+"""Lo que una lista (playlist, álbum, Liked, álbum externo) dice de «Download all».
 
 `active_bulk` y el contador `cancelled` de `download_summary`, los dos del
 usuario que mira: ningún lote ajeno entra aquí porque todas las lecturas
@@ -59,7 +59,7 @@ class ListBulkInfo:
 
         Una fila cancelada que ya está disponible, en cola o descargando cuenta
         en su propio contador: contarla también aquí haría que el resumen sumase
-        más que `total` (F5 R1c-M2).
+        más que `total`.
         """
         return sum(
             1

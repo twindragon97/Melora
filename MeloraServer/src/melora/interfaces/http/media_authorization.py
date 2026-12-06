@@ -1,6 +1,6 @@
 """Autorización de la ruta de bytes de audio: MediaTicket **o** `Authorization: Bearer`.
 
-ADR-0006 §9.7: los dos son equivalentes. Un reproductor nativo no puede poner
+Los dos son equivalentes. Un reproductor nativo no puede poner
 cabeceras de forma fiable, así que lleva el ticket en la URL; un cliente que sí
 puede no necesita tickets.
 
@@ -17,7 +17,7 @@ exige `playback.use`, que es lo que exigió la emisión del ticket.
 
 El `asset_id` que se autoriza es el que de verdad lleva el camino de la
 petición: se lee de `request.path_params`, nunca de un parámetro propio de
-esta función (auditoría de seguridad M17, H1; ADR-0008 §5.2).
+esta función.
 """
 
 from __future__ import annotations
@@ -63,9 +63,8 @@ async def authorize_audio_request(
     """
     # `ticket is None` no basta: `?ticket=` (vacío) llega como `""`, no como
     # `None`, y una cadena vacía nunca es un ticket válido. Tratarla como
-    # presente desactivaría el camino por `Authorization: Bearer` que
-    # ADR-0006 §9.7 promete como alternativa equivalente (auditoría de
-    # seguridad M17, H5): una petición con `?ticket=` vacío y un `Bearer`
+    # presente desactivaría el camino por `Authorization: Bearer`, que es una
+    # alternativa equivalente: una petición con `?ticket=` vacío y un `Bearer`
     # válido debe servirse por cabecera, no rechazarse con el motivo del
     # ticket.
     if not ticket:
@@ -108,7 +107,7 @@ class ArtworkPrincipal:
 
 
 def validate_artwork_path(request: Request) -> None:
-    """`404` si el perfil no es de la escalera o el id no es un UUID (M27 §1.7, Aud-C8).
+    """`404` si el perfil no es de la escalera o el id no es un UUID.
 
     Va **antes** que la guarda de autorización en las dependencias de la ruta: no lee
     el ticket ni toca disco ni base de datos, así que una petición con un perfil
@@ -135,7 +134,7 @@ async def authorize_artwork_request(
     Exige sesión viva, **no** `playback.use`. `artwork_id` y `profile` se leen
     de `request.path_params` por la misma razón que `asset_id` arriba: no
     pueden venir de la query. Con ticket la sesión se comprueba en cada
-    petición (Aud-C7); sin él, `require_session` ya lo hace. Deja el
+    petición; sin él, `require_session` ya lo hace. Deja el
     `ArtworkPrincipal` en `request.state.artwork_principal`.
     """
     if not ticket:

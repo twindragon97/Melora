@@ -1,9 +1,9 @@
-"""Metadatos de las pistas que devuelve la búsqueda local (M7 S14).
+"""Metadatos de las pistas que devuelve la búsqueda local.
 
-`local_track_search.search_local_tracks` (S11) decide qué pistas salen y en qué
+`local_track_search.search_local_tracks` decide qué pistas salen y en qué
 orden; no trae título, artistas ni álbum. Esto los trae, en tres consultas por
 lote (nunca una por fila), para que `routes/search.py` pinte **la misma fila de
-pista que el catálogo de M6** (`track_row.track_object_body`).
+pista que el catálogo** (`track_row.track_object_body`).
 
 Todo lo que lee es catálogo compartido: ningún dato de este módulo depende de
 quién busca.
@@ -13,7 +13,7 @@ estar en el álbum original y en un recopilatorio. La fila de pista lleva un sol
 álbum, así que se elige de forma determinista: el de fecha de lanzamiento más
 antigua (los sin fecha, al final) y, a igualdad, el de menor `id`. Una pista que
 no está en ningún álbum sale igualmente, con `album_id`/`album_title` a `None`
-(ADR-0020 §1.1: las altas desde la búsqueda nunca tienen `album_track`).
+(las altas desde la búsqueda nunca tienen `album_track`).
 """
 
 from __future__ import annotations

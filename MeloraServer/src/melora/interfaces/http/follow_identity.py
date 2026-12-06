@@ -1,4 +1,4 @@
-"""Seguir un artista es por identidad (M10 S25, D-205; `m10-external-library.md` §7.3b).
+"""Seguir un artista es por identidad.
 
 Library no une con tablas del catálogo: este módulo de la frontera HTTP compone
 `catalog.artist_identity` con los dos almacenes de seguidos. Sin identidad

@@ -1,17 +1,13 @@
-"""La comprobación de permiso por ruta (M5 §5, ADR-0006 §1 regla de evaluación).
+"""La comprobación de permiso por ruta.
 
-El orden de ADR-0006 §1 es literal: validar el token, identificar al usuario y
-su sesión, **cargar sus permisos efectivos persistidos en el servidor**,
-comprobar el permiso requerido, y permitir o `403`. Este módulo es el tercer y
-cuarto paso; los dos primeros los hace `authentication.require_session`.
+El orden es literal: validar el token, identificar al usuario y su sesión,
+**cargar sus permisos efectivos persistidos en el servidor**, comprobar el
+permiso requerido, y permitir o `403`. Este módulo es el tercer y cuarto paso;
+los dos primeros los hace `authentication.require_session`.
 
-Ninguna ruta de producción exige todavía un permiso del catálogo: los
-endpoints que lo harán -- usuarios, invitaciones, cola global, ajustes de
-servidor -- son M24a, M24b y M24c. Esto se escribe en M5 igualmente, porque el
-cliente ya empieza a esconder y enseñar según los permisos, y ADR-0006 §1 dice
-con todas las letras que **ocultar en la UI no es seguridad**: el día que
-exista el primer endpoint administrativo, la comprobación tiene que estar
-antes que él, no llegar con él.
+El cliente esconde y enseña según los permisos, pero **ocultar en la UI no es
+seguridad**: la comprobación vive en el servidor, antes de cada endpoint que
+exige un permiso.
 """
 
 from __future__ import annotations
@@ -31,21 +27,19 @@ from melora.platform.errors import DatabaseUnavailableError
 #:
 #: Es lo que AT-7 consulta para comprobar que una ruta que **declara** un
 #: permiso lo **exige** de verdad. La búsqueda es por identidad del objeto, no
-#: por un atributo con su nombre: la auditoría de M4 burló la exención de AT-4
-#: escribiendo `__module__`, y cualquier comprobación basada en comparar una
-#: cadena que el código puede asignar tiene ese mismo agujero.
+#: por un atributo con su nombre: una exención de AT-4 se burló escribiendo
+#: `__module__`, y cualquier comprobación basada en comparar una cadena que el
+#: código puede asignar tiene ese mismo agujero.
 #:
-#: **Lo que esto sí y no garantiza**, corregido tras la auditoría de M5, que
-#: señaló que el texto anterior afirmaba de más: este diccionario es privado
-#: por convenio, no por construcción, y cualquier módulo del proceso puede
+#: **Lo que esto sí y no garantiza:** este diccionario es privado por
+#: convenio, no por construcción, y cualquier módulo del proceso puede
 #: escribir en él. La diferencia con `__module__` no es que sea inviolable,
 #: es que violarlo exige un acto inequívocamente deliberado en vez de un
 #: descuido: `__module__` lo pone un decorador sin querer, esto hay que
 #: escribirlo a mano y con nombre privado.
 #:
 #: Una comprobación de arquitectura defiende de equivocaciones, no de alguien
-#: que ya puede editar el código. Decir lo contrario era el mismo error que
-#: estas comprobaciones existen para cazar.
+#: que ya puede editar el código.
 _GUARD_PERMISSIONS: dict[Callable[..., object], Permission] = {}
 
 
@@ -62,9 +56,8 @@ class PermissionDeniedError(Exception):
     """El sujeto está autenticado y no tiene el permiso requerido.
 
     Lleva el permiso para el log del operador. **No viaja al cliente**:
-    ADR-0006 §2 exige que una denegación no revele de más, y decirle a quien
-    no puede ver algo qué permiso exacto le falta es contarle el mapa de la
-    instancia.
+    una denegación no debe revelar de más, y decirle a quien no puede ver
+    algo qué permiso exacto le falta es contarle el mapa de la instancia.
     """
 
     def __init__(self, permission: Permission) -> None:

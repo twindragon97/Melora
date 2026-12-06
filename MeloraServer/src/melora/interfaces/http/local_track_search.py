@@ -1,14 +1,14 @@
-"""Búsqueda local de pistas, «On your server» (M7 S11, ADR-0020 §3.2 y §3.4).
+"""Búsqueda local de pistas, «On your server».
 
 Vive en `interfaces/http/` por la misma razón que `track_row.py`: combina el
 catálogo compartido con lo que es **del usuario que mira** (su solicitud viva),
-y esa composición es del read model por petición (ADR-0003 frontera 3). No
-importa FastAPI. El endpoint es S14; esto es solo la función de consulta.
+y esa composición es del read model por petición. No
+importa FastAPI. El endpoint es `routes/search.py`; esto es solo la función de consulta.
 
 **Una sola normalización.** La consulta se normaliza con `normalize_v1` en Python
 y se compara con `<%` y `word_similarity()` contra las columnas `*_normalized`, que se
 escribieron con esa misma función. `normalize_v1` conserva los acentos (está
-congelada, ADR-0001 §3), así que además se aplica `immutable_unaccent` (`0018`) a
+congelada), así que además se aplica `immutable_unaccent` (`0018`) a
 **los dos lados**: al parámetro y a la columna. Nada de `lower` de PostgreSQL, que
 da un texto distinto de `casefold`. El GIN de `0018` es sobre
 `immutable_unaccent(columna)`, la misma expresión que la consulta.
@@ -26,8 +26,8 @@ de esos órdenes convertiría la posición de una fila en actividad de otros.
 La puntuación de una pista es la mayor de sus tres fuentes (título, algún
 artista, algún álbum).
 
-**Por qué `word_similarity` y no `similarity`.** La búsqueda se lanza al teclear
-(D-146), así que un prefijo tiene que casar. Medido en `melora_ci`: contra
+**Por qué `word_similarity` y no `similarity`.** La búsqueda se lanza al teclear,
+así que un prefijo tiene que casar. Medido en `melora_ci`: contra
 «thunderstruck», `similarity('thund')` = 0.33 y `word_similarity` = 0.83; contra
 «metallica», «metal» da 0.45 frente a 0.83; contra «thunder…», «thunder» da 0.47
 frente a 0.88. Con `similarity` (umbral 0.3) los prefijos cortos rozan el umbral o quedan por
@@ -75,14 +75,14 @@ from melora.realtime.progress_cache import ProgressCache
 
 MAX_LOCAL_TRACK_LIMIT = 20
 
-# D-150 en un solo sitio: lo reutiliza el filtro de resultados externos (S13)
-# para decidir qué pista del catálogo se pinta como local. Espera el alias `t`
+# La condición de «On your server» en un solo sitio: la reutiliza el filtro de
+# resultados externos para decidir qué pista del catálogo se pinta como local. Espera el alias `t`
 # para `track` y el parámetro `:user_id`.
 NOT_MERGED_CONDITION_SQL = "t.merged_into_id IS NULL"
 
 # Candidatos por las tres columnas con índice GIN (`0018`); `max` por pista
 # porque una misma pista puede casar por título y por artista a la vez. El
-# filtro de D-150 va antes del `LIMIT` para que las 20 filas sean las 20 que el
+# filtro de visibilidad va antes del `LIMIT` para que las 20 filas sean las 20 que el
 # usuario puede ver, no 20 de las que luego se descartan.
 _LOCAL_TRACK_SEARCH_SQL = text(
     "WITH candidate AS ("
@@ -115,8 +115,8 @@ _LOCAL_TRACK_SEARCH_SQL = text(
 class LocalTrackHit:
     """Una pista local encontrada, con su proyección **para quien busca**.
 
-    `availability` es la escalera de ADR-0011 §10.2; `audio` es `None` salvo que
-    haya asset reproducible. Los metadatos de la fila los compone S14 con el
+    `availability` es la escalera de disponibilidad; `audio` es `None` salvo que
+    haya asset reproducible. Los metadatos de la fila los compone la ruta con el
     resto de la respuesta; aquí solo hay lo que decide quién sale y en qué orden.
     """
 
@@ -125,7 +125,7 @@ class LocalTrackHit:
     availability: RowAvailability
     audio: PlayableAsset | None
     #: Falso si el estado de la fila viene sólo de un item de lote: sin job propio
-    #: no hay `cancel_own_request` que anunciar (m14 §19.1).
+    #: no hay `cancel_own_request` que anunciar.
     has_own_active_job: bool = True
     can_reprioritize_own: bool = False
     download_progress: OwnJobProgress | None = None
@@ -141,7 +141,7 @@ async def search_local_tracks(
 ) -> list[LocalTrackHit]:
     """Pistas de «On your server» que casan con `query`, mejores primero.
 
-    `query` ya llega recortado y acotado a 200 caracteres (S14); aquí solo se
+    `query` ya llega recortado y acotado a 200 caracteres; aquí solo se
     normaliza. Una consulta que normaliza a vacío no casa con nada.
     """
     normalized_query = normalize_v1(query)
@@ -207,7 +207,7 @@ async def load_track_projections(
     track_ids: list[UUID],
     progress_cache: ProgressCache | None = None,
 ) -> dict[UUID, TrackProjection]:
-    """La proyección de cada pista; también la usa la página externa de álbum (S21)."""
+    """La proyección de cada pista; también la usa la página externa de álbum."""
     availability_by_track = await load_track_availability(connection, track_ids)
     playable_by_track = await load_playable_assets(connection, track_ids)
     own_jobs = await find_own_active_jobs(connection, user_id=user_id, track_ids=track_ids)
@@ -217,7 +217,7 @@ async def load_track_projections(
     previously_failed = await find_own_previous_failures(
         connection, user_id=user_id, track_ids=track_ids
     )
-    # Pick de identidad abierto y ítem de lote vivos, **solo del usuario** (D-83).
+    # Pick de identidad abierto y ítem de lote vivos, **solo del usuario**.
     pending_pick_track_ids = await find_pending_track_ids(
         connection, user_id=user_id, track_ids=track_ids
     )

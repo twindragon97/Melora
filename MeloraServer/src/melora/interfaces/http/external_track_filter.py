@@ -1,4 +1,4 @@
-"""Filtro único de pistas externas (M7 S13, ADR-0020 §3.2 y D-150/D-153).
+"""Filtro único de pistas externas.
 
 Para los candidatos que devuelve el proveedor (`search_tracks`, más adelante
 `get_album` o una página de género) y para un usuario, decide qué se pinta como
@@ -7,11 +7,11 @@ decide: ningún llamador filtra por su cuenta.
 
 1. **`videoType` permitido.** Lista de permitidos: solo
    `MUSIC_VIDEO_TYPE_ATV` y `MUSIC_VIDEO_TYPE_OMV`. Cualquier otro valor, y también
-   un valor ausente o desconocido, queda fuera (ADR-0020 l.106-107): un tipo nuevo
+   un valor ausente o desconocido, queda fuera: un tipo nuevo
    de YouTube Music no entra por defecto.
 2. **Identidad confirmada y visible.** Una pista del servidor sale como local solo
    si algún `track_recording.video_id` coincide **y** cumple «On your server» de
-   S11 (`ON_YOUR_SERVER_CONDITION_SQL`: audio `available` o solicitud propia viva).
+   la búsqueda local (`ON_YOUR_SERVER_CONDITION_SQL`: audio `available` o solicitud propia viva).
    Tener `track_recording` no basta: la pista de otro usuario sin audio queda como
    externa, o su presencia filtraría actividad ajena.
 3. **El resto**, fila externa sin `track_id`.
@@ -50,7 +50,7 @@ class ExternalTrackRow:
     album_title: str | None
     duration_ms: int | None
     explicit: bool
-    # Para la carátula (M27 S9a); no sale tal cual en la respuesta.
+    # Para la carátula; no sale tal cual en la respuesta.
     images: tuple[ImageRef, ...] = ()
 
 

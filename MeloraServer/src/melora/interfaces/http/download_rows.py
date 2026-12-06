@@ -1,4 +1,4 @@
-"""Filas de `GET /me/downloads` (M14 S8, `m14-download-all.md` §4 y §19).
+"""Filas de `GET /me/downloads`.
 
 Una fila por `(track_id, variant_key)` del usuario, o por `external_video_id`
 para una canción externa todavía sin pista. Cada fila sale de una de cuatro
@@ -8,7 +8,7 @@ módulo es la **única** función que decide cuál manda; es pura (sin base de
 datos) para poder probar la precedencia sola.
 
 Precedencia: la **misma** que la escalera de las listas, definida una sola
-vez en `track_row.ROW_PRECEDENCE` (m14 §19.2): `needs_pick` > job
+vez en `track_row.ROW_PRECEDENCE`: `needs_pick` > job
 `downloading` > job `queued` > job `matching` > diferido `matching` > diferido
 `queued` > `failed`. Un fallo sólo sobrevive si nada más vivo habla de esa
 pista: pedirla otra vez lo sustituye.
@@ -48,7 +48,7 @@ class DownloadRowState(StrEnum):
 
 
 class QueueWait(StrEnum):
-    """Por qué espera una fila en cola (ADR-0028 §6, U10). Cada valor es un
+    """Por qué espera una fila en cola. Cada valor es un
     texto del cliente; ninguno cuantifica ni identifica a otros usuarios."""
 
     PAUSED_BY_YOU = "paused_by_you"
@@ -89,8 +89,8 @@ class DownloadRow:
     resolution_id: uuid.UUID | None
     failure_reason: str | None
     failure_class: str | None
-    #: Clave de orden §5.2 de ADR-0028 si la fila está en la `Q` (`queued` o, desde
-    #: D-243, «Matching…») y **no** es «Paused by you»; `None` en cualquier otra.
+    #: Clave de orden de la cola si la fila está en la `Q` (`queued` o también
+    #: «Matching…») y **no** es «Paused by you»; `None` en cualquier otra.
     #: Interno, no se serializa.
     queue_order: QueueOrder | None = None
     #: La fila está en la `Q` de un lote (en cola, con lote, no suelta, no
@@ -103,10 +103,10 @@ class DownloadRow:
     #: Item diferido de un lote (sin job) y si su dueño está en pausa.
     is_deferred_item: bool = False
     is_owner_paused_item: bool = False
-    #: Lote al que pertenece un item diferido (ADR-0028 §5.1: se rota por
+    #: Lote al que pertenece un item diferido (se rota por
     #: `bulk_id` + `track_id`); `None` en toda fila que no sea diferida.
     bulk_id: uuid.UUID | None = None
-    #: Carátula guardada en el jsonb del item externo (M27 S9c, R-L5). Interno, no se
+    #: Carátula guardada en el jsonb del item externo. Interno, no se
     #: serializa: la fila lleva el objeto resuelto, nunca este id.
     artwork_id: uuid.UUID | None = None
 
@@ -133,13 +133,13 @@ def _key(
     if track_id is not None:
         return ("track", track_id, variant_key)
     if external_video_id is None and resolution_id is not None:
-        # Pick de importación (M20 [DM-9]): sin pista ni vid, cada expediente es su fila.
+        # Pick de importación: sin pista ni vid, cada expediente es su fila.
         return ("resolution", resolution_id)
     return ("external", external_video_id)
 
 
 #: `(eff_local_rank, bulk ausente, -bulk.created_at, bulk_id presente, bulk_id,
-#: pedida en, desempate)`: `ORDER BY` de ADR-0028 §5.2 con `NULLS LAST` /
+#: pedida en, desempate)`: `ORDER BY` de la cola con `NULLS LAST` /
 #: `NULLS FIRST` hechos explícitos para que Python ordene igual que Postgres.
 QueueOrder = tuple[int, int, int, int, int, int, int]
 
@@ -175,7 +175,7 @@ def _queue_order(
 
 
 def _row_from_live_job(snapshot: OwnDownloadSnapshot) -> tuple[RowRung, DownloadRow] | None:
-    # D-233: con la solicitud propia `paused` decide la proyección, no el job real.
+    # Con la solicitud propia `paused` decide la proyección, no el job real.
     paused_by_you = is_paused_by_you(snapshot.requester_state, snapshot.state)
     # `Q`: solicitud propia `active` sobre un job `queued`.
     is_in_queue = snapshot.state is JobState.QUEUED and snapshot.requester_state is RequesterState.ACTIVE
@@ -224,8 +224,8 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         failure_class = None if item.failure_class is None else item.failure_class.value
     is_external = item.track_id is None
     # Un item diferido en cola va en la cola salvo que su dueño esté en pausa
-    # («Paused by you»); `Q` no lo cuenta y rotarlo daría 409 (S6b1).
-    # D-243: «Matching…» también está en `Q`, así que también lleva `queue_order`
+    # («Paused by you»); `Q` no lo cuenta y rotarlo daría 409.
+    # «Matching…» también está en `Q`, así que también lleva `queue_order`
     # (se mueve al rotar) aunque no tenga `#n`.
     is_rotatable_phase = phase in (OwnBatchItemPhase.QUEUED, OwnBatchItemPhase.MATCHING)
     is_in_queue = is_rotatable_phase and not item.owner_paused
@@ -234,7 +234,7 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         track_id=item.track_id,
         variant_key=item.variant_key,
         external_video_id=item.external_video_id,
-        # El `artwork_id` del jsonb se saca de la copia que sale al cliente (R-L5).
+        # El `artwork_id` del jsonb se saca de la copia que sale al cliente.
         display_snapshot=(
             {name: value for name, value in item.display_snapshot.items() if name != "artwork_id"}
             if is_external
@@ -256,7 +256,7 @@ def _row_from_batch_item(item: BulkItemSnapshot) -> tuple[RowRung, DownloadRow] 
         )
         if is_in_queue
         else None,
-        # D-243: una fila «Matching…» (diferida por identidad o materialización)
+        # Una fila «Matching…» (diferida por identidad o materialización)
         # también está en `Q`, así que también rota; su `#n` sigue siendo nulo.
         is_reprioritizable=is_in_queue,
         is_deferred_item=phase is OwnBatchItemPhase.QUEUED,
@@ -338,7 +338,7 @@ def merge_download_rows(
     for (track_id, variant_key), video_id in (video_ids_by_track or {}).items():
         known_video_ids.setdefault(_key(track_id, variant_key, None), video_id)
     # La fila ganadora puede ser un job que no sabe de qué resultado externo
-    # vino; el item de lote de la misma clave sí (enmienda M19 §2, S8a).
+    # vino; el item de lote de la misma clave sí.
     rows = [
         row
         if row.external_video_id is not None or key not in known_video_ids
@@ -350,7 +350,7 @@ def merge_download_rows(
 
 
 def queue_wait_of(row: DownloadRow, wait_state: InstanceWaitState) -> QueueWait | None:
-    """Precedencia de ADR-0028 §6, de arriba abajo. Sólo las filas que se ven
+    """Precedencia de arriba abajo. Sólo las filas que se ven
     `queued` llevan valor.
 
     «Paused by you» gana siempre, también a un item diferido; un diferido que
@@ -375,11 +375,11 @@ def queue_wait_of(row: DownloadRow, wait_state: InstanceWaitState) -> QueueWait 
 
 
 def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
-    """Ordena por lo que el usuario ve (D3-A-H.2) y pone `#n`.
+    """Ordena por lo que el usuario ve y pone `#n`.
 
     Decisión propia, la mínima: las filas que se ven en cola y no son «Paused by
     you» (`queue_order`) se reparten **los huecos que ya ocupaban** en el orden de
-    §5.2 de ADR-0028; el resto, incluida toda fila «Paused by you», conserva su
+    la cola; el resto, incluida toda fila «Paused by you», conserva su
     sitio, que no depende del estado real de su job. Una fila «Matching…» en `Q`
     se recoloca igual, pero no tiene `#n` ni consume número: `#n` es el
     índice 1-based entre las filas que se ven `queued`, en ese orden.
@@ -402,5 +402,5 @@ def _order_by_projection(rows: list[DownloadRow]) -> list[DownloadRow]:
 
 def row_key(row: DownloadRow) -> tuple[object, ...]:
     """La clave con la que `merge_download_rows` identifica una fila; el hub de
-    tiempo real compara filas por ella (M19 S8b)."""
+    tiempo real compara filas por ella."""
     return _key(row.track_id, row.variant_key, row.external_video_id, row.resolution_id)

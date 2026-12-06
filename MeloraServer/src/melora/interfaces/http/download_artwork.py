@@ -1,4 +1,4 @@
-"""Carátulas en las filas de descarga (M27 S9c, spec §2.3, R-L5 y R-M5).
+"""Carátulas en las filas de descarga.
 
 El `artwork_id` vive en el jsonb `display_snapshot` de los items de lote externos y **no se
 reenvía**: la fila lleva el objeto `display_snapshot.artwork`. Ese objeto se construye en dos
@@ -6,7 +6,7 @@ tiempos porque hay dos consumidores:
 
 1. `unsigned_artwork`: `artwork_id`, `state`, `blurhash` e `inherited`, sin URL. Es lo que
    retiene el *hub* como base del delta, de modo que la renovación de un ticket nunca parece un
-   cambio (R-M5). No depende de la sesión.
+   cambio. No depende de la sesión.
 2. `sign_artwork`: añade `url` y `expires_at` para **una** sesión. Lo aplica la ruta
    `GET /me/downloads` con la sesión de la petición y cada stream de `GET /events` con la suya,
    siempre sobre copias: los cuerpos del *hub* se comparten entre streams.
@@ -71,7 +71,7 @@ def sign_downloads_event(data: Mapping[str, object], signer: ArtworkSigner) -> d
 
 
 def sign_artwork_changed(data: Mapping[str, object], signer: ArtworkSigner) -> dict[str, object]:
-    """Copia de `artwork.changed` con la URL de cada elemento firmada para un stream (S11b).
+    """Copia de `artwork.changed` con la URL de cada elemento firmada para un stream.
 
     El elemento que sale del *hub* no lleva URL; cada stream firma la suya con su usuario y su
     sesión. Un elemento sin `artwork_id` válido se descarta en vez de firmarse.

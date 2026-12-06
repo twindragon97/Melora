@@ -1,9 +1,9 @@
-"""`application/problem+json` (RFC 9457): forma común de error de ADR-0011 §2.
+"""`application/problem+json` (RFC 9457): forma común de error.
 
 Toda respuesta con estado >= 400 que sale de `interfaces/http/` usa esta
 forma. `code` es el contrato que lee el cliente y decide la UI a partir de
 él; `detail` es texto neutro de diagnóstico para logs, nunca para mostrar
-tal cual, y nunca lleva secretos (`.claude/rules/security.md`).
+tal cual, y nunca lleva secretos.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ def problem_response(
     retry_after_s: float | int | None = None,
     extra: dict[str, object] | None = None,
 ) -> JSONResponse:
-    """Construye una respuesta `problem+json` con la forma de ADR-0011 §2.
+    """Construye una respuesta `problem+json` con la forma común de error.
 
     `retry_after_s` es parte fija del contrato (siempre presente, `null`
     cuando no aplica); solo el `429` de `rate_limit.py` lo rellena hoy,

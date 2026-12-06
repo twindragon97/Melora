@@ -6,7 +6,7 @@ autenticada la declara como dependencia de FastAPI -- `AT-6`
 build si una ruta que no está en `public_endpoints.py` no la tiene en su
 árbol de dependencias real.
 
-La validación de negocio (la consulta, los seis rechazos de §3.2, el
+La validación de negocio (la consulta, los seis rechazos posibles, el
 estrangulamiento de `last_seen_at`) vive en `identity/session_validation.py`,
 que no importa nada de FastAPI: este módulo solo traduce su resultado a un
 `401`/`503` concreto (a través de las excepciones de más abajo, que
@@ -29,7 +29,7 @@ _BEARER_PREFIX = "Bearer "
 
 
 class SessionAuthenticationError(Exception):
-    """Un `401` concreto de §3.2. `error_handlers.py` lo traduce a `problem+json`.
+    """Un `401` concreto. `error_handlers.py` lo traduce a `problem+json`.
 
     `code` es uno de `auth.token_missing`, `auth.token_invalid`,
     `auth.token_expired` o `auth.session_revoked` (`identity/session_validation.py`).
@@ -50,7 +50,7 @@ class SessionValidationUnavailableError(Exception):
 
 
 def _extract_bearer_token(authorization: str | None) -> str:
-    """§3.2, primer rechazo: cabecera ausente o sin forma `Bearer <token>`."""
+    """Primer rechazo: cabecera ausente o sin forma `Bearer <token>`."""
     if not authorization or not authorization.startswith(_BEARER_PREFIX):
         raise SessionAuthenticationError(TOKEN_MISSING)
     token = authorization[len(_BEARER_PREFIX) :].strip()
@@ -68,8 +68,8 @@ async def require_session(
     background_tasks: BackgroundTasks,
     authorization: str | None = Header(default=None),
 ) -> AuthenticatedSession:
-    """La única pregunta que M4 autoriza responder: ¿quién es el
-    portador de este token y su sesión sigue viva? Nunca decide un permiso.
+    """La única pregunta que responde: ¿quién es el portador de este token
+    y su sesión sigue viva? Nunca decide un permiso.
 
     El validador vive en `request.app.state.session_validator`, resuelto una
     sola vez al construir la aplicación (`app.py`, mismo patrón que
@@ -88,7 +88,7 @@ async def require_session(
     if isinstance(result, SessionRejected):
         raise SessionAuthenticationError(result.code)
 
-    # §3.4: se lanza después de responder, sin bloquear la respuesta.
+    # Se lanza después de responder, sin bloquear la respuesta.
     # `BackgroundTasks` es justo eso en FastAPI: se ejecuta tras enviar el
     # cuerpo de la respuesta, dentro del mismo ciclo ASGI.
     background_tasks.add_task(_touch_last_seen_in_background, validator, result.session_id)

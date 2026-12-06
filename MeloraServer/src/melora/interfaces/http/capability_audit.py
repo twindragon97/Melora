@@ -1,13 +1,12 @@
 """AT-4: recorrido del registro de rutas en arranque.
 
 Falla si alguna ruta no declara la capacidad que exige (`capability.py`) y
-no está en la lista cerrada de endpoints públicos de ADR-0011 §6
-(`public_endpoints.py`). Es la comprobación que sustituye a los `guards`
-por capa de Litestar (ADR-0010 §1.3, punto 1): sin ella, D-05 depende de
-que nadie olvide un `Depends` en una ruta nueva.
+no está en la lista cerrada de endpoints públicos (`public_endpoints.py`).
+Sin esta comprobación, la autorización por ruta depende de que nadie olvide
+un `Depends` en una ruta nueva.
 
 El recorrido del árbol de rutas (`_route_registry.py`) es compartido con
-`session_enforcement.py` (AT-6, M4 §3.1): las dos hacen la misma pregunta de
+`session_enforcement.py` (AT-6): las dos hacen la misma pregunta de
 fondo -- "¿qué rutas hay de verdad, con qué método y qué camino efectivo?" --
 sobre las mismas categorías raras (`Mount` opaco, WebSocket, sub-app con
 prefijo), y solo difieren en qué exigen de cada una.
@@ -18,14 +17,12 @@ acepta ese kwarg, así que `requires_capability(...)` no se puede aplicar a
 un WebSocket — hoy no existe canal de declaración para ellos. En vez de
 inventar uno ahora (abstracción especulativa sin un segundo caso que la
 justifique), un WebSocket se trata como violación incondicional de AT-4: el
-primer WebSocket real (el canal de eventos de ADR-0009) debe romper esta
-prueba y obligar a diseñar ese canal, no colarse en silencio.
+primer WebSocket real debe romper esta prueba y obligar a diseñar ese canal,
+no colarse en silencio.
 
 AT-4 solo comprueba que exista una declaración, no que su valor sea una
 capacidad reconocida en un catálogo cerrado ni que algo la aplique en
-tiempo de petición: no hay todavía autorización real (D-05 la introduce
-después). Cuando llegue, el valor deberá cruzarse contra ese catálogo y
-una prueba deberá verificar que la dependencia que lo hace cumplir existe.
+tiempo de petición; eso último lo comprueba AT-7 (`permission_enforcement.py`).
 """
 
 from __future__ import annotations
@@ -52,12 +49,12 @@ class UndeclaredRoute:
     `reason` distingue los tres motivos por los que AT-4 puede rechazar un
     objeto del árbol de rutas, porque un mensaje único ("WEBSOCKET /files")
     para un `Mount` legítimo era incomprensible y empujaba a relajar la
-    comprobación en vez de extenderla (re-auditoría de seguridad, S3):
+    comprobación en vez de extenderla:
 
     - `sin_capacidad`: ruta HTTP normal que no declaró capacidad ni es pública.
     - `sin_canal_de_declaracion`: WebSocket (no existe canal de declaración).
     - `montaje_no_auditable`: un `Mount`/`Host` cuya app no expone rutas, así
-      que no se puede descender para auditar lo que hay detrás (S1).
+      que no se puede descender para auditar lo que hay detrás.
     """
 
     method: str
@@ -66,7 +63,7 @@ class UndeclaredRoute:
 
 
 def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
-    """Recorre el registro de rutas y devuelve las que incumplen D-05.
+    """Recorre el registro de rutas y devuelve las que incumplen la regla.
 
     La regla es: cualquier objeto recorrido que tenga un `path` no vacío es
     una ruta que debe justificarse (declarar capacidad o estar en
@@ -78,11 +75,11 @@ def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
 
     **No hay ninguna excepción.** Hubo una, para las cuatro rutas de
     documentación de FastAPI, eximidas comparando `endpoint.__module__` con
-    `"fastapi.applications"`. La auditoría de M4 la burló en un intento:
+    `"fastapi.applications"`. Se burló en un intento de auditoría:
     `__module__` es un atributo de cadena y se puede escribir, así que era una
     exención por nombre disfrazada de exención por procedencia. Y no eximía
     nada, porque `create_app` desactiva `docs_url`, `redoc_url` y
-    `openapi_url`: era superficie de evasión a coste cero de beneficio. Si
+    `openapi_url`: era superficie de evasión sin beneficio. Si
     algún día se reactiva la documentación, estas comprobaciones la marcarán
     como violación y **eso es lo correcto**: obliga a decidirlo a mano en vez
     de heredar una exención que nadie recuerda.
@@ -110,8 +107,8 @@ def find_routes_without_capability(app: FastAPI) -> list[UndeclaredRoute]:
 
         methods = sorted(getattr(route, "methods", None) or ())
         # Un WebSocket no tiene métodos HTTP: se le exige capacidad siempre
-        # (ver docstring del módulo), porque la lista pública cerrada de
-        # ADR-0011 §6 solo contiene rutas HTTP.
+        # (ver docstring del módulo), porque la lista pública cerrada
+        # solo contiene rutas HTTP.
         reason = "sin_capacidad"
         if not methods:
             methods = ["WEBSOCKET"]

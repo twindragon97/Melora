@@ -1,13 +1,13 @@
-"""Búsqueda local de artistas y álbumes (M7 S12, ADR-0020 §3.1.2 y §3.4).
+"""Búsqueda local de artistas y álbumes.
 
-Misma mecánica que `local_track_search` (S11): la consulta se normaliza una sola
+Misma mecánica que `local_track_search`: la consulta se normaliza una sola
 vez con `normalize_v1`, se compara con `<%` y se puntúa con `word_similarity()`
 contra `artist.name_normalized` / `album.title_normalized`, con `immutable_unaccent`
 (`0018`) en los dos lados porque `normalize_v1` conserva los acentos (GIN de `0018`), y el
-orden es `score DESC, id ASC` -- nunca actividad de nadie. El endpoint es S14;
+orden es `score DESC, id ASC` -- nunca actividad de nadie. El endpoint es `routes/search.py`;
 esto son solo funciones de consulta, y la conexión la abre el llamador.
 
-**Artistas.** Salen solo los visibles según `artist_visible_sql` (S10), que es el
+**Artistas.** Salen solo los visibles según `artist_visible_sql`, que es el
 único sitio de esa regla. Un artista creado por una búsqueda y sin audio queda
 oculto igual que en Catalogue.
 

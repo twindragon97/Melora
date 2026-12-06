@@ -1,4 +1,4 @@
-"""Lecturas de los lotes de «Download all» ya en forma de cuerpo (M14 S6).
+"""Lecturas de los lotes de «Download all» ya en forma de cuerpo.
 
 Las rutas de `/me/bulk-downloads` no abren transacciones (patrón de
 `routes/downloads.py`): lo hace esta clase, que une el lote con sus items y con

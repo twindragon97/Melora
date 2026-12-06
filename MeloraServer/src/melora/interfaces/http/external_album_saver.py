@@ -1,7 +1,7 @@
 """Guardado de un álbum externo en la Biblioteca: la única implementación.
 
-La usan `PUT /me/library/external-albums` y `POST /me/spotify-imports/album` (M20 S7, spec §1.6:
-«topes del guardado de D-257 sin cambios»). Lo que varía entre ellas, el permiso de crear, entra
+La usan `PUT /me/library/external-albums` y `POST /me/spotify-imports/album` con los mismos
+topes de guardado. Lo que varía entre ellas, el permiso de crear, entra
 como `ensure_can_create`; los fallos salen como `AlbumSaveError` tipado y cada ruta sólo los mapea
 a HTTP (`routes/external_library.py::album_save_failure_response`). El limitador de escritura por
 usuario es de las rutas, no de este servicio: las dos aplican **el mismo** antes de llamar aquí.

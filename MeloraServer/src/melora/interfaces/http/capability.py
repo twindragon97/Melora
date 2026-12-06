@@ -1,4 +1,4 @@
-"""Declaración obligatoria de lo que exige cada ruta (D-05, ADR-0010 §1.5 AT-4).
+"""Declaración obligatoria de lo que exige cada ruta (AT-4).
 
 FastAPI resuelve la autorización con `Depends`, y eso es solo una convención:
 nada impide escribir una ruta y olvidar la dependencia. Este
@@ -10,19 +10,15 @@ La declaración vive en `openapi_extra` porque es el único punto de extensión
 de FastAPI que sobrevive intacto hasta el objeto `APIRoute` en `app.routes`,
 que es lo que AT-4 recorre en tiempo de ejecución.
 
-### Qué cambió en M5, y por qué era urgente
+### Un solo vocabulario
 
-Hasta M4, las rutas declaraban cadenas inventadas para esto: `session.list`,
-`session.logout`, `session.revoke_one`, `session.revoke_scope`. **Ninguna
-existe en el catálogo congelado de ADR-0006 §1**, que además prohíbe
-explícitamente una taxonomía paralela. Mientras nadie autorizaba con ellas no
-hacían daño; en cuanto los permisos pasan a ser reales, tener dos vocabularios
-obliga a una tabla de traducción entre ellos, y una tabla de traducción de
-permisos es donde se cuelan los fallos de autorización. Con cuatro rutas el
-cambio costaba una tarde.
+Los permisos declarados son los del catálogo de `Permission`, sin una taxonomía
+paralela: tener dos vocabularios obliga a una tabla de traducción entre ellos,
+y una tabla de traducción de permisos es donde se cuelan los fallos de
+autorización.
 
-Ahora hay exactamente tres formas de declarar, y **las dos declaran y exigen a
-la vez**:
+Las formas de declarar principales son estas, y **las que llevan permiso
+declaran y exigen a la vez**:
 
 - `requires_permission(Permission.X)` — declara `X` **y** añade la
   dependencia que comprueba `X`. Salen de la misma llamada, así que no se
@@ -32,7 +28,10 @@ la vez**:
   forma de toda operación crítica; ver `recent_reauth.py` para la escalera.
 - `requires_session_only()` — basta con estar autenticado. Es el caso de la
   autogestión de sesiones y de `/me/bootstrap`: gestionar **lo tuyo** no es
-  ninguno de los 25 permisos del catálogo, y no debe serlo.
+  ninguno de los permisos del catálogo, y no debe serlo.
+
+Las rutas de bytes de audio y de carátula tienen sus propias declaraciones
+(`MEDIA_TICKET`, `ARTWORK_TICKET`, más abajo).
 
 `requires_session_only()` es un valor explícito y no la ausencia de
 declaración, porque la ausencia es indistinguible del olvido -- que es
@@ -62,8 +61,8 @@ CAPABILITY_MARKER = "x-melora-capability"
 
 #: Valor declarado por las rutas que solo exigen una sesión válida. No es un
 #: identificador de permiso y nunca puede serlo: lleva un guion, que el
-#: criterio de nomenclatura de D-77 prohíbe en los permisos (el separador es
-#: el punto). Confundirlos es imposible por construcción.
+#: criterio de nomenclatura de los permisos prohíbe (el separador es el
+#: punto). Confundirlos es imposible por construcción.
 SESSION_ONLY = "session-only"
 
 #: Valor declarado por la ruta de bytes de audio, que se autoriza con un

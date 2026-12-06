@@ -1,4 +1,4 @@
-"""Las llamadas del Test de proveedor (M24b S4, `m24b-instance.md` §2.4). Solo el lado API.
+"""Las llamadas del Test de proveedor. Solo el lado API.
 
 Cada sonda hace **una** llamada de solo lectura por el adaptador existente y devuelve solo una clase de
 resultado: nunca la URL, el cuerpo del proveedor ni un id. No escriben en base, no informan al planificador
@@ -99,7 +99,7 @@ _LASTFM_REASONS: Final = {
 
 
 async def probe_lastfm(get_token: Callable[[], str], gate: LastFmGate) -> ProbeOutcome:
-    """`auth.getToken` firmado. Escribe en la puerta como cualquier otra llamada (ADR-0034, D-359.5).
+    """`auth.getToken` firmado. Escribe en la puerta como cualquier otra llamada.
 
     El token se descarta sin guardarlo. Un éxito no levanta paradas ni cierra el disyuntor.
     """
@@ -114,7 +114,7 @@ async def probe_lastfm(get_token: Callable[[], str], gate: LastFmGate) -> ProbeO
 
 
 async def _record_in_gate(gate: LastFmGate, error: LastFmError) -> None:
-    """13 con `getToken` es la misma confirmación que la sonda del worker (DM-13): para `bad_signature`."""
+    """13 con `getToken` es la misma confirmación que la sonda del worker: para `bad_signature`."""
     try:
         if error.error_code == CODE_BAD_SIGNATURE:
             await gate.record_signature_stop()

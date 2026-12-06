@@ -1,4 +1,4 @@
-"""¿Sigue valiendo la sesión de un stream de eventos? (M19 S9a, spec m19 §1.6).
+"""¿Sigue valiendo la sesión de un stream de eventos?
 
 Mismo patrón que `media/session_liveness.py:MediaSessionLiveness` (busca por
 `session_id`, no por access token: el stream sobrevive a la renovación del
@@ -41,7 +41,7 @@ class EventStreamLiveness:
         self._engine = engine
         # `SessionValidator.touch_last_seen`: ya estrangulado por sesión y que no
         # propaga fallos. Sin esto `last_seen_at` no se movería mientras dura el
-        # stream (R12-B1 / A12-H3).
+        # stream.
         self._touch_last_seen = touch_last_seen
         self._now = clock or (lambda: datetime.now(timezone.utc))
 
