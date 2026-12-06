@@ -99,6 +99,56 @@ def test_directive_with_extra_prose_is_identical(repo: Path) -> None:
     assert _compare(repo, _BASE_SOURCE.replace("# noqa: E501", "# noqa: E501 # texto añadido")) is None
 
 
+@pytest.mark.parametrize(
+    ("base", "moved"),
+    [
+        ("a = 1  # noqa: E501\nb = 2\n", "a = 1\nb = 2  # noqa: E501\n"),
+        ("# type: ignore\nimport x\n", "import x\n# type: ignore\n"),
+        ("# pylint: disable=foo\ndef f():\n    return 1\n", "def f():\n    # pylint: disable=foo\n    return 1\n"),
+        ("# fmt: off\na = 1\nb = 2\n", "a = 1\nb = 2\n# fmt: off\n"),
+        ("a = 1\n# noqa\nb = 2\n", "a = 1\nb = 2  # noqa\n"),
+    ],
+)
+def test_moved_directive_is_different(base: str, moved: str) -> None:
+    reason = checker.compare_sources(base, moved)
+    assert reason is not None and reason.startswith("directivas")
+
+
+def test_directive_survives_deleted_comments_and_docstrings() -> None:
+    base = '"""Doc."""\n# nota\nimport x  # noqa: F401\n\n\ndef f():\n    """Otra."""\n    # nota\n    return 1  # noqa\n'
+    work = "import x  # noqa: F401\n\n\ndef f():\n    return 1  # noqa\n"
+    assert checker.compare_sources(base, work) is None
+
+
+def test_type_ignore_line_shift_from_deleted_comments_is_identical() -> None:
+    assert checker.compare_sources("# a\n# b\nimport x  # type: ignore\n", "import x  # type: ignore\n") is None
+
+
+@pytest.mark.parametrize(
+    ("base", "work"),
+    [
+        ("x = []  # type: List[int]\n", "x = []\n"),
+        ("def f(a):\n    # type: (int) -> int\n    return a\n", "def f(a):\n    return a\n"),
+        ("x = []  # type: List[int]\n", "x = []  # type: List[str]\n"),
+    ],
+)
+def test_pep_484_type_comment_change_is_different(base: str, work: str) -> None:
+    assert checker.compare_sources(base, work) is not None
+
+
+@pytest.mark.parametrize(
+    ("base", "work"),
+    [
+        ("a = f(1)  # pyre-ignore[6]\n", "a = f(1)\n"),
+        ("a = f(1)  # pyre-fixme[6]\n", "a = f(1)  # pyre-fixme[7]\n"),
+        ("a = 1  # noqa: E501 W291\n", "a = 1  # noqa: E501\n"),
+    ],
+)
+def test_unrecognised_directive_change_is_different(base: str, work: str) -> None:
+    reason = checker.compare_sources(base, work)
+    assert reason is not None and reason.startswith("directivas")
+
+
 def test_docstring_moved_after_statement_is_different(repo: Path) -> None:
     moved = _BASE_SOURCE.replace(
         '    """Valida el valor."""\n    # comentario previo\n',

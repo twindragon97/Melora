@@ -22,7 +22,8 @@ import tokenize
 from pathlib import Path
 
 _DIRECTIVE_PATTERNS = (
-    re.compile(r"\bnoqa\b(?:\s*:\s*[A-Za-z0-9_]+(?:\s*,\s*[A-Za-z0-9_]+)*)?", re.IGNORECASE),
+    re.compile(r"\bnoqa\b(?:\s*:\s*[A-Za-z0-9_]+(?:(?:\s*,\s*[A-Za-z0-9_]+)|(?:\s+[A-Za-z]+[0-9]+))*)?", re.IGNORECASE),
+    re.compile(r"\bpyre-(?:ignore|fixme)\b(?:\[[^\]]*\])?"),
     re.compile(r"\btype:\s*ignore(?:\[[^\]]*\])?"),
     re.compile(r"\bpragma\b[^#]*"),
     re.compile(r"\b(?:pylint|fmt|isort|pyright|mypy)\s*:[^#]*"),
@@ -43,23 +44,52 @@ def _strip_docstrings(tree: ast.AST) -> ast.AST:
     return tree
 
 
-def _directives(source: str) -> list[str]:
-    found: list[str] = []
+def _parse(source: str) -> ast.Module:
+    # type_comments=True deja los comentarios de tipo PEP 484 como campo del AST.
+    return ast.parse(source, type_comments=True)
+
+
+def _docstring_lines(tree: ast.AST) -> set[int]:
+    lines: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, _DOCSTRING_NODES) and ast.get_docstring(node, clean=False) is not None:
+            statement = node.body[0]
+            lines.update(range(statement.lineno, statement.end_lineno + 1))
+    return lines
+
+
+def _directives(source: str, tree: ast.AST) -> list[tuple[str, int, bool]]:
+    """Directivas con su posición: (texto, tokens de código previos, va tras código en su línea).
+
+    Los docstrings no cuentan como código porque la limpieza puede borrarlos.
+    """
+    found: list[tuple[str, int, bool]] = []
+    skipped_lines = _docstring_lines(tree)
+    non_code = {
+        tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
+        tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
+    }
+    code_tokens = 0
+    code_lines: set[int] = set()
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
-        if token.type != tokenize.COMMENT:
-            continue
         line_number = token.start[0]
+        if token.type != tokenize.COMMENT:
+            if token.type not in non_code and line_number not in skipped_lines:
+                code_tokens += 1
+                code_lines.add(line_number)
+            continue
         text = token.string
+        after_code = line_number in code_lines
         if line_number == 1 and text.startswith("#!"):
-            found.append(text.rstrip())
+            found.append((text.rstrip(), code_tokens, after_code))
             continue
         if line_number <= 2:
             coding = _CODING_PATTERN.search(text)
             if coding:
-                found.append(re.sub(r"\s+", " ", coding.group(0)))
+                found.append((re.sub(r"\s+", " ", coding.group(0)), code_tokens, after_code))
         for pattern in _DIRECTIVE_PATTERNS:
             for match in pattern.finditer(text):
-                found.append(re.sub(r"\s+", " ", match.group(0)).strip())
+                found.append((re.sub(r"\s+", " ", match.group(0)).strip(), code_tokens, after_code))
     return found
 
 
@@ -89,10 +119,15 @@ def _first_ast_difference(base_tree: ast.AST, work_tree: ast.AST) -> str:
 def compare_sources(base_source: str, work_source: str) -> str | None:
     """Devuelve None si son equivalentes o el motivo breve de la diferencia."""
     try:
-        base_tree = _strip_docstrings(ast.parse(base_source))
-        work_tree = _strip_docstrings(ast.parse(work_source))
-        base_directives = _directives(base_source)
-        work_directives = _directives(work_source)
+        base_tree = _parse(base_source)
+        work_tree = _parse(work_source)
+        base_directives = _directives(base_source, base_tree)
+        work_directives = _directives(work_source, work_tree)
+        # Sus líneas cambian al borrar comentarios; la posición ya la comparan las directivas.
+        base_tree.type_ignores = []
+        work_tree.type_ignores = []
+        _strip_docstrings(base_tree)
+        _strip_docstrings(work_tree)
     except (SyntaxError, tokenize.TokenError) as error:
         raise EquivalenceError(f"no se puede parsear: {error}") from error
     if ast.dump(base_tree, include_attributes=False) != ast.dump(work_tree, include_attributes=False):
