@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-456 · M26 P22: la limpieza de referencias abarca producción y pruebas (2026-12-06, decidida)
+
+El piloto sobre `MeloraServer/src/melora/audit` midió el ritmo: el parche automático (D-434) quita alrededor de un
+tercio de las referencias, y el pase a mano reescribe unas 9 por turno de agente. Quedan aproximadamente 15.000
+referencias en comentarios y docstrings: servidor `src/` 5.800, pruebas del servidor 4.400, cliente `lib/` 3.250 y
+pruebas del cliente 1.600. Eso son unos 35 encargos. El owner elige **limpiar todo, producción y pruebas**, dentro de
+M26. Se descartaron sólo producción (opción recomendada, con las pruebas aplazadas) y sólo el parche automático.
+
 ### D-455 · M26 P21: el e2e del compose de la release corre en `release.yml` y bloquea la publicación (2026-12-06, decidida)
 
 ADR-0046 dejó las pruebas fuera del workflow de release: la batería local era la puerta antes de cada tag. P21 propone
