@@ -1,7 +1,7 @@
-"""I7b: `admin.downloads_account.changed` y `admin.download.progress` por el stream real contra `melora_ci`.
+"""`admin.downloads_account.changed` y `admin.download.progress` por el stream real contra `melora_ci`.
 
 Una app real con su escucha `LISTEN`, un stream por admin y el cambio hecho en la base desde el propietario de
-pruebas. Contrato: spec m24c-downloads §4.3 y tabla §4.6. Toda espera esta acotada.
+pruebas. Toda espera esta acotada.
 """
 
 from __future__ import annotations

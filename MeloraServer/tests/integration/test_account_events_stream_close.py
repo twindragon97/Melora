@@ -1,4 +1,4 @@
-"""B4 (M24a-2 I2): `/events` se cierra en segundos, no en 30 s, al cambiar la cuenta, con dos procesos `api`.
+"""`/events` se cierra en segundos, no en 30 s, al cambiar la cuenta, con dos procesos `api`.
 
 "Dos procesos `api`" = dos apps (`create_app`) en el mismo proceso de prueba, cada una con su propio
 `lifespan` (su propia escucha `LISTEN melora_account_events`, su `HubRegistry` y su `StreamRegistry`; no hay
@@ -6,7 +6,7 @@ estado global compartido: el sumidero de avisos se cuelga de cada `RealtimeListe
 `melora_ci`. Un cambio hecho por la app A llega a la app B sólo por `NOTIFY`, como entre dos procesos.
 
 Toda espera está acotada a `CLOSE_BUDGET_SECONDS` (5 s): un stream que sólo se cerrara por la revalidación
-periódica de 30 s hace fallar la prueba, que es el punto de B4.
+periódica de 30 s hace fallar la prueba, que es lo que se comprueba.
 """
 
 from __future__ import annotations

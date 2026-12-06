@@ -4,20 +4,20 @@
 dobles del store: no demuestra que el SQL de verdad -- el `UPDATE` de
 `mark_requester_cancelled`, el `EXISTS` de `has_live_requesters`, los
 `UPDATE` de `cancel_unclaimed_job`/`request_job_cancellation` -- escriba lo
-que el ADR exige contra filas reales. Esta es la costura donde el proyecto
-ha tenido casi todos sus fallos (`CLAUDE.md` del encargo); aquí se ejercita
+que se exige contra filas reales. Esta es la costura donde el proyecto
+ha tenido casi todos sus fallos; aquí se ejercita
 con una base `melora_ci` de verdad, sin ningún doble.
 
 Cubre, con filas sembradas a mano:
 
-- Las tres ramas de la regla 3 de §7 (no reclamado / `downloading` /
+- Las tres ramas de la regla 3 (no reclamado / `downloading` /
   `validating`), cada una comprobando el estado final del job en la base, no
   solo el valor de retorno.
 - La regla 1/2: si queda otro solicitante, el job no se toca y solo cambia
   la fila de quien se retira.
-- El enmascaramiento de D-83: job inexistente, job ajeno y job ya retirado
+- El enmascaramiento: job inexistente, job ajeno y job ya retirado
   tienen que dar **el mismo** `WithdrawOutcome.NOTHING_TO_WITHDRAW`.
-- El hueco cerrado en `mark_requester_cancelled` (revisión de código, M13):
+- El caso de `mark_requester_cancelled`:
   cancelar sobre un job `available` ya no marca nada (la descarga terminó
   bien), mientras que cancelar sobre un job `failed` sigue marcando de
   verdad (limpia el "te falló antes"). Las dos pruebas van juntas a
@@ -111,7 +111,7 @@ async def _insert_track(connection: AsyncConnection, artist_id: uuid.UUID) -> uu
     (`NOT NULL`, `FOREIGN KEY ... ON DELETE CASCADE`, migración `0016`).
     `withdraw_request` no llama a `ensure_playable`, así que no hace falta
     `track_recording` aquí -- a diferencia de `test_acquisition_convergence.py`
-    y `test_acquisition_withdraw_race.py`, que sí ejercitan E1.
+    y `test_acquisition_withdraw_race.py`, que sí ejercitan la identidad.
     """
     track_id = uuid.uuid4()
     await connection.execute(
@@ -351,7 +351,7 @@ async def test_ultimo_solicitante_de_job_validating_no_toca_el_job(
     assert outcome is WithdrawOutcome.WITHDRAWN
 
     job_row = await _job_row(test_db_env, job_id)
-    # D-03: los bytes ya están, el asset beneficia a toda la pool. El job no
+    # Los bytes ya están, el asset beneficia a toda la pool. El job no
     # se toca en absoluto -- ni estado, ni cancel_requested, ni terminal_at.
     assert job_row["state"] == JobState.VALIDATING.value, job_row
     assert job_row["cancel_requested"] is False
@@ -415,7 +415,7 @@ async def test_si_queda_otro_solicitante_el_job_sigue_y_solo_se_cierra_lo_propio
     assert eventos == [], "nadie decidió nada del job: sin evento que registrar"
 
 
-# --- D-83: enmascaramiento, contra SQL real --------------------------------
+# --- Enmascaramiento, contra SQL real --------------------------------
 
 
 async def test_job_inexistente_devuelve_nothing_to_withdraw(test_db_env: Settings) -> None:
@@ -453,7 +453,7 @@ async def test_job_ajeno_devuelve_el_mismo_resultado_que_inexistente(
 
     assert outcome is WithdrawOutcome.NOTHING_TO_WITHDRAW
 
-    # D-83 no es solo el valor de retorno: el job real, ni su único
+    # El enmascaramiento no es solo el valor de retorno: el job real, ni su único
     # solicitante de verdad, no se tocaron por la petición de quien no tenía
     # relación con él.
     job_row = await _job_row(test_db_env, job_id)
@@ -498,13 +498,13 @@ async def test_retirar_dos_veces_la_segunda_devuelve_nothing_to_withdraw(
 
 # --- `mark_requester_cancelled` y el job `available`: un solo estado -------
 #
-# El hueco que esto cierra (revisión de código, M13): nada escribe
+# El hueco que esto cierra: nada escribe
 # `RequesterState.FULFILLED` cuando el worker publica, así que el
 # solicitante de un job que ya terminó bien seguía `active` para siempre.
 # Antes de este arreglo, `mark_requester_cancelled` no miraba el estado del
 # job y marcaba esa fila `cancelled` igualmente -- `withdraw_request` volvía
 # `WITHDRAWN`, un "cancelado" sobre una descarga que ya está en la pool
-# (D-03). El arreglo excluye **solo** `available`, no los tres terminales:
+# (los bytes ya están). El arreglo excluye **solo** `available`, no los tres terminales:
 # `failed` sigue marcándose, porque es lo que de verdad limpia el "te falló
 # antes" (`_FIND_PREVIOUS_FAILURE_SQL` filtra `jr.state <> 'cancelled'`) y
 # permite volver a pedir la pista. La segunda prueba de abajo es la que

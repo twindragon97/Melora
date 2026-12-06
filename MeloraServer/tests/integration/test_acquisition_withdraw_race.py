@@ -1,6 +1,6 @@
-"""H3: la carrera cancelar / volver-a-pedir.
+"""La carrera cancelar / volver-a-pedir.
 
-Cita literal del ADR: *"la inserción de un solicitante toma el bloqueo de la
+La garantía es: *"la inserción de un solicitante toma el bloqueo de la
 fila del job. No hay estado intermedio observable donde una petición se
 pierda."* El mecanismo que lo sostiene es el `FOR UPDATE` de
 `store.find_live_job` (usado por `ensure_playable`) contra el mismo `FOR
@@ -17,22 +17,21 @@ de la fila primero:
    reclamado") antes de que B llegue a `find_live_job`. Para B ya no hay job
    vivo que ver -- `find_live_job` filtra los terminales -- así que B crea
    **un job nuevo** y queda como su único solicitante activo.
-2. B gana primero: `find_live_job` ve el job todavía vivo y B se adjunta
+2. B gana primero: `find_live_job` ve el job aún vivo y B se adjunta
    (`attach_requester`) **antes** de que la retirada de A cuente cuántos
    solicitantes quedan. Cuando A por fin marca su fila `cancelled` y cuenta,
    `has_live_requesters` ya ve a B -- regla 2, el job sigue para quien queda.
 
 Lo que **no** puede pasar nunca, sea cual sea el orden: que el job quede
 `cancelled` y B siga apuntando a él como solicitante activo. Eso sería
-exactamente la petición perdida en silencio que el ADR prohíbe -- B cree que
+exactamente la petición perdida en silencio que se prohíbe -- B cree que
 tiene un job que, en realidad, nunca va a avanzar ni a limpiarse por su
 cuenta porque ya está en estado terminal.
 
-Esta prueba no existía antes de D-35: sin `withdraw_request` no había ningún
-camino que escribiera `cancelled` desde fuera del worker, así que el `FOR
-UPDATE` de `find_live_job` nunca tenía con qué competir. Quitándolo a mano
-(comentando la cláusula) la batería entera de unit/integración sigue en
-verde -- es esta prueba la que lo ejercita.
+Sin `withdraw_request` no habría ningún camino que escribiera `cancelled`
+desde fuera del worker, y el `FOR UPDATE` de `find_live_job` no tendría con
+qué competir. Quitándolo a mano (comentando la cláusula) el resto de la
+batería unit/integración sigue en verde -- es esta prueba la que lo ejercita.
 """
 
 from __future__ import annotations

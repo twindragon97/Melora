@@ -1,4 +1,4 @@
-"""I7: el viaje completo del admin con artistas, encadenado por las rutas HTTP.
+"""El viaje completo del admin con artistas, encadenado por las rutas HTTP.
 
 Las cinco rutas de artista ya tienen su prueba aislada. Lo que ninguna ve son los desajustes de contrato ENTRE pasos,
 asi que aqui cada paso usa el dato que devolvio el anterior (ids, `pair_key`, superviviente sugerido, `merge_id`) en
@@ -81,7 +81,7 @@ async def test_artist_journey_list_preview_merge_registry_undo_and_back_in_the_l
     assert preview.status_code == 200, preview.text
     preview_body = preview.json()
     assert preview_body["blocked"] is None, preview_body
-    # D-378/S14: la lista y la vista previa cuentan las pistas con la misma definicion.
+    # La lista y la vista previa cuentan las pistas con la misma definicion.
     assert preview_body["absorbed"]["track_count"] == list_counts[absorbed_id]
     assert preview_body["survivor"]["track_count"] == list_counts[into_id]
     survivor_id = preview_body["suggested_survivor_id"]

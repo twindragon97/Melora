@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/catalog/artist/{id}/merge-preview` contra `melora_ci` (M24d-2, S12-4t, spec §2.2, §5.3).
+"""`GET /api/v1/admin/catalog/artist/{id}/merge-preview` contra `melora_ci`.
 
 La consulta de candidatos mira **todo** el catalogo, asi que cada artista sembrado lleva un nombre unico por
 prueba y se borra al terminar. Los pares se afirman siempre por `pair_key` propia.
@@ -220,7 +220,7 @@ async def test_mbid_conflict_blocks_the_preview_and_hides_the_pair_from_the_list
 async def test_conflict_shows_both_effective_mbids_even_when_one_comes_from_the_channel(
     env: _Env, client: httpx.AsyncClient, artists: _Artists
 ) -> None:
-    """D-376: el `mbid` de B (sin referencia, canal resuelto) no sale en blanco junto al bloqueo que causa."""
+    """El `mbid` de B (sin referencia, canal resuelto) no sale en blanco junto al bloqueo que causa."""
     admin = await _account(env, "owner")
     with_ref = await artists.artist(artists.name("withref"))
     via_channel = await artists.artist(artists.name("viachannel"))

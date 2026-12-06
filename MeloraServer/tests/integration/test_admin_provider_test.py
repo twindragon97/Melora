@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/providers/{id}/test` contra `melora_ci` (M24b I4, spec m24b-instance.md §2.4).
+"""`POST /api/v1/admin/providers/{id}/test` contra `melora_ci`.
 
 La peticion va por la app real (rol `melora_app`): si faltara un permiso de lectura sobre el freno o la puerta,
 o de escritura sobre `lastfm_instance_state`, la ruta daria 503 o la puerta no cambiaria. Sin red real: el

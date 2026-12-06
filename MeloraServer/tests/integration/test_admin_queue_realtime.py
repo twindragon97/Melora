@@ -1,4 +1,4 @@
-"""I4: `admin.downloads_queue.changed` por el stream real `GET /api/v1/events` contra `melora_ci`.
+"""`admin.downloads_queue.changed` por el stream real `GET /api/v1/events` contra `melora_ci`.
 
 Una app real (`create_app` con `lifespan` y escucha `LISTEN`), un stream por cuenta y el cambio hecho en
 `acquisition_scheduler` desde el propietario de pruebas (`melora_app` solo tiene SELECT), de modo que el

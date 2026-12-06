@@ -1,4 +1,4 @@
-"""Reintento masivo de admin concurrente con el «Try again» de un solicitante (M24c-6 I8b, spec m24c §6.3.1 Decision 3).
+"""Reintento masivo de admin concurrente con el «Try again» de un solicitante.
 
 Un job `failed` F con dos solicitantes: U (que hace «Try again» con `on_failed=retry`) y V. El admin
 lanza el reintento masivo a la vez. Las dos rutas toman la clave 5 de U antes que nada, asi que se

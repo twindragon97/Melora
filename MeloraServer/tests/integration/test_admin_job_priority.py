@@ -1,4 +1,4 @@
-"""`PUT`/`DELETE /api/v1/admin/downloads/jobs/{id}/priority` contra `melora_ci` (M24c-7 I9a, spec m24c §7.3 a §7.5)."""
+"""`PUT`/`DELETE /api/v1/admin/downloads/jobs/{id}/priority` contra `melora_ci`."""
 
 from __future__ import annotations
 

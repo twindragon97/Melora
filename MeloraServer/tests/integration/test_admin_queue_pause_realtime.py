@@ -1,8 +1,8 @@
-"""I5b: pausar y reanudar la cola por HTTP llega al Listener como `downloads.changed`.
+"""Pausar y reanudar la cola por HTTP llega al Listener como `downloads.changed`.
 
 De principio a fin y por el stream real `GET /api/v1/events` contra `melora_ci`: un Listener con un job
 `queued`, un admin que hace `PUT`/`DELETE` de `/admin/downloads/queue/pause`, el trigger 0066 emite
-`melora_scheduler` y el hub de usuario relee (spec m24c 2.5). Pausar no sube la version de nadie, asi que
+`melora_scheduler` y el hub de usuario relee. Pausar no sube la version de nadie, asi que
 la unica via es ese aviso. El Listener tampoco debe recibir nunca `admin.downloads_queue.changed`.
 Toda espera esta acotada; `_clean_queue` deja `acquisition_scheduler` como estaba.
 """

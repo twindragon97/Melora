@@ -1,4 +1,4 @@
-"""Crear, listar y revocar invitaciones por la app HTTP real contra `melora_ci` (M24a-3 S3).
+"""Crear, listar y revocar invitaciones por la app HTTP real contra `melora_ci`.
 
 Cubre lo que los unitarios (motor doble) no ven: el INSERT y el `UPDATE ... RETURNING` reales, los CHECK de
 `0062`, el JOIN con `app_user` y la auditoria en la misma transaccion. Reutiliza el entorno de

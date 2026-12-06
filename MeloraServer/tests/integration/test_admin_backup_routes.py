@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/backup` y `POST /api/v1/admin/backups` con la aplicacion real (M25 P8, T1).
+"""`GET /api/v1/admin/status/backup` y `POST /api/v1/admin/backups` con la aplicacion real.
 
 Lo que las unitarias no pueden dar: aqui el disco y la base NO estan falseados. El estado lee el directorio de copias
 y el de instancia de verdad, y la base (`read_mirror_state`, `backup_pass_lock_is_held`) de verdad.

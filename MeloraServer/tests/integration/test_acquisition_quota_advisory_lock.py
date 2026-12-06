@@ -1,6 +1,6 @@
-"""H1: el advisory lock por usuario (clave 5) hace que la cuota sea un límite real.
+"""El advisory lock por usuario (clave 5) hace que la cuota sea un límite real.
 
-ADR-0005 §5.7: bajo `READ COMMITTED`, contar-comparar-insertar sin un lock
+Bajo `READ COMMITTED`, contar-comparar-insertar sin un lock
 por usuario es una carrera -- dos peticiones **simultáneas del mismo
 usuario** pueden contar, las dos, por debajo del límite antes de que
 cualquiera escriba, y las dos pasan, superando el límite entre ambas. Esta
@@ -91,9 +91,9 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
-    """Una pista con identidad **confirmada** (E1, ADR-0005 §3).
+    """Una pista con identidad **confirmada**.
 
-    Esta prueba ejerce la cuota (E2.5), no E1: sin un `track_recording`,
+    Esta prueba ejerce la cuota, no la identidad: sin un `track_recording`,
     `ensure_playable` rechazaría la petición antes de llegar a la parte que
     aquí importa. Mismo patrón que
     `test_acquisition_convergence.py::_insert_track`.

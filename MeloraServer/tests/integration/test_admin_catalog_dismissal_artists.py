@@ -1,4 +1,4 @@
-"""Descartar y restaurar pares de artistas por `POST .../dismiss|undismiss` contra `melora_ci` (M24d-2, S12-5t).
+"""Descartar y restaurar pares de artistas por `POST .../dismiss|undismiss` contra `melora_ci`.
 
 La tabla `catalog_duplicate_dismissal` se comparte con las pistas y lo único que separa las dos listas es la columna
 `kind`. Por eso la prueba que importa es la del aislamiento, en los dos sentidos.

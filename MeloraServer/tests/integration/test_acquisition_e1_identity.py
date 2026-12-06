@@ -1,4 +1,4 @@
-"""E1: identidad confirmada y vigente, antes de admitir nada.
+"""Identidad confirmada y vigente, antes de admitir nada.
 
 `AcquisitionService.ensure_playable` resuelve la identidad en dos pasos, en
 este orden (`service.py`, comentario junto a `resolve_live_track_id`):
@@ -11,12 +11,12 @@ este orden (`service.py`, comentario junto a `resolve_live_track_id`):
 
 Las pruebas de este fichero son las que `test_acquisition_convergence.py`
 señala como dueñas de seedear -- o deliberadamente omitir -- el mapeo de
-`track_recording`; esa otra prueba ejerce la convergencia de E3 y necesita
+`track_recording`; esa otra prueba ejerce la convergencia y necesita
 identidad confirmada desde el principio para no confundir sus propios
-resultados con un rechazo de E1.
+resultados con un rechazo por identidad.
 
 El caso que más importa aquí es la fusión (`test_pista_fusionada_...`): antes
-de E1, dos peticiones sobre `(A, variant)` y `(B, variant)` -- A fusionada en
+de resolver la identidad, dos peticiones sobre `(A, variant)` y `(B, variant)` -- A fusionada en
 B -- creaban **dos** jobs en paralelo, uno bajo cada `track_id`, porque el
 índice único parcial de `0016` compara por `track_id` y estos dos son
 distintos en la tabla aunque representen la misma pista. Resolver la
@@ -114,7 +114,7 @@ async def _insert_track(
     """Una pista, con o sin fusión. **Sin** `track_recording`: cada prueba
     decide si confirma identidad llamando a `_confirm_identity` por separado,
     para que quede explícito en el cuerpo de la prueba qué pista tiene
-    mapeo y cuál no -- que es justo lo que E1 distingue.
+    mapeo y cuál no -- que es justo lo que distingue esta comprobación.
     """
     track_id = uuid.uuid4()
     await connection.execute(
@@ -190,7 +190,7 @@ async def test_sin_identidad_confirmada_no_crea_job_ni_requester(
         async with owner_engine.begin() as connection:
             artist_id = await _insert_artist(connection)
             # Deliberadamente sin `_confirm_identity`: esta pista no tiene
-            # ningún mapeo a `video_id` todavía.
+            # ningún mapeo a `video_id`.
             track_id = await _insert_track(connection, artist_id, variant_key="v1")
     finally:
         await owner_engine.dispose()
@@ -277,7 +277,7 @@ async def test_pista_fusionada_converge_con_el_job_de_la_superviviente(
     )
 
     # Segunda petición, directamente bajo la identidad superviviente (B) y
-    # su propio variant_key. Antes de E1 esto habría creado un **segundo**
+    # su propio variant_key. Sin resolver la identidad vigente esto habría creado un **segundo**
     # job -- distinto `track_id` en la fila, el índice único parcial nunca
     # lo habría visto como el mismo.
     service_b, engine_b = _service(test_db_env)

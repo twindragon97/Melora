@@ -1,7 +1,7 @@
-"""Operaciones de administracion de usuarios por la app HTTP real contra `melora_ci` (M24a-2 I1).
+"""Operaciones de administracion de usuarios por la app HTTP real contra `melora_ci`.
 
-Cubre lo que los unitarios (motor doble) no ven: las transacciones N5 reales, la revocacion de sesiones y
-familias, los privilegios de columna de la migracion 0061, la clase B1 con el diario no escribible y las
+Cubre lo que los unitarios (motor doble) no ven: las transacciones reales, la revocacion de sesiones y
+familias, los privilegios de columna de la migracion 0061, el caso del diario no escribible y las
 carreras (actor desactivado entre la validacion y el bloqueo; operaciones cruzadas sin interbloqueo).
 
 Reutiliza el entorno de `test_me_password_end_to_end.py` (diario desviado a `tmp_path`, tablas vaciadas).
@@ -403,7 +403,7 @@ async def test_non_revocable_permission_is_400_and_writes_nothing(env: _Env, cli
 
 
 # ---------------------------------------------------------------------------
-# 5. B1 con el diario no escribible.
+# 5. El diario no escribible.
 # ---------------------------------------------------------------------------
 
 

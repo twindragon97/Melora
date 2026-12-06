@@ -1,4 +1,4 @@
-"""D-83 contra `store.read_own_download`, con filas reales en `melora_ci`.
+"""El enmascaramiento de `store.read_own_download`, con filas reales en `melora_ci`.
 
 `read_own_download(connection, *, job_id, user_id)` exige `user_id` en la
 firma (no tiene valor por defecto) precisamente para que la comprobación de
@@ -10,7 +10,7 @@ decir, dejando que cualquiera lea el job de otro -- las 41 pruebas de
 acquisition existentes seguían en verde. Esta prueba es la que falta para que
 esa mutación concreta se vuelva roja.
 
-Tres casos, los tres necesarios juntos (ninguno por separado demuestra D-83):
+Tres casos, los tres necesarios juntos (ninguno por separado lo demuestra):
 
 1. B, sin relación con el job de A, pide su estado -> `None`. Es el caso que
    de verdad importa (privacidad), pero por sí solo no basta: una función que
@@ -20,7 +20,7 @@ Tres casos, los tres necesarios juntos (ninguno por separado demuestra D-83):
    bloqueara a todo el mundo, A incluido.
 3. Un `job_id` que no existe -> también `None`, igual que el caso 1: fija que
    "no es mío" y "no existe" son indistinguibles por construcción, que es
-   exactamente lo que D-83 exige (no se puede usar la respuesta para adivinar
+   exactamente lo que se exige (no se puede usar la respuesta para adivinar
    si el job existe).
 """
 
@@ -96,7 +96,7 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(connection: AsyncConnection, artist_id: uuid.UUID) -> uuid.UUID:
     """Solo hace falta como clave ajena de `acquisition_job.track_id`.
 
-    Esta prueba ejerce la pertenencia de `read_own_download`, no E1: no hace
+    Esta prueba ejerce la pertenencia de `read_own_download`, no la identidad: no hace
     falta `track_recording` (mismo criterio que
     `test_acquisition_withdraw_sql.py::_insert_track`, que tampoco lo sembraba
     para probar `withdraw_request`).

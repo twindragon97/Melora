@@ -1,13 +1,13 @@
-"""H4: la política ante un `failed` previo se evalúa antes que la convergencia.
+"""La política ante un `failed` previo se evalúa antes que la convergencia.
 
-ADR-0005 §3 numera el paso 4 (política `on_failed` ante un `failed` previo de
-*este* usuario) antes que el paso 5 (convergencia). El agujero que esta
+La política `on_failed` ante un `failed` previo de *este* usuario va antes
+que la convergencia. El agujero que esta
 prueba cierra: a un usuario A le falló la variante; después, un usuario B
 pide la misma variante y hay un job vivo (de B); A vuelve a pedirla con
 `on_failed = skip`. Si el código consulta `find_previous_failure` solo
 cuando no hay ningún job vivo -- el orden que tenía el código antes de este
 arreglo --, A se adjunta en silencio al job vivo de B, que es exactamente el
-reintento que su política decía evitar (ADR-0005 §3: *"Download all
+reintento que su política decía evitar (*"Download all
 reintentaría en silencio todo lo que falló, que es exactamente lo que el
 owner prohíbe"*). Con el orden correcto, A recibe `PREVIOUS_FAILURE_SKIPPED`
 apuntando a su propio job fallido, y no queda como solicitante del job de B.
@@ -91,10 +91,10 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
-    """Una pista con identidad **confirmada** (E1, ADR-0005 §3).
+    """Una pista con identidad **confirmada**.
 
     Esta prueba ejerce el orden entre la política de `failed` y la
-    convergencia (E4/E5), no E1: sin un `track_recording`, `ensure_playable`
+    convergencia, no la identidad: sin un `track_recording`, `ensure_playable`
     rechazaría la petición antes de llegar a la parte que aquí importa.
     Mismo patrón que `test_acquisition_convergence.py::_insert_track`.
     """

@@ -1,6 +1,6 @@
-"""`POST /api/v1/admin/downloads/failed-jobs/retry` contra `melora_ci` (M24c-6 I8a, spec m24c §6.2 y §6.3.1).
+"""`POST /api/v1/admin/downloads/failed-jobs/retry` contra `melora_ci`.
 
-Sin concurrencia (las carreras son I8b/I8c). `expected` se lee siempre del `GET` de la cola.
+Sin concurrencia (las carreras tienen sus propias pruebas). `expected` se lee siempre del `GET` de la cola.
 """
 
 from __future__ import annotations

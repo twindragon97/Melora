@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/catalog/duplicates?kind=artist` contra `melora_ci` (M24d-2, S12-1t, spec §5.1.17 y §5.3).
+"""`GET /api/v1/admin/catalog/duplicates?kind=artist` contra `melora_ci`.
 
 La consulta mira **todo** el catalogo, asi que cada artista sembrado lleva un nombre unico por prueba y se
 borra al terminar: uno suelto con nombre repetido saldria como candidato en otras pruebas. Se afirma siempre
@@ -323,7 +323,7 @@ async def test_dismissed_artist_pair_leaves_the_list_and_shows_with_dismissed_tr
     assert key in await _items(client, admin.headers)
 
     # La fila se siembra a mano a proposito: esta prueba mide que la CONSULTA respeta el descarte, sin depender
-    # de la ruta. El camino por la ruta lo cubre `test_admin_catalog_dismissal_artists.py` (S12-5t).
+    # de la ruta. El camino por la ruta lo cubre `test_admin_catalog_dismissal_artists.py`.
     low, high = sorted((first, second), key=lambda value: value.bytes)
     async with env.owner_engine.begin() as connection:
         await connection.execute(

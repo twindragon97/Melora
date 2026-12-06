@@ -1,4 +1,4 @@
-"""`DELETE /api/v1/admin/users/{id}` por la app HTTP real contra `melora_ci` (M24a-5 I2).
+"""`DELETE /api/v1/admin/users/{id}` por la app HTTP real contra `melora_ci`.
 
 El servicio, la consola y la funcion SQL ya tienen sus pruebas (`test_user_account_deletion_service.py`,
 `test_user_deletion.py`, `test_delete_user_account_function.py`); aqui van la ruta de extremo a extremo y dos

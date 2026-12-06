@@ -1,4 +1,4 @@
-"""Integración de la cadena completa de M13: pedir, reclamar, descargar,
+"""Integración de la cadena completa de adquisición: pedir, reclamar, descargar,
 publicar; supervivencia a reinicio; cancelación en vuelo.
 
 **Qué mide esto.** El cableado real entre `AcquisitionService`,
@@ -27,7 +27,7 @@ verdad, sin ningún `UPDATE` manual entre medias -- fallaba en
 (sembrar el job directamente en `queued` habría tapado justo el hueco que
 existía para encontrar) y fue la que destapó que la cadena estaba partida
 entre la admisión (`ensure_playable`) y el worker: el job nace ahora en
-`queued` (m13-download.md §2.2), con lo que la prueba reclama, descarga y
+`queued`, con lo que la prueba reclama, descarga y
 publica de punta a punta sin ningún atajo. Las pruebas 2 y 3 no dependían de
 este hueco: parten de un job sembrado directamente en un estado legítimo
 para *ese* escenario (`queued` para el reaper, `queued` para la cancelación),
@@ -135,7 +135,7 @@ class _FileWritingAudioSource:
 
 
 class _FailOnceThenWriteAudioSource:
-    """Doble de `AudioSource` para H1: falla con un `failure_class` no
+    """Doble de `AudioSource`: falla con un `failure_class` no
     reintentable en la primera llamada (el job llega a `failed`) y escribe un
     fichero de verdad en la segunda (tras el "Try again" explícito).
     """
@@ -230,7 +230,7 @@ async def _insert_track_with_recording(
     video_id: str,
     duration_ms: int = _EXPECTED_DURATION_MS,
 ) -> uuid.UUID:
-    """Pista con identidad **confirmada** (E1): `track_recording` es
+    """Pista con identidad **confirmada**: `track_recording` es
     obligatoria, el worker saca `video_id` de ahí (`_load_job_input` ->
     `matching_store.confirmed_identity_of`).
     """
@@ -277,7 +277,7 @@ async def _insert_queued_job(
         ),
         {"id": job_id, "track_id": track_id, "variant_key": variant_key},
     )
-    # Desde S3a la reclamación es `melora_claim_jobs`: sólo
+    # La reclamación es `melora_claim_jobs`: sólo
     # reclama jobs con un solicitante `active`, y a ese solicitante le cobra.
     user_id = uuid.uuid4()
     await connection.execute(
@@ -334,14 +334,10 @@ async def test_cadena_completa_pedir_reclamar_descargar_publicar(
     disponible, con `AcquisitionService` y `AcquisitionWorker` reales y sin
     ningún `UPDATE` manual de estado entre medias.
 
-    **Nació roja y hoy pasa en verde.** Cuando se escribió, `ensure_playable`
-    dejaba el job en `requested` y `AcquisitionWorker.run_once()`
-    solo reclama `queued` (`CLAIMABLE_STATES`); nada en `src/` movía un job
-    recién creado de `requested` a `queued` -- el hueco de "pick de fuente"
-    -- así que `assert claimed_something is True` fallaba. Esa caída fue
-    la que destapó que la cadena estaba partida entre la admisión y el
-    worker. Ahora el job nace en `queued` (m13-download.md §2.2), la
-    transición existe y la prueba pasa de punta a punta. Mutación que esto
+    `AcquisitionWorker.run_once()` solo reclama `queued`
+    (`CLAIMABLE_STATES`) y `ensure_playable` deja el job nacer en `queued`,
+    así que `assert claimed_something is True` solo se cumple si la cadena
+    entre la admisión y el worker está entera. Mutación que esto
     detecta: que el worker reclame un job equivocado, que la publicación no
     enlace el asset correcto, o que el fichero no acabe en su ruta final
     antes de que la fila diga `available`.
@@ -394,7 +390,7 @@ async def test_cadena_completa_pedir_reclamar_descargar_publicar(
     try:
         claimed_something = await acquisition_worker.run_once()
 
-        # Punto de la verdad: el job nace en `queued` (m13-download.md §2.2),
+        # Punto de la verdad: el job nace en `queued`,
         # así que el worker lo reclama en esta misma llamada. Si esto vuelve
         # a dar `False`, es la transición `requested` -> `queued` la que se
         # rompió, no un detalle de esta prueba.
@@ -465,7 +461,7 @@ async def test_cadena_completa_pedir_reclamar_descargar_publicar(
 
 
 # ---------------------------------------------------------------------------
-# 2) Supervivencia a un reinicio -- ADR-0005 §9, el gate que Downtify no hace.
+# 2) Supervivencia a un reinicio -- el gate que Downtify no hace.
 # ---------------------------------------------------------------------------
 
 
@@ -599,7 +595,7 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
     assert poison["locked_by"] is None
     assert poison["lease_expires_at"] is None
 
-    # L1: el reaper cierra el intento del worker muerto en la misma transaccion.
+    # El reaper cierra el intento del worker muerto en la misma transaccion.
     intentos = await _owner_rows(
         test_db_env,
         "SELECT job_id, ended_at, error_class FROM job_attempt WHERE job_id IN (:a, :b)",
@@ -620,7 +616,7 @@ async def test_reaper_recupera_lease_vencido_y_envenena_tras_el_tope(
 async def test_cancelacion_en_vuelo_aborta_borra_temporal_y_nunca_queda_available(
     test_db_env: Settings, tmp_path: Path
 ) -> None:
-    """D-35/ADR-0005 §7.4: `cancel_requested = true` mientras `acquire` está
+    """`cancel_requested = true` mientras `acquire` está
     en curso -- el worker aborta en el punto de control posterior a la
     descarga, borra el temporal y cierra como `cancelled`. Nunca `available`.
 
@@ -690,14 +686,14 @@ async def test_cancelacion_en_vuelo_aborta_borra_temporal_y_nunca_queda_availabl
 
 
 # ---------------------------------------------------------------------------
-# 4) H1 -- el "Try again" tras un fallo no puede chocar con el historial.
+# 4) El "Try again" tras un fallo no puede chocar con el historial.
 # ---------------------------------------------------------------------------
 
 
 async def test_reintento_explicito_tras_fallo_usa_un_job_nuevo_con_su_propio_ordinal(
     test_db_env: Settings, tmp_path: Path
 ) -> None:
-    """Secuencia de H1 con la enmienda de ADR-0005 (2026-11-11): job -> falla
+    """Secuencia: job -> falla
     (no reintentable, a `failed` en un solo intento) -> "Try again" explícito
     (`ensure_playable(on_failed=RETRY)`) -> el worker reclama otra vez.
 
@@ -750,8 +746,8 @@ async def test_reintento_explicito_tras_fallo_usa_un_job_nuevo_con_su_propio_ord
             media_root=media_root,
         )
         try:
-            # --- Primer intento: falla con una clase no reintentable (ADR-0005
-            # §8, `NOT_FOUND` no está en `RETRYABLE_FAILURES`) -> directo a
+            # --- Primer intento: falla con una clase no reintentable
+            # (`NOT_FOUND` no está en `RETRYABLE_FAILURES`) -> directo a
             # `failed` en un único intento, sin gastar reintentos de por medio.
             claimed_first = await acquisition_worker.run_once()
             assert claimed_first is True
@@ -830,7 +826,7 @@ async def test_reintento_explicito_tras_fallo_usa_un_job_nuevo_con_su_propio_ord
 
 
 # ---------------------------------------------------------------------------
-# 4.5) H-4 -- el fencing de lease lo impone PostgreSQL de verdad.
+# 4.5) El fencing de lease lo impone PostgreSQL de verdad.
 #
 # El doble unitario (`test_acquisition_worker.py::_RecordingConnection`)
 # decide si simula una sentencia fenced por **identidad del objeto** `text()`
@@ -848,7 +844,7 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
     test_db_env: Settings, tmp_path: Path
 ) -> None:
     """`_MARK_FAILED_BY_WORKER_SQL` contra PostgreSQL real: un worker con el
-    lease ya perdido (H-5 -- zombi: su propia corrutina de `_run_attempt`
+    lease ya perdido (zombi: su propia corrutina de `_run_attempt`
     sigue viva, pero el reaper ya le quitó el job) no debe poder cerrar un
     intento que ya no es suyo. Se llama a `_finish_failure` directamente
     (como ya hace este fichero con `_claim_next_job`/`reap_expired_leases`
@@ -902,7 +898,7 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
         claimed = worker_module.ClaimedJob(
             id=job_id, track_id=track_id, variant_key="fencing-failed", attempts=0, attempt_no=1
         )
-        # Desde S3c el informe va primero y Postgres responde `MLR02` (el job
+        # El informe va primero y Postgres responde `MLR02` (el job
         # es de otro worker): el cierre no escribe nada.
         with pytest.raises(worker_module.AttemptLostError):
             await acquisition_worker._finish_failure(
@@ -940,7 +936,7 @@ async def test_fencing_en_mark_failed_lo_impone_postgres_de_verdad(
 async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
     test_db_env: Settings, tmp_path: Path, closing: str
 ) -> None:
-    """S3b1 (I19): el job es de este worker y sigue `downloading`, pero el
+    """El job es de este worker y sigue `downloading`, pero el
     intento 1 que este slot quiere cerrar ya está cerrado y el abierto es el 2.
     Ningun cierre del worker (terminal, reintento, cancelacion) puede afectar
     al job ni cerrar el intento 2."""
@@ -990,7 +986,7 @@ async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
         claimed = worker_module.ClaimedJob(
             id=job_id, track_id=track_id, variant_key="attempt-viejo", attempts=0, attempt_no=1
         )
-        # Desde S3c el informe va primero y Postgres responde `MLR02` (intento 1
+        # El informe va primero y Postgres responde `MLR02` (intento 1
         # ya cerrado): el cierre no escribe nada.
         with pytest.raises(worker_module.AttemptLostError):
             if closing == "cancelled":
@@ -1027,7 +1023,7 @@ async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
 
 
 # ---------------------------------------------------------------------------
-# 5) M2 -- las tres rutas de reencolado dejan el progreso limpio.
+# 5) Las rutas de reencolado dejan el progreso limpio.
 # ---------------------------------------------------------------------------
 
 
@@ -1038,9 +1034,8 @@ async def test_las_dos_rutas_de_reencolado_limpian_el_progreso(
     (`store.retry_job_after_transient_failure`, el reintento automático tras un
     fallo reintentable, y `store.requeue_job_after_lease_expiry`, el reaper)
     deben dejar `bytes_done`/`bytes_total`/`progress_updated_at` limpios: el
-    progreso del intento muerto es justo el dato que D-37 prohíbe. La tercera
-    ruta (`retry_failed_job`) desapareció con la enmienda de ADR-0005 de
-    2026-11-11: el «Try again» crea un job nuevo. Se siembra un job "sucio" por
+    progreso del intento muerto es justo el dato que no debe sobrevivir. El
+    «Try again» no reencola: crea un job nuevo. Se siembra un job "sucio" por
     ruta y, además, un `failed` que debe quedar intacto.
     """
     dirty_now = datetime.now(timezone.utc)
@@ -1093,7 +1088,7 @@ async def test_las_dos_rutas_de_reencolado_limpian_el_progreso(
                 artist_id=artist_id,
                 variant_key="progreso-transient",
                 state="downloading",
-                # H-4: `retry_job_after_transient_failure` ahora exige
+                # `retry_job_after_transient_failure` exige
                 # fencing (`locked_by = :worker_id`) -- se siembra ya
                 # "reclamado" por el mismo worker que la llamada de abajo va
                 # a usar, igual que lo dejaría `_claim_next_job` de verdad.
@@ -1174,7 +1169,7 @@ class _AlwaysFailingAudioSource:
 async def test_el_reintento_transitorio_deja_next_attempt_at_calculado_por_la_base(
     test_db_env: Settings, tmp_path: Path
 ) -> None:
-    """ADR-0028 §2.6: `next_attempt_at` es `now() + backoff` **del reloj de la
+    """`next_attempt_at` es `now() + backoff` **del reloj de la
     base**, no el del worker. Con el reloj del worker un día atrasado, un valor
     calculado en Python caería en el pasado y el job volvería a ser elegible de
     inmediato; el de la base queda ~30 s en el futuro.
@@ -1233,7 +1228,7 @@ async def test_el_reintento_transitorio_deja_next_attempt_at_calculado_por_la_ba
 async def test_un_job_reclamado_que_falla_con_rate_limited_frena_el_planificador(
     test_db_env: Settings, tmp_path: Path, unpaced_scheduler: None
 ) -> None:
-    """S3c, punta a punta: el worker reclama con `melora_claim_jobs`, el
+    """Punta a punta: el worker reclama con `melora_claim_jobs`, el
     proveedor falla con `RATE_LIMITED` y el cierre informa a
     `melora_scheduler_report`. Quedan escritos `job_attempt.scheduler_outcome` y
     el freno de `acquisition_scheduler`.

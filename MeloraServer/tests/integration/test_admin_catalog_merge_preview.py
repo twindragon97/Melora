@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/catalog/{kind}/{id}/merge-preview` contra `melora_ci` (M24d S6c, spec §2.2, §4.3, §4.5, §5.3).
+"""`GET /api/v1/admin/catalog/{kind}/{id}/merge-preview` contra `melora_ci`.
 
 La prueba que importa es que la vista previa **acierte**: `_preview_then_merge` pide la vista previa, fusiona de
 verdad con `catalog_merge_tracks` (0071) y compara con lo que quedó en `catalog_merge`. Reutiliza la siembra de
@@ -231,7 +231,8 @@ async def test_errors(env: _Env, client: httpx.AsyncClient, seeded: _Catalog) ->
     assert (await client.get(_url(ghost, first), headers=admin.headers)).status_code == 404
     assert (await client.get(_url(first, first), headers=admin.headers)).status_code == 422
     assert (await client.get(_url(first, second), headers=listener.headers)).status_code == 403
-    # `kind=artist` ya no esta cerrado (S12-4): con ids de PISTA no encuentra artistas, y la ruta lo dice como 404 normal.
+    # `kind=artist` no esta cerrado: con ids de PISTA no encuentra artistas, y la ruta lo dice como 404
+    # normal.
     artist = await client.get(_url(first, second, kind="artist"), headers=admin.headers)
     assert artist.status_code == 404
     assert artist.json()["code"] == "not_found"

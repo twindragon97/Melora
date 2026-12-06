@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/lastfm-cache` contra `melora_ci` (M24b I2, spec m24b-instance.md §2.2).
+"""`GET /api/v1/admin/status/lastfm-cache` contra `melora_ci`.
 
 La peticion va por la app real, que lee con el rol `melora_app`: si la migracion 0069 no le diera
 `SELECT (measured_at)`, la ruta daria 503. Se siembra con el rol propietario.

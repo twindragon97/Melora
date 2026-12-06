@@ -1,4 +1,4 @@
-"""`PUT /api/v1/admin/downloads/settings/max-parallel-jobs` y `MaxParallelJobs` contra `melora_ci` (M24c-3 I6).
+"""`PUT /api/v1/admin/downloads/settings/max-parallel-jobs` y `MaxParallelJobs` contra `melora_ci`.
 
 Primera vez que el cambio real, la auditoria `downloads.settings.max_parallel_jobs.changed`, el `CHECK` 1..4 de la
 0067 y el aviso en tiempo real se ejercitan contra Postgres. `acquisition_scheduler` es una fila unica compartida

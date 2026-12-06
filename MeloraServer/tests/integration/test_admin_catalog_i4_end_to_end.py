@@ -1,4 +1,4 @@
-"""M24d I4: las rutas de administracion del catalogo de extremo a extremo, por HTTP (spec m24d-merge §5.1, fila I4).
+"""Las rutas de administracion del catalogo de extremo a extremo, por HTTP.
 
 Cada ruta tiene sus pruebas; aqui se recorre el camino completo del admin para ver que las cuatro hablan el mismo
 idioma (`pair_key`, ids, veredictos). Reutiliza fixtures y sembrador de las pruebas por pieza.

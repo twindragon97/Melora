@@ -1,4 +1,4 @@
-"""H5: un solicitante `paused` que vuelve a pedir queda reactivado a `active`.
+"""Un solicitante `paused` que vuelve a pedir queda reactivado a `active`.
 
 `ensure_playable` distingue `active` de `paused` al comprobar si este usuario
 ya es solicitante vivo del job (`service.py`, rama `live_requester_state`):
@@ -7,11 +7,10 @@ ya es solicitante vivo del job (`service.py`, rama `live_requester_state`):
 reanudación, y tiene que atravesar la cuota y llegar a `attach_requester`
 -- que es quien sabe reactivar (`DO UPDATE SET state = 'active'`).
 
-Medido por el encargo: revirtiendo ese arreglo -- tratando `paused` igual que
-`active` en el atajo, es decir devolviendo sin escribir -- las 34 pruebas de
-acquisition existentes seguían en verde. Nada en producción escribe todavía
-`paused` (la pausa es M15/M24c), así que esta prueba siembra la fila a mano,
-mismo patrón que `test_acquisition_failed_policy_before_convergence.py`.
+Revirtiendo ese arreglo -- tratando `paused` igual que `active` en el atajo,
+es decir devolviendo sin escribir -- las demás pruebas de acquisition seguían
+en verde. Esta prueba siembra la fila a mano, mismo patrón que
+`test_acquisition_failed_policy_before_convergence.py`.
 """
 
 from __future__ import annotations
@@ -88,7 +87,7 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
-    """Una pista con identidad **confirmada** (E1, ADR-0005 §3): sin
+    """Una pista con identidad **confirmada**: sin
     `track_recording`, `ensure_playable` rechazaría la petición antes de
     llegar al atajo de `live_requester_state` que esta prueba ejerce. Mismo
     patrón que `test_acquisition_convergence.py::_insert_track`.
@@ -160,8 +159,7 @@ async def test_solicitante_pausado_que_vuelve_a_pedir_queda_reactivado_a_active(
             user_id = await _insert_user(test_db_env, suffix="reanuda")
 
             # El job vivo (no terminal) para esta variante, con el
-            # solicitante ya `paused` -- sembrado a mano porque nada en
-            # producción escribe todavía ese estado (M15/M24c).
+            # solicitante ya `paused` -- sembrado a mano.
             job_id = uuid.uuid4()
             await connection.execute(
                 text(

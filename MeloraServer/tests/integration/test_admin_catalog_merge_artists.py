@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/catalog/artist/{id}/merge` contra `melora_ci` (M24d-2 S12-3bt, spec m24d-merge §2.3)."""
+"""`POST /api/v1/admin/catalog/artist/{id}/merge` contra `melora_ci`."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/catalog/duplicates` y `POST .../dismiss|undismiss` contra `melora_ci` (M24d S6a/S6b, spec §2.1, §2.5, §5.3).
+"""`GET /api/v1/admin/catalog/duplicates` y `POST .../dismiss|undismiss` contra `melora_ci`.
 
 `insertar_pista` crea un artista por pista, así que no sirve para fabricar pares: aquí se siembra
 con un artista compartido. La base puede tener otros pares de otras pruebas; se afirma siempre sobre

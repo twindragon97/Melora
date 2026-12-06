@@ -1,4 +1,4 @@
-"""ADR-0005 §15 (I1): la convergencia tiene que sostenerse bajo contención real.
+"""La convergencia tiene que sostenerse bajo contención real.
 
 N peticiones **simultáneas** de la misma `(track_id, variant_key)`, cada una de
 un usuario distinto, tienen que acabar en **un** `acquisition_job` y **N**
@@ -108,11 +108,11 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
-    """Una pista con identidad **confirmada** (E1, ADR-0005 §3).
+    """Una pista con identidad **confirmada**.
 
-    Esta prueba ejerce la convergencia de E3, no E1: sin un
+    Esta prueba ejerce la convergencia, no la identidad: sin un
     `track_recording`, `ensure_playable` rechazaría la petición antes de
-    llegar a la parte que aquí importa. Las pruebas de E1 en sí
+    llegar a la parte que aquí importa. Las pruebas de identidad en sí
     (`test_acquisition_e1_identity.py`) son las que seedean -- o
     deliberadamente omiten -- este mapeo a propósito.
     """

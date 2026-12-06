@@ -1,4 +1,4 @@
-"""M24d S7c: el worker no publica el audio de un job que el merge canceló.
+"""El worker no publica el audio de un job que el merge canceló.
 
 El punto de control no bloqueado posterior a `acquire` se neutraliza (devuelve
 siempre `False`) para reproducir la carrera: la bandera llega *después* de esa
@@ -104,7 +104,7 @@ async def test_a_job_with_cancel_requested_does_not_publish(test_db_env, tmp_pat
 
 
 async def test_a_validating_job_that_finishes_does_publish(test_db_env, tmp_path, monkeypatch) -> None:
-    """D-367: el merge no toca `validating`; el fichero se publica sobre la absorbida."""
+    """El merge no toca `validating`; el fichero se publica sobre la absorbida."""
     assets, _ = await _run(
         test_db_env, tmp_path, monkeypatch,
         "UPDATE acquisition_job SET state = 'validating' WHERE id = :id",

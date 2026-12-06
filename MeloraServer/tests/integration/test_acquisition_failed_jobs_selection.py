@@ -1,4 +1,4 @@
-"""M24c-6 S7d: `lock_retryable_failed_jobs` selecciona y bloquea los fallidos reintentables."""
+"""`lock_retryable_failed_jobs` selecciona y bloquea los fallidos reintentables."""
 
 from __future__ import annotations
 

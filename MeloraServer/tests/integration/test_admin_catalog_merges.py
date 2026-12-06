@@ -1,4 +1,4 @@
-"""Registro de merges y undo contra `melora_ci` (M24d S7b + S8, spec m24d-merge §2.4, §2.7, §3.2).
+"""Registro de merges y undo contra `melora_ci`.
 
 La prueba central es la **coincidencia**: lo que el registro dice de un merge (`can_undo`, `undo_blocked_by`) es
 lo que pasa al pulsar undo. Reutiliza el sembrador y los fixtures de `test_admin_catalog_duplicates`.
@@ -249,8 +249,9 @@ async def test_every_sqlstate_of_the_undo_function_is_translated_without_leaking
     code: str,
     extra: dict[str, object],
 ) -> None:
-    """La traduccion de §3.2. El error lo inyecta un disparador sobre el `UPDATE catalog_merge` del paso 8 de la
-    funcion: es un `SQLSTATE` real para el driver, y llega por el mismo camino que el de la funcion."""
+    """La traduccion del error. El error lo inyecta un disparador sobre el `UPDATE catalog_merge` del ultimo
+    paso de la funcion: es un `SQLSTATE` real para el driver, y llega por el mismo camino que el de la
+    funcion."""
     admin = await _account(env, "owner")
     absorbed, survivor = await catalog.pair()
     merge_id = await _merge(client, admin, absorbed, survivor)

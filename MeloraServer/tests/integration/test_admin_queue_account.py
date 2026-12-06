@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/downloads/queue/accounts/{user_id}` contra `melora_ci` (M24c-4 I7a, spec m24c §4.2 y §4.6).
+"""`GET /api/v1/admin/downloads/queue/accounts/{user_id}` contra `melora_ci`.
 
 El SQL `_ACCOUNT_JOBS_SQL` se ejecuta aqui contra Postgres: aislamiento por cuenta (un job de otra cuenta
 no se ve), la pausa propia no cambia el `state`, y «N jobs» de la lista coincide con las filas de la ficha.

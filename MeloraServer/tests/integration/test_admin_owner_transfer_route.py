@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/users/{id}/owner-transfer` por la app HTTP real contra `melora_ci` (M24a-6 I1b).
+"""`POST /api/v1/admin/users/{id}/owner-transfer` por la app HTTP real contra `melora_ci`.
 
 El servicio ya tiene su integracion (`test_owner_transfer.py`: orden, concurrencia, resets); aqui va la ruta de
 extremo a extremo: reautenticacion con la contrasena del cuerpo, respuestas del contrato, auditoria con el rol

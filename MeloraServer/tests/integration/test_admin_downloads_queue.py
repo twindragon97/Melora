@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/downloads/queue` contra `melora_ci` (M24c-1a I1, spec m24c-downloads §1).
+"""`GET /api/v1/admin/downloads/queue` contra `melora_ci`.
 
 El SQL de `AdminQueueReader` se ejecuta aqui por primera vez contra Postgres: sintaxis (`FILTER`,
 `bool_or`, `make_interval`, `greatest` con nulos), permisos de `melora_app` y reglas de conteo.

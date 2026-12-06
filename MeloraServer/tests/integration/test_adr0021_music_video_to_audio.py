@@ -1,4 +1,4 @@
-"""ADR-0021 contra PostgreSQL real (`melora_ci`), sin red.
+"""Videoclip a audio contra PostgreSQL real (`melora_ci`), sin red.
 
 1. La página externa de álbum cambia un videoclip (OMV) por su audio (ATV) y, si ese
    audio ya está en el catálogo, la fila sale como del catálogo (el defecto del owner:

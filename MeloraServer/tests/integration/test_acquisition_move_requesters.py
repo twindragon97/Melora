@@ -1,4 +1,4 @@
-"""M24c-6 S7b: `store.move_requesters_to_job` mueve solicitantes de un failed a su destino."""
+"""`store.move_requesters_to_job` mueve solicitantes de un failed a su destino."""
 
 from __future__ import annotations
 

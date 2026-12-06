@@ -1,6 +1,6 @@
-"""S12-2t: deshacer un merge de ARTISTA a traves de la ruta `POST /admin/catalog/merges/{id}/undo`.
+"""Deshacer un merge de ARTISTA a traves de la ruta `POST /admin/catalog/merges/{id}/undo`.
 
-`MergeUndo` era de pistas en duro y desde S12-2 acepta artistas. Las pruebas de las rutas de fusion eran todas de
+`MergeUndo` era de pistas en duro y ahora acepta artistas. Las pruebas de las rutas de fusion eran todas de
 pistas. Aqui se crea un merge de artista real (auditoria + `catalog_merge_artists` con el rol de la app).
 
 No se prueban dos casos por ser inconstruibles (medido): un merge posterior de otro `kind` no puede bloquear porque
@@ -147,7 +147,7 @@ async def _artist_registry(client: httpx.AsyncClient, admin: _Account) -> dict[s
 async def test_artist_registry_verdict_matches_what_the_undo_does(
     env: _Env, client: httpx.AsyncClient, artistas: list[uuid.UUID]
 ) -> None:
-    """§2.4: no se prueba el registro aislado. Lo que dice el registro es lo que pasa al pulsar undo; si dijera
+    """No se prueba el registro aislado. Lo que dice el registro es lo que pasa al pulsar undo; si dijera
     «se puede» y la ruta respondiera 409, el admin pulsaria un boton que falla."""
     admin = await _account(env, "owner")
     a, c, b = artistas

@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/catalog/{kind}/{id}/merge` contra `melora_ci` (M24d S7a, spec m24d-merge §2.3, §3.2, §4.5, §5.1).
+"""`POST /api/v1/admin/catalog/{kind}/{id}/merge` contra `melora_ci`.
 
 Reutiliza el sembrador y los fixtures de `test_admin_catalog_duplicates`. El merge deja filas en `catalog_merge`
 y `job_event` que referencian las pistas, asi que el fixture las borra antes de que el sembrador limpie el catalogo.
@@ -247,7 +247,7 @@ async def test_validation_not_found_and_artist_kind(env: _Env, client: httpx.Asy
     missing_absorbed = await client.post(
         _path("track", uuid.uuid4()), json={"into_id": str(survivor)}, headers=admin.headers
     )
-    # Desde S12-4 la vista previa de artistas tambien esta abierta, asi que ya no queda ninguna puerta
+    # La vista previa de artistas tambien esta abierta, asi que no queda ninguna puerta
     # `catalog.duplicates_kind_unavailable`: con ids de PISTA pedidos como artista, lo correcto es un 404 normal.
     artist = await client.get(
         f"/api/v1/admin/catalog/artist/{absorbed}/merge-preview", params={"into": str(survivor)}, headers=admin.headers

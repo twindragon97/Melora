@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/audit` contra PostgreSQL real (M5b §6 paso 8, ADR-0006 §13.6).
+"""`GET /api/v1/admin/audit` contra PostgreSQL real.
 
 Las cuentas se insertan con el rol `melora_owner` y se entra con un token
 sembrado directamente en `session` (como `test_audit_writers.py`): así se
@@ -214,7 +214,7 @@ async def test_un_listener_es_rechazado_igual_que_con_cualquier_permiso_que_le_f
 
     assert response.status_code == 403
     assert response.json()["code"] == "auth.permission_denied"
-    # §2: la denegación no cuenta qué permiso falta ni qué hay detrás.
+    # La denegación no cuenta qué permiso falta ni qué hay detrás.
     assert "audit.read" not in response.text
     assert "items" not in response.json()
 
@@ -242,7 +242,7 @@ async def test_admin_y_owner_pueden_leer(test_db_env: Settings, role: Role) -> N
 
 
 async def test_se_leen_las_entradas_de_otros_admins_y_del_owner(test_db_env: Settings) -> None:
-    """§13.6: no hay vista «solo las mías»."""
+    """No hay vista «solo las mías»."""
     reader = await _account(test_db_env, Role.ADMIN)
     other_admin = await _account(test_db_env, Role.ADMIN, with_session=False)
     owner = await _account(test_db_env, Role.OWNER, with_session=False)

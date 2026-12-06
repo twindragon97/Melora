@@ -1,7 +1,7 @@
 """`acquire_migrations_lock` falla con timeout en vez de colgarse para siempre.
 
-Es la garantía de que dos procesos `api` migrando a la vez no se pisan
-(ADR-0010 §3.3.1): el segundo debe recibir `MigrationLockTimeoutError`
+Es la garantía de que dos procesos `api` migrando a la vez no se pisan:
+el segundo debe recibir `MigrationLockTimeoutError`
 rápido, no quedarse esperando indefinidamente el advisory lock que el
 primero mantiene abierto. Integración real porque es PostgreSQL quien
 decide cuándo vence `lock_timeout`, no algo que se pueda simular con un

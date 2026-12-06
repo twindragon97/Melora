@@ -1,4 +1,4 @@
-"""Reintento masivo de admin concurrente con la admision de un tercero (M24c-6 I8c, spec m24c §6.3.1, Decisiones 1 y 3).
+"""Reintento masivo de admin concurrente con la admision de un tercero.
 
 Un job `failed` F con dos solicitantes U y V. W, una cuenta que NO es solicitante de F, pide la misma
 pista/variante (`POST /me/downloads` normal). W no comparte clave 5 con el admin: lo unico que serializa

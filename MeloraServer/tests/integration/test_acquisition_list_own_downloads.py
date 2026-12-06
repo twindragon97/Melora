@@ -1,4 +1,4 @@
-"""`store.list_own_downloads`, con filas reales en `melora_ci` (CR, M13).
+"""`store.list_own_downloads`, con filas reales en `melora_ci`.
 
 `GET /me/downloads` usa esta consulta para decidir qué ofrece cancelar al
 cliente. Antes de este arreglo, `_LIST_OWN_DOWNLOADS_SQL` filtraba **solo**
@@ -95,7 +95,7 @@ async def _insert_track(
 ) -> uuid.UUID:
     """Solo hace falta como clave ajena de `acquisition_job.track_id`.
 
-    Esta prueba ejerce la consulta de `list_own_downloads`, no E1: no hace
+    Esta prueba ejerce la consulta de `list_own_downloads`, no la identidad: no hace
     falta `track_recording` (mismo criterio que
     `test_acquisition_read_own_download_ownership.py::_insert_track`).
     """
@@ -290,7 +290,7 @@ async def test_job_en_cola_con_solicitante_activo_si_sale_en_la_lista(
 async def test_versioned_read_es_de_solo_lectura_repeatable_read_y_entrega_la_version(
     test_db_env: Settings,
 ) -> None:
-    """Ayudante único de lectura (M19 S2b): la transacción es `REPEATABLE READ`
+    """Ayudante único de lectura: la transacción es `REPEATABLE READ`
     y `READ ONLY`, y la versión entregada es la del usuario.
     """
     from sqlalchemy.exc import DBAPIError
@@ -352,7 +352,7 @@ async def _seed_queued_job(
 async def test_versioned_read_la_version_y_las_filas_son_de_la_misma_foto(
     test_db_env: Settings,
 ) -> None:
-    """Spec M19 §5 S2-IT: un cambio confirmado por otra conexión *después* de
+    """Un cambio confirmado por otra conexión *después* de
     entrar al bloque no se ve dentro (ni filas ni versión), y una lectura
     nueva fuera ve el cambio con la versión siguiente."""
     from melora.acquisition import store
@@ -406,7 +406,7 @@ async def test_versioned_read_la_version_y_las_filas_son_de_la_misma_foto(
 async def test_versioned_read_entrega_la_version_del_usuario_y_no_la_de_otro(
     test_db_env: Settings,
 ) -> None:
-    """R2-m3: la versión es la del usuario pedido. Con dos usuarios en
+    """La versión es la del usuario pedido. Con dos usuarios en
     contadores distintos, una consulta sin el filtro por usuario fallaría."""
     from melora.data.versioned_read import versioned_read
 

@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/providers` contra `melora_ci` (M24b I3, spec m24b-instance.md §2.3 y §3.1-§3.3).
+"""`GET /api/v1/admin/providers` contra `melora_ci`.
 
 La peticion va por la app real (rol `melora_app`): si la migracion 0069 no le diera `SELECT` sobre las
 columnas que lee el lector, la ruta daria 503. Se siembra con el rol propietario.

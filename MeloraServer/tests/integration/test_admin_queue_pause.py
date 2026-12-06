@@ -1,4 +1,4 @@
-"""`PUT/DELETE /api/v1/admin/downloads/queue/pause` y `QueuePause` contra `melora_ci` (M24c-2 I5a).
+"""`PUT/DELETE /api/v1/admin/downloads/queue/pause` y `QueuePause` contra `melora_ci`.
 
 Primera vez que la auditoria real (`downloads.queue.paused/resumed`), el `WHERE` idempotente, la relectura del
 actor y el borrado de la cuenta que pauso se ejecutan contra Postgres. `acquisition_scheduler` es una fila unica
