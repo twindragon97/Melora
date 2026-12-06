@@ -7453,3 +7453,15 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   `exec gosu`/`exec "$@"` en otra rama (el de la línea 27 es el camino sin root, legítimo). En el envoltorio del
   publicado, el `kill $pending` de `stop_temporary_server` da EPERM sin CAP_KILL y `|| true` se lo traga: sólo en
   TERM/INT durante la alineación, y `pg_ctl stop` sí funciona.
+- I. (Auditoría de P18b, baja, medido.) El entrypoint decide que `/data/media` o `/backups` es un volumen con nombre
+  —y entonces les reasigna el propietario de forma recursiva, frenado sólo por `-xdev`— **por la forma de la ruta de
+  origen** (`*/volumes/*/_data`, `melora-entrypoint.sh:160-161`). Una carpeta del anfitrión cuya ruta tenga esa forma
+  se reasigna entera; medido con una carpeta `…/volumes/fake/_data`: `ajustando propietario … 3 entradas`. Con P18b las
+  pistas pueden ser por primera vez una carpeta del anfitrión. Arreglo posible: no reasignar nunca esas dos, o decidir
+  por un fichero centinela que la imagen siembra en el volumen nuevo.
+- J. (Revisión de P18a/P18b.) Comentarios del `Dockerfile` que ya no cuadran con `ENV PUID=1000`: «Sin esto el punto
+  de entrada usaria 999…» y «UID/GID fijos a 999 … no cambia nada en sus volumenes»; `DEFAULT_ID=999` del entrypoint
+  sólo se alcanza con `-e PUID=` vacío. `deploy/README.md:113-114` sigue presentando la copia nocturna y su zona; no
+  menciona `MELORA_MEDIA_HOST_PATH` (P19).
+- K. (Auditoría, informativo.) Con `MELORA_API_HOST=0.0.0.0` en la imagen, un `docker run --network host` suelto
+  escucharía en todas las interfaces del anfitrión, y las métricas también si se fija su puerto.
