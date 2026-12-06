@@ -37,6 +37,10 @@ _INITIAL_OWNER = {
     for suffix in ("", "_FILE")
 }
 _ALLOWED = _DATABASE | _POSTGRES_ONLY | _USER_IDS | _APPLICATION | _INITIAL_OWNER
+_COMMON_SETTINGS_BY_SERVICE = {
+    "api": {"MELORA_TRUSTED_PROXIES", "MELORA_NIGHTLY_BACKUP_ENABLED", "MELORA_BACKUP_TIMEZONE"},
+    "worker": {"MELORA_WORKER_SLOTS"},
+}
 
 _FORBIDDEN_IN_POSTGRES_PREFIXES = ("MELORA_SECRET_KEY", "MELORA_LASTFM_", "MELORA_PUBLIC_URL", "MELORA_OWNER_")
 
@@ -55,8 +59,14 @@ def _environment(service: dict) -> set[str]:
 
 @pytest.mark.parametrize("service_name", sorted(_services()))
 def test_service_defines_only_allowed_variables(service_name: str) -> None:
-    unexpected = _environment(_services()[service_name]) - _ALLOWED
+    allowed = _ALLOWED | _COMMON_SETTINGS_BY_SERVICE.get(service_name, set())
+    unexpected = _environment(_services()[service_name]) - allowed
     assert not unexpected, f"{service_name} define variables fuera de la lista: {sorted(unexpected)}"
+
+
+@pytest.mark.parametrize("service_name", sorted(_services()))
+def test_service_has_no_env_file(service_name: str) -> None:
+    assert "env_file" not in _services()[service_name], f"{service_name} usa env_file: pasaría todo el .env"
 
 
 def test_postgres_receives_nothing_from_the_application() -> None:

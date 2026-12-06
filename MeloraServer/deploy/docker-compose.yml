@@ -103,6 +103,14 @@ services:
       MELORA_OWNER_USERNAME_FILE: ${MELORA_OWNER_USERNAME_FILE:-}
       MELORA_OWNER_EMAIL_FILE: ${MELORA_OWNER_EMAIL_FILE:-}
       MELORA_OWNER_PASSWORD_FILE: ${MELORA_OWNER_PASSWORD_FILE:-}
+      # Ajustes habituales (opcionales).
+      # Redes (CIDR, separadas por comas) de los proxies inversos de confianza, de los que se acepta la IP
+      # real del cliente. Vacío = ninguno. Una red demasiado amplia deja a cualquiera falsificar su IP.
+      MELORA_TRUSTED_PROXIES: ${MELORA_TRUSTED_PROXIES:-}
+      # Copia de seguridad nocturna automática (true/false).
+      MELORA_NIGHTLY_BACKUP_ENABLED: ${MELORA_NIGHTLY_BACKUP_ENABLED:-true}
+      # Zona horaria (p. ej. Europe/Madrid) en la que se calcula la hora de la copia nocturna. Vacío = UTC.
+      MELORA_BACKUP_TIMEZONE: ${MELORA_BACKUP_TIMEZONE:-}
     ports:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:
@@ -169,6 +177,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*melora-database-env, *melora-user-env, *melora-app-env]
+      # Ajuste habitual (opcional): descargas que el worker procesa a la vez.
+      MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-4}
     volumes:
       - ${MELORA_MEDIA_HOST_PATH:-media}:/data/media
       - cache:/data/cache
