@@ -1,4 +1,4 @@
-"""Enlace de canción de Spotify -> pista del catálogo (M20 S8, spec §1.7 y §9).
+"""Enlace de canción de Spotify -> pista del catálogo.
 
 Orden, de lo barato a lo caro:
 
@@ -7,7 +7,7 @@ Orden, de lo barato a lo caro:
 2. Expediente abierto propio en `needs_choice`: hay que elegir versión, no se vuelve a buscar.
 3. Si no, se lee la pista del proveedor (a través del puerto), se crea/reutiliza el expediente de
    importación propio y se resuelve **en la propia petición** con `ResolutionService.resolve_queued`
-   (una sola búsqueda). No descarga (D-282.2).
+   (una sola búsqueda). No descarga.
 
 Este módulo no nombra a Spotify: eso vive en el proveedor.
 """
@@ -42,7 +42,7 @@ from melora.providers.spotify_import import spotify_track_uri
 logger = logging.getLogger(__name__)
 
 #: Texto de `item_id` de la fila `open`: el cliente (`TrackListItemResponse.fromJson`) exige un
-#: texto, y esta fila no pertenece a ninguna lista. (Corrige la letra de spec §9.5, `item_id = null`.)
+#: texto, y esta fila no pertenece a ninguna lista, así que no puede ser `null`.
 LINK_ROW_ITEM_ID = "spotify-link"
 LINK_ROW_POSITION = 0
 
@@ -197,7 +197,7 @@ class SpotifyTrackLinkService:
         return math.ceil(wait.total_seconds())
 
     async def _open(self, session: AuthenticatedSession, track_id: uuid.UUID) -> TrackLinkResult:
-        """La fila de pista del catálogo con la forma de `TrackListItemResponse` (spec §9.5)."""
+        """La fila de pista del catálogo con la forma de `TrackListItemResponse`."""
         async with self._engine.connect() as connection:
             catalog = await load_catalog_row_inputs(connection, session, [track_id])
             video_id = await connection.scalar(_SELECT_VIDEO_ID_SQL, {"track_id": track_id})

@@ -1,15 +1,15 @@
-"""Rotación de la cola (M15 S6b2; ADR-0028 §6, `docs/specifications/m15-queue.md` §1.7).
+"""Rotación de la cola.
 
 Dos rutas sobre `QueueRotationService`:
 
 - `POST /api/v1/me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": uuid}` o
-  `{"external_video_id": str}` (exactamente uno, D-243);
+  `{"external_video_id": str}` (exactamente uno);
 - `POST /api/v1/me/downloads/{job_id}/rotate` sin cuerpo.
 
 Las dos responden `200 {"revision", "version"}` y exigen `downloads.manage.own`
 (como cancelar: quien perdió `downloads.request` debe poder reordenar lo suyo).
-El limitador es **uno** para las cuatro acciones de cola de M15 (estas dos y
-`pause`/`resume` de S7a), por usuario; lo construye `app.py` y se pasa aquí.
+El limitador es **uno** para las cuatro acciones de cola (estas dos y
+`pause`/`resume`), por usuario; lo construye `app.py` y se pasa aquí.
 """
 
 from __future__ import annotations

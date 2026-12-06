@@ -1,4 +1,4 @@
-"""`/api/v1/me/spotify-imports` (M20 S4, `docs/specifications/m20-spotify-import.md` §1.2-§1.4, §9).
+"""`/api/v1/me/spotify-imports`.
 
 Traduce HTTP sobre `PlaylistImportService`. Dos reglas del contrato que conviene tener a la
 vista: `POST` no lee de Spotify (responde 202 con el trabajo en `reading`; lee el runner), y los

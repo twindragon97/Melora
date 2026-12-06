@@ -1,4 +1,4 @@
-"""Presupuesto de las cachés de Last.fm (M23b S16, D-64, ADR-0014 §3.1). Parte pura: sin base de datos.
+"""Presupuesto de las cachés de Last.fm. Parte pura: sin base de datos.
 
 El objetivo interno es 50 MB por instancia. Cuando lo desalojable pasa de 40 MB se desaloja; una
 categoría compartida sobre su cuota, o el total a 50 MB, congela esa categoría: no se guarda nada nuevo de
@@ -18,7 +18,7 @@ from dataclasses import dataclass
 MEGABYTE = 1024 * 1024
 EVICTION_THRESHOLD_BYTES = 40 * MEGABYTE
 QUOTA_BYTES = 50 * MEGABYTE
-#: ADR-0014 §3.1: cuota de cada categoría compartida; el perfil (15 MB entre n usuarios) no se congela.
+#: Cuota de cada categoría compartida; el perfil (15 MB entre n usuarios) no se congela.
 GRAPH_QUOTA_BYTES = 20 * MEGABYTE
 CHARTS_QUOTA_BYTES = 5 * MEGABYTE
 #: Histéresis: una categoría sobre su cuota se desaloja hasta esta fracción, para no rebotar en el borde.

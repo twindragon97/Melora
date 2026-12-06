@@ -7,7 +7,7 @@ esa lista, no porque nadie lo haya olvidado.
 Toda la lógica de negocio -- el `UPDATE` atómico, la ventana de gracia, la
 detección de reutilización y la revocación de familia -- vive en
 `identity/refresh.py`, que no importa nada de FastAPI. Este módulo solo
-traduce HTTP: parseo del cuerpo, el límite de 60/min por sesión (§7.2; el de
+traduce HTTP: parseo del cuerpo, el límite de 60/min por sesión (el de
 60/min por IP lo aplica `RateLimitMiddleware` en `app.py`, igual que el
 login) y el mapeo de `RefreshResult` a `problem+json` con
 `Cache-Control: no-store` -- esta ruta devuelve credenciales, igual que
@@ -37,13 +37,13 @@ logger = logging.getLogger(__name__)
 
 # 32 caracteres hex (session_id sin guiones) + "." + 43 caracteres base64url
 # (secreto de 256 bits) = 76; margen generoso para no acoplar este límite a
-# la forma exacta del token (§4.1 puede cambiar el tamaño del secreto sin
-# romper esto).
+# la forma exacta del token (el tamaño del secreto puede cambiar sin romper
+# esto).
 _REFRESH_TOKEN_MAX_LENGTH = 512
 
 _NO_STORE = "no-store"
 
-# §3.3/§7.2: igual que login y que `require_session`, un fallo de base de
+# Igual que login y que `require_session`, un fallo de base de
 # datos es `503`, nunca un veredicto sobre la credencial.
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
@@ -122,7 +122,7 @@ def build_refresh_router(
     async def refresh(body: RefreshRequestBody, request: Request) -> JSONResponse:
         request_id = _request_id(request)
 
-        # §7.2: 60/min por sesión, antes de tocar la base de datos -- la
+        # 60/min por sesión, antes de tocar la base de datos -- la
         # clave sale del prefijo del cuerpo, no de la IP (eso lo cubre
         # `RateLimitMiddleware`, ya aplicado a esta misma ruta en `app.py`).
         session_key = refresh_token_session_prefix(body.refresh_token)

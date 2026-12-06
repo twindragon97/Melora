@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/recently-played` (M8 S5, `m8-library.md` §2.4.2).
+"""`GET /api/v1/me/recently-played`.
 
 Estante «Recently played» de Home: **contextos** (álbum o artista), no pistas.
 Se derivan de las mismas escuchas del historial (`playback.history_store`,
@@ -116,7 +116,7 @@ def _utc_now() -> datetime:
 async def _with_live_artist_contexts(
     connection: AsyncConnection, listens: Sequence[HistoryListen]
 ) -> list[HistoryListen]:
-    """Reescribe el `context_id` de los contextos de artista al artista vivo (M24d-2 S10a-4).
+    """Reescribe el `context_id` de los contextos de artista al artista vivo.
 
     Las escuchas registradas antes de una fusión guardan el id del absorbido. Se traduce aquí,
     antes de derivar claves, para que `recent_context_keys` deduplique por el artista vivo y
@@ -232,7 +232,7 @@ def build_recently_played_router(
     *,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`artwork` (M27 S8b): sin él las carátulas de álbum y artista siguen a `null`."""
+    """`artwork`: sin él las carátulas de álbum y artista siguen a `null`."""
     router = APIRouter()
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())

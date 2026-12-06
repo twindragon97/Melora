@@ -1,22 +1,22 @@
-"""`GET /api/v1/search` (M7 S14, `m7-search.md` §3.1).
+"""`GET /api/v1/search`.
 
 Compone tres piezas ya hechas y no decide nada propio: la búsqueda local de
-pistas (S11), la de artistas y álbumes (S12) y la externa (S13). Solo exige
-sesión (`requires_session_only`): ninguna permission de ADR-0006 cubre buscar.
+pistas, la de artistas y álbumes y la externa. Solo exige sesión
+(`requires_session_only`): ninguna permission del catálogo cubre buscar.
 
 **`type`.** Con un chip solo se consulta el tipo pedido, tampoco en local: una
 consulta que no se va a pintar no se paga. Los demás bloques viajan vacíos.
 
 **`q`.** Se recorta y debe quedar entre 1 y 200 caracteres, sin caracteres de
 control y con la forma normalizada acotada (`search.query_text`); si no, 422.
-El tope es de esta frontera: S11/S12 solo normalizan.
+El tope es de esta frontera: las búsquedas locales solo normalizan.
 
-**Fallo externo.** Nunca cambia el código: S13 ya lo devuelve como `status`, y la
+**Fallo externo.** Nunca cambia el código: la búsqueda externa ya lo devuelve como `status`, y la
 respuesta es 200 con lo local.
 
 **Privacidad.** Ningún registro lleva `q`, ni siquiera en los errores.
 
-**Conexiones (§4.3 punto 8; spec m19 §1.2).** Primero el proveedor, sin conexión.
+**Conexiones.** Primero el proveedor, sin conexión.
 Después una sola `versioned_read` con lo local, el cruce con el catálogo, las
 proyecciones y el estado del usuario, y `version` en la raíz. Los metadatos y la
 identidad de artistas van fuera, en una conexión corta. Así la espera no
@@ -151,8 +151,8 @@ def _local_album_body(
         "edition": album.edition,
         "total_tracks": album.total_tracks,
         "artwork": None if artwork is None else artwork.album_artwork(album.id),
-        # Añadidos sobre la forma de lista de M6 (§3.1 permite añadir): sin el
-        # artista, dos álbumes homónimos son indistinguibles en una búsqueda.
+        # Añadidos sobre la forma de lista del catálogo (el contrato permite
+        # añadir): sin el artista, dos álbumes homónimos son indistinguibles en una búsqueda.
         "primary_artist_id": str(album.primary_artist_id),
         "primary_artist_name": album.primary_artist_name,
     }
@@ -172,13 +172,13 @@ def local_track_row(
     download_progress: OwnJobProgress | None = None,
     artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
-    """La fila de pista del catálogo de §3.1; la comparte la página externa de álbum (S21).
+    """La fila de pista del catálogo; la comparte la página externa de álbum.
 
     Sin `artwork` (historial, playlists, páginas externas: aún sin cablear) las dos
     carátulas salen a `null`.
     """
     row = track_list_item_body(
-        # No es el `track_id`: ADR-0011 §10.1 (ver `routes/catalog.py`).
+        # No es el `track_id` (ver `routes/catalog.py`).
         item_id=item_id,
         position=position,
         track=track_object_body(
@@ -207,7 +207,7 @@ def local_track_row(
         download_progress=download_progress,
         has_own_active_job=has_own_active_job,
     )
-    # §3.1: «con `track_id`».
+    # La fila del catálogo lleva `track_id`.
     row["track_id"] = str(track.track_id)
     return row
 
@@ -305,7 +305,7 @@ def merge_artist_sections(
     catalog_artist_of_browse_id: dict[str, UUID],
     artwork: RequestArtwork | None = None,
 ) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """Un artista, una fila, sin cambiar el contrato (M10 v2 §8.3: aditivo).
+    """Un artista, una fila, sin cambiar el contrato (aditivo).
 
     Devuelve `(on_your_server, not_on_your_server_yet)`.
 
@@ -332,7 +332,7 @@ def merge_artist_sections(
         if browse_id is None:
             on_your_server.append(_local_artist_body(hit, artwork))
             continue
-        # M27: como toda fila externa, lleva `artwork`; aquí la del artista del catálogo.
+        # Como toda fila externa, lleva `artwork`; aquí la del artista del catálogo.
         inserted.append(
             {
                 "browse_id": browse_id,
@@ -399,8 +399,7 @@ def build_search_router(
 ) -> APIRouter:
     """`external_search` es **una sola instancia por proceso**: el limitador vive en ella.
 
-    `artwork` (M27 S8b): sin él las carátulas de lo local siguen a `null`. Las de lo
-    externo no son de esta pieza (S9a).
+    `artwork`: sin él las carátulas de lo local siguen a `null`.
     """
     router = APIRouter()
 
@@ -424,7 +423,7 @@ def build_search_router(
                 user_id=session.user_id, query=query, search_type=search_type
             )
             # Una sola transacción para la versión y todo lo que decide el estado
-            # de descarga de las filas (spec m19 §1.2).
+            # de descarga de las filas.
             async with versioned_read(engine, user_id=session.user_id) as (connection, version):
                 track_hits, artist_hits, album_hits = await _search_local(
                     connection,
@@ -557,7 +556,7 @@ def build_search_router(
                 "version": version,
                 "query": query,
                 "type": search_type.value,
-                # D-159: el prototipo no tiene destacado; el campo se conserva.
+                # El prototipo no tiene destacado; el campo se conserva.
                 "top_result": None,
                 "tracks": {
                     "on_your_server": _local_track_rows(

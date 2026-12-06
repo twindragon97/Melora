@@ -1,24 +1,23 @@
 """`POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
-`DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
-(M4 §6-7.5, paso 5 de `docs/specifications/m4-sessions.md` §9).
+`DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`.
 
 Los cuatro son autenticados (`Depends(require_session)`): ninguno está en
 `interfaces/http/public_endpoints.py`, y AT-6 (`session_enforcement.py`)
 falla la build si a alguno se le olvida -- es justo el invariante para el
 que existe esa prueba.
 
-M4 no autoriza nada: las cuatro rutas actúan solo sobre datos del
+Estas rutas no autorizan nada: las cuatro actúan solo sobre datos del
 propio portador (`AuthenticatedSession.user_id`/`session_id`), nunca sobre un
-identificador que llegue del cliente sin comprobar propiedad primero. El
-único `403` de M4 no existe -- el rechazo es siempre `401` (sesión inválida,
+identificador que llegue del cliente sin comprobar propiedad primero. No
+existe `403` -- el rechazo es siempre `401` (sesión inválida,
 ya cubierto por `require_session`) o `404` (una sesión que no es del
-solicitante, §7.5, ADR-0011 §2: no se distingue de "no existe").
+solicitante: no se distingue de "no existe").
 
 Toda la lógica de negocio -- las dos escrituras de una revocación completa
 (sesión + familia de refresh), la comprobación de propiedad y
 `revoke_sessions_for_user` -- vive en `identity/sessions.py`, que no importa
 nada de FastAPI. Este módulo solo traduce HTTP: parseo del cuerpo/la ruta, el
-límite de 30/min por usuario de §7.5 en los dos endpoints que lo exigen (el
+límite de 30/min por usuario en los dos endpoints que lo exigen (el
 de `DELETE` tiene un `session_id` distinto en cada llamada, así que no se
 puede expresar como una `RateLimitRule` de `app.py`, que solo empareja método
 y camino exactos -- se aplica aquí, dentro de la ruta, igual que el límite
@@ -52,7 +51,7 @@ from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-# §3.3/§7.2 aplican el mismo margen a "base de datos no disponible" en todo
+# Se aplica el mismo margen a "base de datos no disponible" en todo
 # el servidor: no es parte del contrato, es una decisión de esta
 # implementación (ver `routes/auth.py`).
 _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
@@ -63,8 +62,8 @@ def _request_id(request: Request) -> str | None:
 
 
 def _format_instant(value: datetime) -> str:
-    """RFC 3339 en UTC sin fracción de segundo (ADR-0011 §1/§2; ejemplo de §7.4:
-    `"2026-09-20T10:11:12Z"`, no `"...12.345678+00:00"`).
+    """RFC 3339 en UTC sin fracción de segundo
+    (`"2026-09-20T10:11:12Z"`, no `"...12.345678+00:00"`).
     """
     return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace(
         "+00:00", "Z"
@@ -121,7 +120,7 @@ def _not_found_response(request_id: str | None) -> JSONResponse:
 
 class RevokeSessionsRequestBody(BaseModel):
     """Cuerpo de `POST /api/v1/me/sessions/revoke`: conjunto cerrado,
-    ampliable de forma aditiva (ADR-0011 §1/§5). Un valor fuera de
+    ampliable de forma aditiva. Un valor fuera de
     `{"others", "all"}` es `422 validation_error`, no un `400` de dominio.
     """
 
@@ -185,7 +184,7 @@ def build_sessions_router(
         session: AuthenticatedSession = Depends(require_session),
     ) -> Response:
         request_id = _request_id(request)
-        # §7.5: 30/min por usuario, antes de tocar la base de datos -- misma
+        # 30/min por usuario, antes de tocar la base de datos -- misma
         # razón que el límite por sesión de `/auth/refresh`.
         allowed, retry_after_seconds = mutation_rate_limiter.hit(str(session.user_id))
         if not allowed:

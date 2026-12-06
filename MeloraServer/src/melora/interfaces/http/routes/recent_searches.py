@@ -1,4 +1,4 @@
-"""`/api/v1/me/recent-searches` (M7 S19, `m7-search.md` §3.1.2, D-148).
+"""`/api/v1/me/recent-searches`.
 
 Solo sesión de usuario: cada operación usa el `user_id` de la sesión, nunca uno
 del cuerpo o de la URL. Todo el acceso a datos es `search.recent_store`; la ruta

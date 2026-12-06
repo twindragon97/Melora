@@ -1,4 +1,4 @@
-"""SQL del grafo compartido por artista (M23a S8, spec m23a-signals §3, §4, §6).
+"""SQL del grafo compartido por artista.
 
 `lastfm_artist_cache`, `lastfm_similar_artist` y `lastfm_artist_tag` no llevan usuario: ninguna fila dice
 quién las pidió. El usuario sólo interviene en dos sitios, y fuera de las tablas compartidas: las semillas se
@@ -35,8 +35,8 @@ from melora.providers.lastfm_signal_parsers import ArtistTopTrackRow, SimilarArt
 def _seeds_sql(user_ref: str) -> str:
     """Las semillas de un usuario: sus artistas top por `playcount` máximo; 10 en `insufficient`, 25 después.
 
-    `user_ref` es `:user_id` o `link.user_id` (para el reclamo del turno). El peso completo de §7.2 es del
-    evaluador (S10); aquí basta el orden de los top.
+    `user_ref` es `:user_id` o `link.user_id` (para el reclamo del turno). El peso completo es del
+    evaluador; aquí basta el orden de los top.
     """
     return (
         "SELECT ranked.artist_key, ranked.artist_name, ranked.position FROM ("
@@ -73,7 +73,7 @@ _LOCK_LINK = text(
     "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "
     "AND lastfm_username_key = :username_key FOR SHARE"
 )
-# CF10: una lectura sin filas no consolida el nombre. Con una lectura `ok` previa (de cualquiera de las tres
+# Una lectura sin filas no consolida el nombre. Con una lectura `ok` previa (de cualquiera de las tres
 # dimensiones) se conserva el guardado; sin ella manda el de la semilla actual. Una lectura `ok` lo fija siempre.
 _NAME_ON_CONFLICT = (
     "CASE WHEN EXCLUDED.{kind}_status = 'ok' THEN EXCLUDED.artist_name "
@@ -81,7 +81,7 @@ _NAME_ON_CONFLICT = (
     "OR lastfm_artist_cache.top_tracks_status = 'ok' "
     "THEN lastfm_artist_cache.artist_name ELSE EXCLUDED.artist_name END"
 )
-# `last_used_at` no se toca al actualizar: lo fija el evaluador (S10) y alimenta la purga LRU (S16).
+# `last_used_at` no se toca al actualizar: lo fija el evaluador y alimenta la purga LRU.
 _UPSERT_CACHE = {
     SIMILAR: text(
         "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
@@ -169,11 +169,11 @@ class PostgresArtistGraphStore:
     ) -> bool:
         """Guarda el resultado de un artista en una transacción. `False`: el vínculo cambió y se descartó.
 
-        Un `empty`/`unknown` sobre filas con estado previo `ok` las conserva y sólo mueve estado y plazo (DM-7,
-        `replaces_rows`); el plazo es entonces `retry_due_at` (24 h, CF6) y no `next_due_at`. Con el estado previo
+        Un `empty`/`unknown` sobre filas con estado previo `ok` las conserva y sólo mueve estado y plazo
+        (`replaces_rows`); el plazo es entonces `retry_due_at` (24 h) y no `next_due_at`. Con el estado previo
         ya `empty`/`unknown` las borra. El estado previo se lee con la fila
         bloqueada (`FOR UPDATE`) en esta misma transacción; sin fila de caché no hay nada que conservar.
-        El nombre corregido de Last.fm sustituye al del perfil (DM-19); la clave sigue siendo la de la semilla.
+        El nombre corregido de Last.fm sustituye al del perfil; la clave sigue siendo la de la semilla.
         """
         seed = work.seed
         async with self._engine.begin() as connection:

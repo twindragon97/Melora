@@ -1,4 +1,4 @@
-"""El manejador de `POST /api/v1/me/downloads/search-result` (M7 S18, 2/2; ADR-0020 §6, pasos 4 a 8).
+"""El manejador de `POST /api/v1/me/downloads/search-result` (pasos 4 a 8).
 
 Las barreras (permiso, cuerpo, limitador, clic en vuelo) viven en
 `search_result_download.py`; aquí está lo que ocurre después, en este orden y
@@ -6,12 +6,12 @@ cortando sin escribir nada hasta el paso 7:
 
 4. tope diario y cuota de solicitudes activas, **como lecturas**;
 5. proveedor (`get_song_details`), fuera de toda transacción;
-6. D-153, `playabilityStatus` y duración (`plan_materialization`, pura);
+6. tipo de vídeo, `playabilityStatus` y duración (`plan_materialization`, pura);
 7. materialización (R0 o RS), con el tope repetido dentro de su transacción;
 8. `ensure_playable(track_id, ...)`, el mismo que usa `POST /me/downloads`.
 
-La respuesta del paso 8 es la de `POST /me/downloads` y no distingue R0 de RS
-(ADR-0020 §3.3): quien mira no averigua si el vídeo ya estaba en la pool.
+La respuesta del paso 8 es la de `POST /me/downloads` y no distingue R0 de RS:
+quien mira no averigua si el vídeo ya estaba en la pool.
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 """`POST /api/v1/auth/reauth`: confirmar la contraseña de la sesión.
 
 Exige una sesión válida y **nada más** (`requires_session_only`): reautenticarse
-a uno mismo no es ninguno de los 25 permisos del catálogo y no debe serlo. No
+a uno mismo no es ninguno de los 26 permisos del catálogo y no debe serlo. No
 está en la lista de endpoints públicos: sin sesión no hay a quién reautenticar.
 
 Toda la lógica -- verificación con coste equivalente, escritura de
@@ -9,7 +9,7 @@ Toda la lógica -- verificación con coste equivalente, escritura de
 
 - La contraseña es de **la cuenta dueña de la sesión**, no se acepta un usuario
   en el cuerpo, así que el endpoint no puede usarse para sondear otras cuentas.
-- Un único `403 auth.invalid_current_password` (convención de M24a: contraseña
+- Un único `403 auth.invalid_current_password` (contraseña
   errónea en una ruta con sesión nunca es `401`, porque el cliente trata un `401`
   que no es de token como sesión muerta y la cierra), sin decir si falló la
   contraseña, la cuenta o la sesión. No cierra la sesión: un error al teclear no
@@ -98,7 +98,7 @@ def build_reauth_router(
             )
         except DatabaseUnavailableError:
             # Mensaje fijo, nunca `str(exc)`: un error de SQLAlchemy puede llevar
-            # el DSN (`.claude/rules/security.md`).
+            # el DSN.
             logger.error("auth.reauth: base de datos no disponible (request_id=%s)", request_id)
             response = problem_response(
                 status_code=503,

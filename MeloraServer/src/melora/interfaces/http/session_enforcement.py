@@ -13,28 +13,23 @@ texto). Un texto se puede olvidar de borrar sin que nada dependa de él; el
 objeto de la función `require_session` solo aparece en `route.dependant` si
 la ruta de verdad la usa como dependencia -- no hay forma de que una ruta
 "declare" que valida sesión sin ejecutarla, porque no hay ninguna
-declaración: solo hay uso real o ausencia de uso. Es la comprobación que la
-especificación de M4 pide "que vigile el invariante, no una cadena de
-texto".
+declaración: solo hay uso real o ausencia de uso. Es una comprobación que
+vigila el invariante, no una cadena de texto.
 
 El recorrido del árbol de rutas es el mismo que usa AT-4
 (`_route_registry.py`): ver ese módulo para por qué está compartido.
 
-Lo que AT-6 **no** garantiza, dicho aquí para que nadie lo dé por supuesto
-(revisión de M4):
+Lo que AT-6 **no** garantiza, dicho aquí para que nadie lo dé por supuesto:
 
 - Comprueba que `require_session` está en el árbol de dependencias de la ruta,
   no que el handler **use** el `AuthenticatedSession` que recibe. Una ruta
-  futura podría declararla y después leer un `user_id` del cuerpo. En M4 las
-  cuatro rutas autenticadas derivan todo de `session.user_id`/`session.id`,
-  pero eso lo sostiene la revisión humana, no esta comprobación.
-- Exime por pertenencia a `PUBLIC_ENDPOINTS`, que es copia del conjunto cerrado
-  de ADR-0011 §6 e incluye tres caminos que todavía no existen
-  (`/auth/register`, `/invitations/preview`, el callback de Last.fm). El día
-  que alguien registre una ruta en uno de ellos, quedará exenta sin que nadie
-  tenga que decidirlo. No es una violación del ADR: es que "deniega por
-  defecto" es más débil de lo que suena mientras la lista se adelante a la
-  implementación.
+  podría declararla y después leer un `user_id` del cuerpo. Que las rutas
+  autenticadas deriven todo de `session.user_id`/`session.id` lo sostiene la
+  revisión humana, no esta comprobación.
+- Exime por pertenencia a `PUBLIC_ENDPOINTS`, un conjunto cerrado. Quien
+  registre una ruta en uno de esos caminos la deja exenta sin que nadie tenga
+  que decidirlo: "deniega por defecto" es más débil de lo que suena mientras
+  la lista pueda adelantarse a la implementación.
 - No ve rutas añadidas a `app.routes` **después** de que `create_app` retorne,
   ni middleware que responda directamente. Documentado en `app.py` como fuera
   de alcance por diseño.

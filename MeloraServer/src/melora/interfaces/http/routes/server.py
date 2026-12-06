@@ -10,12 +10,11 @@ proceso (`platform/config.py:load_handshake_settings`).
 cuando exista una segunda mayor, y hoy no existe.
 
 **`load_handshake_settings()` se llama una sola vez, al construir la
-aplicación** (revisión de código de M2, A6 punto 2), no en cada petición:
+aplicación**, no en cada petición:
 esa función recorre directorios buscando `.env` y lo lee si existe
-(`platform/config.py:load_dotenv_into_environ`), y antes de este cambio
-`handshake()` la invocaba en cada handshake anónimo -- una lectura de disco
-por petición pública, sin límite de peticiones propio distinto del de esta
-misma ruta. `build_server_router()` recibe el `HandshakeSettings` ya
+(`platform/config.py:load_dotenv_into_environ`), y llamarla en cada handshake
+anónimo sería una lectura de disco por petición pública.
+`build_server_router()` recibe el `HandshakeSettings` ya
 resuelto y lo captura en el cierre del endpoint; `create_app()` es quien
 decide cuándo se resuelve.
 """
@@ -53,9 +52,9 @@ def build_server_router(
             # ni cadena vacía.
             body["server_name"] = settings.server_name
         body["authentication_required"] = True
-        # Vacía significa "nada anunciado", no error (ADR-0011 §5, regla 3).
+        # Vacía significa "nada anunciado", no error.
         body["server_features"] = list(server_features)
-        # M27 §2.4: nombres opacos y lado mayor máximo; un cliente que no los
+        # Nombres opacos y lado mayor máximo; un cliente que no los
         # reciba (servidor antiguo) no pide imágenes.
         body["artwork_profiles"] = [
             {"name": name, "max_px": max_px} for name, max_px in ARTWORK_PROFILES

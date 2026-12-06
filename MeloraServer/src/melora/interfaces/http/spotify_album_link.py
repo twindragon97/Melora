@@ -1,9 +1,10 @@
-"""Enlace de álbum de Spotify -> álbum guardado en la Biblioteca (M20 S7, spec §1.6).
+"""Enlace de álbum de Spotify -> álbum guardado en la Biblioteca.
 
 Lee nombre y artistas del álbum a través del puerto (`PlaylistImportProvider.read_album`), lo busca
 en el catálogo externo con el mismo servicio que la búsqueda, decide con una regla derivada de la del
-buscador de matching (`matching/resolver.py::_pick_album`, D-108), más estricta (ver
-`is_confident_match`) y, si la confianza es alta, guarda por el camino de D-257 (`ExternalAlbumSaver`, el mismo del `PUT`).
+buscador de matching (`matching/resolver.py::_pick_album`), más estricta (ver
+`is_confident_match`) y, si la confianza es alta, guarda por el mismo camino que el `PUT`
+(`ExternalAlbumSaver`).
 
 No crea `playlist_import` ni origen. Este módulo no nombra a Spotify: eso vive en el
 proveedor.
@@ -22,7 +23,7 @@ from melora.matching.text import artist_set, strict
 from melora.providers.catalog import AlbumRef, is_album_browse_id
 from melora.providers.playlist_import import AlbumHead
 
-#: Candidatas que se ofrecen al usuario cuando la coincidencia no es de confianza (spec §1.6).
+#: Candidatas que se ofrecen al usuario cuando la coincidencia no es de confianza.
 MAX_CANDIDATES = 5
 
 
@@ -88,5 +89,5 @@ class SpotifyAlbumLinkService:
         browse_id: str,
         ensure_can_create: Callable[[], Awaitable[object]],
     ) -> uuid.UUID:
-        """Camino de D-257, el mismo código que `PUT /me/library/external-albums`."""
+        """El mismo código que `PUT /me/library/external-albums`."""
         return (await self._saver.save(user_id, session_id, browse_id, ensure_can_create)).album_id

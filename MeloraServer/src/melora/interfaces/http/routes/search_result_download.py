@@ -1,10 +1,10 @@
-"""`POST /api/v1/me/downloads/search-result` (M7 S18, ADR-0020 §6), barreras.
+"""`POST /api/v1/me/downloads/search-result`, barreras.
 
-Esta pieza es la **primera mitad** de S18: las barreras que cortan antes de
+Esta pieza es la **primera mitad** de la ruta: las barreras que cortan antes de
 llamar al proveedor. Lo que viene después (tope diario y cuota como lecturas,
 proveedor, materialización, `ensurePlayable`) lo compone `SearchResultClick`
-(`search_result_click.py`), que se inyecta; aquí solo se garantiza el orden, que es obligatorio y en el que
-cada paso corta antes del siguiente sin escribir nada:
+(`search_result_click.py`), que se inyecta; aquí solo se garantiza el orden, que es
+obligatorio y en el que cada paso corta antes del siguiente sin escribir nada:
 
 1. permiso `downloads.request` (dependencia de la ruta);
 2. cuerpo: `video_id` contra `^[A-Za-z0-9_-]{11}$` (422);

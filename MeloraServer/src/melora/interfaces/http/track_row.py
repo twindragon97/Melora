@@ -1,14 +1,13 @@
 """Proyección de fila de `TrackList` por usuario.
 
-Vive en `interfaces/http/`, no en `catalog/`, a propósito: ADR-0003 asigna
-esta composición al **read model de `melora-api`, por petición y por
-usuario** (frontera 3), no al módulo Catalog. Catalog solo sabe de metadatos
+Vive en `interfaces/http/`, no en `catalog/`, a propósito: esta composición
+es del **read model de `melora-api`, por petición y por usuario**, no del
+módulo Catalog. Catalog solo sabe de metadatos
 y de disponibilidad compartida (`catalog/availability.py`, derivada
 únicamente de `audio_asset`/`track_asset`); no debe aprender nunca nada de
-adquisición en vuelo, picks o intentos fallidos -- eso es Acquisition
-(ADR-0005), y mezclarlo aquí sería exactamente la fuga que la frontera 3
-existe para impedir. Este módulo es el punto donde ambas piezas se combinan
-para un solicitante concreto, y por eso es HTTP/API, no Catalog.
+adquisición en vuelo, picks o intentos fallidos -- eso es Acquisition,
+y mezclarlo en Catalog filtraría estado por usuario a lo compartido. Este módulo es el punto donde
+ambas piezas se combinan para un solicitante concreto, y por eso es HTTP/API, no Catalog.
 
 Sin ningún import de FastAPI ni de SQL: es dominio puro sobre los valores que
 el llamador ya resolvió, para que se pueda probar entero sin base de datos
@@ -59,13 +58,13 @@ class RowAvailability(StrEnum):
 
 class OwnJobPhase(StrEnum):
     """La fase de un job de adquisición sobre el que el solicitante tiene una
-    solicitud propia **activa** (ADR-0011 §10.2, columna "Se deriva de").
+    solicitud propia **activa**.
 
     Los valores coinciden a propósito con los tres `RowAvailability` que
     representan: quien construye `RowAvailabilityInputs` ya ha proyectado el
-    estado interno de ADR-0005 (`requested`/`resolving` -> `matching`,
-    `queued`/`paused` -> `queued`, `downloading`/`validating` -> `downloading`,
-    revisión de ADR-0011 citada en su cabecera) antes de llegar aquí. Este
+    estado interno del job (`requested`/`resolving` -> `matching`,
+    `queued`/`paused` -> `queued`, `downloading`/`validating` -> `downloading`)
+    antes de llegar aquí. Este
     módulo no interpreta la máquina de estados del job -- eso es Acquisition
     -- solo aplica la precedencia una vez que ya le llega resuelta.
     """
@@ -73,7 +72,7 @@ class OwnJobPhase(StrEnum):
     MATCHING = "matching"
     QUEUED = "queued"
     DOWNLOADING = "downloading"
-    #: `awaiting_pick`: pick de fuente de un job propio vivo (m14 §19.2).
+    #: `awaiting_pick`: pick de fuente de un job propio vivo.
     NEEDS_PICK = "needs_pick"
 
 
@@ -84,7 +83,7 @@ class OwnJobPhase(StrEnum):
 # `queued`/`paused` son `queued` y `downloading`/`validating` son
 # `downloading`. `awaiting_pick` es `needs_pick`: el job sigue vivo (y se puede
 # cancelar), pero lo que pide al usuario es elegir (la lista y Downloads lo
-# dicen igual, F5 R1c-H2).
+# dicen igual).
 _OWN_JOB_PHASE_BY_STATE: dict[JobState, OwnJobPhase] = {
     JobState.REQUESTED: OwnJobPhase.MATCHING,
     JobState.RESOLVING: OwnJobPhase.MATCHING,
@@ -122,7 +121,7 @@ class OwnBatchItemPhase(StrEnum):
 
 
 # Un ítem deferred espera por identificar/materializar (`matching`, sin `#n`
-# aunque esté en `Q`, D-243) o, si no, por cupo (cola).
+# aunque esté en `Q`) o, si no, por cupo (cola).
 _BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
     reason.value: (
         OwnBatchItemPhase.MATCHING
@@ -136,7 +135,7 @@ _BATCH_PHASE_BY_DEFERRED_REASON: dict[str, OwnBatchItemPhase] = {
 class RowRung(StrEnum):
     """Un peldaño de la precedencia de fila, en el orden en que se declaran.
 
-    **Única definición de la precedencia** (m14 §19.2): la usan la escalera de
+    **Única definición de la precedencia**: la usan la escalera de
     las listas (`derive_row_availability`) y la fusión de `GET /me/downloads`
     (`download_rows.merge_download_rows`). Distingue la *fuente* además del
     estado -- un job `queued` pesa más que un item diferido `queued` --, que es
@@ -218,19 +217,14 @@ def strongest_batch_item_phase(
 
 @dataclass(frozen=True, slots=True)
 class RowAvailabilityInputs:
-    """Todo lo que exige la escalera de cinco pasos de ADR-0011 §10.2.
+    """Todo lo que exige la escalera de cinco pasos de la precedencia de fila.
 
     Un registro explícito y no argumentos sueltos: cada campo corresponde a
     un peldaño distinto de la precedencia, y una prueba tiene que poder
-    rellenar cada uno a mano sin ambigüedad sobre qué representa. En M6 las
-    tres últimas entradas llegan siempre en su valor "ninguna"
-    (`has_own_pending_pick=False`, `own_active_job_phase=None`,
-    `own_last_attempt_failed=False`): no existen todavía el matching
-    ni la descarga, pero son parámetros reales del contrato, no un
-    hueco que se omite.
+    rellenar cada uno a mano sin ambigüedad sobre qué representa.
     """
 
-    #: Paso 1: disponibilidad compartida (ADR-0001 §7 / ADR-0011 §8). Nunca
+    #: Paso 1: disponibilidad compartida. Nunca
     #: se deriva de jobs -- eso ya lo garantiza `catalog/availability.py`.
     shared_availability: TrackAvailability
 
@@ -246,16 +240,16 @@ class RowAvailabilityInputs:
     own_active_job_phase: OwnJobPhase | None
 
     #: Paso 4: el último intento propio terminó en error, sin asset y sin
-    #: solicitud propia activa (ADR-0011 §10.2, fila `failed`).
+    #: solicitud propia activa.
     own_last_attempt_failed: bool
 
-    #: Ítem **propio** y vivo de un lote de descarga sobre esta pista (M14
-    #: §3.5). Nunca el de otro usuario: quien lo carga filtra por `user_id`.
+    #: Ítem **propio** y vivo de un lote de descarga sobre esta pista.
+    #: Nunca el de otro usuario: quien lo carga filtra por `user_id`.
     own_batch_item_phase: OwnBatchItemPhase | None = None
 
 
 def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
-    """La precedencia de cinco pasos de ADR-0011 §10.2, en orden y sin excepciones.
+    """La precedencia de cinco pasos de la fila, en orden y sin excepciones.
 
     Es una regla de privacidad, no una conveniencia: el paso 5 --sin
     solicitud propia y sin audio, `not_available` sea cual sea el estado
@@ -279,45 +273,38 @@ def derive_row_availability(inputs: RowAvailabilityInputs) -> RowAvailability:
     return rung_availability(min(rungs, key=rung_rank))
 
 
-#: Acciones que **este servidor puede servir de verdad hoy**. La tabla de
-#: ADR-0011 §10.6 (`_ACTIONS_BY_AVAILABILITY`, abajo) es el contrato completo;
-#: este conjunto es el recorte real a lo que ya tiene un `POST` detrás --
-#: emitir una acción sin endpoint sería mentir en el contrato (m6-catalog.md
-#: §4, §6.3) y el cliente dibujaría un botón habilitado sobre nada.
+#: Acciones que **este servidor puede servir de verdad**. La tabla
+#: `_ACTIONS_BY_AVAILABILITY` (abajo) es el contrato completo;
+#: este conjunto es el recorte real a lo que ya tiene un endpoint detrás --
+#: emitir una acción sin endpoint sería mentir en el contrato y el cliente
+#: dibujaría un botón habilitado sobre nada.
 #:
-#: M13 sirve `"download"` (`POST /me/downloads`, `routes/downloads.py`) y
-#: `"cancel_own_request"` (`POST /me/downloads/{job_id}/cancel`, misma ruta):
-#: ambos endpoints ya existen y están probados de punta a punta. M17 añade
+#: `"download"` (`POST /me/downloads`, `routes/downloads.py`) y
+#: `"cancel_own_request"` (`POST /me/downloads/{job_id}/cancel`, misma ruta).
 #: `"play"`: `GET /api/v1/media/audio/{asset_id}` (`routes/media_audio.py`) y la
-#: emisión de tickets (`routes/media_tickets.py`) ya existen. M9 S6 añade
+#: emisión de tickets (`routes/media_tickets.py`).
 #: `"add_to_playlist"` (`POST /me/playlists/{id}/items`, `routes/playlists.py`).
-#: M10 S7 añade `"like"` (`PUT`/`DELETE /me/library/tracks`,
+#: `"like"` (`PUT`/`DELETE /me/library/tracks`,
 #: `routes/library.py`): una sola acción para los dos sentidos, el
-#: cliente elige Like/Unlike con `user_state.is_liked`. No se añade
-#: `"reprioritize_own"` -- no tiene endpoint, es de M14 (bulk) -- ni
-#: `"try_again"`: se pide con el campo `on_failed` del propio `POST
-#: /me/downloads` (ver el docstring de ese módulo, punto 2), un mecanismo que
-#: ese mismo módulo marca como deuda contra ADR-0011 §92, no un endpoint
-#: dedicado con contrato cerrado -- anunciarlo ahora arriesgaría el mismo
-#: síntoma que esta línea corrige para `download`: un botón que parece activo
-#: y en la práctica no hace lo que promete si el cliente no manda
-#: `on_failed=retry`. M14 añade las acciones de bulk.
-#:
-#: M15 S7b1 añade `"reprioritize_own"` (rotación, `queue_rotation`): sólo se
+#: cliente elige Like/Unlike con `user_state.is_liked`.
+#: `"reprioritize_own"` (rotación, `queue_rotation`): sólo se
 #: emite si `available_actions` recibe `can_reprioritize_own=True`.
+#:
+#: No se sirve `"try_again"`: se pide con el campo `on_failed` del propio `POST
+#: /me/downloads`, no con un endpoint dedicado -- anunciarlo arriesgaría el
+#: mismo síntoma que esta línea corrige para `download`: un botón que parece
+#: activo y en la práctica no hace lo que promete si el cliente no manda
+#: `on_failed=retry`.
 SERVED_ACTIONS: frozenset[str] = frozenset(
     {"download", "cancel_own_request", "play", "add_to_playlist", "like", "reprioritize_own"}
 )
 
-# La tabla íntegra de ADR-0011 §10.6, con una excepción decidida hoy por el
-# owner y todavía no escrita en el ADR: `matching` no tiene fila allí, pero sí
-# tiene job -- en fase `requested`/`resolving` (`OwnJobPhase.MATCHING`), que
+# La tabla de acciones por disponibilidad. `matching` tiene job -- en fase
+# `requested`/`resolving` (`OwnJobPhase.MATCHING`), que
 # cae en `_UNCLAIMED_JOB_STATES` (`acquisition/service.py`) -- y
-# `withdraw_request` lo cancela de inmediato igual que `queued`. Antes esta
-# fila no anunciaba `cancel_own_request` mientras el job sí lo aceptaba: el
-# cliente ofrecía Cancel por D-35 y el servidor se lo quitaba en el siguiente
-# sondeo sin que nada hubiera cambiado. Server es quien debe anunciar lo que
-# de verdad puede servir, no el cliente quien deba ocultarlo.
+# `withdraw_request` lo cancela de inmediato igual que `queued`, así que anuncia
+# `cancel_own_request`. El servidor es quien debe anunciar lo que de verdad
+# puede servir, no el cliente quien deba ocultarlo.
 _ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
     RowAvailability.NOT_AVAILABLE: ("download", "like", "add_to_playlist"),
     RowAvailability.MATCHING: ("cancel_own_request", "like", "add_to_playlist"),
@@ -330,30 +317,24 @@ _ACTIONS_BY_AVAILABILITY: Mapping[RowAvailability, tuple[str, ...]] = {
 
 #: Decisión explícita de que una acción **no** exige permiso adicional.
 #:
-#: Existe como valor propio, y no como `None`, por un motivo que la auditoría
-#: de M6 dejó claro: con `None`, una acción **ausente** del mapa se comportaba
-#: igual que una marcada deliberadamente como libre, porque `.get()` devuelve
-#: `None` para lo que no está. Olvidarse de decidir y decidir eran
+#: Existe como valor propio, y no como `None`, porque con `None`, una acción
+#: **ausente** del mapa se comportaba igual que una marcada deliberadamente
+#: como libre, porque `.get()` devuelve `None` para lo que no está. Olvidarse de decidir y decidir eran
 #: indistinguibles, **y los dos emitían la acción**. Ahora una ausencia no
 #: emite nada: falla cerrado.
 NO_PERMISSION_REQUIRED = "sin-permiso-adicional"
 
 # El permiso que exige cada acción de `_ACTIONS_BY_AVAILABILITY`.
 #
-# ADR-0011 §10.6 solo ata explícitamente cuatro: `download` a
-# `downloads.request`, y `cancel_own_request` / `reprioritize_own` /
-# `try_again` a `downloads.manage.own`. Las otras cinco **no** están atadas en
-# el ADR, y antes valían `None` -- lo que las hacía fallar **abiertas** en
-# cuanto entraran en `SERVED_ACTIONS`: cualquier sesión habría visto `play` o
-# `like` anunciadas, incluida una a la que se le hubiera retirado
-# `playback.use` o `library.manage.own`.
+# Una acción sin permiso atado fallaría **abierta** en cuanto entrara en
+# `SERVED_ACTIONS`: cualquier sesión habría visto `play` o `like` anunciadas,
+# incluida una a la que se le hubiera retirado `playback.use` o
+# `library.manage.own`.
 #
-# No se inventa una taxonomía nueva (ADR-0006 §1 lo prohíbe, y el catálogo de
-# 25 está congelado): se usan los permisos del propio catálogo cuyo nombre
-# nombra exactamente esa capacidad. `choose_version` es el único juicio -- §10.6
-# lo agrupa con la gestión de descargas propias, así que va a
-# `downloads.manage.own` --, y M11/M13 deberían confirmarlo cuando lo sirvan de
-# verdad.
+# No se inventa una taxonomía nueva: se usan los permisos del propio catálogo
+# cuyo nombre nombra exactamente esa capacidad. `choose_version` es el único
+# juicio: se agrupa con la gestión de descargas propias, así que va a
+# `downloads.manage.own`.
 _ACTION_REQUIRED_PERMISSION: Mapping[str, Permission | str] = {
     "download": Permission.DOWNLOADS_REQUEST,
     "cancel_own_request": Permission.DOWNLOADS_MANAGE_OWN,
@@ -379,7 +360,7 @@ def can_reprioritize_own(
     own_batch_item_phase: OwnBatchItemPhase | None,
     user_is_paused: bool = False,
 ) -> bool:
-    """¿Rota algo tocar esta fila? (ADR-0028 §6, spec m15 §1.8).
+    """¿Rota algo tocar esta fila?
 
     Un item diferido de un usuario con `paused_at` es «Paused by you»: `Q` lo
     excluye y rotarlo da 409, así que tampoco anuncia la acción.
@@ -409,26 +390,25 @@ def available_actions(
     has_own_active_job: bool = True,
     can_reprioritize_own: bool = False,
 ) -> tuple[str, ...]:
-    """`available_actions[]` de ADR-0011 §10.6: estado + permisos + lo servible.
+    """`available_actions[]`: estado + permisos + lo servible.
 
     Tres filtros en cascada, ninguno opcional: (1) la tabla de estado decide
     qué acciones *significan* algo para esta fila; (2) `served_actions` --
     `SERVED_ACTIONS` en producción -- recorta a lo que este servidor puede
-    ejecutar de verdad hoy; (3) `permissions` aplica la regla dura de D-05
-    ("sin `downloads.request` no aparece `download`"). Quitar cualquiera de
-    los tres cambia el contrato: sin (2), M6 mentiría sobre `download`; sin
+    ejecutar de verdad; (3) `permissions` aplica la regla dura de que sin
+    `downloads.request` no aparece `download`. Quitar cualquiera de
+    los tres cambia el contrato: sin (2), se mentiría sobre `download`; sin
     (3), un Listener sin `downloads.request` vería un botón que el `POST`
     rechazaría con `403`.
 
     **Una acción sin entrada en `_ACTION_REQUIRED_PERMISSION` no se emite.**
-    Es el cambio que la auditoría de M6 pidió: el valor por defecto de "nadie
-    ha decidido qué permiso exige esto" tiene que ser no anunciarla, no
-    anunciarla a todo el mundo.
+    El valor por defecto de "nadie ha decidido qué permiso exige esto" tiene
+    que ser no anunciarla, no anunciarla a todo el mundo.
 
     `has_own_active_job=False` marca una fila cuyo estado viene **sólo** de un
     item de lote (diferido o `needs_pick`), sin `job_requester` propio vivo: no
     anuncia `cancel_own_request`, porque no hay job que retirar y la descarga se
-    cancela con «Cancel download» de la lista (m14 §19.1, como Spotify).
+    cancela con «Cancel download» de la lista (como Spotify).
 
     `reprioritize_own` falla cerrado: sólo sale con `can_reprioritize_own=True`
     (ver `can_reprioritize_own`), porque la tabla la pone en toda fila `queued`.
@@ -468,15 +448,12 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
     reproducir, por `POST /api/v1/media/tickets`. La duración sí viaja aquí,
     y no solo en la cabecera `X-Melora-Duration-Ms` del endpoint de bytes,
     porque el cliente la necesita **antes** de reproducir, para dibujar la
-    barra de progreso con el dato real en vez del prometido por el catálogo
-    (D-37).
+    barra de progreso con el dato real en vez del prometido por el catálogo.
 
     Tampoco puede llevar nada que diga quién pidió o descargó el asset: apunta
-    a la pool compartida (frontera 3 de ADR-0003, D-45, D-47). `playable_asset`
+    a la pool compartida. `playable_asset`
     es un `PlayableAsset` (objeto extensible, no un `UUID`), así que esa
-    garantía ya no viene de la firma de la función; viene de otras tres cosas,
-    verificadas por revisión y auditoría de seguridad (ambas con veredicto
-    PASS):
+    garantía no viene de la firma de la función; viene de tres cosas:
 
     1. `PlayableAsset` tiene un único constructor (`catalog/availability.py`),
        alimentado por un SQL que solo toca `track_asset` y `audio_asset`: ni
@@ -500,10 +477,10 @@ def audio_reference(playable_asset: PlayableAsset | None) -> dict[str, object] |
 
 
 def artwork_object(ref: ArtworkRef | None, signer: ArtworkSigner) -> dict[str, object] | None:
-    """El objeto `artwork` de spec M27 §2.1, o `None` si la cadena no dio nada.
+    """El objeto `artwork` del contrato, o `None` si la cadena no dio nada.
 
-    Lista blanca de seis claves: ni `persistence`, `last_accessed_at` ni `fetched_at`
-    (L3), ni `track`/`video_id`/`browse_id`, que son discriminadores del cliente.
+    Lista blanca de seis claves: ni `persistence`, `last_accessed_at` ni `fetched_at`,
+    ni `track`/`video_id`/`browse_id`, que son discriminadores del cliente.
     Se firma también en `pending`; en `unavailable` no hay URL ni caducidad.
     """
     if ref is None:
@@ -525,7 +502,7 @@ def artwork_url_fields(
     """`(url, expires_at)` firmados para la sesión del `signer`.
 
     `(None, None)` en `unavailable` y, para un id virtual (v8), en todo estado que no sea
-    `available` (spec m27-backfill-live §2.2, H1 + C2): sin URL el cliente no hace la
+    `available`: sin URL el cliente no hace la
     petición de respaldo.
     """
     if state == "unavailable" or is_unserved_virtual(artwork_id, state):
@@ -565,13 +542,13 @@ def track_object_body(
     artwork_refs: TrackArtworkRefs | None = None,
     signer: ArtworkSigner | None = None,
 ) -> dict[str, object]:
-    """El recurso `track` de ADR-0011 §8.
+    """El recurso `track` del contrato.
 
     Lo comparten el catálogo (`routes/catalog.py`) y la búsqueda
     (`routes/search.py`): dos rutas que construyeran el literal por su cuenta
     acabarían devolviendo dos formas de la misma pista.
 
-    **Con carátula, el cuerpo depende del solicitante** (R-M6, A1): la URL lleva un
+    **Con carátula, el cuerpo depende del solicitante**: la URL lleva un
     ticket de su usuario y su sesión, así que este cuerpo no se reutiliza entre sesiones
     ni se guarda en una caché compartida. `signer` es explícito y obligatorio en cuanto
     hay `artwork_refs`: falla en vez de emitir URLs sin firmar o con un firmante ajeno.
@@ -590,7 +567,7 @@ def track_object_body(
         "artists": [dict(artist) for artist in artists],
         "album": _album_object(album_id, album_title, album_artwork),
         "duration_ms": duration_ms,
-        # ADR-0001 §5 R1: siempre `NULL` en v1, ningún productor todavía.
+        # Siempre `NULL`: ningún productor todavía.
         "isrc": None,
         "variant": dict(variant),
         "variant_key": variant_key,
@@ -612,13 +589,13 @@ def user_state_body(state: TrackUserState) -> dict[str, object]:
 def download_progress_body(
     row_availability: RowAvailability, progress: OwnJobProgress | None
 ) -> dict[str, object] | None:
-    """`download_progress` de ADR-0011 §10.7, o `None`.
+    """`download_progress` del contrato, o `None`.
 
-    Sólo con la fila en `downloading` y con bytes de un job **propio** (D-83:
-    quien llama sólo pasa los del usuario). `progress_percent` va de 0 a 100,
-    como el ejemplo del ADR y el `percent` de `/me/downloads`, y es `None` sin
+    Sólo con la fila en `downloading` y con bytes de un job **propio** (quien
+    llama sólo pasa los del usuario). `progress_percent` va de 0 a 100,
+    como el `percent` de `/me/downloads`, y es `None` sin
     `total_bytes`. Velocidad y ETA vienen ya proyectadas en
-    `progress`, o `None` sin aviso fresco. `phase` y `state` son los del job (M19 S7a2); el cliente
+    `progress`, o `None` sin aviso fresco. `phase` y `state` son los del job; el cliente
     instalado lee por clave, así que las claves nuevas no le estorban.
     """
     if row_availability is not RowAvailability.DOWNLOADING or progress is None:
@@ -663,10 +640,10 @@ def track_list_item_body(
 ) -> dict[str, object]:
     """La fila `TrackListItem`, común a todas las listas.
 
-    `user_state` es obligatorio a propósito (m10-saves §2.2.4): una lista nueva
+    `user_state` es obligatorio a propósito: una lista nueva
     que se olvide de componerlo falla al construirse en vez de emitir `false`.
 
-    `acquisition_job` (M14 QF3, aditivo) dice si el estado en vuelo de la fila
+    `acquisition_job` (aditivo) dice si el estado en vuelo de la fila
     viene de un job **propio** vivo y no de un item de lote diferido: el
     cliente sondea rápido el primero (un worker lo va a tomar) y despacio el
     segundo (espera cupo). Sólo puede ser `true` con la fila en vuelo.
@@ -689,19 +666,19 @@ def track_list_item_body(
 
 
 def download_summary(rows: Sequence[RowAvailability], *, cancelled: int = 0) -> dict[str, int]:
-    """`TrackListDownloadSummary` de ADR-0011 §10.5, sobre la lista entera.
+    """`TrackListDownloadSummary`, sobre la lista entera.
 
     Se calcula **sobre la proyección ya enmascarada del usuario** (los
     `RowAvailability` de cada fila tal como ese usuario los ve), nunca sobre
-    el estado global de los jobs: es la misma regla que hace que D-83 se
-    cumpla en un único punto -- si la fila es correcta, el resumen no puede
-    filtrar, porque no tiene otra fuente (rationale de ADR-0011).
+    el estado global de los jobs: así el aislamiento por usuario se cumple en
+    un único punto -- si la fila es correcta, el resumen no puede
+    filtrar, porque no tiene otra fuente.
 
-    `matching` no tiene contador propio (§10.5, m14 §14 Q1): lo que se está
+    `matching` no tiene contador propio: lo que se está
     identificando cuenta en `queued`. `not_available` solo suma en `total`.
 
-    `cancelled` lo calcula quien compone la lista (`ListBulkInfo.count_cancelled`,
-    M14 S7b) y cuenta sólo filas `not_available`: nunca se solapa con otro
+    `cancelled` lo calcula quien compone la lista (`ListBulkInfo.count_cancelled`)
+    y cuenta sólo filas `not_available`: nunca se solapa con otro
     contador, así que `cancelled` más el resto no supera `total`.
     """
     counts = Counter(rows)

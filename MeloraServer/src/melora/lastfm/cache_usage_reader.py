@@ -1,4 +1,4 @@
-"""Lectura de lo último que midió el worker en `lastfm_cache_usage` (M24b S2b).
+"""Lectura de lo último que midió el worker en `lastfm_cache_usage`.
 
 Solo el lado API: `melora_app` tiene `SELECT (category, bytes, measured_at)` (0048 y 0069), así que la
 consulta nombra las tres columnas y nunca `*`.

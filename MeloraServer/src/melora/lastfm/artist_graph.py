@@ -1,4 +1,4 @@
-"""Decisiones puras del grafo compartido por artista (M23a S8, spec m23a-signals §3, §6, DM-12, DM-18, DM-19).
+"""Decisiones puras del grafo compartido por artista.
 
 Sin base de datos, red ni reloj propio. La caché es compartida: ninguna de estas estructuras lleva usuario,
 y lo que se decide aquí depende sólo del artista y de su plazo. El SQL está en `artist_graph_store.py` y la
@@ -34,10 +34,11 @@ TOP_TRACKS_LIMIT = "50"
 #: Refresco con datos; vacío o desconocido se reintenta antes.
 FILLED_REFRESH = timedelta(days=30)
 EMPTY_REFRESH = timedelta(days=7)
-#: Tras un vacío que conservó las filas previas se reintenta pronto (CF6, como `user.*`): el segundo vacío ya borra.
+#: Tras un vacío que conservó las filas previas se reintenta pronto (como `user.*`): el segundo
+#: vacío ya borra.
 CONSERVED_RETRY = timedelta(hours=24)
 
-#: Semillas por usuario: 10 mientras `insufficient`, 25 después (§3, A14 §4.3).
+#: Semillas por usuario: 10 mientras `insufficient`, 25 después.
 INITIAL_SEED_COUNT = 10
 FULL_SEED_COUNT = 25
 
@@ -54,7 +55,7 @@ class CachedArtist:
 
     similar_next_due_at: datetime | None
     tags_next_due_at: datetime | None
-    #: Nombre canónico guardado (DM-19). Se pide con él y no con el del perfil de quien lleva la semilla (CF6).
+    #: Nombre canónico guardado. Se pide con él y no con el del perfil de quien lleva la semilla.
     artist_name: str | None = None
     similar_status: str | None = None
     tags_status: str | None = None
@@ -62,7 +63,10 @@ class CachedArtist:
     top_tracks_status: str | None = None
 
     def has_valid_name(self) -> bool:
-        """El nombre guardado sólo vale si alguna lectura `ok` lo respalda (CF10): un vacío guarda el de la semilla."""
+        """El nombre guardado sólo vale si alguna lectura `ok` lo respalda.
+
+        Un vacío guarda el de la semilla.
+        """
         statuses = (self.similar_status, self.tags_status, self.top_tracks_status)
         return bool(self.artist_name) and STATUS_OK in statuses
 
@@ -99,7 +103,7 @@ def pick_graph_work(
             retry_at = deferred.get((seed.artist_key, kind))
             if retry_at is not None and retry_at > now:
                 continue
-            # Una variante del nombre que normaliza igual no debe degradar una clave ya resuelta (CF6).
+            # Una variante del nombre que normaliza igual no debe degradar una clave ya resuelta.
             if known is not None and known.has_valid_name():
                 seed = GraphSeed(seed.artist_key, known.artist_name)
             return GraphWork(seed, kind)
@@ -152,7 +156,7 @@ def due_graph_work(
 
 
 def graph_request(work: GraphWork) -> tuple[str, dict[str, str]]:
-    """`autocorrect=1` sólo en `artist.*` (DM-19); el nombre es el del perfil, sin reescribir."""
+    """`autocorrect=1` sólo en `artist.*`; el nombre es el del perfil, sin reescribir."""
     params = {"artist": work.seed.artist_name, "autocorrect": "1"}
     if work.kind == SIMILAR:
         return "artist.getSimilar", {**params, "limit": SIMILAR_LIMIT}
@@ -164,12 +168,12 @@ def graph_request(work: GraphWork) -> tuple[str, dict[str, str]]:
 def autocorrect_moved(
     requested_key: str, queried_name: str | None, row_artist_names: Sequence[str] = ()
 ) -> bool:
-    """¿`autocorrect` ha llevado la petición a otro artista? (DM-31).
+    """¿`autocorrect` ha llevado la petición a otro artista?
 
     Con `autocorrect=1` Last.fm devuelve en `@attr.artist` el nombre que resolvió. Si normaliza a otra clave
     (`led zepelin` -> `Led Zeppelin`), los datos son de otro artista y guardarlos bajo la clave pedida los
     mezclaría con los de ése. Una grafía distinta que normaliza igual no cuenta. Sin nombre no hay nada que
-    comparar y vale el de la semilla (DM-19), salvo que las filas traigan su propio artista: si alguna
+    comparar y vale el de la semilla, salvo que las filas traigan su propio artista: si alguna
     normaliza a otra clave, también es «movido» (`artist.getTopTracks` a veces llega sin `@attr.artist`).
     """
     if queried_name is not None:
@@ -182,7 +186,7 @@ def status_for(row_count: int) -> str:
 
 
 def replaces_rows(new_status: str, previous_status: str | None) -> bool:
-    """¿Esta lectura sustituye las filas hijas? Un vacío o desconocido sobre datos `ok` las conserva (DM-7).
+    """¿Esta lectura sustituye las filas hijas? Un vacío o desconocido sobre datos `ok` las conserva.
 
     La caché es compartida y `artist.getSimilar`, como el de pistas, se vacía sin error: el primer vacío
     no puede borrar el grafo de todos. El segundo consecutivo, con el estado previo ya `empty`/`unknown`, sí.
@@ -198,5 +202,5 @@ def next_due_for(status: str, now: datetime, jitter_fraction: float, max_jitter:
 
 
 def is_unknown_artist(error: LastFmReadError) -> bool:
-    """Error 6 en `artist.*` es «artista desconocido»: se guarda y no se repite hasta su plazo (DM-18)."""
+    """Error 6 en `artist.*` es «artista desconocido»: se guarda y no se repite hasta su plazo."""
     return error.kind is LastFmReadErrorKind.UNKNOWN_ENTITY

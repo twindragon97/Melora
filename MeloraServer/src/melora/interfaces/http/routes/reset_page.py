@@ -1,4 +1,4 @@
-"""`GET /reset` (M24a-4 S4): página pública para quien abre el enlace de reset sin tener la app.
+"""`GET /reset`: página pública para quien abre el enlace de reset sin tener la app.
 
 El enlace es `https://servidor/reset#CÓDIGO`. El código va en el **fragmento**, que el
 navegador no envía: el servidor nunca lo ve, ni en la ruta, ni en la query, ni en un

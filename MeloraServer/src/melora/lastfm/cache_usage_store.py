@@ -1,4 +1,4 @@
-"""Contabilidad y desalojo de las cachés de Last.fm (M23b S16, D-64, ADR-0014 §3.1). Rol del worker.
+"""Contabilidad y desalojo de las cachés de Last.fm. Rol del worker.
 
 Medición: `sum(pg_column_size(fila))` por fuente. Es un escaneo de lectura sin bloqueos (nada de `VACUUM FULL`),
 una vez por hora, y cuenta el tamaño de los valores de las filas sin índices ni TOAST aparte: una aproximación

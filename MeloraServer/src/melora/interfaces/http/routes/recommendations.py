@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/recommendations/home` (M23b S15, generation §8).
+"""`GET /api/v1/me/recommendations/home`.
 
 Sólo lectura y sólo del usuario de la sesión. Las filas de Quick picks son las de playlist, historial y
 catálogo (`local_track_row`); las tarjetas de «Because you played» son las de álbum del catálogo

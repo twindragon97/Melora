@@ -1,6 +1,6 @@
-"""`GET /api/v1/server/stats` (M24b S1, `m24b-instance.md` §2.1): tarjeta del servidor.
+"""`GET /api/v1/server/stats`: tarjeta del servidor.
 
-Cualquier sesión válida, sin permiso específico (D-357.3). Solo agregados de instancia: versión de
+Cualquier sesión válida, sin permiso específico. Solo agregados de instancia: versión de
 producto, pistas con audio, álbumes con alguna de ellas y espacio del volumen de medios. Sin usuarios,
 fechas de adquisición ni pistas. No se empuja en vivo.
 
