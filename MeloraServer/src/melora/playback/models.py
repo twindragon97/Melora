@@ -1,4 +1,4 @@
-"""Modelos de dominio de la ingesta de escuchas (M8 S2, §2.3 de m8-library)."""
+"""Modelos de dominio de la ingesta de escuchas."""
 
 from __future__ import annotations
 
@@ -76,5 +76,5 @@ class ListenOutcome:
     client_listen_id: uuid.UUID
     status: ListenStatus
     reason: RejectionReason | None = None
-    #: Sólo con `recorded` (DM-20): el outbox de Last.fm se indexa por él.
+    #: Sólo con `recorded`: el outbox de Last.fm se indexa por él.
     listen_id: uuid.UUID | None = None

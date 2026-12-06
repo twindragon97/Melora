@@ -1,10 +1,10 @@
-"""Escritor unico del diario de seguridad (M24a-1a S4, ADR-0039 §6, spec m24a-users §1.3).
+"""Escritor unico del diario de seguridad.
 
 Este es el UNICO modulo que inserta en `security_journal_entry`, actualiza `security_journal_state` o abre
 `journal.jsonl`; una prueba de arquitectura lo vigila. Tres operaciones:
 
 - `preflight`: antes de abrir la transaccion de la operacion.
-- `stage`: dentro de la transaccion del llamante, y es **el ultimo bloqueo** (N5).
+- `stage`: dentro de la transaccion del llamante, y es **el ultimo bloqueo**.
 - `flush`: despues del commit; vacia todas las pendientes en orden de `generation`.
 
 `stage` es la fuente de verdad (espejo transaccional); `flush` es idempotente: si un vaciado se interrumpe
@@ -56,7 +56,7 @@ JOURNAL_FILE_NAME = "journal.jsonl"
 _TAIL_WINDOW_BYTES = 64 * 1024
 _WINDOWS_LOCK_OFFSET = 1 << 40
 _LOCK_POLL_SECONDS = 0.05
-#: L5: espera maxima del `flock` del diario.
+#: Espera maxima del `flock` del diario.
 LOCK_TIMEOUT_SECONDS = 10.0
 
 
@@ -65,7 +65,7 @@ class JournalUnavailable(Exception):
 
 
 class JournalLockTimeout(JournalUnavailable):
-    """L5: otro proceso retiene el bloqueo del diario mas de `LOCK_TIMEOUT_SECONDS`."""
+    """Otro proceso retiene el bloqueo del diario mas de `LOCK_TIMEOUT_SECONDS`."""
 
 
 class JournalCorrupt(Exception):
@@ -103,7 +103,7 @@ _DIRECTIONAL_KINDS = frozenset({"user_enabled", "role_changed", "permissions_cha
 
 
 def kind_class(kind: str, *, expands: bool | None = None) -> KindClass:
-    """Clase B1 de un tipo. `expands` es obligatorio para los tipos que dependen de la direccion."""
+    """Clase de un tipo. `expands` es obligatorio para los tipos que dependen de la direccion."""
     if kind not in JOURNAL_KINDS:
         raise ValueError(f"kind desconocido: {kind!r}")
     fixed = _FIXED_CLASSES.get(kind)
@@ -121,7 +121,7 @@ def journal_path(directory: Path) -> Path:
 def preflight(
     klass: KindClass, *, journal_file: Path, keyring: Keyring
 ) -> JournalUnavailable | None:
-    """B1: el diario es escribible y `k_tombstone` esta disponible.
+    """El diario es escribible y `k_tombstone` esta disponible.
 
     Restrictiva: si falla, DEVUELVE el fallo (el llamante sigue y lo anota). Expansiva o borrado: lo LANZA.
     """
@@ -138,7 +138,7 @@ def _preflight_failure(journal_file: Path, keyring: Keyring) -> JournalUnavailab
         keyring.derive(KeyPurpose.TOMBSTONE)
     except Exception as error:  # noqa: BLE001 - se informa el tipo, nunca el mensaje (puede rozar claves)
         return JournalUnavailable(f"k_tombstone no disponible ({type(error).__name__})")
-    # L4: la sonda de salud tambien pasa por aqui, asi que no se crea el fichero. Si existe, se abre para
+    # La sonda de salud tambien pasa por aqui, asi que no se crea el fichero. Si existe, se abre para
     # anexar; si no, basta con que el directorio sea escribible (el primer `flush` lo creara).
     try:
         if journal_file.exists():
@@ -167,8 +167,8 @@ _READ_USER_DIGEST_SQL = text(
 _READ_TOMBSTONE_DIGEST_SQL = text(
     "SELECT subject_digest, digest_key_version FROM public.user_tombstone WHERE id = :tombstone_id"
 )
-# `tombstones_overridden` NO entra aqui, y esta medido (M25 P9, 2026-11-25): su linea NACE EN EL FICHERO, no en el
-# espejo. Con una base restaurada el contador va por DETRAS de la cola del fichero (medido 195 contra 197), asi que
+# `tombstones_overridden` NO entra aqui: su linea NACE EN EL FICHERO, no en el espejo. Con una base restaurada el
+# contador va por DETRAS de la cola del fichero (por ejemplo 195 contra 197), asi que
 # `stage` le daria la generacion H+1, que el fichero YA TIENE con otra linea, y `flush` falla con las dos politicas.
 # Al espejo llega por la reproduccion del paso 8, que para cualquier tipo distinto de `user_deleted` inserta
 # `tombstone_id` NULL (`reconcile._replayed_tombstone_id`), asi que la clave ajena no estorba por ese camino.
@@ -192,13 +192,13 @@ async def stage(
 ) -> int:
     """Inserta la fila espejo en la transaccion del llamante y devuelve su `generation`.
 
-    Debe ser lo ULTIMO que bloquea la transaccion (N5): el `FOR UPDATE` del contador serializa todas las
+    Debe ser lo ULTIMO que bloquea la transaccion: el `FOR UPDATE` del contador serializa todas las
     operaciones de seguridad de la instancia. El digest se LEE de la base, nunca llega por parametro.
     """
     if kind not in JOURNAL_KINDS:
         raise ValueError(f"kind desconocido: {kind!r}")
     if kind == _OVERRIDDEN_KIND:
-        # La anulacion de un borrado nace en el fichero, bajo cerrojo y desde la consola (ADR-0044 decision 9),
+        # La anulacion de un borrado nace en el fichero, bajo cerrojo y desde la consola,
         # nunca en el espejo: por aqui cualquier codigo del proceso podria anularlo sin bandera ni servicios parados.
         raise ValueError(f"{kind!r} no se puede preparar en el espejo: nace en el fichero")
     subject_digest, digest_key_version = await _read_subject(connection, kind, user_id, tombstone_id)
@@ -217,7 +217,7 @@ async def stage(
     state = (await connection.execute(_LOCK_STATE_SQL)).one()
     generation = int(state.journal_generation)
     if generation == 0 and kind != SUBJECTLESS_KIND:
-        # H4: un escritor que llega antes que `api` (break-glass con 0056 recien aplicada) no puede
+        # Un escritor que llega antes que `api` (break-glass con 0056 recien aplicada) no puede
         # quedarse con la generacion 1; `initialize_journal` veria `!= 0` y el diario no tendria arranque.
         generation = await _insert_entry(
             connection, generation, SUBJECTLESS_KIND, None, None, None, {}, at
@@ -277,8 +277,8 @@ async def _read_subject(
 class _ExclusiveFileLock:
     """Bloqueo exclusivo de un fichero abierto. `acquire` espera: llamarlo con `asyncio.to_thread`.
 
-    L5: la espera tiene limite (sondeo con `LOCK_NB`), asi que el hilo de `to_thread` termina solo, como mucho
-    al agotar el limite. N3: `to_thread` no se puede interrumpir, asi que si la peticion se cancela el hilo
+    La espera tiene limite (sondeo con `LOCK_NB`), asi que el hilo de `to_thread` termina solo, como mucho
+    al agotar el limite. `to_thread` no se puede interrumpir, asi que si la peticion se cancela el hilo
     sigue vivo; `cancel` lo avisa y el sondeo lo comprueba antes de cada intento, para que no toque un
     descriptor ya cerrado (que en Windows podria haberse reutilizado).
     """
@@ -345,9 +345,9 @@ class _FileTail:
 
 
 def read_journal_tail(journal_file: Path) -> _FileTail:
-    """Ultima linea del fichero (S4 del arranque). Lanza `OSError`, `JournalCorrupt` o `JournalLockTimeout`.
+    """Ultima linea del fichero (la lee el arranque). Lanza `OSError`, `JournalCorrupt` o `JournalLockTimeout`.
 
-    H2: se lee bajo el mismo bloqueo exclusivo que usa `flush`, para no ver una linea a medias de otro proceso.
+    Se lee bajo el mismo bloqueo exclusivo que usa `flush`, para no ver una linea a medias de otro proceso.
     Bloquea hasta `LOCK_TIMEOUT_SECONDS`: desde asyncio, llamarlo con `asyncio.to_thread`.
     """
     descriptor = open_journal_for_read(journal_file)
@@ -553,7 +553,7 @@ class ReconciliationFlush:
     corrupcion. No es una validacion mas debil, es otra y mas especifica: una pendiente que ya esta en el fichero
     se compara con la linea de SU PROPIA generacion (`file_fields[generacion - 1]`, ya leidas y validadas por el
     paso 1), no con la cola. Lo que no coincida sigue siendo fallo cerrado. La instancia sigue verificandose.
-    Si el fichero va por detras (disparada por S1/S3, ventana de ADR-0004 §8.2) las filas que faltan se anexan
+    Si el fichero va por detras las filas que faltan se anexan
     igual que en el servicio.
     """
 
@@ -634,11 +634,11 @@ async def flush(
     on_appended: OnAppended | None = None,
     policy: FlushPolicy = SERVICE_FLUSH,
 ) -> int:
-    """B2: con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
+    """Con el `flock` puesto, anexa TODAS las pendientes en orden y devuelve cuantas anexo.
 
     Se detiene en el primer hueco (una transaccion aun sin confirmar tiene su `generation` por debajo).
-    H2: llama a `on_appended` con la cola leida SIN soltar el bloqueo, para que el checkpoint se escriba en el
-    mismo orden que el fichero. N2: se llama tambien si no anexo nada, porque un checkpoint puede ir atrasado
+    Llama a `on_appended` con la cola leida SIN soltar el bloqueo, para que el checkpoint se escriba en el
+    mismo orden que el fichero. Se llama tambien si no anexo nada, porque un checkpoint puede ir atrasado
     respecto a la cola (fallo anterior al escribirlo); el callback decide si le toca hacer algo (una cola
     vacia trae `instance_id None`). Lo que lance `on_appended` se propaga: lo gestiona el llamante.
 
@@ -684,7 +684,7 @@ async def flush(
         finally:
             lock.release()
     finally:
-        lock.cancel()  # N3: antes de cerrar, para que un sondeo vivo no toque un descriptor reutilizado
+        lock.cancel()  # Antes de cerrar, para que un sondeo vivo no toque un descriptor reutilizado
         os.close(descriptor)
 
 
@@ -695,7 +695,7 @@ def append_lines_to_journal(
 ) -> None:
     """Anexa al fichero las lineas que `build_lines(cola)` devuelve: cerrojo exclusivo, cola, escritura y `fsync`.
 
-    Es la UNICA via publica de escribir el fichero fuera de `flush` (ADR-0044 decision 9). No sabe nada de tipos ni
+    Es la UNICA via publica de escribir el fichero fuera de `flush`. No sabe nada de tipos ni
     digests: quien llama decide QUE se escribe y construye las lineas (ya sin salto final) a partir de la cola leida
     BAJO el cerrojo, de modo que `generation` y `prev` continuan la cola real. El fichero tiene que existir.
 
@@ -809,7 +809,7 @@ def _write_new_journal(journal_file: Path, lines: Sequence[str], on_written: Cal
 
 
 def _require_same_instance(tail: _FileTail, instance_id: object) -> None:
-    """H1/B2: el fichero solo vale si es el de esta base. Sin datos en el mensaje."""
+    """El fichero solo vale si es el de esta base. Sin datos en el mensaje."""
     if tail.instance_id is not None and tail.instance_id != str(instance_id):
         raise JournalCorrupt("el diario pertenece a otra instancia que el espejo; no se marca nada")
 
@@ -863,7 +863,7 @@ def _require_row_is_file_tail(row: Any, tail: _FileTail, instance_id: object) ->
 
 
 def _write_fully(descriptor: int, data: bytes) -> None:
-    """L1: `os.write` puede escribir menos de lo pedido; se repite hasta completar la linea.
+    """`os.write` puede escribir menos de lo pedido; se repite hasta completar la linea.
 
     Si una escritura no avanza (0 bytes) se lanza `OSError` ANTES de que el llamante marque `journaled_at`.
     """

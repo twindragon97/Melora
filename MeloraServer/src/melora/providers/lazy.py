@@ -1,4 +1,4 @@
-"""Proveedor de búsqueda que se construye en la primera llamada (M7 S14).
+"""Proveedor de búsqueda que se construye en la primera llamada.
 
 `create_app()` no puede construir el proveedor real al arrancar: `ytmusicapi` vive
 en la imagen y no en el host de la batería, y arrancar el proceso `api` no debe

@@ -1,13 +1,12 @@
 """Errores de proveedor: tipados, y nunca confundibles con «no existe».
 
-ADR-0002 §2.3 y §5, e invariante 3 del contrato de matching
-(`matching-baseline.md` §14): **prohibido convertir un fallo de proveedor en
-«no hay coincidencia»**. Son dos cosas distintas y el producto las trata
-distinto: una pista que no existe se descarta; una búsqueda que falló se
+Invariante del contrato de matching: **prohibido convertir un fallo de
+proveedor en «no hay coincidencia»**. Son dos cosas distintas y el producto
+las trata distinto: una pista que no existe se descarta; una búsqueda que falló se
 reintenta.
 
 Downtify las mezcla -- un fallo de red y un «no encontrado» acaban los dos en el
-mismo estado de error de la pista (`matching-baseline.md` §8.2) --, y por eso
+mismo estado de error de la pista --, y por eso
 una caída de YouTube Music se parecía a una biblioteca llena de canciones
 inexistentes. Melora no reproduce eso.
 
@@ -45,10 +44,10 @@ class RateLimited(ProviderError):
 
     **Sin `retry_after_s`.** Lo tuvo, con un docstring que decía «lleva
     `retry_after_s` cuando el proveedor lo dice» -- y nadie lo rellenaba ni lo
-    leía (CR-16). YouTube Music no manda esa cabecera, así que el parámetro era
-    especulativo en los dos extremos. `code-style.md` pide no introducir
-    abstracciones sin consumidor; cuando M13 implemente el backoff de §8.4 y
-    tenga de dónde sacar el dato, se añade entonces.
+    leía. YouTube Music no manda esa cabecera, así que el parámetro era
+    especulativo en los dos extremos. No se introducen abstracciones sin
+    consumidor; si el backoff llega a tener de dónde sacar el dato, se añade
+    entonces.
     """
 
 
@@ -61,6 +60,6 @@ class UpstreamChanged(ProviderError):
     oculta una rotura real detrás de un reintento eterno.
 
     `ytmusicapi` es una API interna reconstruida por ingeniería inversa
-    (ADR-0002 §2, «API interna frágil»): que esto ocurra es cuestión de tiempo,
+    (una API interna frágil): que esto ocurra es cuestión de tiempo,
     no de mala suerte.
     """

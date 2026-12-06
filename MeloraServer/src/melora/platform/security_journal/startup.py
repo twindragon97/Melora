@@ -1,6 +1,6 @@
-"""Arranque del diario de seguridad en `api` (M24a-1a S5, ADR-0039 §6, spec m24a-users §1.3).
+"""Arranque del diario de seguridad en `api`.
 
-Orden en la preparacion de `api`: relleno del digest -> verificacion S4 (`verify_journal`) -> compuerta de
+Orden en la preparacion de `api`: relleno del digest -> verificacion (`verify_journal`) -> compuerta de
 restauracion (y reconciliacion) -> `journal_initialized` si `journal_generation = 0` -> vaciado de pendientes
 (con checkpoint) (`initialize_and_flush_journal`). Despues, un vaciado periodico.
 
@@ -55,7 +55,7 @@ from melora.platform.security_journal.writer import (
 
 logger = logging.getLogger(__name__)
 
-#: Suposicion aceptada (spec m24a-users §1.3): cada 60 s.
+#: Suposicion aceptada: cada 60 s.
 FLUSH_INTERVAL_SECONDS = 60.0
 
 #: Tope de la ventana que el vaciado contrasta CON EL CERROJO puesto. Un diario legitimo son eventos de seguridad
@@ -67,13 +67,10 @@ FLUSH_INTERVAL_SECONDS = 60.0
 #: DECISION ACEPTADA, estado sin salida: si se pierde el checkpoint y el diario ya tiene mas de este tope de
 #: lineas, la ventana (0, cola] lo supera, nunca se escribe un checkpoint y `FlushOutcome.checkpoint_attests_tail`
 #: queda en `False`, de modo que TODAS las copias de seguridad se niegan. Se acepta porque 50 000 eventos de
-#: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario. La
-#: CORREGIDO (2026-11-26): este comentario decia que la salida es «la orden de recuperacion de P9, hasta que
-#: exista». Las ordenes de P9 ya existen y NO sirven para este caso, asi que la promesa era falsa en los dos
-#: sentidos. Medido: tanto `journal rebuild-from-db` (`rebuild.require_journal_is_lost`, `rebuild.py:95,107`) como
-#: `journal import-from-backup` (`journal_import.require_destination_is_empty`) exigen que el diario NO exista, y
-#: aqui el diario existe y esta entero: lo que se perdio es el checkpoint. El estado sigue sin salida automatica y
-#: necesita intervencion manual. Ver `improvements.md`.
+#: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario. Las ordenes de recuperacion NO sirven para este caso: tanto
+#: `journal rebuild-from-db` (`rebuild.require_journal_is_lost`) como `journal import-from-backup`
+#: (`journal_import.require_destination_is_empty`) exigen que el diario NO exista, y aqui el diario existe y esta
+#: entero: lo que se perdio es el checkpoint. No hay salida automatica y necesita intervencion manual.
 MAX_ATTESTED_WINDOW_LINES = 50_000
 
 #: Limites de la lectura acotada (`_read_mirror_window`: UNA conexion, un `SET LOCAL` y dos sentencias). Corre con
@@ -96,7 +93,7 @@ _LOCK_GENERATION_SQL = text("SELECT journal_generation FROM security_journal_sta
 
 
 class JournalStartupRefused(ConfigurationError):
-    """S4: el espejo y el fichero no concuerdan; `api` no arranca. Sin datos de usuario."""
+    """El espejo y el fichero no concuerdan; `api` no arranca. Sin datos de usuario."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,7 +147,7 @@ async def read_mirror_state_if_present(engine: AsyncEngine) -> MirrorState | Non
 
 
 def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _FileTail | None:
-    """Senal S4: lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
+    """Lanza `JournalStartupRefused` si el fichero no es el diario de esta instancia.
 
     Devuelve la cola leida (`None` si el fichero esta ausente o vacio) para que quien la necesite no vuelva a
     leer el fichero bajo su cerrojo.
@@ -159,8 +156,8 @@ def verify_journal_against_mirror(state: MirrorState, journal_file: Path) -> _Fi
     se tolera si nunca se anexo nada (ninguna fila con `journaled_at`): un fallo entre el primer `stage` y el
     primer vaciado no pierde nada y el vaciado lo repone. Si el espejo ya anexo algo, la ausencia es perdida.
 
-    NO rechaza el diario por delante del espejo (`tail.last_generation > state.generation`): eso no es S4 sino
-    S2 (base restaurada de una copia anterior), y lo detecta la compuerta de restauracion
+    NO rechaza el diario por delante del espejo (`tail.last_generation > state.generation`): eso no es un diario
+    ajeno sino una base restaurada de una copia anterior, y lo detecta la compuerta de restauracion
     (`backup/restore_gate.py`, `mirror_generation < journal_last_generation`), que dispara la reconciliacion.
     Rechazarlo aqui impedia que la compuerta llegara a evaluarse. No volver a meter ese rechazo.
 
@@ -351,9 +348,9 @@ async def flush_and_checkpoint_outcome(
     attested: tuple[int, str] | None = None
 
     async def attest_under_lock(tail: _FileTail, reader: LockedLineReader) -> None:
-        # H2: corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida y las
+        # Corre con el bloqueo del diario puesto, asi que el checkpoint corresponde a la cola leida y las
         # filas que se leen aqui no pueden ser marcadas por otro proceso entre la lectura y la firma.
-        # N2: tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
+        # Tambien sin anexar, para recuperar un checkpoint atrasado; `write_checkpoint` no reescribe
         # si ya esta al dia. Una cola vacia (sin `instance_id`) no tiene nada que firmar.
         nonlocal attests_tail, attested
         if not isinstance(reader, LockedLineReader):
@@ -484,9 +481,10 @@ def _verify_file(
     return checkpoint_generation, tail.last_generation
 
 
-# Comprobacion del rango (G, cola] (M25, ADR-0044 §7.8 y la decision 8). El checkpoint solo autentica el diario
-# hasta G; `break_glass`, `user_deletion` y el paso 2 de la reconciliacion (`reconcile.py`, la llamada a `flush`
-# con `ReconciliationFlush`) vacian sin callback, asi que la ventana se abre de forma rutinaria y, sin esto, reescribir ahi una linea (recalculando la cadena desde G, SHA-256 sin clave) la daria por buena.
+# Comprobacion del rango (G, cola]. El checkpoint solo autentica el diario hasta G; `break_glass`,
+# `user_deletion` y el paso 2 de la reconciliacion (`reconcile.py`, la llamada a `flush` con
+# `ReconciliationFlush`) vacian sin callback, asi que la ventana se abre de forma rutinaria y, sin esto,
+# reescribir ahi una linea (recalculando la cadena desde G, SHA-256 sin clave) la daria por buena.
 # Por que NO hay falso positivo:
 #  1. Base restaurada: las generaciones por encima del contador restaurado no tienen fila y se omiten; las filas
 #     del espejo nunca se borran (no hay `DELETE FROM security_journal_entry` en `src`).
@@ -595,7 +593,7 @@ async def _check_rows_against_file(
 async def verify_journal(
     engine: AsyncEngine, journal_directory: Path, keyring: Keyring, checkpoint_file: Path
 ) -> None:
-    """Primera fase del arranque: S4 y checkpoint. No escribe nada.
+    """Primera fase del arranque: verificacion y checkpoint. No escribe nada.
 
     `keyring` y `checkpoint_file` son obligatorios a proposito: con un valor por omision que se salte la
     validacion, un llamador que los olvide dejaria de validar sin que nadie se entere.
@@ -696,5 +694,5 @@ async def run_periodic_flush(
         await asyncio.sleep(interval_seconds)
         try:
             await flush_and_checkpoint(engine, journal_file, keyring_provider(), target)
-        except Exception as error:  # noqa: BLE001 - la salud (S6) lo vera como pendientes; aqui solo el tipo
+        except Exception as error:  # noqa: BLE001 - la salud lo vera como pendientes; aqui solo el tipo
             logger.error("security_journal.periodic_flush_failed (%s)", type(error).__name__)

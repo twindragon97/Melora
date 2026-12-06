@@ -1,22 +1,21 @@
 """El puerto `AudioSource`: lo que la adquisición necesita de una fuente de audio.
 
-ADR-0002 §2.2 y `docs/specifications/m13-download.md` §4. Este módulo define
+Este módulo define
 **qué ve Melora** de una fuente de audio; `youtube_music_audio.py` traduce.
 Misma regla de frontera que `catalog.py` (AT-10, que vigila el confinamiento
 de proveedores): **ningún tipo, campo crudo ni excepción de yt-dlp cruza esta
 frontera**.
 
 **Por qué `probe`/`acquire` reciben `video_id` y no `(track_id, variant_key)`
-tal cual los cita ADR-0002 §2.2.** Ese seudocódigo describe qué tiene *quien
+tal cual (`track_id`, `variant_key`).** Esa pareja describe qué tiene *quien
 llama* -- la identidad de Melora --, no los parámetros exactos de cada
 implementación concreta. Resolver `track_id`+`variant_key` a un identificador
-del proveedor es trabajo de la resolución de identidad (ADR-0001 §5.1,
-`track_recording`), que vive en la base de datos y a la que este adaptador
+del proveedor es trabajo de la resolución de identidad
+(`track_recording`), que vive en la base de datos y a la que este adaptador
 -- igual que `youtube_music.py` -- no tiene ni debe tener acceso. Quien
-orquesta el job (fuera de este encargo) hace esa resolución antes de llamar
-aquí. `MusicCatalogProvider` ya se permite esta misma libertad frente a su
-ADR (p. ej. `getTrackCandidates(descriptor)` se volvió `search_tracks`), así
-que no es un precedente nuevo.
+orquesta el job hace esa resolución antes de llamar aquí.
+`MusicCatalogProvider` ya se permite esta misma libertad (su método es
+`search_tracks`), así que no es un precedente nuevo.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ from melora.providers.errors import ProviderError
 
 @dataclass(frozen=True, slots=True)
 class AudioSourceCapabilities:
-    """ADR-0002 §2.2: qué sabe hacer una `AudioSource` concreta.
+    """Qué sabe hacer una `AudioSource` concreta.
 
     v1 solo tiene `YouTubeMusicAudioSource` (remota). `LocalLibrarySource`
     queda fuera de v1; cuando exista, declarará `local_scan=True` y
@@ -43,15 +42,15 @@ class AudioSourceCapabilities:
     local_scan: bool
     #: Si la fuente mide y devuelve metadatos técnicos reales (codec, bitrate,
     #: sample rate, canales). Hoy en `False`: la medición con `ffprobe` y la
-    #: validación de "un solo stream de audio" (m13-download.md §4.2 y §5)
-    #: son la publicación atómica, un encargo aparte de éste. Ver el
+    #: validación de "un solo stream de audio"
+    #: las hace la publicación atómica, no esta fuente. Ver el
     #: docstring de `AcquiredAudio`.
     provides_technical_metadata: bool
 
 
 @dataclass(frozen=True, slots=True)
 class ProbeResult:
-    """Lo que `probe()` puede decir sin descargar un byte (m13-download.md §4.5).
+    """Lo que `probe()` puede decir sin descargar un byte.
 
     `available=False` es una respuesta legítima -- el vídeo no existe o el id
     está mal formado --, igual que `CandidateTrack.available` en `catalog.py`.
@@ -100,9 +99,8 @@ class AcquisitionRequest:
     No es la fila de `acquisition_job`: esa fila tiene columnas
     de máquina de estados, reintentos y lease que no son asunto de la fuente
     de audio. `destination_dir` es un directorio de trabajo **temporal**; la
-    ruta final del asset publicado la decide la publicación atómica, que es
-    un encargo aparte de éste (m13-download.md §5: "rename antes que
-    state=available").
+    ruta final del asset publicado la decide la publicación atómica
+    ("rename antes que state=available").
     """
 
     video_id: str
@@ -115,11 +113,10 @@ class AcquiredAudio:
 
     Solo lleva `file_path` hoy. `AudioSourceCapabilities.provides_technical_metadata`
     es `False` precisamente porque este tipo **todavía no** lleva los
-    metadatos medidos (codec, bitrate, sample_rate, canales) que ADR-0002
-    §2.2 pide del puerto: esa medición es con `ffprobe`, sobre el fichero ya
-    descargado, y es responsabilidad de la publicación atómica, deliberadamente
-    fuera de este encargo. Afirmar aquí que el tipo ya los lleva sería mentir
-    sobre lo que el código hace.
+    metadatos medidos (codec, bitrate, sample_rate, canales) del puerto: esa
+    medición es con `ffprobe`, sobre el fichero ya descargado, y es
+    responsabilidad de la publicación atómica. Afirmar aquí que el tipo ya
+    los lleva sería mentir sobre lo que el código hace.
     """
 
     file_path: Path
@@ -156,12 +153,11 @@ class AudioSource(Protocol):
     """Lo que la adquisición necesita de una fuente de audio. Nada más.
 
     `Protocol`, igual que `MusicCatalogProvider`, para que un doble de pruebas
-    no tenga que heredar de nada (`matching-baseline.md` §6 ya sentó ese
-    precedente para el otro puerto).
+    no tenga que heredar de nada.
 
     Todos los métodos pueden lanzar `AudioSourceError` o su base `ProviderError`.
     Ninguno devuelve un resultado vacío/falso para decir "falló": esa confusión
-    es justo lo que la regla 4 de ADR-0002 §5 prohíbe.
+    es justo lo que se prohíbe en los proveedores.
     """
 
     @property
@@ -170,7 +166,7 @@ class AudioSource(Protocol):
         ...
 
     async def probe(self, video_id: str) -> ProbeResult:
-        """Disponibilidad y duración, sin descargar nada (m13-download.md §4.5)."""
+        """Disponibilidad y duración, sin descargar nada."""
         ...
 
     async def acquire(

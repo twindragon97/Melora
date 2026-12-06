@@ -1,4 +1,4 @@
-"""Parsers puros de las lecturas de Last.fm de M23a (spec m23a-signals §5.3, DM-7, DM-10, DM-19, DM-20).
+"""Parsers puros de las lecturas de Last.fm.
 
 Reciben el `dict` que devuelve `LastFmClient.read`; no llaman a la red ni a la base.
 
@@ -28,7 +28,7 @@ from typing import Any
 from melora.catalog.normalization import normalize_name, normalize_title
 from melora.providers.lastfm_client import LastFmReadError, LastFmReadErrorKind
 
-#: Etiquetas que se guardan por artista `[MEDIDO R4]`; `artist.getTopTags` ignora `limit`.
+#: Etiquetas que se guardan por artista; `artist.getTopTags` ignora `limit`.
 TOP_TAGS_KEPT = 10
 
 #: Tope de un nombre o título; un valor mayor es basura u hostil.
@@ -100,12 +100,12 @@ class UserPage[Row]:
 
 @dataclass(frozen=True, slots=True)
 class ArtistPage[Row]:
-    """`queried_artist` es `@attr.artist`: el nombre corregido por `autocorrect=1` (DM-19)."""
+    """`queried_artist` es `@attr.artist`: el nombre corregido por `autocorrect=1`."""
 
     rows: tuple[Row, ...]
     queried_artist: str | None
     dropped: int
-    #: Sólo `artist.getTopTracks` sin `@attr.artist`: el artista de cada fila, para la guarda DM-31.
+    #: Sólo `artist.getTopTracks` sin `@attr.artist`: el artista de cada fila, para la guarda de artista.
     row_artist_names: tuple[str, ...] = ()
 
 
@@ -160,7 +160,7 @@ def parse_recent_tracks(body: Any) -> UserPage[RecentTrackRow]:
 
 
 def parse_loved_tracks(body: Any) -> UserPage[TrackRow]:
-    """La fecha no es obligatoria (§5.3 sólo la pide en `recent`): sin ella `event_at` es `None`."""
+    """La fecha no es obligatoria (sólo `recent` la pide): sin ella `event_at` es `None`."""
     method = "user.getLovedTracks"
     container = _container(body, "lovedtracks", method)
 
@@ -215,7 +215,7 @@ _MAX_TRACK_DURATION_MILLISECONDS = MAX_TRACK_DURATION_SECONDS * 1000 + 500
 
 
 def parse_track_duration(body: Any) -> int | None:
-    """Duración en segundos de `track.getInfo` (DM-62), o `None` si Last.fm no la sabe.
+    """Duración en segundos de `track.getInfo`, o `None` si Last.fm no la sabe.
 
     `duration` llega en milisegundos y como texto. Falta, vacía, `"0"`, no numérica, negativa o absurda
     (más de 24 h, o fuera de `int4`) es `None`: «Last.fm no sabe la duración» no es un fallo. Sólo una
@@ -273,10 +273,10 @@ MAX_TAG_TRACK_DURATION_SECONDS = 3600
 
 
 def parse_artist_top_tracks(body: Any) -> ArtistPage[ArtistTopTrackRow]:
-    """`artist.getTopTracks` (DM-34): título y `rank` > 0; sin `rank` válido la fila se descarta.
+    """`artist.getTopTracks`: título y `rank` > 0; sin `rank` válido la fila se descarta.
 
     Si la respuesta no trae `@attr.artist`, los `artist.name` de las filas se devuelven en `row_artist_names`
-    para que quien llama los contraste con el artista pedido (DM-31). Con `@attr.artist` no hacen falta.
+    para que quien llama los contraste con el artista pedido. Con `@attr.artist` no hacen falta.
     """
     method = "artist.getTopTracks"
     container = _container(body, "toptracks", method)
@@ -301,7 +301,7 @@ def parse_artist_top_tracks(body: Any) -> ArtistPage[ArtistTopTrackRow]:
 
 
 def parse_tag_top_tracks(body: Any) -> TagPage[TagTopTrackRow]:
-    """`tag.getTopTracks` (DM-64): artista, título, `rank` > 0 y duración opcional."""
+    """`tag.getTopTracks`: artista, título, `rank` > 0 y duración opcional."""
     method = "tag.getTopTracks"
     container = _container(body, "tracks", method)
 
@@ -444,7 +444,7 @@ def _key(text: str | None, normalize: Callable[[str], str]) -> str | None:
 
 
 def _artist_name(value: Any) -> str | None:
-    """El artista anidado es `{name}` en unos métodos y `{#text}` en otros `[MEDIDO R8]`."""
+    """El artista anidado es `{name}` en unos métodos y `{#text}` en otros."""
     if not isinstance(value, dict):
         return None
     return _text(value.get("name")) or _text(value.get(_TEXT))

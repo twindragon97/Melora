@@ -1,7 +1,7 @@
-"""Puerto y adaptador de MusicBrainz: del canal de YouTube Music a un MBID (ADR-0025, S26).
+"""Puerto y adaptador de MusicBrainz: del canal de YouTube Music a un MBID.
 
 Solo habla con MusicBrainz y no escribe nada: quien decide cuando consultar
-(ritmo, caches, reintentos) es el trabajo del worker (S27). MusicBrainz admite
+(ritmo, caches, reintentos) es el trabajo del worker. MusicBrainz admite
 ~1 peticion/s por IP y contesta 503 a todo si se supera, de modo que el adaptador
 no reintenta: devuelve `RATE_LIMITED` con el `Retry-After` y deja la espera a
 quien lo llama.

@@ -1,8 +1,8 @@
-"""Normalizador de URL de artwork del proveedor, versión 1 (m27-artwork §1.1).
+"""Normalizador de URL de artwork del proveedor, versión 1.
 
-Un único parser, `httpx.URL`, el mismo que usará el descargador de S3: si dos
+Un único parser, `httpx.URL`, el mismo que usa el descargador: si dos
 parsers discreparan sobre el host de una URL, la lista de permitidos se podría
-esquivar (auditoría M2/L4). No hace E/S.
+esquivar. No hace E/S.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ import httpx
 
 ARTWORK_URL_NORMALIZER_VERSION = 1
 
-#: Hosts de imagen permitidos. `i.ytimg.com` queda fuera hasta que S1b mida si
-#: `get_song_details` lo usa (m27-artwork §1.3).
+#: Hosts de imagen permitidos. `i.ytimg.com` queda fuera mientras no se mida si
+#: `get_song_details` lo usa.
 ALLOWED_ARTWORK_HOSTS = frozenset(
     {"yt3.googleusercontent.com", "lh3.googleusercontent.com", "yt3.ggpht.com"}
 )

@@ -1,4 +1,4 @@
-"""Regla D-167 y validaciones de §2.3.2: funciones puras, sin base de datos."""
+"""Qué cuenta como escucha y su validación: funciones puras, sin base de datos."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ PLAYED_OVER_DURATION_TOLERANCE_MS = 5_000
 
 @dataclass(frozen=True, slots=True)
 class ListenWindow:
-    """Límites de hora; S3 los llevará a ajustes de entorno."""
+    """Límites de hora; la configuración del servidor puede sustituirlos."""
 
     future_margin: timedelta = timedelta(minutes=5)
     max_age: timedelta = timedelta(days=30)
@@ -44,7 +44,7 @@ class Verdict:
 
 
 def counts_as_listen(duration_ms: int, played_ms: int) -> bool:
-    """D-167: pista de más de 30 s y reproducida la mitad o 4 minutos.
+    """Pista de más de 30 s y reproducida la mitad o 4 minutos.
 
     Idéntica al CHECK `ck_listen_counts` de `0023`, incluida la tolerancia de
     5 s sobre la duración; la división es entera como `duration_ms / 2` en SQL.
@@ -73,7 +73,7 @@ def parse_context(kind: str, ref: str | None, title: str | None = None) -> Liste
         if not 1 <= len(stripped_title) <= MAX_EXTERNAL_ALBUM_TITLE_LENGTH:
             return None
         # Categoría C: `\x00` (Postgres lo rechaza y tumbaría el lote entero),
-        # C1, y los invisibles de formato (bidi, ancho cero) que se guardarían tal cual.
+        # los C1, y los invisibles de formato (bidi, ancho cero) que se guardarían tal cual.
         if any(unicodedata.category(char)[0] == "C" for char in stripped_title):
             return None
         return ListenContext(
@@ -106,7 +106,7 @@ def parse_context(kind: str, ref: str | None, title: str | None = None) -> Liste
 
 
 def validate_listen(listen: IncomingListen, now: datetime, window: ListenWindow) -> Verdict:
-    """Aplica §2.3.2 sin tocar la base. `now` debe llevar zona horaria."""
+    """Valida la escucha sin tocar la base. `now` debe llevar zona horaria."""
     if listen.played_ms < 0 or not 0 < listen.duration_ms <= MAX_DURATION_MS:
         return Verdict(ListenStatus.NOT_COUNTED)
     if not counts_as_listen(listen.duration_ms, listen.played_ms):

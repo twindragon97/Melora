@@ -1,4 +1,4 @@
-"""Lectura paginada del historial de escuchas (M8 S4, `m8-library.md` §2.4.1).
+"""Lectura paginada del historial de escuchas.
 
 Devuelve escuchas (ids, hora, contexto); no compone filas de pista: eso es de la
 ruta. Recibe una conexión; el `user_id` es siempre el de
@@ -110,7 +110,7 @@ async def list_history(
             },
         )
     rows = list(result)
-    # `listen` no se reescribe al fusionar (spec m24d-merge §4.2): las escuchas de la
+    # `listen` no se reescribe al fusionar: las escuchas de la
     # pista absorbida conservan su id y se resuelven aquí, en la lectura, una vez por
     # página. Los consumidores deduplican por `track_id`, así que tiene que salir ya
     # resuelto o la superviviente aparecería dos veces.

@@ -1,6 +1,6 @@
 """Adaptador de YouTube Music: el único sitio donde se sabe qué es `ytmusicapi`.
 
-ADR-0002 §2.1 y §5. Traduce las respuestas de la biblioteca al modelo de
+Traduce las respuestas de la biblioteca al modelo de
 `catalog.py` y sus fallos a los tipos de `errors.py`. Fuera de este módulo,
 Melora no sabe que YouTube Music existe.
 
@@ -10,7 +10,7 @@ congelaría el bucle de eventos del proceso `api` entero -- no solo esta
 petición: *todas*, incluido el *healthcheck*.
 
 Pero el hilo **no** puede ser `asyncio.to_thread`, que es lo que hacía esto al
-principio (hallazgo M11-3 de la auditoría). `to_thread` usa el ejecutor por
+principio. `to_thread` usa el ejecutor por
 defecto del bucle, y ese ejecutor es compartido: ahí corre también el hasheo de
 contraseñas. Medido saturando `min(32, cpu + 4)` hilos con búsquedas colgadas,
 el login dejaba de responder -- una denegación de servicio sobre la
@@ -22,7 +22,7 @@ con un semáforo que limita la concurrencia y un `wait_for` que corta las que no
 vuelven. Lo que se degrada cuando YouTube Music va mal es YouTube Music.
 
 **Por qué la traducción es tan desconfiada.** `ytmusicapi` reconstruye una API
-interna por ingeniería inversa (ADR-0002 §2: «API interna frágil»). Un campo
+interna por ingeniería inversa (una API interna frágil). Un campo
 puede faltar, venir con otro tipo o cambiar de nombre sin aviso. Este módulo
 asume que cualquier campo puede no estar, y cuando lo que falta impide construir
 un candidato, **descarta ese candidato en vez de inventarlo**; cuando lo que
@@ -77,15 +77,15 @@ _T = TypeVar("_T")
 _FALSE_STRINGS = frozenset({"false", "0", "no"})
 
 #: Topes de lo que se acepta de una respuesta. **El `limit` que se pide es una
-#: petición, no un límite aplicado**: la auditoría de M11 pidió 5 candidatos y
-#: recibió 200 000 en una respuesta fabricada, con títulos de 1 MB que costaban
+#: petición, no un límite aplicado**: pedir 5 candidatos puede devolver
+#: 200 000 en una respuesta fabricada, con títulos de 1 MB que costaban
 #: 0,81 s de CPU cada uno **en el bucle de eventos** al analizarlos. Un
 #: proveedor que miente sobre el tamaño no debe poder decidir cuánto trabaja
 #: Melora.
 _MAX_ROWS = 100
 _MAX_TEXT_LENGTH = 500
 
-#: Tope de la descripción del artista (m10-v2-design §C.1), elipsis incluida.
+#: Tope de la descripción del artista, elipsis incluida.
 _MAX_DESCRIPTION_LENGTH = 2_000
 _DESCRIPTION_ELLIPSIS = "…"
 #: Cuánto texto crudo se examina: acota el coste en el bucle de eventos.
@@ -117,7 +117,7 @@ _SEARCH_FILTERS: dict[SearchKind, str | None] = {
 }
 
 #: Frases que de verdad indican límite de ritmo. Con frontera de palabra, por
-#: el mismo motivo que el léxico negativo la lleva (§5.2 [MEL]).
+#: el mismo motivo que el léxico negativo la lleva.
 _RATE_LIMIT_PHRASE = re.compile(
     r"\b(?:too many requests|rate[ -]?limit(?:ed|ing)?|quota exceeded)\b"
 )
@@ -133,7 +133,7 @@ _AUDIO_PLAYLIST_LIMIT_MARGIN = 5
 _ARTIST_BROWSE_ID_PATTERN = re.compile(r"^UC[A-Za-z0-9_-]{22}$")
 
 #: El `params` de cada género en `get_mood_categories`. **No dependen del
-#: idioma**: medido el 2026-10-15 con ytmusicapi 1.12.3 en es/ES, en/US, de/DE y
+#: idioma**: medido con ytmusicapi 1.12.3 en es/ES, en/US, de/DE y
 #: fr/FR, Rock, Metal y Clásica devuelven el mismo `params` aunque el título
 #: cambie («Clásica», «Classical», «Klassische Musik», «Classique»). Por eso no
 #: se llama a `get_mood_categories` ni se busca por título: costaría una
@@ -157,7 +157,7 @@ _DEFAULT_MAX_CONCURRENCY = 4
 _DEFAULT_TIMEOUT_S = 15.0
 
 #: Plazas de las `_DEFAULT_MAX_CONCURRENCY` que pueden ocupar los clics del
-#: usuario (`get_song_details`, ADR-0020 §6.1). Así, por proceso, los clics
+#: usuario (`get_song_details`). Así, por proceso, los clics
 #: nunca ocupan más de una y la búsqueda conserva el resto.
 _CLICK_SLOTS = 1
 
@@ -169,10 +169,10 @@ _DEFAULT_CLICK_TIMEOUT_S = 5.0
 def _raise_reclassified(exc: Exception, what: str) -> NoReturn:
     """Traduce un fallo de la llamada; ver `YouTubeMusicCatalogProvider._call`."""
     message = str(exc).lower()
-    # `"rate"` como subcadena suelta era el hallazgo CR-10: aparece dentro de
+    # `"rate"` como subcadena suelta fallaba: aparece dentro de
     # «gene**rate**», «mode**rate**», «sepa**rate**», así que cualquier fallo del
     # upstream con esas palabras se clasificaba como límite de ritmo. La política
-    # de reintento de §8.4 es distinta para cada uno -- pausa y circuit breaker
+    # de reintento es distinta para cada uno -- pausa y circuit breaker
     # frente a backoff --, así que la confusión no es cosmética.
     if "429" in message or _RATE_LIMIT_PHRASE.search(message):
         logger.warning("proveedor limitando el ritmo en %s", what)
@@ -237,7 +237,7 @@ class YouTubeMusicCatalogProvider:
         kind: SearchKind = SearchKind.SONGS,
     ) -> tuple[CandidateTrack, ...]:
         # `filter=None` es la búsqueda **sin filtro**, la única que incluye la
-        # tarjeta *Top result* (§3.2, etapa A). `ytmusicapi` la distingue de
+        # tarjeta *Top result* (etapa A). `ytmusicapi` la distingue de
         # `filter="songs"` justamente por pasar `None`.
         filtro = _SEARCH_FILTERS[kind]
         raw = await self._call(
@@ -304,11 +304,11 @@ class YouTubeMusicCatalogProvider:
             details = (payload or {}).get("videoDetails") or {}
             # Por `_duration_s` y no leyendo el entero a pelo: esa funcion ya
             # aplica la regla de que un cero significa «no lo se» y no «dura
-            # cero», que es lo que §13.1 necesita poder distinguir.
+            # cero», que es lo que el matching necesita poder distinguir.
             return _duration_s({"duration_seconds": details.get("lengthSeconds")})
 
     async def get_song_details(self, video_id: str) -> SongDetails:
-        """Un `get_song` traducido con desconfianza (M7 S6). No decide nada.
+        """Un `get_song` traducido con desconfianza. No decide nada.
 
         A diferencia de `duration_of`, un `video_id` mal formado **lanza**: aquí
         el id viene del cliente, y devolver algo vacío lo haría pasar por un
@@ -397,9 +397,8 @@ class YouTubeMusicCatalogProvider:
             return credit
 
     async def get_album(self, browse_id: str) -> AlbumDetail | None:
-        # El resolvedor lo saca de `search_albums`; la página externa de álbum
-        # (M7 S21) lo recibirá del cliente, que es inyección de parámetro hacia
-        # el upstream si no se valida aquí. Sin E/S.
+        # El resolvedor lo saca de `search_albums`; uno que llegue del cliente
+        # es inyección de parámetro hacia el upstream si no se valida aquí. Sin E/S.
         _require_browse_id(browse_id, ALBUM_BROWSE_ID_PATTERN)
         try:
             raw = await self._call(
@@ -471,7 +470,7 @@ class YouTubeMusicCatalogProvider:
             )
 
     async def get_genre_tracks(self, genre: GenreKey) -> tuple[CandidateTrack, ...]:
-        """Las canciones de la página de un género (M7 S9, D-151).
+        """Las canciones de la página de un género.
 
         **Por qué no `get_mood_playlists`:** con ytmusicapi 1.12.3 lanza
         `KeyError` para todos los géneros, porque la página ya trae canciones
@@ -504,20 +503,20 @@ class YouTubeMusicCatalogProvider:
     async def get_artist(
         self, browse_id: str, *, language: str = DEFAULT_LANGUAGE
     ) -> ArtistPage:
-        """La página de un artista (M7 S20); lleva las imágenes normalizadas.
+        """La página de un artista; lleva las imágenes normalizadas.
 
         `browse_id` inválido lanza `UpstreamChanged` **sin llamar** a ytmusicapi.
 
-        **Artista inexistente (medido el 2026-10-14, ytmusicapi 1.12.3, red
-        real):** un `browse_id` de formato válido que no existe
+        **Artista inexistente (medido con ytmusicapi 1.12.3,
+        red real):** un `browse_id` de formato válido que no existe
         (`UC` + 22 caracteres inventados) **lanza `builtins.KeyError`** ("Unable
         to find 'contents' using path [...]"): YouTube contesta 200 con un
         cuerpo sin `contents` y la librería no lo distingue de una respuesta
         rota. No devuelve `None` ni una forma parcial. `_call` lo reclasifica
         como `UpstreamUnavailable`, de modo que **un inexistente es
         indistinguible de una caída o de un cambio del upstream**: no hay un
-        «inexistente claro», y S21/S22 solo pueden responder 200 `unavailable`,
-        nunca 404, a menos que se añada otra señal.
+        «inexistente claro», así que quien consume esta página no puede
+        responder 404, solo `unavailable`, a menos que se añada otra señal.
         """
         _require_browse_id(browse_id, _ARTIST_BROWSE_ID_PATTERN)
         client = (
@@ -570,8 +569,8 @@ class YouTubeMusicCatalogProvider:
         declarar rota la integración. Lo que nunca puede pasar es que un fallo
         salga de aquí como «no hay resultados».
 
-        **El hilo no es `asyncio.to_thread`** (hallazgo M11-3 de la auditoría de
-        seguridad). Ese usa el executor *por defecto* del bucle, que
+        **El hilo no es `asyncio.to_thread`** (provoca una denegación de
+        servicio sobre el login). Ese usa el executor *por defecto* del bucle, que
         `identity/passwords.py` también usa para hashear y **verificar**
         contraseñas con Argon2. Unas pocas decenas de búsquedas colgadas lo
         agotaban y nadie podía iniciar sesión: una escalada de «el matching va
@@ -655,7 +654,7 @@ def _translation_errors_contained(what: str) -> Iterator[None]:
     """Ninguna excepción de la traducción sale de aquí sin ser `ProviderError`.
 
     `_call` ya reclasifica los fallos de la **llamada**. Esto cubre la
-    **traducción**, que es donde la auditoría de M11 encontró la fuga: un
+    **traducción**, que es donde estaba la fuga: un
     `"duration": "²:30"` hacía que `int()` lanzara un `ValueError` crudo que
     cruzaba la frontera, y el resolvedor solo captura `ProviderError` -- así que
     no acababa en `TRANSIENT_FAILURE` sino en excepción sin manejar, sin
@@ -664,7 +663,7 @@ def _translation_errors_contained(what: str) -> Iterator[None]:
     Ese caso concreto ya está arreglado en `_optional_int`. Esto cierra la
     **clase**: el traductor lee una estructura que nadie controla, y el próximo
     campo que lo sorprenda se escaparía igual. La frontera promete algo
-    incondicional (ADR-0002 §2.1: *ninguna excepción del proveedor cruza esta
+    incondicional (*ninguna excepción del proveedor cruza esta
     frontera*), así que lo que la sostiene también tiene que serlo.
 
     Se traduce a `UpstreamChanged` y no a `UpstreamUnavailable` porque una
@@ -768,7 +767,7 @@ def _genre_song_rows(raw: Any) -> tuple[dict[str, Any], ...]:
     las listas como los vídeos musicales. La cabecera («Canciones») es la
     etiqueta del idioma del adaptador y no se lee.
 
-    Medido (2026-10-15, es/ES, en/US, de/DE, fr/FR; Rock, Metal y Clásica):
+    Medido (es/ES, en/US, de/DE, fr/FR; Rock, Metal y Clásica):
     cinco estantes, de los que exactamente uno es de filas de lista.
     """
     sections = _dig(
@@ -861,7 +860,7 @@ def _genre_album(runs: list[Any]) -> str | None:
 
 
 def is_artist_browse_id(value: str) -> bool:
-    """Para la frontera HTTP (M7 S22): la misma regla que `get_artist`."""
+    """Para la frontera HTTP: la misma regla que `get_artist`."""
     return _ARTIST_BROWSE_ID_PATTERN.fullmatch(value) is not None
 
 
@@ -904,7 +903,7 @@ def _related_artist_from_row(row: dict[str, Any]) -> ExternalArtistRef | None:
 
 
 def _images_from(raw: Any) -> tuple[ImageRef, ...]:
-    """Las miniaturas del proveedor que el normalizador acepta (m27 §1.1).
+    """Las miniaturas del proveedor que el normalizador acepta.
 
     Lo que no es una lista de objetos con `url`, o cuya URL el normalizador
     rechaza, se descarta sin error: una imagen mala no tumba la página.
@@ -944,10 +943,10 @@ def _album_ref_from_row(row: dict[str, Any]) -> AlbumRef | None:
         # confusión.
         #
         # Así que `AlbumRef.artists` llegaba vacío, y con él la etapa E quedaba
-        # apagada desde M11: la verificación de D-108 descarta el álbum cuando
+        # apagada: la verificación descarta el álbum cuando
         # no hay artista, de modo que **no aceptaba ninguno**. La única vía que
         # seguía pasando era la del objetivo sin artistas, que es el caso que
-        # D-108 quería cerrar.
+        # la verificación quería cerrar.
         artists=_artist_names_from(row.get("artists")),
         year=_year(row.get("year")),
         images=_images_from(row.get("thumbnails")),
@@ -1002,7 +1001,7 @@ def _duration_s(row: dict[str, Any]) -> int | None:
     """Segundos, prefiriendo el entero y cayendo al texto `m:ss`.
 
     Un `0` se devuelve como `None`: YouTube Music usa el cero para «no lo sé», y
-    tratarlo como una duración real es el error que §13.1 corrige -- una pista
+    tratarlo como una duración real es un error -- una pista
     de duración desconocida no puede alcanzar banda Alta, y para eso hay que
     poder distinguirla de una de cero segundos, que no existe.
     """
@@ -1045,7 +1044,7 @@ def _video_id(raw: Any) -> str | None:
 
 
 def normalize_artist_description(raw: Any) -> str | None:
-    """Texto plano de la descripción del artista, o `None` (m10-v2-design §C.1).
+    """Texto plano de la descripción del artista, o `None`.
 
     Quita caracteres de control salvo el salto de línea, colapsa espacios y
     tabuladores, conserva los saltos de párrafo (3 o más saltos pasan a 2),
@@ -1088,7 +1087,7 @@ def _text(raw: Any) -> str | None:
 
 
 def _optional_int(raw: Any) -> int | None:
-    """Un entero, o nada. **Nunca lanza** (M11-1).
+    """Un entero, o nada. **Nunca lanza**.
 
     `str.isdigit()` es `True` para caracteres que `int()` rechaza -- superíndices
     como `"²"`, fracciones --, así que `isdigit()` seguido de `int()` lanzaba un
@@ -1117,8 +1116,8 @@ def _optional_int(raw: Any) -> int | None:
 def _optional_bool(raw: Any) -> bool | None:
     """`None` cuando el proveedor no se pronunció.
 
-    Importa para `isAvailable`: solo un `False` explícito descarta un candidato
-    (D-108). Si se tratara la ausencia como `False`, la etapa E se quedaría sin
+    Importa para `isAvailable`: solo un `False` explícito descarta un candidato.
+    Si se tratara la ausencia como `False`, la etapa E se quedaría sin
     candidatos en cuanto el proveedor dejara de mandar el campo.
     """
     if isinstance(raw, bool):

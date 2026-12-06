@@ -1,4 +1,4 @@
-"""Inserción idempotente de escuchas (M8 S2, `0023_listen`).
+"""Inserción idempotente de escuchas (tabla de `0023_listen`).
 
 Recibe una conexión y deja el `COMMIT` al llamador. El `user_id` es siempre el
 de la sesión. Este módulo no registra nada: una escucha es dato privado.

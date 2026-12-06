@@ -5,8 +5,8 @@ la usa `interfaces/http/client_version_gate.py`, pero no le pertenece a esa
 capa, así que vive aquí junto al resto de configuración/plataforma.
 
 La comparación sigue semver.org al pie de la letra en dos puntos que una
-comparación de cadenas rompe (D-77 exige "comparación SemVer, no
-lexicográfica"):
+comparación de cadenas rompe (la comparación es SemVer, no
+lexicográfica):
 
 1. Los números de versión se comparan numéricamente, no como texto: "0.9.0"
    es menor que "0.10.0" aunque "0.9.0" > "0.10.0" como cadena.
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 # que `int(match.group(...))` levante `ValueError` más abajo -- reproducido
 # contra el servidor vivo con un componente de 5000 nueves -- y esta puerta
 # corre **antes del enrutado**, así que ningún límite de peticiones por ruta
-# la protege (revisión de seguridad de M2, A1). Los identificadores de
+# la protege. Los identificadores de
 # prerelease/build usan el mismo tipo de tope por el mismo motivo: un
 # identificador de prerelease puramente numérico también se convierte con
 # `int()` en `_prerelease_identifier_key`.
@@ -73,7 +73,7 @@ def try_parse_semver(value: str | None) -> ParsedVersion | None:
         # ya acota cada grupo a 18 dígitos, muy por debajo del límite de
         # conversión de Python. Si eso cambiara sin tocar este comentario,
         # esta función sigue cumpliendo su contrato ("nunca levanta") en vez
-        # de repetir el 500 de A1.
+        # de devolver un 500.
         return None
     return ParsedVersion(major=major, minor=minor, patch=patch, prerelease=match.group("prerelease"))
 
@@ -120,7 +120,7 @@ def is_client_version_too_old(client_version: str, minimum_version: str) -> bool
     `minimum_version`; `False` si es igual o mayor.
 
     `None` si `client_version` no tiene forma de SemVer interpretable:
-    ADR-0011 §1 exige que un cliente ilegible se atienda sin concesión de
+    Un cliente ilegible se atiende sin concesión de
     compatibilidad, lo cual es distinto de rechazarlo por una versión que no
     se pudo leer. Quien llama debe tratar `None` como "no aplicar la
     puerta", no como "aplicarla".

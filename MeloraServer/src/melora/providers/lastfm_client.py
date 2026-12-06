@@ -1,4 +1,4 @@
-"""Cliente de Last.fm para vincular una cuenta (M21 spec §2.4, ADR-0033).
+"""Cliente de Last.fm para vincular una cuenta.
 
 Único módulo con los hosts de Last.fm y único que calcula `api_sig` (prueba A-L).
 Sólo `auth.getToken` y `auth.getSession`; el scrobbling queda para otro milestone.
@@ -27,7 +27,7 @@ from melora.platform.config import LastFmCredentials
 
 API_URL = "https://ws.audioscrobbler.com/2.0/"
 AUTHORIZE_URL = "https://www.last.fm/api/auth/"
-# D-66: dónde revoca el usuario la aplicación en Last.fm (Settings, Applications).
+# Dónde revoca el usuario la aplicación en Last.fm (Settings, Applications).
 MANAGE_APPS_URL = "https://www.last.fm/settings/applications"
 # Por fase (conexión, escritura, lectura de un trozo, pool): no acota el total por sí solo.
 # Antes de recibir las cabeceras sólo rigen las fases: conexión 3 + TLS 3 (httpcore pasa el mismo
@@ -40,7 +40,7 @@ REQUEST_TIMEOUT = httpx.Timeout(3.0)
 # de `idle_in_transaction_session_timeout` del turno.
 TOTAL_DEADLINE_SECONDS = 8.0
 _MAX_BODY_BYTES = 1_000_000
-# Ruta del *callback* público de §1.6 en este servidor; el router la usa para registrarse y el cliente
+# Ruta del *callback* público en este servidor; el router la usa para registrarse y el cliente
 # para componer `cb` a partir de `MELORA_PUBLIC_URL` (que es la URL base, con o sin subdirectorio).
 CALLBACK_PATH = "/api/v1/integrations/lastfm/callback"
 
@@ -77,7 +77,7 @@ _WRITE_TRANSIENT = frozenset({8, 11, 16, 29})
 # Fallos de conexión: no salió ni un byte de la petición. `ConnectError` incluye DNS y TLS.
 _NOT_SENT_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 
-# Lecturas de M23a (DM-5, DM-6): lista cerrada, y la misma holgura de plazos que las escrituras.
+# Lecturas de señales: lista cerrada, y la misma holgura de plazos que las escrituras.
 READ_METHODS = frozenset(
     {
         "user.getTopArtists",
@@ -140,7 +140,7 @@ class LastFmError(Exception):
 
     @property
     def code(self) -> int | None:
-        # Nombre de M21 (link_service lo lee); el nombre de M22 es `error_code`.
+        # Alias de `error_code`, que es lo que lee `link_service`.
         return self.error_code
 
 
@@ -187,7 +187,7 @@ class ScrobbleEntry:
 class ScrobbleStatus(StrEnum):
     ACCEPTED = "accepted"
     IGNORED = "ignored"
-    DAILY_LIMIT = "daily_limit"  # `ignored_code` 5 (D-294.5)
+    DAILY_LIMIT = "daily_limit"  # `ignored_code` 5
     UNCONFIRMED = "unconfirmed"
 
 
@@ -257,7 +257,7 @@ class LastFmClient:
         """Envía un lote. Devuelve un resultado por entrada, en el orden de `entries`.
 
         Lanza `LastFmError` si Last.fm contesta con un error o la llamada falla. `chosenByUser` y
-        `albumArtist` no se envían (D-293.10, D-294.2).
+        `albumArtist` no se envían.
         """
         extra: dict[str, str] = {}
         for index, entry in enumerate(entries):
@@ -311,11 +311,11 @@ class LastFmClient:
         """Lectura pública: POST sin `api_sig` ni `sk`, `api_key` y parámetros en el cuerpo.
 
         POST y no GET para que la clave no llegue a la URL que httpx registra. Devuelve el JSON o
-        lanza `LastFmReadError`; un 200 con `error` en el cuerpo es un error, nunca un vacío (DM-7).
+        lanza `LastFmReadError`; un 200 con `error` en el cuerpo es un error, nunca un vacío.
         """
         if method not in READ_METHODS:
             raise ValueError("método de lectura no permitido")
-        # Un parámetro vacío no sale (DM-18): Last.fm lo contesta con un 6 que no distingue nada.
+        # Un parámetro vacío no sale: Last.fm lo contesta con un 6 que no distingue nada.
         sent = {key: value for key, value in params.items() if value}
         # Al final, para que un parámetro de quien llama no pueda pisar `method` (saltándose `READ_METHODS`) ni `api_key`.
         sent = {**sent, "method": method, "api_key": self._credentials.api_key, "format": "json"}
@@ -351,7 +351,7 @@ class LastFmClient:
         total_deadline_seconds: float | None = None,
     ) -> dict[str, object]:
         # Los plazos por defecto se leen aquí, no al definir la función, para que sigan siendo
-        # configurables (las pruebas de M21 los sustituyen).
+        # configurables (las pruebas los sustituyen).
         timeout = REQUEST_TIMEOUT if timeout is None else timeout
         if total_deadline_seconds is None:
             total_deadline_seconds = TOTAL_DEADLINE_SECONDS
@@ -372,7 +372,7 @@ class LastFmClient:
         except _NOT_SENT_ERRORS:
             # Sin `from`: el contexto de httpx puede llevar la URL con la firma y el token.
             raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT) from None
-        except Exception:  # noqa: BLE001 - clase no prevista: pudo haber llegado (ADR-0034 §6)
+        except Exception:  # noqa: BLE001 - clase no prevista: pudo haber llegado
             raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED) from None
         try:
             body = json.loads(raw)
@@ -452,11 +452,11 @@ def _error_from_code(method: str, raw_error_code: object) -> LastFmError:
 
 
 def _read_error_from_code(method: str, raw_error_code: object) -> LastFmReadError:
-    # Tabla propia de lectura (DM-6): ninguna lectura prueba nada sobre el vínculo del usuario.
+    # Tabla propia de lectura: ninguna lectura prueba nada sobre el vínculo del usuario.
     if not isinstance(raw_error_code, int) or isinstance(raw_error_code, bool):
         return LastFmReadError(LastFmReadErrorKind.MALFORMED, method)
     if raw_error_code == _READ_UNKNOWN_ENTITY_CODE:
-        # Por código y método, no por el texto (DM-18).
+        # Por código y método, no por el texto.
         if method.startswith("user."):
             return LastFmReadError(LastFmReadErrorKind.UNKNOWN_USER, method, raw_error_code)
         if method.startswith(("artist.", "track.", "tag.")):
@@ -502,7 +502,7 @@ def _auth_error_from_code(method: str, code: int | None) -> LastFmError:
 def parse_scrobble_response(body: object, sent_timestamps: list[str]) -> list[ScrobbleResult]:
     """Casa la respuesta de `track.scrobble` con lo enviado, por `timestamp` y nunca por posición.
 
-    No lanza: lo que no se entiende deja todo el lote `unconfirmed` (spec M22 §7.2), que nunca se
+    No lanza: lo que no se entiende deja todo el lote `unconfirmed`, que nunca se
     reenvía solo. La respuesta no viene en el orden enviado.
     """
     try:
@@ -555,7 +555,7 @@ def _result_for(timestamp: str, ignored_code: int) -> ScrobbleResult:
         return ScrobbleResult(timestamp, ScrobbleStatus.ACCEPTED, 0)
     if ignored_code == _DAILY_LIMIT_IGNORED_CODE:
         return ScrobbleResult(timestamp, ScrobbleStatus.DAILY_LIMIT, ignored_code)
-    # Un código desconocido es una escucha ignorada, sin romper (D-293.16).
+    # Un código desconocido es una escucha ignorada, sin romper.
     return ScrobbleResult(timestamp, ScrobbleStatus.IGNORED, ignored_code)
 
 

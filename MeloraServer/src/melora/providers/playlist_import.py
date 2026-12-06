@@ -1,11 +1,11 @@
-"""Puerto de importación de playlists externas y su modelo normalizado (M20, S3).
+"""Puerto de importación de playlists externas y su modelo normalizado.
 
 Nada de lo que hay aquí nombra al proveedor concreto: el resto de MeloraServer
 consume `PlaylistImportResult` y captura `PlaylistImportError`, y no ve ni
 rutas, ni claves, ni cabeceras del origen.
 
 La señal más importante es `INCOMPLETE_RESULT`: una lectura cortada **falla
-entera** (D-283.5). Nunca se devuelve una playlist recortada como si fuera
+entera**. Nunca se devuelve una playlist recortada como si fuera
 completa.
 """
 
@@ -31,7 +31,7 @@ class ImportErrorCode(StrEnum):
     UPSTREAM_UNAVAILABLE = "upstream_unavailable"
     INCOMPLETE_RESULT = "incomplete_result"
     TOO_LARGE = "too_large"
-    #: Un ítem o una respuesta no encaja con la forma conocida (DM-7): nunca se omite en silencio.
+    #: Un ítem o una respuesta no encaja con la forma conocida: nunca se omite en silencio.
     PROVIDER_CHANGED = "provider_changed"
     REDIRECT_REJECTED = "redirect_rejected"
 
@@ -127,4 +127,4 @@ class PlaylistImportProvider(Protocol):
 
     async def read_album(self, source_id: str) -> AlbumHead: ...
 
-    async def read_track(self, source_id: str) -> ImportedTrack: ...  # enlace de canción (S8)
+    async def read_track(self, source_id: str) -> ImportedTrack: ...  # enlace de canción

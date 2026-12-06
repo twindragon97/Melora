@@ -1,13 +1,12 @@
-"""Proveedor de importación de playlists de Spotify, sin credenciales (M20, S3; D-40).
+"""Proveedor de importación de playlists de Spotify, sin credenciales.
 
-Escrito desde `docs/specifications/integrations/spotify-import.md` y
-`docs/research/spotify-import-2026-10.md` §6, **sin código de Downtify** (GPL-3.0, D-01).
+Escrito **sin código de Downtify** (GPL-3.0).
 
 Todo lo que se romperá cuando Spotify cambie vive en este módulo: hosts, rutas del
 estado de la página, hash de la consulta persistida, forma de los ítems. Fuera sólo
 sale `PlaylistImportResult` (`playlist_import.py`).
 
-Seguridad (spec §2.1, §2.6):
+Seguridad:
 
 * Las URL se **construyen** desde un id validado; nunca se sigue una que venga del
   usuario ni de una respuesta. `follow_redirects=False`: una redirección se rechaza.
@@ -16,7 +15,7 @@ Seguridad (spec §2.1, §2.6):
 * El log de una lectura lleva id, ruta, páginas, total y clase de error; nunca la URL
   pegada ni títulos.
 
-Qué de la forma es **medido** (2026-10-28) y qué **supuesto** se detalla junto a cada
+Qué de la forma es **medido** y qué **supuesto** se detalla junto a cada
 función que lo lee.
 """
 
@@ -60,7 +59,7 @@ EMBED_ROW_LIMIT = 100
 SAMPLE_SIZE = 10
 NAME_MAX_CODE_POINTS = 100
 DESCRIPTION_MAX_CODE_POINTS = 300
-#: Prefijos de mixes personalizados; **sin verificar** (DM-6). Un falso negativo sólo quita un aviso.
+#: Prefijos de mixes personalizados; **sin verificar**. Un falso negativo sólo quita un aviso.
 PERSONALIZED_MIX_ID_PREFIXES = ("37i9dQZF1E", "37i9dQZEVX")
 
 MAX_URL_LENGTH = 512
@@ -123,7 +122,7 @@ class SpotifyRef:
 
 
 def parse_spotify_url(text: str) -> SpotifyRef:
-    """Valida lo pegado por el usuario (spec §1.1) y devuelve sólo tipo e id.
+    """Valida lo pegado por el usuario y devuelve sólo tipo e id.
 
     Host exacto `open.spotify.com`, esquema `https` o ninguno; segmento `intl-xx`
     opcional; query y fragmento se ignoran. Todo lo demás (otros tipos, otros hosts,
@@ -139,7 +138,7 @@ def parse_spotify_url(text: str) -> SpotifyRef:
 
 
 def spotify_playlist_url(source_id: str) -> str:
-    """Enlace público de «Imported from Spotify» (D-283.3): una sola forma canónica, sin `?si=`."""
+    """Enlace público de «Imported from Spotify»: una sola forma canónica, sin `?si=`."""
     return PLAYLIST_PUBLIC_URL_TEMPLATE.format(source_id=source_id)
 
 
@@ -264,7 +263,7 @@ def _optional_text(value: object) -> str | None:
 
 
 def _classify(uri: object, typename: object) -> _ItemKind:
-    """Spec §2.2: por `uri` primero, por `__typename` sólo si falta; el resto es `provider_changed`."""
+    """Por `uri` primero, por `__typename` sólo si falta; el resto es `provider_changed`."""
     if uri is not None:
         if not isinstance(uri, str):
             raise _changed()
@@ -423,7 +422,7 @@ class SpotifyImportProvider:
         return head
 
     async def read_track(self, source_id: str) -> ImportedTrack:
-        """Una pista, sólo del embed (enlace de canción, spec §1.7).
+        """Una pista, sólo del embed (enlace de canción).
 
         SUPUESTO (la sonda sólo midió playlists): la entidad del embed de pista usa la ruta de
         siempre con `type` "track", `uri`, `name`/`title`, artistas en `artists[].name` o en `subtitle`
@@ -537,7 +536,7 @@ class SpotifyImportProvider:
         )
 
     async def _fetch_page(self, holder: _TokenHolder, uri: str, offset: int) -> dict[str, Any]:
-        """Una página con la renovación de spec §2.1: antes si caduca, y tras 401/403 una vez."""
+        """Una página con renovación del token: antes si caduca, y tras 401/403 una vez."""
         await holder.ensure_fresh()
         params = {
             "operationName": "fetchPlaylist",
@@ -630,7 +629,7 @@ class SpotifyImportProvider:
         headers: dict[str, str] | None,
         max_bytes: int,
     ) -> _Response:
-        """GET con reintentos acotados (spec §2.1). Devuelve 2xx y los 4xx que decide el llamador."""
+        """GET con reintentos acotados. Devuelve 2xx y los 4xx que decide el llamador."""
         rate_limit_retries = 0
         upstream_retries = 0
         while True:

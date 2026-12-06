@@ -1,13 +1,12 @@
-"""Pasos 1 y 2 de la reconciliacion tras restaurar (M25 P4-3, ADR-0004 §8.4).
+"""Pasos 1 y 2 de la reconciliacion tras restaurar.
 
 Vive en este paquete porque nombra `journal.jsonl` (la prueba de escritor unico lo prohibe fuera de el).
 
 Orden: el paso 1 lee el fichero ANTES de que el paso 2 le anexe nada. No hace falta releerlo despues: lo que el
 paso 2 anexa son tombstones que ya estan en la base, y el paso 3 los insertaria con `ON CONFLICT DO NOTHING`.
 
-Paso 1 aqui NO incluye la fusion con una exportacion aportada por el operador (§8.4 paso 1, «Reparto del paso 1
-entre P4 y P9» en docs/specifications/m25-backup.md): eso es de P9, porque solo existe en los caminos de perdida
-y necesita la mecanica de importar. No es un olvido.
+Paso 1 aqui NO incluye la fusion con una exportacion aportada por el operador: eso no se hace aqui, porque solo
+existe en los caminos de perdida y necesita la mecanica de importar. No es un olvido.
 """
 
 from __future__ import annotations
@@ -137,7 +136,7 @@ def read_effective_records(journal_file: Path, keyring: Keyring) -> list[Effecti
     """Paso 1: valida la cadena, comprueba el llavero y devuelve los registros vigentes por generacion.
 
     Fallo cerrado (`JournalReconciliationError`) si el fichero falta o esta vacio, la cadena esta rota, o algun
-    registro vigente usa una `digest_key_version` que el llavero no tiene (S5).
+    registro vigente usa una `digest_key_version` que el llavero no tiene.
     """
     records = [
         EffectiveRecord(
@@ -273,7 +272,7 @@ def append_overridden_to_journal(
     **Por que `disable_subjects` tiene valor por omision si el unico llamador pasa `True`:** porque el camino
     `False` es la CONTRAPRUEBA. Sin la linea `user_disabled` el paso 4B de la reconciliacion vuelve a poner la
     cuenta `active` —medido: con un `user_enabled` del diario posterior al contador de la base restaurada, la
-    ultima operacion del plan es `active`—, o sea que D-93 se deshacia en silencio. La prueba ejercita las dos
+    ultima operacion del plan es `active`—, o sea que el borrado se deshacia en silencio. La prueba ejercita las dos
     ramas en el mismo sitio, y sin la rama `False` no habria forma de demostrar que la linea hace falta. **No es
     una bandera sin uso: es lo que hace que su prueba no sea vacua.**
 
@@ -284,7 +283,7 @@ def append_overridden_to_journal(
     alguno no casa, o una generacion elegida no es un `user_deleted` vigente, fallo cerrado antes de escribir nada.
 
     La generacion y el `prev` de las lineas nuevas salen de la COLA DEL FICHERO, no del contador de la base: con una
-    base restaurada el contador va por detras del fichero y la generacion estaria ya ocupada (ficha P9 §0.3).
+    base restaurada el contador va por detras del fichero y la generacion estaria ya ocupada.
 
     NO toca el espejo (`security_journal_entry`): llega alli por la reproduccion del paso 8. NO toca el punto de
     control, igual que `append_missing_tombstones`.
@@ -293,7 +292,7 @@ def append_overridden_to_journal(
     el fichero): `read_effective_records` toma uno compartido sobre otro descriptor y, en Linux, se bloquearia contra
     el nuestro. Esa ventana entre la lectura y el cerrojo solo es inocua mientras no haya escritor concurrente, y
     esa premisa NO la sostiene esta funcion: la sostiene la comprobacion de «servicios parados» de la consola
-    (§8.6), que se REPITE justo antes de los efectos. Con `api` en marcha la reconciliacion podria leer los
+    de la consola, que se REPITE justo antes de los efectos. Con `api` en marcha la reconciliacion podria leer los
     vigentes antes de que el override exista y purgar la cuenta. Si hubiera escritor, la cadena se continua desde
     la cola real y a lo sumo la linea supera algo ya superado, que la union del lector hace idempotente. Limite
     conocido: NO se ha probado en Linux (solo en Windows, donde el lector no toma cerrojo).
@@ -339,7 +338,7 @@ def append_overridden_to_journal(
     written: list[int] = []
     # Con `disable_subjects`, tras los overrides va un `user_disabled` por (digest, version) elegido, con digests de
     # los mismos `user_deleted` vigentes ya validados. Razon: el 4B reaplica `user_enabled` posteriores a la copia
-    # sobre una cuenta que el override ya no marca como resucitada; la ultima linea de estado gana (M25 P9 S2b, D-93).
+    # sobre una cuenta que el override ya no marca como resucitada; la ultima linea de estado gana.
     disabled_subjects = sorted({(digest, version) for _, digest, version in chosen}) if disable_subjects else []
 
     # El tipo de la cola, y no `Any`: es la frontera con `append_lines_to_journal`, y un `Any` ahi dejaria de
@@ -400,7 +399,7 @@ async def append_missing_tombstones(engine: AsyncEngine, journal_file: Path) -> 
     Checkpoint: este camino NO lo toca. En una restauracion no se anexa nada, asi que no hay cola nueva que
     apuntar y el checkpoint vino con el volumen de instancia, igual que el fichero; reescribirlo aqui podria tapar
     justo la discrepancia que la validacion de arranque debe ver. Si el fichero iba por detras y se anexo,
-    el siguiente vaciado de servicio lo pone al dia (N2: tambien sin anexar).
+    el siguiente vaciado de servicio lo pone al dia (tambien sin anexar).
     """
     file_fields = await asyncio.to_thread(read_journal_fields, journal_file)
     try:
@@ -416,9 +415,9 @@ _SUBJECT_DIGEST_BYTES = 32
 # El paso 3 inserta en `user_tombstone` por esta funcion `SECURITY DEFINER` (0078), que solo funciona con la
 # reconciliacion reclamada (`restore_reconciliation.state = 'running'`).
 #
-# Ojo con el motivo, porque cambio: se eligio porque `melora_app` no puede insertar ahi (0009). Desde la enmienda de
-# ADR-0004 §8.4 la reconciliacion corre como propietario, que SI podria insertar directamente, asi que la funcion ya
-# no esta por el privilegio: esta por la GUARDA de estado y por concentrar en un sitio el `ON CONFLICT` y el formato
+# Ojo con el motivo: se eligio porque `melora_app` no puede insertar ahi (0009). La reconciliacion corre como
+# propietario, que SI podria insertar directamente, asi que la funcion ya no esta por el privilegio: esta por
+# la GUARDA de estado y por concentrar en un sitio el `ON CONFLICT` y el formato
 # del seudonimo. No es redundante; lo que seria un error es quitarla pensando que solo servia para el privilegio.
 _INSERT_TOMBSTONE_SQL = text(
     "SELECT public.restore_journal_tombstone(:id, :subject_digest, :digest_key_version, :pseudonym, :deleted_at)"
@@ -530,8 +529,8 @@ _REVOKE_PENDING_INVITATIONS_SQL = text(
     "WHERE revoked_at IS NULL AND uses < max_uses AND expires_at > :now"
 )
 # Capa de defensa, no el hueco principal: una copia hecha por Melora EXCLUYE las filas de `credential_reset` (y de
-# session, refresh_token, invitation; `EXCLUDED_TABLE_DATA`, D-389/D-390), asi que tras restaurarla esto no toca nada.
-# Vale para el camino de ADR-0004 §8.4 en que el operador restaura un volcado propio y completo (`pg_dump` con todas
+# session, refresh_token, invitation; `EXCLUDED_TABLE_DATA`), asi que tras restaurarla esto no toca nada.
+# Vale para el camino en que el operador restaura un volcado propio y completo (`pg_dump` con todas
 # las filas): ahi un vale pendiente seguiria vivo y permitiria fijar la contrasena de una identidad que el diario
 # da por borrada. Misma definicion de «pendiente» que `credential_reset_access_revocation` (vivo = ni revocado, ni
 # consumido, ni caducado). No usa `CredentialResetRevokeCause`: esa causa va en una entrada de auditoria por fila
@@ -548,7 +547,7 @@ class ContainmentResult:
     """Lo que dejo la fase A. Los `user_id` y los seudonimos solo viven aqui, en memoria: ni `repr` ni logs."""
 
     #: `user_id` resucitado -> seudonimo de SU tombstone, tal como lo emparejo la contencion con el diario. El paso 5
-    #: consume esto en vez de volver a buscar el tombstone por otro camino (§8.5: dos formas de encontrar lo mismo).
+    #: consume esto en vez de volver a buscar el tombstone por otro camino (dos formas de encontrar lo mismo).
     pseudonyms_by_user_id: Mapping[uuid.UUID, str] = field(repr=False)
     users_disabled: int
     sessions_revoked: int
@@ -565,8 +564,8 @@ _LOCK_COUNTER_SQL = text("SELECT journal_generation FROM security_journal_state 
 _READ_COUNTER_SQL = text("SELECT journal_generation FROM security_journal_state")
 _COUNT_MIRROR_ABOVE_SQL = text("SELECT count(*) FROM security_journal_entry WHERE generation > :generation")
 _BUMP_COUNTER_SQL = text("UPDATE security_journal_state SET journal_generation = :generation")
-# Sin `ON CONFLICT`: una fila por encima del contador significaria que R-1 o R-2 estan rotos, y `DO NOTHING` lo
-# taparia. `tombstone_id` sale de la subconsulta para quedar nulo cuando el `user_deleted` fue superado por un
+# Sin `ON CONFLICT`: una fila por encima del contador significaria que se rompio la invariante del espejo, y
+# `DO NOTHING` lo taparia. `tombstone_id` sale de la subconsulta para quedar nulo cuando el `user_deleted` fue superado por un
 # `tombstones_overridden` y el paso 3 no restauro su tombstone (la FK lo rechazaria).
 _REPLAY_INSERT_SQL = text(
     "INSERT INTO security_journal_entry "
@@ -605,7 +604,7 @@ async def replay_journal_into_mirror(engine: AsyncEngine, journal_fields: list[d
     """Paso 8: reproduce en el espejo las generaciones del fichero que la base no tiene, de una en una.
 
     Por cada `g` de `H_db + 1` a `J_max`, en orden y cada una en UNA transaccion: contador a `g` (exactamente +1, asi
-    R-1 se cumple tal cual), `INSERT` de la fila con los valores de la linea y `journaled_at` de NULL a valor (R-3),
+    el contador sigue al espejo), `INSERT` de la fila con los valores de la linea y `journaled_at` de NULL a valor,
     porque la linea ya esta en el fichero. Los disparadores de la 0075 no necesitan excepcion alguna.
 
     `journal_fields` es la salida de `read_journal_fields`. `engine` conecta como `melora_owner`. Fallo cerrado
@@ -669,7 +668,7 @@ async def contain_resurrected_identities(
        tombstone del registro que casó: es el emparejamiento que consume la purga.
 
        Si dos registros vigentes casan con el MISMO `user_id` y traen seudonimos distintos, fallo cerrado: es la
-       misma clase de incoherencia que §8.5 trata como no recuperable, y elegir uno en silencio seria inventarse
+       misma clase de incoherencia que no se puede recuperar, y elegir uno en silencio seria inventarse
        cual es el de la persona.
     2. Revoca TODAS las sesiones y refresh tokens de la instancia y todas las invitaciones y vales de
        restablecimiento de credenciales pendientes, de todo el mundo: el volcado resucita sesiones cerradas e

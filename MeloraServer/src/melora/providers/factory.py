@@ -28,7 +28,7 @@ def build_catalog_provider() -> YouTubeMusicCatalogProvider:
     """Construye el proveedor de YouTube Music.
 
     Sin credenciales: `ytmusicapi` funciona sin autenticar para búsqueda y
-    lectura de álbumes, que es todo lo que M11 necesita. Autenticarlo serviría
+    lectura de álbumes, que es todo lo que se necesita. Autenticarlo serviría
     para la biblioteca personal de una cuenta de YouTube Music, y Melora no
     tiene ninguna ni la quiere -- la biblioteca es de Melora.
 
