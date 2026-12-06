@@ -1,8 +1,8 @@
-"""Desactivar y reactivar la cuenta de otro usuario (M24a-2 S3, spec m24a-users §3.3, ADR-0039 §6-§8).
+"""Desactivar y reactivar la cuenta de otro usuario.
 
 `POST /api/v1/admin/users/{id}/disable` y `/enable`. Toda la lógica vive aquí; la ruta sólo traduce HTTP.
 
-Una transacción, en el orden de bloqueo N5:
+Una transacción:
 
 1. `FOR UPDATE` de las filas `app_user` del actor y del objetivo **en orden de `id`** (dos administradores que
    se actúan mutuamente no se bloquean en cruz).
@@ -12,7 +12,7 @@ Una transacción, en el orden de bloqueo N5:
 4. Auditoría (`users.disable` / `users.enable`) y, lo último, `stage` del diario.
 5. Commit y, ya fuera, `flush` del diario.
 
-Clases B1: desactivar es restrictiva (el diario caído no la frena: la línea queda pendiente y se anota);
+Desactivar es restrictiva (el diario caído no la frena: la línea queda pendiente y se anota);
 reactivar es expansiva (diario caído -> no se empieza, `JournalUnavailableForEnable`).
 """
 
@@ -85,7 +85,7 @@ class StatusChanged:
 
 @dataclass(frozen=True, slots=True)
 class TargetNotVisible:
-    """No existe, o el actor no podría verlo (`users.read`): ADR-0006 §2, no se distingue."""
+    """No existe, o el actor no podría verlo (`users.read`): no se distingue un caso del otro."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +97,7 @@ class ActionDenied:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailableForEnable:
-    """B1: reactivar es expansiva y el diario no está disponible; no se tocó nada."""
+    """Reactivar es expansiva y el diario no está disponible; no se tocó nada."""
 
 
 UserStatusChangeResult = Union[
@@ -175,7 +175,7 @@ class UserStatusService:
         now = self._now()
         async with self._engine.connect() as connection:
             async with connection.begin():
-                # N5: filas de `app_user` en orden de `id`.
+                # Filas de `app_user` en orden de `id`.
                 locked = {}
                 for user_id in sorted({actor_id, target_id}):
                     row = (
@@ -206,7 +206,7 @@ class UserStatusService:
                     connection, user_id=actor_id, session_id=session_id
                 )
                 if disable:
-                    # A4: un desactivado ya no sostiene invitaciones (no hace falta cargar permisos).
+                    # Un desactivado ya no sostiene invitaciones (no hace falta cargar permisos).
                     await revoke_invitations_issuer_cannot_offer(
                         connection,
                         issuer_id=target_id,
@@ -216,7 +216,7 @@ class UserStatusService:
                         actor=actor,
                         now=now,
                     )
-                    # A3: ni resets sobre él ni los que emitió siguen siendo canjeables.
+                    # Ni resets sobre él ni los que emitió siguen siendo canjeables.
                     await revoke_credential_resets_on_or_issued_by(connection, user_id=target_id, actor=actor)
                 # `record` y no `best_effort_audit`: una desactivación sin rastro no debe poder existir.
                 await record(
@@ -246,7 +246,7 @@ class UserStatusService:
                     )
                 else:
                     await notify_permissions_changed(connection, target_id)
-                # Lo último que bloquea la transacción (N5).
+                # Lo último que bloquea la transacción.
                 await stage(
                     connection,
                     "user_disabled" if disable else "user_enabled",

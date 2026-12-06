@@ -1,21 +1,21 @@
 """Alta de un usuario desde la consola del servidor.
 
-**Por qué existe.** M5 es autorización, y con una sola cuenta —el Owner, con
-todos los permisos— no hay forma de comprobar que funciona: un Listener que ve
-menos es la única prueba real. Crear usuarios desde la aplicación es M24a
-(invitaciones, pantallas, roles), y adelantarlo entero habría metido medio
-M24a dentro de M5. El owner eligió esta opción el 2026-09-28.
+**Por qué existe.** Con una sola cuenta —el Owner, con todos los permisos— no
+hay forma de comprobar que la autorización funciona: un Listener que ve menos
+es la única prueba real. Crear usuarios desde la aplicación (invitaciones,
+pantallas, roles) es la administración de usuarios de la API; este comando es
+la vía de consola.
 
 **Alcance deliberadamente mínimo.** Crea una cuenta y nada más: no lista, no
-modifica, no desactiva y no borra. Todo eso es M24a, y cada verbo que se
-añadiera aquí sería una interfaz de administración paralela a la que hay que
-construir de verdad — con sus propias reglas de objetivo, sus permisos y su
-auditoría, ninguno de los cuales tiene sentido en una consola.
+modifica, no desactiva y no borra. Cada verbo que se añadiera aquí sería una
+interfaz de administración paralela a la de la API — con sus propias reglas
+de objetivo, sus permisos y su auditoría, ninguno de los cuales tiene sentido en una consola.
 
 **Por qué un comando y no un `INSERT` a mano.** Insertar la fila directamente
 no prueba nada: se salta el hasheo Argon2id y la política de contraseñas, así
 que el usuario resultante no podría iniciar sesión y la prueba sería falsa.
-Este camino es el mismo que usará el producto.
+Este camino comparte la sentencia de alta (`INSERT_USER_SQL`) con el registro
+por invitación.
 
 No crea Owners: el Owner nace en el arranque y hay como mucho
 uno, garantizado por un índice único parcial. Pedirlo aquí es un error de uso,
@@ -135,7 +135,7 @@ async def create_user(settings: Settings, new_user: NewUser, keyring: Keyring) -
     # Los parametros de estas sentencias son datos personales (`user_id`,
     # `display_name`, correo, hash de contrasena) y SQLAlchemy los pega al
     # `str()` de cualquier fallo, que acaba en una traza o en un log
-    # (hallazgo CR-F1 de M5b). `exc.orig` no se toca.
+    # `exc.orig` no se toca.
     engine = create_async_engine(
         settings.owner_database_url, poolclass=NullPool, hide_parameters=True
     )
@@ -185,7 +185,7 @@ async def create_user(settings: Settings, new_user: NewUser, keyring: Keyring) -
                     )
     except SQLAlchemyError as exc:
         # Solo la clase: los parametros del `INSERT INTO app_user` incluyen el
-        # hash de la contrasena, el correo y el nombre de usuario. Ver CR-F1.
+        # hash de la contrasena, el correo y el nombre de usuario.
         raise UserProvisioningError(
             "La base de datos rechazó el alta "
             f"({type(exc).__name__}); no se ha creado la cuenta. Revise el log "

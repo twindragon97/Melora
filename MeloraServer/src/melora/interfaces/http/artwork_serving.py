@@ -1,7 +1,7 @@
-"""Carátulas de una respuesta: resolver, firmar y anotar el acceso (M27 spec §1.6, S8b).
+"""Carátulas de una respuesta: resolver, firmar y anotar el acceso.
 
 `ArtworkServing` vive una vez por proceso. Por petición produce un `RequestArtwork`,
-que lleva el **firmante de esa sesión** (R-M6): el cuerpo que sale de ahí depende del
+que lleva el **firmante de esa sesión**: el cuerpo que sale de ahí depende del
 usuario y de la sesión, así que no se guarda en ninguna caché compartida.
 
 Una consulta por tipo de entidad (pistas, álbumes, artistas) y por respuesta; nunca una
@@ -55,7 +55,7 @@ class RequestArtwork:
     virtual_rows: dict[UUID, ArtworkRef] = field(default_factory=dict)
     #: Teselas del mosaico de cada playlist pedida, por id de playlist. Nunca se esperan.
     playlist_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
-    #: Teselas del mosaico de cada mix pedido, por id de mix (M23b S14). Nunca se esperan.
+    #: Teselas del mosaico de cada mix pedido, por id de mix. Nunca se esperan.
     mix_tiles: dict[UUID, list[ArtworkRef]] = field(default_factory=dict)
 
     def playlist_tiles_of(self, playlist_id: UUID) -> list[dict[str, object]]:
@@ -122,7 +122,7 @@ class RequestArtwork:
         return list(dict.fromkeys(ref.artwork_id for ref in self.resolved_refs()))
 
     def unsettled_ids(self) -> list[UUID]:
-        """Los ids servidos aún `pending` o sin BlurHash: los que esta sesión espera (S11b)."""
+        """Los ids servidos aún `pending` o sin BlurHash: los que esta sesión espera."""
         return list(
             dict.fromkeys(
                 ref.artwork_id
@@ -144,9 +144,9 @@ class ArtworkServing:
     ) -> None:
         """`store`: sin él, las carátulas de lo externo salen a `null` (no hay dónde registrarlas).
 
-        `interest`: donde se anota, por sesión, lo que sale `pending` o sin BlurHash (S11b).
+        `interest`: donde se anota, por sesión, lo que sale `pending` o sin BlurHash.
 
-        `wait`: la espera acotada de §1.9; sin ella las respuestas no esperan a ninguna miniatura.
+        `wait`: la espera acotada; sin ella las respuestas no esperan a ninguna miniatura.
         """
         self._store = store
         self._wait = wait
@@ -194,7 +194,7 @@ class ArtworkServing:
         `external_sources`: las imágenes de lo externo, una por fila (los `None` se saltan).
         Se registran con **un** `upsert_sources` en su propia transacción: llamar **fuera** de
         la transacción de lectura de la ruta. Registrar no descarga nada; la miniatura
-        y el BlurHash los pide la espera acotada (S10) y la ingesta.
+        y el BlurHash los pide la espera acotada y la ingesta.
 
         `artwork_ids`: ids de carátula ya guardados en filas del servidor (biblioteca externa);
         una consulta, con el alias resuelto a la superviviente.
@@ -248,7 +248,7 @@ class ArtworkServing:
     async def _with_waited_blurhashes(
         self, session: AuthenticatedSession, artwork: RequestArtwork
     ) -> RequestArtwork:
-        """Espera acotada de [DA-2], ya fuera de la transacción de lectura de la ruta."""
+        """Espera acotada, ya fuera de la transacción de lectura de la ruta."""
         assert self._wait is not None
         refs: list[ArtworkRef | None] = []
         for track_refs in artwork.tracks.values():
@@ -276,7 +276,7 @@ class ArtworkServing:
             },
             by_id={key: apply_blurhashes(ref, arrived) for key, ref in artwork.by_id.items()},  # type: ignore[misc]
             virtual_rows=artwork.virtual_rows,
-            # [DM-4] Las teselas no entraron en la espera; se conservan tal cual, sin BlurHash
+            # Las teselas no entraron en la espera; se conservan tal cual, sin BlurHash
             # llegado, y siguen contando como `pending` para el interés.
             playlist_tiles=artwork.playlist_tiles,
             mix_tiles=artwork.mix_tiles,

@@ -1,7 +1,7 @@
 """Recorrido compartido del árbol de rutas registradas en una `FastAPI`.
 
 Extraído de `capability_audit.py` (AT-4) cuando `session_enforcement.py`
-(AT-6, M4 §3.1) necesitó el mismo recorrido para una comprobación distinta:
+(AT-6) necesitó el mismo recorrido para una comprobación distinta:
 "toda ruta declara capacidad" y "toda ruta no pública depende de
 `require_session`" son preguntas diferentes sobre el mismo árbol, y las dos
 tropiezan con los mismos casos raros (`Mount` opaco, WebSocket sin canal de
@@ -52,8 +52,7 @@ WalkedItem = Union[AuditedRoute, OpaqueMount]
 def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
     """Recorre el árbol de rutas acumulando el prefijo de cada `Mount` atravesado.
 
-    Cada objeto se clasifica en una de tres cosas (re-auditoría de seguridad
-    de AT-4, sección "Cómo rehacer el recorrido"):
+    Cada objeto se clasifica en una de tres cosas:
 
     1. Contenedor: tiene `effective_route_contexts()` (el `_IncludedRouter` que
        `include_router` añade a `app.routes`; **no aplana** las rutas incluidas,
@@ -90,9 +89,8 @@ def walk_routes(routes: object, prefix: str) -> Iterator[WalkedItem]:
             # `.path`. Descender por su `.routes` sumaba un prefijo vacío y
             # auditaba sus rutas como si colgaran de la raíz: una sub-app con
             # `/healthz` dentro de `Host("admin.…")` casaba por accidente con
-            # `PUBLIC_ENDPOINTS` y quedaba exenta. Verificado como evasión en
-            # la auditoría de M4. No se puede auditar por camino algo que no
-            # se direcciona por camino, así que es opaco por definición.
+            # `PUBLIC_ENDPOINTS` y quedaba exenta. No se puede auditar por
+            # camino algo que no se direcciona por camino, así que es opaco por definición.
             yield OpaqueMount(path=f"Host({getattr(route, 'host', '?')})")
             continue
 
@@ -129,9 +127,8 @@ def find_duplicate_routes(routes: object) -> list[tuple[str, str]]:
     """Pares `(método, camino)` servidos por **más de una** ruta.
 
     Es una violación por sí misma, y de las peores, porque rompe a las tres
-    auditorías a la vez sin disparar ninguna. La auditoría de seguridad de M5
-    lo demostró ejecutando: se registran dos rutas en el mismo camino, la
-    primera declarando `session-only` y la segunda declarando y exigiendo
+    auditorías a la vez sin disparar ninguna. Ocurre así: se registran dos
+    rutas en el mismo camino, la primera declarando `session-only` y la segunda declarando y exigiendo
     `users.read`. Starlette despacha **la primera** -- gana la que se
     registró antes --, así que quien responde no comprueba ningún permiso,
     mientras AT-4, AT-6 y AT-7 auditan felizmente las dos y no ven nada malo:
@@ -139,8 +136,7 @@ def find_duplicate_routes(routes: object) -> list[tuple[str, str]]:
 
     La ruta auditada es, literalmente, código muerto que sirve de coartada.
 
-    Hoy no hay ningún camino duplicado en la aplicación real, y el daño
-    llegaría en M24a: basta una fusión descuidada que duplique un camino
+    Basta una fusión descuidada que duplique un camino
     administrativo para dejarlo abierto con las tres puertas en verde.
     """
     seen: set[tuple[str, str]] = set()

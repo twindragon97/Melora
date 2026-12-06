@@ -1,17 +1,17 @@
 """Eliminación de un usuario desde la consola del servidor.
 
-Es el camino de consola, igual que `create_user` lo es del alta: M24a trae los
-permisos, la API y la pantalla; esto es la vía soportada mientras tanto. Y es
-necesario ya porque la migración 0007 puso `ON DELETE RESTRICT` en las claves
+Es el camino de consola, igual que `create_user` lo es del alta; el borrado
+desde la API (`user_account_deletion`) comparte el núcleo de este módulo. Es
+necesario porque la migración 0007 puso `ON DELETE RESTRICT` en las claves
 foráneas de `audit_event`: eliminar a un usuario con rastro **falla** salvo que
 se haga en el único orden seguro, que es lo que implementa este módulo.
 
 ## El orden, y por qué no admite otro
 
-Todo en **una** transacción, en este orden (spec m24a-users §6.3):
+Todo en **una** transacción, en este orden:
 
 1. escribir la entrada `users.delete` con el usuario como objetivo (la función
-   SQL la exige: comprobación A2);
+   SQL la exige);
 2. borrar el estado privado del usuario (`USER_SCOPED_TABLES`);
 3. `public.delete_user_account` (migración 0064), que bloquea al usuario,
    rechaza al último Owner, crea el tombstone, seudonimiza la auditoría, borra
@@ -90,12 +90,11 @@ _SELECT_USER_SQL = text(
     "WHERE lower(username) = lower(:username) FOR UPDATE"
 )
 
-# Cuenta Owners **activos o no**. Filtrar por `status = 'active'` fue el
-# hallazgo F1 de la auditoria de M5b, y es el mismo error que `bootstrap.py`
-# ya habia corregido en M3 (ver `_owner_id`): la invariante de D-24 es "como
-# maximo un Owner", no "como maximo un Owner activo", y asi la escribe
-# `ux_app_user_single_owner` (migracion `0003`). Con el filtro, un Owner
-# `disabled` no era el ultimo Owner de nadie y se podia borrar dejando la
+# Cuenta Owners **activos o no**: la invariante es "como maximo un Owner", no
+# "como maximo un Owner activo", y asi la escribe `ux_app_user_single_owner`
+# (migracion `0003`); `bootstrap.py` cuenta igual (ver `_owner_id`, que no
+# filtra por `status`). Si filtrase por `status = 'active'`, un Owner
+# `disabled` no seria el ultimo Owner de nadie y se podria borrar dejando la
 # instancia con cero.
 _COUNT_OTHER_OWNERS_SQL = text(
     "SELECT count(*) FROM app_user WHERE role = 'owner' AND id <> :user_id"
@@ -145,7 +144,7 @@ async def mark_scheduler_pause_author_deleted(connection: AsyncConnection, user_
 
     Va ANTES de `delete_private_state`, que borra `user_scheduler_state` y `job_requester`: el worker
     bloquea `acquisition_scheduler` y luego esas tablas, y el orden inverso arriesga un interbloqueo.
-    Lo usan el borrado normal y la purga de la reconciliacion (M25 P4-7): una sola rutina.
+    Lo usan el borrado normal y la purga de la reconciliacion: una sola rutina.
     """
     marked = await connection.execute(
         _MARK_PAUSE_AUTHOR_DELETED_SQL, {"user_id": user_id, "marker": DELETED_ACCOUNT_MARKER}
@@ -158,10 +157,10 @@ async def delete_private_state(connection: AsyncConnection, user_id: uuid.UUID) 
     """Borra lo que hoy cuenta como estado privado del usuario.
 
     Es lo que declara `USER_SCOPED_TABLES`: sesiones, excepciones de permisos,
-    biblioteca, descargas y, desde M21, el vínculo con Last.fm y su vinculación en
+    biblioteca, descargas y el vínculo con Last.fm y su vinculación en
     curso (`lastfm_link`, `lastfm_link_pending`: la `sk` y el token cifrados se van
     con el usuario). Los refresh tokens se van por la cascada
-    `session -> refresh_token`. La lista completa es la de D-24; como este recorrido
+    `session -> refresh_token`. Como este recorrido
     sale del registro, una tabla de usuario que se declare allí se borra aquí sin
     tocar este código.
 
@@ -203,8 +202,8 @@ async def delete_user_in_transaction(
     la API (actor `user`, `melora_app`). No hace commit ni vacía el diario: eso
     es del llamante, y el diario solo después del commit.
 
-    Orden (spec m24a-users §6.3): `record` estricto de `users.delete` (la
-    función SQL exige esa entrada, comprobación A2) -> estado privado -> función
+    Orden: `record` estricto de `users.delete` (la
+    función SQL exige esa entrada) -> estado privado -> función
     `public.delete_user_account`, que bloquea al usuario, rechaza al último
     Owner, crea el tombstone, seudonimiza la auditoría, borra la fila y escribe
     la fila espejo del diario de seguridad.
@@ -261,13 +260,13 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
     actor `system`. `keyring` ya no se usa (el tombstone lo crea la función SQL
     sin cifrar nada aquí); se mantiene la firma por los llamantes.
 
-    Se niega a borrar al último Owner, activo o no (D-24: la instancia tiene
-    siempre exactamente uno, y no hay aún transferencia).
+    Se niega a borrar al último Owner, activo o no: la instancia tiene
+    siempre exactamente uno.
     """
     # Los parametros de estas sentencias son datos personales (`user_id`,
     # `display_name`, correo, hash de contrasena) y SQLAlchemy los pega al
     # `str()` de cualquier fallo, que acaba en una traza o en un log
-    # (hallazgo CR-F1 de M5b). `exc.orig` no se toca.
+    # `exc.orig` no se toca.
     engine = create_async_engine(
         settings.owner_database_url, poolclass=NullPool, hide_parameters=True
     )

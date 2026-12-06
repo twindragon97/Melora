@@ -1,4 +1,4 @@
-"""Lectura de las cuentas para la administración (M24a-2 S2, spec m24a-users §3.3).
+"""Lectura de las cuentas para la administración.
 
 Solo lectura. Devuelve lo que la lista y la ficha de `/admin/users` necesitan y
 nada más: ni el hash de la contraseña, ni resúmenes de sujeto, ni nada de las
@@ -20,10 +20,10 @@ from melora.media.avatar_key import avatar_version_of
 from melora.platform.errors import DatabaseUnavailableError
 
 # `last_seen_at` es el máximo sobre **todas** las sesiones, revocadas incluidas:
-# un usuario desactivado tiene todas revocadas y el diseño (01, «last seen 3
-# days ago») aun así enseña cuándo se le vio.
+# un usuario desactivado tiene todas revocadas y aun así se enseña cuándo se
+# le vio.
 #
-# Orden de 01 / D01: Owner, Admin, Listener; dentro de cada rol las cuentas
+# Orden: Owner, Admin, Listener; dentro de cada rol las cuentas
 # activas antes que las desactivadas, y por nombre de usuario sin distinguir
 # mayúsculas (el `id` desempata para que el orden sea determinista).
 _SELECT_COLUMNS = (

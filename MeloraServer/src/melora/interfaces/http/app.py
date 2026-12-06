@@ -1,15 +1,14 @@
 """Fábrica de la aplicación FastAPI.
 
-Los routers son `/healthz`, el handshake público `GET /api/v1/server`
-(ADR-0011 §5 y §6), `POST /api/v1/auth/login` (`docs/specifications/m3-login.md`
-§3), `POST /api/v1/auth/refresh` y, desde el paso 5 de M4 §9,
+Los routers son `/healthz`, el handshake público `GET /api/v1/server`,
+`POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`,
 `POST /api/v1/auth/logout`, `GET /api/v1/me/sessions`,
-`DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`
-(M4 §6-7.5), y desde M6 §7 paso 5 los de navegación de catálogo
+`DELETE /api/v1/me/sessions/{session_id}` y `POST /api/v1/me/sessions/revoke`,
+los de navegación de catálogo
 (`GET /api/v1/artists`, `GET /api/v1/artists/{artist_id}`, `routes/catalog.py`;
-el álbum, `GET /api/v1/albums/{ref}`, está en `routes/albums.py`) y, desde M5b §6 paso 8,
+el álbum, `GET /api/v1/albums/{ref}`, está en `routes/albums.py`),
 `GET /api/v1/admin/audit` (`routes/admin_audit.py`), la primera ruta que exige
-un permiso real (`audit.read`), y, desde el paso 7, `POST /api/v1/auth/reauth`
+un permiso real (`audit.read`), `POST /api/v1/auth/reauth`
 (`routes/reauth.py`) y el ajuste de retención de la auditoría
 (`routes/admin_settings.py`), la primera operación crítica. Los tres primeros
 están en la lista pública cerrada y no exigen sesión; todos los demás sí --
@@ -19,16 +18,12 @@ AT-6 (`session_enforcement.py`) falla la build si a alguno se le olvida
 aplican aquí mismo, al construir la aplicación, además de en sus propias
 pruebas.
 
-**Numeración**: esta comprobación es **AT-6**. La especificación de M4 la
-llamó "AT-5", pero ADR-0010 §1.5 ya tenía ese número asignado a otra prueba
-distinta -- "un caso de uso representativo por módulo sin cliente HTTP" --
-que sigue sin escribirse y está registrada como deuda desde M1. El ADR manda
-sobre la numeración de las pruebas de arquitectura, así que la nueva toma el
-siguiente número libre y AT-5 queda reservada para lo que el ADR dice.
-Renumerado el 2026-09-25, con la especificación de M4 corregida a la vez.
+**Numeración**: esta comprobación es **AT-6**; AT-5 está reservada a otra
+prueba de arquitectura distinta ("un caso de uso representativo por módulo
+sin cliente HTTP").
 
 La comprobación de AT-4 y la de sesión en `create_app()` son puntuales, no
-un invariante permanente del proceso (re-auditoría de seguridad, S7): una
+un invariante permanente del proceso: una
 ruta añadida a `app.routes` después de que esta función devuelva no pasa por
 aquí, y un middleware que responda directamente a una petición no es una
 ruta y queda fuera de su alcance por diseño.
@@ -348,11 +343,9 @@ from melora.platform.config import (
     load_settings,
 )
 
-# ADR-0011 §6 (misma tabla, heredada de ADR-0006 §11 para el liveness):
 # 60/min por IP, tanto para el handshake como para `/healthz`. Cada ruta
-# limitada tiene su propia regla (login, refresh… tendrán la suya cuando
-# existan); no hay una lista implícita de "todo lo público", porque cada una
-# tiene un límite distinto en la tabla del ADR.
+# limitada tiene su propia regla; no hay una lista implícita de "todo lo
+# público", porque cada una tiene un límite distinto.
 #
 # El `HEALTHCHECK` del `Dockerfile` sondea `/healthz` cada 10 s (6/min),
 # muy por debajo de este límite, y lo hace contra `127.0.0.1` **desde
@@ -364,45 +357,45 @@ _HANDSHAKE_RATE_LIMIT = RateLimitRule(
     method="GET", path="/api/v1/server", limit_per_minute=60
 )
 _HEALTHZ_RATE_LIMIT = RateLimitRule(method="GET", path="/healthz", limit_per_minute=60)
-# M3 §3.5: 5/min por IP, bloqueo duro. El límite por cuenta (10/h, retardo
+# 5/min por IP, bloqueo duro. El límite por cuenta (10/h, retardo
 # progresivo) no es un bloqueo y no encaja en `RateLimitMiddleware`
 # (ventanas fijas de 60 s, `429` al superarlas): vive en
 # `identity/login.py:FailedLoginTracker`, dentro de `LoginService`.
 _LOGIN_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/login", limit_per_minute=5
 )
-# M5b §4: como el login, 5/min por IP. Además hay 5/min **por usuario**
+# Como el login, 5/min por IP. Además hay 5/min **por usuario**
 # (`routes/reauth.py`): quien ya tiene un token robado puede cambiar de IP, y lo
 # que se protege aquí es la contraseña de esa cuenta.
 _REAUTH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/reauth", limit_per_minute=5
 )
 _REAUTH_PER_USER_RATE_LIMIT_PER_MINUTE = 5
-# M24a-3 R1a: registrar calcula Argon2 en el mismo semáforo que el login. 5/min por IP para toda
+# Registrar calcula Argon2 en el mismo semáforo que el login. 5/min por IP para toda
 # petición (canjeable o no); se suma al cupo 5/h de códigos no canjeables del servicio.
 _REGISTER_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/register", limit_per_minute=5
 )
-# M24a-4 S3: canjear un reset calcula Argon2 en el mismo semáforo; 5/min por IP para toda petición. El cupo 5/h
+# Canjear un reset calcula Argon2 en el mismo semáforo; 5/min por IP para toda petición. El cupo 5/h
 # de códigos no canjeables (mismas constantes que el registro, cubo propio) lo aplica el servicio.
 _CREDENTIAL_RESET_REDEEM_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/credential-reset/redeem", limit_per_minute=5
 )
-# M24a S7: cambiar la contraseña verifica la actual con Argon2id, igual que reauth: mismo tope,
+# Cambiar la contraseña verifica la actual con Argon2id, igual que reauth: mismo tope,
 # 5/min por IP y 5/min por cuenta (`routes/me_password.py`).
 _PASSWORD_CHANGE_RATE_LIMIT = RateLimitRule(
     method="POST", path=ME_PASSWORD_PATH, limit_per_minute=5
 )
 _PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
-# M24a-1b S1: cambiar el email también verifica la actual con Argon2id: mismo tope que la contraseña.
+# Cambiar el email también verifica la actual con Argon2id: mismo tope que la contraseña.
 _EMAIL_CHANGE_RATE_LIMIT = RateLimitRule(method="PATCH", path=ME_EMAIL_PATH, limit_per_minute=5)
 _EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 5
-# M24a-1b S2: cambiar el nombre no hace Argon2 pero audita cada cambio: 10/min por cuenta (como el avatar).
+# Cambiar el nombre no hace Argon2 pero audita cada cambio: 10/min por cuenta (como el avatar).
 _PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE = 10
-# M24a-3 N2: 5 intentos por hora y por IP con códigos de invitación no canjeables.
+# 5 intentos por hora y por IP con códigos de invitación no canjeables.
 _REGISTER_UNREDEEMABLE_PER_IP_PER_HOUR = 5
 _REGISTER_UNREDEEMABLE_WINDOW_SECONDS = 3600.0
-# M24a-1b S4: subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
+# Subir un avatar decodifica una imagen (CPU, `image_cpu`): 10/min por IP basta de sobra para una
 # persona eligiendo foto y frena a quien la use para quemar CPU.
 _AVATAR_UPLOAD_RATE_LIMIT = RateLimitRule(method="PUT", path=ME_AVATAR_PATH, limit_per_minute=10)
 # Y 10/min por cuenta (elección: igual que la IP; el cuerpo es de hasta 2 MB, no hay Argon2 que justifique 5).
@@ -410,33 +403,32 @@ _AVATAR_UPLOAD_PER_USER_RATE_LIMIT_PER_MINUTE = 10
 _AVATAR_UPLOAD_BODY_LIMIT = RaisedRouteLimit(
     limit_bytes=AVATAR_MAX_BYTES, code="users.avatar_too_large"
 )
-# M4 §7.2: 60/min por IP, **además** del 60/min por sesión que aplica
+# 60/min por IP, **además** del 60/min por sesión que aplica
 # `RefreshSessionRateLimiter` dentro de `routes/refresh.py` -- sin este
 # segundo contador, cambiar de prefijo en cada petición saltaría el límite
-# por sesión libremente (§7.2, "es un límite más estricto, no una relajación
-# del que fija el ADR").
+# por sesión libremente.
 _REFRESH_RATE_LIMIT = RateLimitRule(
     method="POST", path="/api/v1/auth/refresh", limit_per_minute=60
 )
-# M21 S6: el callback público de Last.fm, 20/min por IP.
+# El callback público de Last.fm, 20/min por IP.
 _LASTFM_CALLBACK_RATE_LIMIT = RateLimitRule(
     method="GET", path=LASTFM_CALLBACK_PATH, limit_per_minute=LASTFM_CALLBACK_RATE_LIMIT_PER_MINUTE
 )
-# M24a-3 S4: la vista previa de una invitación, 10/min por IP.
+# La vista previa de una invitación, 10/min por IP.
 _INVITATION_PREVIEW_RATE_LIMIT = RateLimitRule(
     method="POST",
     path=INVITATION_PREVIEW_PATH,
     limit_per_minute=INVITATION_PREVIEW_RATE_LIMIT_PER_MINUTE,
 )
-# M4 §7.5: 30/min por usuario en las dos operaciones de revocación de
+# 30/min por usuario en las dos operaciones de revocación de
 # `/me/sessions`. No se expresa como `RateLimitRule` (esas emparejan método y
 # camino *exactos*): `DELETE /api/v1/me/sessions/{session_id}` tiene un
 # camino distinto en cada llamada, así que la clave tiene que ser el
 # `user_id` del portador, conocido solo tras `require_session`, no la IP de
 # conexión. Se aplica dentro de la ruta (`routes/sessions.py`), igual que el
-# límite por sesión de `/auth/refresh`. Valor de esta especificación, no del
-# ADR -- no hay variable `MELORA_*` para él, igual que los demás límites de
-# esta tabla (`_LOGIN_RATE_LIMIT`, `_REFRESH_RATE_LIMIT`…) tampoco la tienen.
+# límite por sesión de `/auth/refresh`. No hay variable `MELORA_*` para él,
+# igual que los demás límites de esta tabla (`_LOGIN_RATE_LIMIT`,
+# `_REFRESH_RATE_LIMIT`…) tampoco la tienen.
 _SESSION_MUTATION_RATE_LIMIT_PER_MINUTE = 30
 
 
@@ -448,12 +440,11 @@ def _build_login_service(engine: AsyncEngine, hasher: Argon2PasswordHasher) -> L
     Comparte `engine` con `_build_session_validator`: las dos hablan con
     las mismas tablas bajo el mismo rol `melora_app`, y un solo motor por
     proceso es lo que hace que `app.state.login_service.aclose()` (patrón ya
-    usado por toda la suite de M3) cierre también el motor que usa
+    usado por las pruebas) cierre también el motor que usa
     `require_session`, sin que cada prueba tenga que aprenderse un segundo
     `aclose()`.
 
-    Desde M4 (corrección tras el paso 5: el login no emitía refresh token),
-    también carga `RefreshTokenSettings` y el tope absoluto de §5 -- los
+    También carga `RefreshTokenSettings` y el tope absoluto de sesión -- los
     mismos valores que usa `_build_refresh_service`, para que el primer par
     emitido por el login y el que emite una rotación posterior calculen la
     caducidad de la sesión con la misma fórmula.
@@ -506,9 +497,9 @@ def _build_session_service(engine: AsyncEngine) -> SessionService:
 
 
 def _start_bulk_drainer(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el bucle del drenador (M14 S5c) si está activado.
+    """Arranca el bucle del drenador si está activado.
 
-    Vive en el proceso `api` (m14 §3.4); la clave 9 evita que dos réplicas
+    Vive en el proceso `api`; la clave 9 evita que dos réplicas
     drenen a la vez.
     """
     drainer = getattr(app.state, "bulk_drainer", None)
@@ -519,7 +510,7 @@ def _start_bulk_drainer(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_playlist_import_runner(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el runner de importaciones de playlist (M20 S5a) si está activado.
+    """Arranca el runner de importaciones de playlist si está activado.
 
     Vive en el proceso `api`; la clave 12 evita que dos réplicas lo ejecuten a la vez.
     """
@@ -531,7 +522,7 @@ def _start_playlist_import_runner(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_loved_sync_runner(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el runner de sincronización de loved (M22b S7) si está activado.
+    """Arranca el runner de sincronización de loved si está activado.
 
     Vive en el proceso `api`; la clave 13 evita que dos réplicas lo ejecuten a la vez.
     """
@@ -547,7 +538,7 @@ async def _stop_bulk_drainer(task: "asyncio.Task[None] | None") -> None:
 
 
 def _start_artwork_backfill(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca la resolución perezosa de carátulas (M27 S-bf2)."""
+    """Arranca la resolución perezosa de carátulas."""
     backfill: ArtworkBackfill | None = getattr(app.state, "artwork_backfill", None)
     if backfill is None:
         return None
@@ -555,7 +546,7 @@ def _start_artwork_backfill(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca la limpieza y promoción de carátulas (M27 S12)."""
+    """Arranca la limpieza y promoción de carátulas."""
     janitor: ArtworkJanitor | None = getattr(app.state, "artwork_janitor", None)
     if janitor is None:
         return None
@@ -563,7 +554,7 @@ def _start_artwork_janitor(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_avatar_sweeper(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el barrido de avatares huérfanos (M24a-1b S4)."""
+    """Arranca el barrido de avatares huérfanos."""
     sweeper: AvatarOrphanSweeper | None = getattr(app.state, "avatar_sweeper", None)
     if sweeper is None:
         return None
@@ -571,7 +562,7 @@ def _start_avatar_sweeper(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_security_journal_flush(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca el vaciado periodico del diario de seguridad (M24a-1a S5)."""
+    """Arranca el vaciado periodico del diario de seguridad."""
     flush_loop = getattr(app.state, "security_journal_flush_loop", None)
     if flush_loop is None:
         return None
@@ -615,7 +606,7 @@ def build_metrics_sources(
 
 
 def build_backup_request_auditor(engine: AsyncEngine) -> Callable[[UUID, UUID], Awaitable[None]]:
-    """El apunte de D-397: un admin pulso «Back up now». Estricto: si no se escribe, la pasada no arranca.
+    """El apunte de que un admin pulso «Back up now». Estricto: si no se escribe, la pasada no arranca.
 
     Mismo molde que `QueuePause`: una transaccion, el actor cargado con su sesion, `record` estricto, y el fallo
     de base traducido a `DatabaseUnavailableError` con su causa. Nada de rutas ni de datos del usuario.
@@ -685,7 +676,7 @@ def _start_nightly_backup(app: FastAPI) -> "asyncio.Task[None] | None":
 
 
 def _start_restore_state_watch(app: FastAPI) -> "asyncio.Task[None] | None":
-    """Arranca la defensa `LISTEN` de ADR-0010 §3.3.1 si está activada."""
+    """Arranca la defensa `LISTEN` del estado de restauración si está activada."""
     watcher: RestoreStateWatcher | None = getattr(app.state, "restore_state_watcher", None)
     if watcher is None:
         return None
@@ -719,7 +710,7 @@ class _AsyncClosable(Protocol):
 
 
 async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
-    """Spec m22 §4: el arranque limpia `invalid_key` y `bad_signature`, nunca `suspended`.
+    """El arranque limpia `invalid_key` y `bad_signature`, nunca `suspended`.
 
     Un fallo aquí no impide servir: las paradas siguen puestas y la primera llamada las repone o no.
     """
@@ -733,14 +724,14 @@ async def _clear_lastfm_startup_stops(app: FastAPI) -> None:
 
 
 async def _require_open_restore_gate(app: FastAPI) -> None:
-    """ADR-0010 §3.3.1 punto 6: si la compuerta no esta abierta, el `lifespan` falla y no se sirve.
+    """Si la compuerta no esta abierta, el `lifespan` falla y no se sirve.
 
     Reutiliza `evaluate_restore_gate`, la misma evaluacion que la preparacion.
     Una excepcion en el `lifespan` hace que Uvicorn no sirva y que `server.started` quede en falso,
-    asi que `api_entrypoint.run` sale con `STARTUP_FAILURE` (R13-M1) y el contenedor lo nota.
+    asi que `api_entrypoint.run` sale con `STARTUP_FAILURE` y el contenedor lo nota.
 
     El despliegue es monoproceso (`uvicorn.Config` sin `workers=`), asi que NO es el arreglo del
-    peligro multiproceso del ADR: es defensa en profundidad para la ventana entre que `_prepare`
+    peligro multiproceso: es defensa en profundidad para la ventana entre que `_prepare`
     termina y el puerto se abre (otra replica podria iniciar una restauracion) y para el dia que
     alguien anada `workers=`.
 
@@ -762,8 +753,8 @@ async def _require_open_restore_gate(app: FastAPI) -> None:
     termina y el puerto se abre, y vuelve con una restauracion pendiente, `api` queda sirviendo sin
     que nadie haya evaluado la compuerta. Se acepta porque con la base inalcanzable en ese instante
     ninguna peticion puede leer ni escribir nada, y el siguiente arranque vuelve a evaluar; cerrarlo
-    del todo exigiria reevaluar en la primera conexion que funcione, que esta anotado en
-    `docs/improvements.md`.
+    del todo exigiria reevaluar en la primera conexion que funcione, que esta
+    pendiente.
     """
     engine = getattr(app.state, "restore_gate_engine", None)
     keyring_provider = getattr(app.state, "restore_gate_keyring_provider", None)
@@ -773,7 +764,7 @@ async def _require_open_restore_gate(app: FastAPI) -> None:
     try:
         await connection.start()
     except OSError as error:
-        # Solo el tipo: el mensaje puede arrastrar configuracion (hallazgo F3).
+        # Solo el tipo: el mensaje puede arrastrar configuracion.
         logging.getLogger(__name__).warning(
             "restore.gate.lifespan_check_skipped_database_unreachable (%s)", type(error).__name__
         )
@@ -793,9 +784,8 @@ async def _require_open_restore_gate(app: FastAPI) -> None:
 async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
     """Cierra al apagar lo que tiene hilos propios que haya que parar.
 
-    **F4** de la auditoría de M12: `app.state.resolution_service` se exponía con
-    el comentario «para cerrar su proveedor al terminar» y **nada lo cerraba**,
-    porque no había ningún `lifespan` en toda la capa HTTP. Los hilos del
+    `app.state.resolution_service` se expone para cerrar su proveedor al
+    terminar, y es este `lifespan` quien lo cierra. Los hilos del
     adaptador de YouTube Music son no-demonio, así que una llamada
     colgada retrasaba la salida del proceso hasta agotar su tiempo de espera de
     red: en un despliegue eso se ve como un contenedor que no se muere.
@@ -912,7 +902,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
             )
         image_fetcher: ImageFetcher | None = getattr(app.state, "image_fetcher", None)
         derivatives: ArtworkDerivatives | None = getattr(app.state, "artwork_derivatives", None)
-        # Cada cierre con su guarda: que uno falle no deja sin cerrar a los demás (R-L6).
+        # Cada cierre con su guarda: que uno falle no deja sin cerrar a los demás.
         await _close_quietly("la ingesta de miniaturas", thumbnail_ingest)
         await _close_quietly("el fetcher de carátulas", artwork_fetcher)
         await _close_quietly(
@@ -951,7 +941,7 @@ async def _close_services_on_shutdown(app: FastAPI) -> AsyncIterator[None]:
         )
 
 
-#: F2. Por usuario y por minuto. El número no sale de una medición de carga:
+#: Por usuario y por minuto. El número no sale de una medición de carga:
 #: sale de que pulsar descargar diez veces en un minuto ya es mucho para una
 #: persona, y de que cien peticiones concurrentes bastan para dejar la cola del
 #: proveedor en el orden de los dos mil segundos.
@@ -962,17 +952,16 @@ _RESOLUTION_RATE_LIMIT_PER_MINUTE = 10
 #: ningún proveedor externo, sólo abre una transacción Postgres corta bajo
 #: un advisory lock, así que no hay una frontera externa que agotar -- el
 #: límite existe para contener un cliente roto en bucle contra la cuota de
-#: solicitudes activas, no un recurso escaso. Cifra de esta pieza, no
-#: del ADR.
+#: solicitudes activas, no un recurso escaso.
 _DOWNLOAD_REQUEST_RATE_LIMIT_PER_MINUTE = 30
 
-#: `POST /me/bulk-downloads` y su `preview` (M14 S6, m14 §4), compartidos, por
+#: `POST /me/bulk-downloads` y su `preview`, compartidos, por
 #: usuario y por minuto; `cancel` tiene el suyo.
 _BULK_DOWNLOAD_CREATE_RATE_LIMIT_PER_MINUTE = 10
 _BULK_DOWNLOAD_CANCEL_RATE_LIMIT_PER_MINUTE = 30
 
-#: Las cuatro acciones de cola de M15 (`rotate` x2 y, en S7a, `pause`/`resume`),
-#: un solo limitador por usuario (m15-queue §1.7).
+#: Las cuatro acciones de cola (`rotate` x2, `pause` y `resume`),
+#: un solo limitador por usuario.
 _QUEUE_ACTION_RATE_LIMIT_PER_MINUTE = 30
 
 
@@ -1015,18 +1004,18 @@ def create_app(
     `restore_reconciliation` deja de ser `idle`; el servidor que lo posee (`api_entrypoint`) pide
     entonces la parada ordenada. Sin él, la defensa queda inerte (nadie la atiende).
 
-    Las pruebas de M12 **no pueden**
+    Las pruebas **no pueden**
     construir el proveedor real: `ytmusicapi` vive en la imagen, no en el
     host donde corre la batería.
     """
     # Sin `/docs`, `/redoc` ni `/openapi.json`: no están en la lista cerrada de
-    # endpoints públicos de ADR-0011 §6, y en un servidor autohospedado
+    # endpoints públicos, y en un servidor autohospedado
     # expuesto publicarían a cualquier anónimo el mapa completo de rutas,
     # parámetros y esquemas. Además son rutas de infraestructura, así que
     # AT-4 no las vigila: dejarlas encendidas sería superficie que crece sin
     # que nada la mire.
     #
-    # `redirect_slashes=False` (revisión de código de M2, A6 punto 1): por
+    # `redirect_slashes=False`: por
     # defecto, Starlette responde a `GET /api/v1/server/` con un `307` cuyo
     # `Location` se construye a partir del `Host` de la petición entrante, y
     # esa ruta con barra final no la cubre ninguna regla de límite de
@@ -1043,8 +1032,8 @@ def create_app(
     )
     app.include_router(health_router)
 
-    # Resuelto una sola vez aquí, no en cada petición (revisión de código de
-    # M2, A6 punto 2): ver el docstring de `routes/server.py:build_server_router`.
+    # Resuelto una sola vez aquí, no en cada petición: ver el docstring de
+    # `routes/server.py:build_server_router`.
     handshake_settings = load_handshake_settings()
     app.include_router(
         build_server_router(
@@ -1064,7 +1053,7 @@ def create_app(
     # `_build_login_service`.
     resolved_settings = settings or load_settings()
     app_engine = create_app_engine(resolved_settings)
-    # M19 S6b. La escucha de avisos se arranca en el `lifespan` si está activada.
+    # La escucha de avisos se arranca en el `lifespan` si está activada.
     app.state.shutdown_event = shutdown_event or asyncio.Event()
     app.state.stream_registry = StreamRegistry()
     app.state.realtime = build_realtime_runtime(
@@ -1084,18 +1073,17 @@ def create_app(
     session_service = _build_session_service(app_engine)
     permission_store = PermissionStore(app_engine)
     profile_reader = ProfileReader(app_engine)
-    # `melora_app` solo tiene `SELECT` sobre catálogo y medios: un
-    # motor compartido con el resto de servicios de este proceso, igual que
-    # ellos (ver el docstring de `_build_login_service`).
+    # Un motor compartido con el resto de servicios de este proceso, igual
+    # que ellos (ver el docstring de `_build_login_service`).
     catalog_store = CatalogStore(app_engine)
     # `melora_app` tiene `SELECT` sobre `audit_event` (migración 0007) y este
     # servicio no hace nada más con ella que leerla.
     audit_reader = AuditReader(app_engine)
-    # M12. `melora_app` tiene `INSERT` sobre el expediente y `UPDATE` acotado
+    # `melora_app` tiene `INSERT` sobre el expediente y `UPDATE` acotado
     # a tres columnas (migración `0012`), más `SELECT` sobre el catálogo para
     # construir el objetivo. El proveedor se construye **perezosamente**: ver
     # el docstring de `ResolutionService._catalog_provider`.
-    # F2: 10 identificaciones por minuto y usuario. Holgado para lo que es
+    # 10 identificaciones por minuto y usuario. Holgado para lo que es
     # -- se pulsa descargar con el dedo -- y tres órdenes de magnitud por debajo
     # de lo que hace falta para agotar la frontera con YouTube Music.
     resolution_rate_limiter = RefreshSessionRateLimiter(
@@ -1105,10 +1093,10 @@ def create_app(
     # memoización la comparte (un solo cliente, un solo pool de hilos y un solo
     # cierre, el de `resolution_service`).
     shared_provider_factory = cache(catalog_provider_factory or build_catalog_provider)
-    # M13. Mismo motor que el resto: `AcquisitionService` no abre uno propio, y no tiene hilos ni
+    # Mismo motor que el resto: `AcquisitionService` no abre uno propio, y no tiene hilos ni
     # proveedor externo que cerrar al apagar (a diferencia de `resolution_service`), así que no
-    # entra en `_close_services_on_shutdown`. Se construye antes que la resolución porque M20 la
-    # usa para el lote perezoso de las importaciones.
+    # entra en `_close_services_on_shutdown`. Se construye antes que la resolución porque la
+    # importación de playlists la usa para el lote perezoso.
     acquisition_service = AcquisitionService(
         engine=app_engine, settings=load_acquisition_settings()
     )
@@ -1142,9 +1130,9 @@ def create_app(
     app.include_router(build_refresh_router(refresh_service, refresh_session_rate_limiter))
     app.include_router(build_sessions_router(session_service, session_mutation_rate_limiter))
     app.include_router(build_me_router(permission_store, profile_reader))
-    # M27 S8b: el llavero se resuelve aquí porque las rutas de lista firman carátulas.
+    # El llavero se resuelve aquí porque las rutas de lista firman carátulas.
     keyring_provider = (lambda: keyring) if keyring is not None else _lazy_keyring()
-    # M24a S7. El directorio del diario se lee en cada llamada, como en el arranque.
+    # El directorio del diario se lee en cada llamada, como en el arranque.
     app.include_router(
         build_me_password_router(
             PasswordChangeService(
@@ -1156,7 +1144,7 @@ def create_app(
                     journal_file=journal_path(security_journal_directory()),
                     keyring=keyring_provider(),
                 ),
-                # N2: con checkpoint, para que el cambio de contrasena no deje el checkpoint hasta 60 s atrasado.
+                # Con checkpoint, para que el cambio de contrasena no deje el checkpoint hasta 60 s atrasado.
                 journal_flush=lambda: flush_and_checkpoint(
                     app_engine,
                     journal_path(security_journal_directory()),
@@ -1167,21 +1155,21 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_PASSWORD_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M24a-1b S1. Sin diario ni llavero: el email no es una credencial.
+    # Sin diario ni llavero: el email no es una credencial.
     app.include_router(
         build_me_email_router(
             EmailChangeService(engine=app_engine, hasher=password_hasher),
             RefreshSessionRateLimiter(limit_per_minute=_EMAIL_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M24a-1b S2. Sin Argon2, pero cada cambio escribe una fila de auditoría: 10/min por cuenta.
+    # Sin Argon2, pero cada cambio escribe una fila de auditoría: 10/min por cuenta.
     app.include_router(
         build_me_profile_router(
             ProfileChangeService(engine=app_engine),
             RefreshSessionRateLimiter(limit_per_minute=_PROFILE_CHANGE_PER_USER_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M21 S5. El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
+    # El cliente de Last.fm es síncrono (se llama con `to_thread`) y sin conexiones hasta la
     # primera llamada, así que no hay nada que cerrar si la instancia no tiene credenciales.
     lastfm_http_client = build_lastfm_http_client()
     app.state.lastfm_gate = build_gate(app_engine)
@@ -1205,7 +1193,7 @@ def create_app(
         )
     )
     app.include_router(build_lastfm_callback_router(app.state.lastfm_link_service))
-    # M22 S10: "ahora suena" sale de `api` con hilos propios y acotados (D-293.2).
+    # "Ahora suena" sale de `api` con hilos propios y acotados.
     app.state.now_playing_service = NowPlayingService(
         app_engine,
         keyring_provider,
@@ -1217,7 +1205,7 @@ def create_app(
     app.include_router(build_now_playing_router(app.state.now_playing_service))
     app.include_router(build_personalization_settings_router(app_engine))
     artwork_backfill_queue = ArtworkBackfillQueue()
-    # Del proceso: los comparten la espera acotada de §1.9, el paso 1 y el paso 2.
+    # Del proceso: los comparten la espera acotada, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()
     app.state.image_host_limiter = ImageHostLimiter()
     app.state.image_cpu = ImageCpu()
@@ -1246,7 +1234,7 @@ def create_app(
     app.include_router(
         build_catalog_router(catalog_store, permission_store, app_engine, artwork=artwork_serving)
     )
-    # M22b S7-c2. Los mismos objetos que usa el runner de loved (más abajo), construidos aquí porque el
+    # Los mismos objetos que usa el runner de loved (más abajo), construidos aquí porque el
     # router de matching se monta antes.
     loved_item_store = LovedItemStore(app_engine)
     loved_like_writer = LovedLikeWriter(app_engine)
@@ -1258,7 +1246,7 @@ def create_app(
             LovedPickFollowUp(loved_item_store, loved_like_writer, loved_notify),
         )
     )
-    # M7 S14. Una sola instancia por proceso: el limitador por usuario vive en
+    # Una sola instancia por proceso: el limitador por usuario vive en
     # `ExternalSearchService`, y dos instancias darían a cada usuario el doble.
     external_search_service = ExternalSearchService(
         LazyCatalogProvider(shared_provider_factory), load_external_search_settings()
@@ -1269,21 +1257,18 @@ def create_app(
         )
     )
     app.include_router(build_recent_searches_router(app_engine))
-    # M22 S12b: aquí y no junto a la ruta de vínculo porque compone filas con `artwork_serving`.
+    # Aquí y no junto a la ruta de vínculo porque compone filas con `artwork_serving`.
     app.include_router(
         build_lastfm_recent_router(app_engine, permission_store, artwork=artwork_serving)
     )
-    # M8 S4.
     app.include_router(
         build_history_router(app_engine, permission_store, artwork=artwork_serving)
     )
-    # M8 S5.
     app.include_router(build_recently_played_router(app_engine, artwork=artwork_serving))
-    # Un solo limitador: guardar un mix (M23c S9) cuenta en las mismas 120 escrituras/min que las playlists.
+    # Un solo limitador: guardar un mix cuenta en las mismas 120 escrituras/min que las playlists.
     playlist_write_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=load_playlist_write_rate_limit_per_minute()
     )
-    # M9 S3.
     app.include_router(
         build_playlists_router(
             app_engine,
@@ -1294,7 +1279,6 @@ def create_app(
             artwork=artwork_serving,
         )
     )
-    # M23b S14.
     app.include_router(
         build_mixes_router(
             app_engine,
@@ -1305,11 +1289,10 @@ def create_app(
             radio_daily_max=load_radio_on_demand_daily_max(),
         )
     )
-    # M23b S15.
     app.include_router(
         build_recommendations_router(app_engine, permission_store, artwork=artwork_serving)
     )
-    # M20 S4. Un solo proveedor y servicio por proceso; el runner (S5) usa el mismo servicio.
+    # Un solo proveedor y servicio por proceso; el runner usa el mismo servicio.
     app.state.playlist_import_provider = SpotifyImportProvider()
     app.state.playlist_import_service = PlaylistImportService(
         app_engine,
@@ -1318,7 +1301,8 @@ def create_app(
         max_reading=load_spotify_import_max_reading(),
         max_unfinished=load_spotify_import_max_unfinished(),
     )
-    # M10 S5 (antes del enlace de álbum de M20, que comparte su cupo con el PUT). Limitador propio, con su ajuste: no comparte cubo con playlists.
+    # Antes del enlace de álbum de la importación, que comparte su cupo con el PUT.
+    # Limitador propio, con su ajuste: no comparte cubo con playlists.
     library_write_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=load_library_write_rate_limit_per_minute()
     )
@@ -1356,7 +1340,7 @@ def create_app(
             app_engine, library_write_rate_limiter, permission_store, artwork=artwork_serving
         )
     )
-    # M10 S16. Mismo limitador de escritura que la biblioteca y mismo cupo del proveedor.
+    # Mismo limitador de escritura que la biblioteca y mismo cupo del proveedor.
     app.include_router(
         build_external_library_router(
             app_engine,
@@ -1367,7 +1351,7 @@ def create_app(
             album_import_daily_cap=load_album_import_daily_cap(),
         )
     )
-    # M8 S3. Limitador propio por usuario: no comparte contador con ninguna otra ruta.
+    # Limitador propio por usuario: no comparte contador con ninguna otra ruta.
     app.include_router(
         build_listens_router(
             app_engine,
@@ -1375,8 +1359,8 @@ def create_app(
             load_listen_window(),
         )
     )
-    # D-257 S5. Un presupuesto y un refrescador por proceso; con presupuesto 0 no hay refresco
-    # (la conversión de S6 no depende de él).
+    # Un presupuesto y un refrescador por proceso; con presupuesto 0 no hay refresco
+    # (la conversión no depende de él).
     album_refresh_budget_per_hour = load_album_refresh_hourly_budget()
     album_refresh_budget = (
         AlbumRefreshBudget(album_refresh_budget_per_hour, time.monotonic)
@@ -1388,7 +1372,7 @@ def create_app(
         if album_refresh_budget is not None
         else None
     )
-    # M7 S21: la página externa de artista comparte el limitador de la búsqueda.
+    # La página externa de artista comparte el limitador de la búsqueda.
     app.include_router(
         build_external_pages_router(
             app_engine,
@@ -1400,7 +1384,7 @@ def create_app(
             artwork=artwork_serving,
         )
     )
-    # D-262: la vista única de álbum (`GET /albums/{ref}`) elige entre catálogo, copia y YouTube Music.
+    # La vista única de álbum (`GET /albums/{ref}`) elige entre catálogo, copia y YouTube Music.
     app.include_router(
         build_albums_router(
             catalog_store,
@@ -1638,7 +1622,7 @@ def create_app(
     app.include_router(
         build_server_stats_router(app_engine, media_root or DEFAULT_MEDIA_ROOT)
     )
-    # M25 P7. «Back up now»: la pasada corre en una tarea de fondo que el `lifespan` cancela al apagar. El llavero
+    # «Back up now»: la pasada corre en una tarea de fondo que el `lifespan` cancela al apagar. El llavero
     # se pide al ejecutar (`keyring_provider()`), no aqui: ver `_lazy_keyring`.
     manual_backup_runner = ManualBackupRunner(
         lambda: run_backup_pass(
@@ -1714,7 +1698,7 @@ def create_app(
             artwork=artwork_serving,
         )
     )
-    # M19 S9a. Comparte el motor de la aplicación.
+    # Comparte el motor de la aplicación.
     app.include_router(
         build_events_router(
             EventStreamLiveness(engine=app_engine, touch_last_seen=session_validator.touch_last_seen),
@@ -1723,7 +1707,7 @@ def create_app(
             artwork=artwork_serving,
         )
     )
-    # M7 S18 (1/2). Limitador propio de 10/min, no el de 30/min de
+    # Limitador propio de 10/min, no el de 30/min de
     # `POST /me/downloads` ni el de la resolución: cuenta todos los clics.
     click_provider = LazyCatalogProvider(shared_provider_factory)
     materialization_artwork_store = ArtworkStore(app_engine)
@@ -1743,7 +1727,7 @@ def create_app(
             RefreshSessionRateLimiter(limit_per_minute=_RESOLUTION_RATE_LIMIT_PER_MINUTE),
         )
     )
-    # M14 S6. El mismo servicio que usa el drenador de abajo comparte tope diario.
+    # El mismo servicio que usa el drenador de abajo comparte tope diario.
     app.include_router(
         build_bulk_downloads_router(
             BulkDownloadService(
@@ -1759,7 +1743,7 @@ def create_app(
             artwork=artwork_serving,
         )
     )
-    # M15 S6b2. S7a engancha `pause`/`resume` a este mismo limitador.
+    # `pause`/`resume` usan este mismo limitador.
     queue_action_rate_limiter = RefreshSessionRateLimiter(
         limit_per_minute=_QUEUE_ACTION_RATE_LIMIT_PER_MINUTE
     )
@@ -1771,8 +1755,8 @@ def create_app(
             on_rotated=lambda: app.state.bulk_drainer.wake(),
         )
     )
-    # M15 S7a2: misma cuota que la rotación.
-    # S7a3: reanudar despierta al drenador (que se construye más abajo; se
+    # Misma cuota que la rotación.
+    # Reanudar despierta al drenador (que se construye más abajo; se
     # resuelve al llamar).
     app.include_router(
         build_own_pause_router(
@@ -1781,7 +1765,7 @@ def create_app(
             on_resumed=lambda: app.state.bulk_drainer.wake(),
         )
     )
-    # M14 S5c. Reloj real en UTC con zona: el drenador lo compara con columnas
+    # Reloj real en UTC con zona: el drenador lo compara con columnas
     # `timestamptz`. Se arranca en el `lifespan` si `enabled`.
     bulk_drain_settings = load_bulk_drain_settings()
     app.state.bulk_drain_settings = bulk_drain_settings
@@ -1796,7 +1780,7 @@ def create_app(
         search_result_daily_cap=search_result_daily_cap,
         artwork_store=materialization_artwork_store,
     )
-    # M20 S5a. Se arranca en el `lifespan`, igual que el drenador.
+    # Se arranca en el `lifespan`, igual que el drenador.
     app.state.playlist_import_runner_settings = load_playlist_import_runner_settings()
     app.state.playlist_import_runner = PlaylistImportRunner(
         engine=app_engine,
@@ -1807,8 +1791,8 @@ def create_app(
         search_result_daily_cap=search_result_daily_cap,
         artwork_store=materialization_artwork_store,
     )
-    # M22b S7. Un solo engine app para todas las piezas (R33, A20); el presupuesto sin argumentos con
-    # nombre para tener el mismo ritmo que el worker (A7). Se arranca en el `lifespan`.
+    # Un solo engine app para todas las piezas; el presupuesto sin argumentos con
+    # nombre para tener el mismo ritmo que el worker. Se arranca en el `lifespan`.
     loved_case_store = LovedCaseStore(app_engine)
     loved_memory_store = PostgresCandidateMemoryStore(app_engine)
     app.state.loved_sync_runner_settings = load_loved_sync_runner_settings()
@@ -1829,8 +1813,8 @@ def create_app(
             resolve_timeout_seconds=app.state.loved_sync_runner_settings.resolve_timeout_seconds,
         ),
     )
-    # M27 S5a. Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
-    # son de la instancia y los reutilizará el paso 1 cuando se cablee (S6).
+    # Se arranca en el `lifespan`. El cliente HTTP, el limitador y `image_cpu`
+    # son de la instancia y los reutiliza el paso 1.
     app.state.artwork_backfill = ArtworkBackfill(
         artwork_backfill_queue,
         ArtworkBackfillStore(app_engine, keyring_provider),
@@ -1846,7 +1830,7 @@ def create_app(
         artwork_root=artwork_root,
         limits=artwork_limits,
     )
-    # M24a-1b S4. Los avatares viven en `<raíz de carátulas>/avatars/`; sólo `api` monta la raíz en escritura,
+    # Los avatares viven en `<raíz de carátulas>/avatars/`; sólo `api` monta la raíz en escritura,
     # así que el barrido de huérfanos también vive aquí (se arranca en el `lifespan`).
     app.include_router(
         build_me_avatar_router(
@@ -1857,18 +1841,18 @@ def create_app(
         )
     )
     app.state.avatar_sweeper = AvatarOrphanSweeper(engine=app_engine, artwork_root=artwork_root)
-    # M25 P4. Lo que el `lifespan` necesita para comprobar la compuerta de restauracion.
+    # Lo que el `lifespan` necesita para comprobar la compuerta de restauracion.
     app.state.restore_gate_engine = app_engine
     app.state.restore_gate_keyring_provider = keyring_provider
-    # M25 P4. Defensa LISTEN de ADR-0010 §3.3.1; solo con un servidor que atienda la señal.
+    # Defensa LISTEN del estado de restauración; solo con un servidor que atienda la señal.
     app.state.restore_state_watcher = (
         RestoreStateWatcher(resolved_settings, restore_stop_event)
         if restore_stop_event is not None and load_restore_watch_enabled()
         else None
     )
-    # M24a-1a S5. Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
+    # Vaciado periodico del diario de seguridad; se arranca en el `lifespan`.
     app.state.security_journal_flush_loop = lambda: run_periodic_flush(app_engine, keyring_provider)
-    # M25 P7. Copia nocturna. Si resolver el `instance_id` falla, `run_nightly_backup_loop` lo trata como
+    # Copia nocturna. Si resolver el `instance_id` falla, `run_nightly_backup_loop` lo trata como
     # «no se sabe» y hace la pasada (que lo resuelve ella), asi que el arranque nunca depende de la base.
     app.state.nightly_backup_loop = (
         (
@@ -1922,7 +1906,7 @@ def create_app(
             ServableAudioReader(app_engine), media_root or DEFAULT_MEDIA_ROOT
         )
     )
-    # M27 S7a/S7b: ruta de bytes de carátula (derivados perezosos y fetch-through).
+    # Ruta de bytes de carátula (derivados perezosos y fetch-through).
     app.state.artwork_derivatives = ArtworkDerivatives(
         artwork_root=artwork_root,
         image_cpu=app.state.image_cpu,

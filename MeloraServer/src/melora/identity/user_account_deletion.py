@@ -1,16 +1,16 @@
-"""Borrar la cuenta de otro usuario desde la API (M24a-5 S3a, spec m24a-users §6.3).
+"""Borrar la cuenta de otro usuario desde la API.
 
-Servicio de `DELETE /api/v1/admin/users/{id}`; la ruta (S3b) sólo traduce HTTP y exige la reautenticación.
+Servicio de `DELETE /api/v1/admin/users/{id}`; la ruta sólo traduce HTTP y exige la reautenticación.
 El borrado en sí es `user_deletion.delete_user_in_transaction`, común con la consola.
 
-Clase B1: borrar es expansiva (no se puede deshacer): con el diario caído **no se empieza**.
+Borrar es expansiva (no se puede deshacer): con el diario caído **no se empieza**.
 
 Una transacción:
 
-1. `FOR UPDATE` de las filas del actor y del objetivo en orden de `id` (N5).
+1. `FOR UPDATE` de las filas del actor y del objetivo en orden de `id`.
 2. Con las filas frescas: actor activo, `users.read`, `users.delete` y las reglas de objetivo.
 3. Ids de las sesiones vivas del objetivo, **antes** de que el borrado se las lleve.
-4. `delete_user_in_transaction` con el actor real (usuario y sesión: la función SQL exige ambos, A2).
+4. `delete_user_in_transaction` con el actor real (usuario y sesión: la función SQL exige ambos).
 5. `session.revoked` por cada sesión (`pg_notify`, sin claves foráneas: da igual que las filas ya no
    existan; se entrega al confirmar).
 6. Commit y, ya fuera, `flush` del diario; si falla, el borrado no se deshace.
@@ -61,7 +61,7 @@ class UserDeleted:
 
 @dataclass(frozen=True, slots=True)
 class TargetNotVisible:
-    """No existe, o el actor no podría verlo (`users.read`): ADR-0006 §2, no se distingue."""
+    """No existe, o el actor no podría verlo (`users.read`): no se distingue un caso del otro."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,7 +78,7 @@ class LastOwner:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailable:
-    """B1: borrar es expansiva y el diario no está disponible; no se tocó nada."""
+    """Borrar es expansiva y el diario no está disponible; no se tocó nada."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,7 +146,7 @@ class UserDeletionService:
     async def _transaction(self, *, actor_id: UUID, session_id: UUID, target_id: UUID) -> UserDeletionResult:
         async with self._engine.connect() as connection:
             async with connection.begin():
-                # N5: filas de `app_user` en orden de `id`.
+                # Filas de `app_user` en orden de `id`.
                 locked = {}
                 for user_id in sorted({actor_id, target_id}):
                     locked[user_id] = (

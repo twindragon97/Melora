@@ -1,4 +1,4 @@
-"""Refresco de la copia de un álbum de YouTube Music (saved-album-import.md §3.3).
+"""Refresco de la copia de un álbum de YouTube Music.
 
 Orquesta, en este orden: reserva (transacción corta), presupuesto, lectura del
 proveedor (sin transacción), plan, carátula (sin transacción) y aplicación (una
@@ -71,8 +71,7 @@ class AlbumRefreshBudget:
     `get_album` y además `get_album_audio_tracks`, así que el techo en llamadas puede ser el doble.
 
     Es por proceso: el techo real es `max_attempts` × procesos `api`. Si la API llega a
-    correr en varios procesos, tiene que pasar a la base de datos (lo dice la
-    especificación).
+    correr en varios procesos, tiene que pasar a la base de datos.
     """
 
     def __init__(

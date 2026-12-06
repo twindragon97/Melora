@@ -1,10 +1,10 @@
-"""Lo que el servidor ya tiene de un artista del catálogo (M10 v2 S4, `m10-v2-design.md` B.5).
+"""Lo que el servidor ya tiene de un artista del catálogo.
 
 Para la sección «On your server» de la página externa de artista: pistas y
 álbumes donde el artista es **principal**, solo base de datos.
 
 **Visibilidad.** Un artista oculto no aporta nada (`artist_visible_sql`, igual que
-`GET /artists/{id}`). Una pista sale si no está fundida y cumple el filtro de D-150:
+`GET /artists/{id}`). Una pista sale si no está fundida y cumple este filtro:
 audio disponible, o solicitud propia viva del usuario, o fila en alguna página de
 álbum (`track_on_album_page_sql`). Es catálogo compartido: no expone actividad ni
 propiedad ajena.
