@@ -1,4 +1,4 @@
-// M14 QF4: una fila `queued` con job propio cuenta como "en marcha" (sondeo de
+// Una fila `queued` con job propio cuenta como "en marcha" (sondeo de
 // 2 s); una diferida por cuota o tope diario no (10 s).
 
 import 'package:flutter_test/flutter_test.dart';

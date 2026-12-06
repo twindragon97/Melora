@@ -1,6 +1,6 @@
-// M27 C1b: los modelos de respuesta leen `artwork` como `ServerArtwork?`.
+// Los modelos de respuesta leen `artwork` como `ServerArtwork?`.
 // Presente y bien formado se parsea; ausente, cadena o `null` dan `null` sin
-// alterar el resto del parseo. Y R-M5: `hasSameContentAs` ignora `url` y
+// alterar el resto del parseo. Y `hasSameContentAs` ignora `url` y
 // `expires_at`.
 library;
 

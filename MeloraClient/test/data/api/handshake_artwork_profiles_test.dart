@@ -1,5 +1,4 @@
-// Perfiles de carátula del handshake (`docs/specifications/m27-artwork.md`
-// §2.4, pieza C1h): tolerantes, nunca lanzan.
+// Perfiles de carátula del handshake: tolerantes, nunca lanzan.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/handshake_response.dart';

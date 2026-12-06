@@ -1,4 +1,4 @@
-// M10 v2 C5b: `GET /artists/{id}` trae `on_your_server` y `youtube_music_browse_id`
+// `GET /artists/{id}` trae `on_your_server` y `youtube_music_browse_id`
 // aditivos; el cliente los lee sin romperse si faltan o vienen mal.
 
 import 'package:flutter_test/flutter_test.dart';

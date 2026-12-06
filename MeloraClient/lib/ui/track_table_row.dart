@@ -18,9 +18,9 @@ import 'track_row.dart'
 
 /// Columnas de la fila de pista de escritorio.
 ///
-/// - [full]: la tabla del detalle (D:L444-452): `#`, título, álbum, estado,
+/// - [full]: la tabla del detalle: `#`, título, álbum, estado,
 ///   duración y acción.
-/// - [compact]: "Quick picks" de Home (D:L151): sin álbum y más estrecha.
+/// - [compact]: "Quick picks" de Home: sin álbum y más estrecha.
 enum TrackTableLayout { full, compact }
 
 /// Ancho de la columna de acción. El prototipo le da 44 px (34 en la
@@ -38,7 +38,7 @@ const double trackTableAlbumMinWidth = 760;
 bool trackTableShowsAlbum(TrackTableLayout layout, double width) =>
     layout == TrackTableLayout.full && width >= trackTableAlbumMinWidth;
 
-/// Fila de pista de escritorio, copiada del prototipo (D:L448-501).
+/// Fila de pista de escritorio, copiada del prototipo.
 ///
 /// No es la fila de móvil estirada: es una fila de tabla con columnas
 /// alineadas bajo [TrackTableHeader] y estado de hover.
@@ -47,7 +47,7 @@ bool trackTableShowsAlbum(TrackTableLayout layout, double width) =>
 /// chip en el resto de estados; lo que ya está en el servidor no lleva
 /// etiqueta. La última columna es la acción que necesita la pista
 /// ("Download", "Try again", "Choose") o, si no necesita ninguna, el corazón.
-/// El clic derecho abre el menú de acciones (`D-11`).
+/// El clic derecho abre el menú de acciones.
 class TrackTableRow extends StatelessWidget {
   const TrackTableRow({
     required this.index,
@@ -70,12 +70,12 @@ class TrackTableRow extends StatelessWidget {
   final bool isNowPlaying;
 
   /// Con [isNowPlaying], si el reproductor local suena de verdad (no en
-  /// pausa). Mismo criterio que `TrackRow.isPlaying` (`D-122`): nunca sale de
+  /// pausa). Mismo criterio que `TrackRow.isPlaying`: nunca sale de
   /// `item.playbackState`, que es la foto del servidor.
   final bool isPlaying;
   final TrackTableLayout layout;
 
-  /// Los resultados de búsqueda no llevan columna `#` (D:L268).
+  /// Los resultados de búsqueda no llevan columna `#`.
   final bool showIndex;
   final VoidCallback? onTap;
 
@@ -83,19 +83,19 @@ class TrackTableRow extends StatelessWidget {
   /// corazón.
   final ValueChanged<TrackAction>? onAction;
 
-  /// Menú contextual con clic derecho (`D-11`); recibe dónde se hizo el clic
+  /// Menú contextual con clic derecho; recibe dónde se hizo el clic
   /// para abrir el menú ahí.
   final ValueChanged<Offset>? onContextMenu;
 
   /// `null` oculta la columna ✕: solo la pantalla de descargas la pasa.
   final VoidCallback? onCancel;
 
-  /// M6 §6.3: opción aditiva, apagada por defecto -- ver
+  /// Opción aditiva, apagada por defecto -- ver
   /// `track_row.dart shouldShowDisabledDownloadScaffold`.
   final bool showDisabledDownloadScaffold;
 
   /// `false` en las filas del proveedor: no son de la biblioteca y un corazón
-  /// no tendría a qué dar like (revisión (i), B1). El catálogo lo deja en
+  /// no tendría a qué dar like. El catálogo lo deja en
   /// `true`.
   final bool showLikeHeart;
 
@@ -334,7 +334,7 @@ class TrackTableRow extends StatelessWidget {
       );
     }
     // El servidor decide si la fila admite like: sin `like` en
-    // `available_actions` no hay corazón (M10 C4).
+    // `available_actions` no hay corazón.
     if (!showLikeHeart || !item.offersLike) {
       return SizedBox(width: width);
     }

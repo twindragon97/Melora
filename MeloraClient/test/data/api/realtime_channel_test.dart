@@ -1,5 +1,4 @@
-// RealtimeChannel (M19 C1, docs/specifications/m19-realtime.md §1.6 y §3):
-// transporte SSE simulado, tiempo manual, sin servidor.
+// RealtimeChannel: transporte SSE simulado, tiempo manual, sin servidor.
 
 import 'dart:async';
 import 'dart:convert';
@@ -113,7 +112,7 @@ class _Rig {
   }
 }
 
-/// Una foto con la forma de una fila de §2 (~450 B cada una), en una sola línea.
+/// Una foto con la forma de una fila de descarga (~450 B cada una), en una sola línea.
 String _snapshotWithRows(int count) =>
     sseEvent('downloads.snapshot', <String, Object?>{
       'version': 412,
@@ -479,7 +478,7 @@ void main() {
       );
     });
 
-    // Forma real: ejemplo de `m24c-downloads.md` §1.3.
+    // Forma real emitida por el servidor.
     Map<String, Object?> adminQueueBody() => <String, Object?>{
       'stats': <String, Object?>{
         'downloading': 2,

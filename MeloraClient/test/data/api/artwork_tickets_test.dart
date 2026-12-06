@@ -1,4 +1,4 @@
-/// Pruebas de `DioArtworkTicketsRepository` (m27-artwork §1.8, C2b): lotes,
+/// Pruebas de `DioArtworkTicketsRepository`: lotes,
 /// fusión en el almacén, id desconocido, errores y forma exacta del cuerpo.
 library;
 

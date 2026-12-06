@@ -1,4 +1,4 @@
-/// M21 C2: `lastfm_repository.dart` contra `m21-lastfm-link.md` §1.1-§1.5. Los
+/// `lastfm_repository.dart` contra el contrato del servidor. Los
 /// cuerpos tienen la forma literal del contrato.
 library;
 

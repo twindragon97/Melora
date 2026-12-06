@@ -1,9 +1,9 @@
-// B3 (revisión M2): la comparación SemVer del cliente divergía de la del
+// La comparación SemVer del cliente divergía de la del
 // servidor (`MeloraServer/src/melora/platform/semver.py`) -- ignoraba
 // prerelease, aceptaba ceros a la izquierda y build metadata sin validar.
 // Con `minimum_client_version = 1.0.0` y un cliente `1.0.0-beta`, el cliente
 // se creía compatible y el servidor le habría devuelto 426 en toda ruta no
-// exenta a partir de M3. Estos casos son un calco de
+// exenta. Estos casos son un calco de
 // `MeloraServer/tests/unit/test_semver.py`, adaptados a la firma en Dart
 // (`bool`, no `bool?`: aquí "no interpretable" y "no se aplica la puerta"
 // colapsan en `false`, ver el docstring de `isClientVersionTooOld`).
@@ -90,7 +90,7 @@ void main() {
   group(
     'un número enorme no rompe el cliente (equivalente a A1 del servidor)',
     () {
-      // Revisión de seguridad de M2, A1: el servidor lanzaba `ValueError`
+      // El servidor lanzaba `ValueError`
       // ("Exceeds the limit... for integer string conversion") con un número
       // de miles de dígitos en el `X-Melora-Client`. `int.tryParse` de Dart no
       // tiene ese problema -- devuelve `null` en vez de lanzar -- pero el tope

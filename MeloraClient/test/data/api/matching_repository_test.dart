@@ -1,11 +1,10 @@
-/// `_translate` de `matching_repository.dart` (`CR-12`).
+/// `_translate` de `matching_repository.dart`.
 ///
 /// Es la única pieza que convierte `problem+json` en decisiones de producto, y
 /// no tenía ninguna prueba. El fallo concreto que pasaría inadvertido: si
 /// `not_pending` cayera al cubo de red, el controlador marcaría `failed` en vez
 /// de `settled`, la hoja ofrecería **reintentar** una elección ya tomada, y
-/// quien la mirara no se enteraría de que decidió otro dispositivo — que es lo
-/// único que cubre el hueco de `D-107` hasta M19.
+/// quien la mirara no se enteraría de que decidió otro dispositivo.
 library;
 
 import 'dart:convert';
@@ -21,7 +20,7 @@ import 'package:melora_client/data/api/matching_repository.dart';
 /// Captura la `RequestOptions` de la última llamada en [lastRequest]: sin
 /// esto el doble responde igual para cualquier ruta, método o cuerpo, y nunca
 /// podría cazar un `baseUrl + ruta` mal construido -- que es exactamente el
-/// fallo real de M13 (faltaba `/api/v1` en las rutas de descargas, y ninguna
+/// fallo real de un cliente anterior (faltaba `/api/v1` en las rutas de descargas, y ninguna
 /// prueba de esa clase lo vio porque ninguna miraba `options`).
 class _FailingAdapter implements HttpClientAdapter {
   _FailingAdapter(this.statusCode, this.body);
@@ -147,7 +146,7 @@ void main() {
   });
 
   test('un code que este cliente no conoce cae a red, no a un cubo inventado', () async {
-    // ADR-0011 §5: evolución aditiva. Un código nuevo del servidor no puede
+    // Evolución aditiva: un código nuevo del servidor no puede
     // hacer que el cliente se invente una semántica.
     expect(
       await _codeOfChoice(400, <String, dynamic>{'code': 'algo.que.no.existe'}),
@@ -160,7 +159,7 @@ void main() {
   });
 
   test('429 rate_limited no se confunde con otra cosa', () async {
-    // El límite por usuario que añadió F2. Hoy cae al cubo de red, que es
+    // El límite por usuario. Hoy cae al cubo de red, que es
     // correcto —reintentar más tarde **sí** funciona— y se fija para que un
     // cambio futuro sea deliberado y no un descuido.
     expect(
@@ -173,7 +172,7 @@ void main() {
   // nada de la petición: antes de capturar `lastRequest`, respondía igual
   // sin mirar a qué ruta, con qué método o con qué cuerpo se le llamó. Este
   // grupo es la contraparte: existe únicamente para que un `baseUrl + ruta`
-  // mal construido (el fallo real de M13, commit 73320a0, en las rutas de
+  // mal construido (un fallo real anterior, en las rutas de
   // descargas) tenga aquí una prueba equivalente que lo vea rojo.
   group('la petición: ruta exacta, método y cuerpo (no derivados del repositorio)', () {
     test('requestResolution: POST /api/v1/tracks/{track_id}/resolution', () async {

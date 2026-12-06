@@ -1,5 +1,4 @@
-// OR-1..OR-5 (M29 P4, `docs/specifications/m29-session-hardening.md` §3.1):
-// el Bearer sólo sale hacia el origen del servidor de la sesión. Controlador,
+// El Bearer sólo sale hacia el origen del servidor de la sesión. Controlador,
 // interceptor y repositorio reales sobre el arnés.
 
 import 'dart:async';

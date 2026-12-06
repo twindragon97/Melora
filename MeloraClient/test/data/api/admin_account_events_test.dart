@@ -1,4 +1,4 @@
-// M24c-4 C5d: parseo de `admin.downloads_account.changed` y
+// Parseo de `admin.downloads_account.changed` y
 // `admin.download.progress` con la forma que emite el servidor.
 library;
 

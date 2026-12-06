@@ -1,4 +1,4 @@
-// Pruebas de `DioAlbumRepository` (vista única de álbum, §2.1): la ruta
+// Pruebas de `DioAlbumRepository` (vista única de álbum): la ruta
 // `GET /api/v1/albums/{ref}` con la referencia codificada, y la traducción de
 // los fallos HTTP a `ExternalPageError`. Mismo doble de transporte que
 // `external_page_repository_test.dart`.

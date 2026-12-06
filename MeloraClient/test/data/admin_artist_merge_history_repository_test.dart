@@ -1,4 +1,4 @@
-// M24d-2 C7-5a: `GET .../merges?kind=artist` sobre la forma que emite el
+// `GET .../merges?kind=artist` sobre la forma que emite el
 // servidor (medida contra la ruta real).
 library;
 

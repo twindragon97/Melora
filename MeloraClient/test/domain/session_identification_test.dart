@@ -1,4 +1,4 @@
-/// D-109: distinguir una sesión de la app de una que no se identificó.
+/// Distinguir una sesión de la app de una que no se identificó.
 ///
 /// El owner encontró dos sesiones `Unknown device` / `unknown` en su lista,
 /// supuso de quién eran y las cerró. Acertó -- eran de `curl`, de una auditoría
@@ -37,7 +37,7 @@ Session _session({required String deviceName, required String platform}) {
 
 void main() {
   test('la sesión de curl de la auditoría de M5b no se identificó', () {
-    // Los valores exactos que el servidor guardó el 2026-10-03 a las 11:25.
+    // Los valores exactos que el servidor guardó para esa sesión.
     final Session suya = _session(
       deviceName: 'Unknown device',
       platform: 'unknown',

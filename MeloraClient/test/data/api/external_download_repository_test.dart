@@ -1,4 +1,4 @@
-// `POST /me/downloads/search-result` (M7 C6, m7-search.md §3.1.4): cada código
+// `POST /me/downloads/search-result`: cada código
 // estable llega como su valor del enum -- no como `network`, que la pantalla
 // explicaría como «servidor inaccesible» -- y se distingue por el `code` y no
 // por el estado HTTP, porque varios códigos comparten estado.

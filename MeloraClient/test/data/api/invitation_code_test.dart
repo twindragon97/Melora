@@ -1,4 +1,4 @@
-/// M24a-3 C3: normalización del código de invitación y extracción desde el
+/// Normalización del código de invitación y extracción desde el
 /// enlace entero.
 library;
 

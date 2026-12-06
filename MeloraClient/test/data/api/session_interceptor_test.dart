@@ -1,5 +1,4 @@
-// Pruebas de `SessionInterceptor` (`docs/specifications/m4-sessions.md`
-// §8.2, R-C1 a R-C8). Transporte simulado (`HttpClientAdapter` de `dio`,
+// Pruebas de `SessionInterceptor`. Transporte simulado (`HttpClientAdapter` de `dio`,
 // mismo patrón que `auth_repository_test.dart`): nunca abre un socket de
 // verdad, así que "peticiones concurrentes" aquí son concurrencia real de
 // Dart (varias peticiones en vuelo a la vez sobre el mismo `Dio`), no una
@@ -18,8 +17,8 @@ import 'package:melora_client/data/api/session_interceptor.dart';
 
 /// Doble del transporte de `dio`, igual que en `auth_repository_test.dart`:
 /// cada prueba decide, por petición, qué responde o qué lanza. Cuenta las
-/// llamadas por ruta para poder afirmar "exactamente una" (R-C1) o "como
-/// mucho un reintento" (R-C3).
+/// llamadas por ruta para poder afirmar "exactamente una" o "como
+/// mucho un reintento".
 class _FakeAdapter implements HttpClientAdapter {
   _FakeAdapter(this._handler);
 
@@ -119,7 +118,7 @@ class _FakeAuthenticator implements SessionAuthenticator {
   int onSessionEndedCalls = 0;
   int onTokensRefreshedCalls = 0;
 
-  /// Se ejecuta al recibir un refresco correcto (CF-5): permite cambiar de
+  /// Se ejecuta al recibir un refresco correcto: permite cambiar de
   /// época justo después de la comprobación de `_performRefresh`.
   void Function()? onRefreshedHook;
   final List<String> accessTokenHistory = <String>[];
@@ -255,7 +254,7 @@ void main() {
         // el futuro antes de que la cadena de interceptores empiece. Sin esta
         // pausa la aserción de abajo se evaluaba antes de que la petición
         // hiciera nada, así que era cierta por construcción -- con cola y sin
-        // ella. Señalado en la revisión de M4.
+        // ella.
         await Future<void>.delayed(const Duration(milliseconds: 20));
 
         // Con la cola puesta, la segunda petición sigue parada esperando al
@@ -272,14 +271,13 @@ void main() {
           expect(response.statusCode, 200);
         }
 
-        // Lo que R-C2 promete de verdad, y lo que las aserciones de arriba
+        // Lo que la cola promete de verdad, y lo que las aserciones de arriba
         // **no** comprobaban: que solo una petición salió con el token
         // caducado, la que descubrió que lo estaba. Sin la cola, la segunda
         // también saldría con él, recibiría su propio `401`, se uniría al
         // mismo refresco en vuelo y reintentaría: el recuento de refrescos
         // seguiría siendo 1 y las dos respuestas seguirían siendo `200`, así
-        // que la prueba pasaba igual con R-C2 desactivado. Señalado en la
-        // revisión de M4.
+        // que la prueba pasaba igual con la cola desactivada.
         expect(
           harness.adapter.callsCarrying('Bearer expired-access-token'),
           1,
@@ -320,7 +318,7 @@ void main() {
         await expectLater(first, throwsA(isA<DioException>()));
         await expectLater(queued, throwsA(isA<DioException>()));
 
-        // R-C5: "las peticiones en cola fallan con un error de dominio y no
+        // "Las peticiones en cola fallan con un error de dominio y no
         // se reintentan". Antes seguían adelante sin token, el servidor
         // devolvía `401 auth.token_missing` y **cada una** repetía el borrado
         // del almacén y la limpieza del estado del usuario.
@@ -581,8 +579,7 @@ void main() {
     test(
       'un 401 auth.token_invalid refresca una vez y reintenta, como token_expired',
       () async {
-        // Lo que le pasó al owner el 2026-09-27, reproducido primero contra
-        // el servidor real: si una petición ya va de camino cuando otra rota
+        // Caso reproducido primero contra el servidor real: si una petición ya va de camino cuando otra rota
         // la credencial, llega con un access token que **no ha caducado pero
         // ya no existe**, y el servidor responde `auth.token_invalid`.
         //

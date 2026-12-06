@@ -1,4 +1,4 @@
-// Rotar, pausar y reanudar (M15 C1, ADR-0028 §6): ruta, método, cuerpo y
+// Rotar, pausar y reanudar: ruta, método, cuerpo y
 // traducción de 404, 409 (dos códigos) y 429 de `download_queue_repository.dart`.
 library;
 

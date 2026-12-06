@@ -1,4 +1,4 @@
-/// M23c C1: `saved_from_mix` es una clave aparte de `origin`.
+/// `saved_from_mix` es una clave aparte de `origin`.
 library;
 
 import 'package:flutter_test/flutter_test.dart';

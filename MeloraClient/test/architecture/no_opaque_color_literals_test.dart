@@ -1,4 +1,4 @@
-// M30 B6: un color opaco escrito a mano (`Color(0xFF…)`) fuera de
+// Un color opaco escrito a mano (`Color(0xFF…)`) fuera de
 // `lib/app/theme/` no cambia con el tema claro. Las piezas anteriores fueron
 // cazando blancos y luego oscuros por clases sucesivas; esta prueba cierra el
 // agujero para siempre. A diferencia de `color_literals_test.dart` (línea base
@@ -19,7 +19,7 @@ final RegExp _opaqueColorLiteral = RegExp(
   r'Color\(\s*0x[Ff][Ff][0-9A-Fa-f]{6}\s*\)',
 );
 
-// M30 B7: lo mismo para el negro con alfa (`Color(0xF2000000)`, `0xE6000000`):
+// Lo mismo para el negro con alfa (`Color(0xF2000000)`, `0xE6000000`):
 // una sombra negra escrita a mano se ve sucia sobre fondo claro y el diseño la
 // cambia por tinta azul (`--sh90`, `--sh95`). Debe salir de un token de sombra.
 // No cubre `Colors.black.withValues(...)`: el único uso, la banda del shimmer,
@@ -28,7 +28,7 @@ final RegExp _blackWithAlphaLiteral = RegExp(
   r'Color\(\s*0x(?![Ff][Ff])[0-9A-Fa-f]{2}000000\s*\)',
 );
 
-// M30 B8: lo mismo para el blanco translúcido (`Color(0x1AFFFFFF)`). Sobre una
+// Lo mismo para el blanco translúcido (`Color(0x1AFFFFFF)`). Sobre una
 // superficie del tema es una veladura y debe salir de `AppColors.veil(alpha)`,
 // que es tinta oscura en el tema claro; un blanco fijo al 10 % sobre un fondo
 // claro es casi invisible. Un arreglo anterior dejó un color fijo en una

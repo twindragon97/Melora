@@ -1,4 +1,4 @@
-// M24d-2 C7-1a: modelos de artista sobre el JSON literal que emite el servidor.
+// Modelos de artista sobre el JSON literal que emite el servidor.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/admin_duplicates_repository.dart';
 import 'package:melora_client/domain/server_artwork.dart';

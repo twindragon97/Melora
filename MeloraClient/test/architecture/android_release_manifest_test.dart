@@ -6,7 +6,7 @@
 // note. Ninguna otra prueba lee este fichero, así que esta es lo único que
 // impide que el permiso desaparezca del manifiesto de release en silencio.
 //
-// B1 (revisión + auditoría, 9f12eb0): la versión anterior buscaba la cadena
+// Una versión anterior de esta prueba buscaba la cadena
 // `android.permission.INTERNET` en el fichero entero, sin distinguir
 // elemento de comentario. Eso pasaría igual de verde con el permiso
 // comentado:

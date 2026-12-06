@@ -1,5 +1,5 @@
-/// M20 C2: `spotify_imports_repository.dart` y los campos nuevos del detalle de
-/// playlist contra `m20-spotify-import.md` §1.2-§1.8.
+/// `spotify_imports_repository.dart` y los campos nuevos del detalle de
+/// playlist contra el contrato del servidor.
 library;
 
 import 'dart:convert';

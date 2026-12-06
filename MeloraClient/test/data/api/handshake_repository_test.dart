@@ -1,5 +1,5 @@
-// Pruebas de `DioHandshakeRepository`: traduce HTTP a `HandshakeResult`
-// (`docs/specifications/m2-handshake.md` §2 y §3.1, ADR-0016). Usa un doble
+// Pruebas de `DioHandshakeRepository`: traduce HTTP a `HandshakeResult`.
+// Usa un doble
 // del transporte (`HttpClientAdapter` de `dio`, no un servidor real): cada
 // caso simula directamente lo que el servidor respondería, así que ninguna
 // de estas pruebas depende de que haya un servidor levantado.
@@ -105,7 +105,7 @@ void main() {
         ).fetchHandshake('https://music.melora.io');
 
         // Traducir HTTP a resultado es esta capa; decidir la fase a partir de
-        // `productId` es `SessionController` (ADR-0016 punto 3).
+        // `productId` es `SessionController`.
         expect(result.isSuccess, isTrue);
         expect(result.response!.productId, 'spotify');
       },
@@ -419,7 +419,7 @@ void main() {
     },
   );
 
-  // M13 §9: mismo agujero que en `auth_repository_test.dart` -- el doble
+  // Mismo agujero que en `auth_repository_test.dart` -- el doble
   // capturaba la petición pero ninguna prueba afirmaba la ruta completa. La
   // ruta de abajo es la del servidor (`routes/server.py`), no una lectura de
   // este repositorio.

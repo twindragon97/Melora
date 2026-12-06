@@ -1,8 +1,8 @@
 // El catálogo de permisos del cliente tiene que ser, literalmente, el del
 // servidor. Sustituye a `role_permissions_test.dart`, que comprobaba el mapa
-// rol -> permisos del dominio: ese mapa desapareció en M5 porque los permisos
+// rol -> permisos del dominio: ese mapa desapareció porque los permisos
 // efectivos los resuelve el servidor y llegan en `permissions[]` de
-// `/me/bootstrap` (ADR-0006 §1, criterio 4 de D-77).
+// `/me/bootstrap`.
 //
 // Lo que se vigila ahora es distinto y más importante: **que los
 // identificadores coincidan**. Un nombre que no coincide no da error en
@@ -12,7 +12,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/domain/user.dart';
 
-/// Los 25 identificadores de ADR-0006 §1, escritos **a mano**.
+/// Los identificadores del catálogo de permisos del servidor, escritos **a mano**.
 ///
 /// Derivarlos del propio enum haría que la prueba aprobara cualquier cambio
 /// que alguien hiciera en él, que es justo lo que no puede pasar sin que
@@ -72,7 +72,7 @@ void main() {
     });
 
     test('un identificador desconocido no revienta: se ignora', () {
-      // ADR-0011 §1. Un servidor más nuevo puede anunciar permisos que esta
+      // Un servidor más nuevo puede anunciar permisos que esta
       // versión de la app no conoce, y romperse al verlos convertiría cada
       // función añadida en el servidor en una actualización obligatoria del
       // cliente.
@@ -97,8 +97,8 @@ void main() {
 
     test('una lista vacía es un usuario sin permisos, no un error', () {
       // Y **no** se rellena con nada: que el conjunto vacío signifique
-      // "vacío" es lo que M5 vino a arreglar. Hasta M4, ocho pantallas lo
-      // interpretaban como "finge que es un Listener".
+      // "vacío" es lo que hay que garantizar: no debe interpretarse como
+      // "finge que es un Listener".
       expect(Permission.setFromWire(<Object?>[]), isEmpty);
     });
   });

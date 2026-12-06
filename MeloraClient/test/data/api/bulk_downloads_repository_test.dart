@@ -1,5 +1,4 @@
-/// M14 C1: `bulk_downloads_repository.dart` contra el contrato de
-/// `m14-download-all.md` §4. Fija lo que el cliente envía (método, ruta,
+/// `bulk_downloads_repository.dart` contra el contrato del servidor. Fija lo que el cliente envía (método, ruta,
 /// cuerpo), cada variante de respuesta, la decodificación tolerante y el
 /// `active_bulk` de las cuatro listas.
 library;

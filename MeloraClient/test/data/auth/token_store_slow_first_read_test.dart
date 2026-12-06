@@ -1,5 +1,5 @@
 // Arranque con sesión guardada y un almacén nativo LENTO en su primera
-// llamada (M30 A2a, medido en el emulador el 2026-12-01): la primera operación
+// llamada (medido en el emulador): la primera operación
 // contra el almacén seguro de Android tardó 10-12 s, la lectura del refresh
 // token agotó su plazo de 5 s, `readRefreshToken` devolvió `null` y la app
 // arrancó en «Connect to your server» con la sesión intacta en disco. Una

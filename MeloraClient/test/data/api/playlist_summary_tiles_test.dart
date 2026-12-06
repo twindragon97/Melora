@@ -1,4 +1,4 @@
-/// M28 C1a (U-C1): lectura tolerante de `artwork_tiles`. La fusión en el
+/// Lectura tolerante de `artwork_tiles`. La fusión en el
 /// almacén se prueba en `playlists_controller_test.dart`.
 library;
 

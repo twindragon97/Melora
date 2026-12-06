@@ -1,4 +1,4 @@
-/// M28 C1b: `RecentContext` lee `playlist.artwork_tiles` con la misma regla
+/// `RecentContext` lee `playlist.artwork_tiles` con la misma regla
 /// tolerante que `PlaylistSummary`, y la fusión de carátulas las recoge.
 library;
 

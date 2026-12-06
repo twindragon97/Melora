@@ -1,4 +1,4 @@
-// ADR-0045: la clave del catálogo es la cadena inglesa de `AppCatalog.of('…')`
+// La clave del catálogo es la cadena inglesa de `AppCatalog.of('…')`
 // y debe coincidir carácter a carácter con la de `spanishTable`. Si no, no
 // falla nada: se ve el inglés, en silencio y para siempre (un `—` por un `-`,
 // un `…` por tres puntos). Esta prueba recorre las fuentes y compara las dos
@@ -34,9 +34,9 @@ const Set<String> _intentionallyEnglish = <String>{
   'English',
 };
 
-/// Lista cerrada de contextos permitidos (ADR-0045, adenda). Añadir un
-/// contexto exige decidirlo primero en el ADR-0045: esta lista se actualiza
-/// después, nunca antes, para que un contexto nuevo no entre por descuido.
+/// Lista cerrada de contextos permitidos. Añadir un
+/// contexto exige decidirlo primero: esta lista se actualiza después, nunca
+/// antes, para que un contexto nuevo no entre por descuido.
 const Set<String> _allowedContexts = <String>{
   'count',
   'role',

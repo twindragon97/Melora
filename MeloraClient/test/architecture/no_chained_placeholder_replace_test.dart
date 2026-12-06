@@ -1,4 +1,4 @@
-// ADR-0045, adenda «los marcadores se rellenan en UNA pasada»: una frase con
+// Los marcadores se rellenan en UNA pasada: una frase con
 // dos o más marcadores se rellena con `AppCatalog.fill`. Encadenar
 // `.replaceAll('{a}', x).replaceAll('{b}', y)` reinyecta: si `x` contiene
 // `{b}`, la segunda pasada lo sustituye también (así se suplantó el registro

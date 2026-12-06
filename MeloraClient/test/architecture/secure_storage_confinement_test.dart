@@ -1,28 +1,27 @@
-// ADR-0017 punto 3: **nadie fuera de `lib/data/auth/token_store.dart` lee o
-// escribe credenciales persistentes.** Ése es el invariante, y está escrito
-// así en el propio ADR, que se adelantó a esta prueba: "debe vigilar el
-// invariante [...] y no el nombre del paquete".
+// **Nadie fuera de `lib/data/auth/token_store.dart` lee o escribe
+// credenciales persistentes.** Ése es el invariante, y la prueba debe vigilar
+// el invariante y no el nombre del paquete.
 //
-// La primera versión de esta prueba hacía justo lo contrario: buscaba la
-// cadena `package:flutter_secure_storage`. La revisión de M4 señaló tres
-// formas de burlarla, y las tres están cubiertas ahora:
+// Una versión anterior de esta prueba hacía justo lo contrario: buscaba la
+// cadena `package:flutter_secure_storage`. Se señalaron tres formas de
+// burlarla, y las tres están cubiertas ahora:
 //
 // 1. **Persistir en claro desde fuera.** Escribir el refresh token a un
 //    fichero con `dart:io` pasaba sin tocar la prueba, que es exactamente lo
-//    que el punto 4 del ADR prohíbe ("nunca se escribe una credencial de
-//    larga duración en un fichero sin cifrar"). Ahora se prohíbe cualquier
+//    que está prohibido ("nunca se escribe una credencial de larga duración
+//    en un fichero sin cifrar"). Ahora se prohíbe cualquier
 //    escritura a disco y cualquier paquete de persistencia fuera del fichero
 //    exento.
 // 2. **Un segundo fichero dentro del directorio.** La exención era por
-//    directorio, pero el ADR dice "un único punto de acceso,
-//    `lib/data/auth/token_store.dart`". Añadir otro almacén al lado pasaba
-//    verde y se llevaba por delante el punto 2 ("solo el refresh token se
-//    persiste"). Ahora la exención es **por fichero**.
+//    directorio, pero el punto de acceso es único:
+//    `lib/data/auth/token_store.dart`. Añadir otro almacén al lado pasaba
+//    verde y se llevaba por delante la regla de que solo el refresh token se
+//    persiste. Ahora la exención es **por fichero**.
 // 3. **Reexportar o renombrar el tipo.** Un `export` del paquete ya se
 //    detectaba; un `typedef` que le pusiera otro nombre, no. Ahora también.
 //
-// Segunda exención (enmienda M27 del ADR-0017, 2026-10-26): la caché de
-// carátulas de ADR-0030, `lib/ui/artwork_provider.dart`, puede importar
+// Segunda exención: la caché de carátulas,
+// `lib/ui/artwork_provider.dart`, puede importar
 // `path_provider` y escribir **bytes** (`writeAsBytes`), porque guarda
 // imágenes y nunca una credencial. Es por fichero y acotada: no puede
 // referenciar `flutter_secure_storage`, `token_store.dart` ni `lib/data/auth/`,
@@ -66,7 +65,7 @@ final RegExp _typedefAliasPattern = RegExp(
 /// exhaustiva de todo lo que existe en pub.dev, y no pretende serlo: cubre lo
 /// que este proyecto podría alcanzar sin añadir una dependencia nueva a
 /// `pubspec.yaml`, y añadir una dependencia nueva de persistencia ya obliga a
-/// pasar por un ADR (`.claude/rules/architecture.md`).
+/// pasar por un ADR.
 const List<String> _otherPersistencePackages = <String>[
   'package:shared_preferences',
   'package:path_provider',
@@ -84,7 +83,7 @@ const List<String> _diskWriteMarkers = <String>[
 ];
 
 /// El único fichero, además del custodio, que escribe a disco: la caché de
-/// carátulas (enmienda M27 del ADR-0017).
+/// carátulas.
 const String _artworkCache = 'lib/ui/artwork_provider.dart';
 
 /// Lo que la caché de carátulas no puede tocar: el almacén de credenciales.

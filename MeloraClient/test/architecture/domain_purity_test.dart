@@ -1,5 +1,5 @@
 // `lib/domain/` es Dart puro: no importa HTTP, estado, interfaz ni Flutter.
-// R1d-M1: `track_list.dart` importaba `data/api/bulk_downloads_
+// Caso que la motivó: `track_list.dart` importaba `data/api/bulk_downloads_
 // repository.dart` solo por `BulkSource`, y con ello arrastraba `dio` y
 // Riverpod al dominio. Nada más vigilaba la regla.
 

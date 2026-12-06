@@ -1,5 +1,4 @@
-/// M10 C1: `library_saves_repository.dart` contra el contrato de
-/// `m10-saves.md` §2.2. Fija lo que el cliente envía (método, ruta, `id` en la
+/// `library_saves_repository.dart` contra el contrato del servidor. Fija lo que el cliente envía (método, ruta, `id` en la
 /// query y nunca en la ruta) y cómo distingue los errores.
 library;
 

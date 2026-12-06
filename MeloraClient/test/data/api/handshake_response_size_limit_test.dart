@@ -1,4 +1,4 @@
-// B7 (revisión M2 de seguridad): `DioHandshakeRepository._dio.get` no tenía
+// `DioHandshakeRepository._dio.get` no tenía
 // tope de tamaño. `dio` bufferiza el cuerpo entero y lo decodifica como JSON
 // antes de que nadie lo mire, y `kHandshakeTimeout` no acota nada frente a un
 // servidor rápido o en red local. Un handshake legítimo son cientos de

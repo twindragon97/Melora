@@ -1,4 +1,4 @@
-/// M23b C1: `mixes_repository.dart` contra la forma que emiten
+/// `mixes_repository.dart` contra la forma que emiten
 /// `routes/mixes.py` (`mix_summary_body`, detalle con filas planas de
 /// `local_track_row`) y `routes/recommendations.py` (`album_summary_body`).
 library;
@@ -86,8 +86,7 @@ Map<String, dynamic> _album() => <String, dynamic>{
   'artwork': null,
 };
 
-/// Forma de §5.1 de `m23c-mixes.md`: los cuatro campos nuevos siempre
-/// presentes.
+/// Forma con los cuatro campos nuevos siempre presentes.
 Map<String, dynamic> _wireMix({
   required String kind,
   String? title,

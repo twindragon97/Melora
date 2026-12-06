@@ -1,4 +1,4 @@
-// M28 (W-C3): la portada de una playlist es un mosaico. El degradado de
+// La portada de una playlist es un mosaico. El degradado de
 // `coverGradientForList(id)` sigue existiendo, pero sólo como relleno del caso
 // vacío de `PlaylistCover`; por eso cada llamada tiene que vivir en una lista
 // de argumentos que también pase `tiles:` o `coverTiles:`. Un sitio nuevo (o
@@ -14,12 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 const String _call = 'coverGradientForList(';
 
-/// Sitios de playlist medidos en M28, sin contar los mixes. Si la cuenta baja
+/// Sitios de playlist medidos al escribir la prueba, sin contar los mixes. Si la cuenta baja
 /// de aquí la prueba ya no mira lo que creía mirar: un renombrado o un
 /// traslado fuera de `lib/features` la dejaría en verde sin comprobar nada.
 const int _minPlaylistCalls = 10;
 
-/// Los mixes no son playlists y no tienen mosaico (spec M28 §4.3, «Fuera»):
+/// Los mixes no son playlists y no tienen mosaico:
 /// su portada es el degradado del mix. Se reconocen por el argumento.
 const List<String> _mixExceptions = <String>[
   'coverGradientForList(mix.id)',

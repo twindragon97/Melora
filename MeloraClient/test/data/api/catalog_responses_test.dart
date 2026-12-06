@@ -1,4 +1,4 @@
-// Pruebas de parseo de `catalog_responses.dart` (M6 §4, §7 paso 7): cada
+// Pruebas de parseo de `catalog_responses.dart`: cada
 // modelo lee exactamente lo que manda `catalog.py`, campo por campo. Las
 // filas (`TrackListItemResponse`) son las mismas en la página de álbum
 // (`AlbumPage`; su cabecera se prueba en `album_page_test.dart`). Sin `dio`
@@ -58,9 +58,8 @@ Map<String, dynamic> _fullRowJson() {
   };
 }
 
-/// La fila completa, pero con un `download_progress` concreto. M6 lo manda
-/// siempre `null`, así que este ayudante es la única forma de recorrer ese
-/// mapeo antes de M13.
+/// La fila completa, pero con un `download_progress` concreto, para
+/// recorrer ese mapeo.
 Map<String, dynamic> _rowWithProgress(Map<String, dynamic> progress) {
   return _fullRowJson()..['download_progress'] = progress;
 }
@@ -312,11 +311,11 @@ void main() {
   });
   group('download_progress (ADR-0011 §10.7)', () {
     test('se leen los nombres del **contrato**, no los del modelo', () {
-      // Los cinco nombres de §10.7 son progress_percent, downloaded_bytes,
+      // Los cinco nombres del contrato son progress_percent, downloaded_bytes,
       // total_bytes, speed_bytes_per_second y eta_seconds. Dos no coinciden
       // con los del `DownloadProgress` de dominio, y leer los del modelo no
-      // fallaba: dejaba esos dos a null, que §10.7 considera un valor
-      // legítimo. En M13 eso habría sido una barra indeterminada y sin
+      // fallaba: dejaba esos dos a null, que el contrato considera un valor
+      // legítimo. Eso habría sido una barra indeterminada y sin
       // velocidad en todas las descargas.
       final DownloadProgress? progreso = _parse(
         _rowWithProgress(<String, dynamic>{
@@ -464,7 +463,7 @@ void main() {
 }
 
 /// La fila suelta de `_fullRowJson()`, con el campo `audio` que esa
-/// fila no trae (es anterior a P7) puesto a mano **en la fila**, no en
+/// fila no trae puesto a mano **en la fila**, no en
 /// `track` -- es ahí donde lo manda el servidor.
 /// `includeKey: false` simula el servidor que ni siquiera manda la clave.
 Map<String, dynamic> _itemJsonWithAudio(

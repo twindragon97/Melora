@@ -2,7 +2,7 @@
 ///
 /// La versión anterior mapeaba un `release_date` ausente a `0` y lo llamaba
 /// "hueco explícito". En pantalla no es un hueco: la cabecera del álbum lo
-/// pinta como si fuera un año, y D-32 dice que lo que no se sabe no se
+/// pinta como si fuera un año, y lo que no se sabe no se
 /// inventa.
 library;
 

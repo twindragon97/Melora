@@ -1,5 +1,4 @@
-/// M9 C2: `playlists_repository.dart` contra el contrato de
-/// `m9-playlists.md` §2.2. El servidor aún no tiene las rutas: estas pruebas
+/// `playlists_repository.dart` contra el contrato del servidor. Estas pruebas
 /// fijan lo que el cliente envía y cómo distingue los errores.
 library;
 

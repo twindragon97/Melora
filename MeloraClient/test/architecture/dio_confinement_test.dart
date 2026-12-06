@@ -1,8 +1,8 @@
-// ADR-0016 punto 2: nadie fuera de `lib/data/api/` construye una petición
+// Nadie fuera de `lib/data/api/` construye una petición
 // HTTP. `lib/data/api/` es el único sitio que puede usar `dio`; fuera de
 // ahí, ni `dio`, ni un `HttpClient` de `dart:io`, ni `package:http`.
 //
-// B2 (revisión M2): la versión anterior de esta prueba solo buscaba la
+// Una versión anterior de esta prueba solo buscaba la
 // cadena `package:dio` fichero a fichero, así que vigilaba la letra, no el
 // invariante -- el mismo patrón que ya mordió dos veces en el servidor. Dos
 // formas de colarse que esa versión no detectaba:

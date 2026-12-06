@@ -2,8 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/lastfm_status_response.dart';
 import 'package:melora_client/domain/lastfm.dart';
 
-/// Cuerpos con la forma literal de `docs/specifications/m21-lastfm-link.md`
-/// §1.1: todas las claves están siempre, a `null` si no aplican.
+/// Cuerpos con la forma literal del contrato: todas las claves están siempre, a `null` si no aplican.
 Map<String, dynamic> _body({
   required String state,
   String? username,

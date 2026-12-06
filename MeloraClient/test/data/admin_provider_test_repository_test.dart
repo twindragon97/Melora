@@ -1,5 +1,5 @@
-// M24b C4: POST /admin/providers/{id}/test. Los cuerpos son los que emite el
-// servidor (S4/S5): 200 con `result`, 429 problem+json con `retry_after_s`.
+// POST /admin/providers/{id}/test. Los cuerpos son los que emite el
+// servidor: 200 con `result`, 429 problem+json con `retry_after_s`.
 library;
 
 import 'dart:async';

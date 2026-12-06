@@ -1,4 +1,4 @@
-// Pruebas de `projectAvailabilityForUser` (`D-83` §1, bloque B1): la tabla
+// Pruebas de `projectAvailabilityForUser`: la tabla
 // completa de los tres ejes: estado global × es solicitante × puede ver la
 // cola global.
 
@@ -34,7 +34,7 @@ void main() {
       }
     });
 
-    // Caso clave de D-83: descarga ajena, sin ser solicitante y sin
+    // Caso clave: descarga ajena, sin ser solicitante y sin
     // permiso para ver la cola global -> se proyecta como notAvailable.
     const List<Availability> privacySensitiveStates = <Availability>[
       Availability.downloading,

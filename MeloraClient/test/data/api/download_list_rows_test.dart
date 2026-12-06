@@ -1,5 +1,5 @@
-// Filas de `GET /me/downloads?view=rows` (M14 S8/S8b): ids anulables,
-// row_state y display_snapshot, sin romper `items` (la vista de M13).
+// Filas de `GET /me/downloads?view=rows`: ids anulables,
+// row_state y display_snapshot, sin romper `items` (la vista anterior).
 
 import 'dart:convert';
 
@@ -158,7 +158,7 @@ void main() {
   });
 }
 
-// M15: `queue_position`, `queue_wait` y `paused_by_you` son
+// `queue_position`, `queue_wait` y `paused_by_you` son
 // aditivos y nulables; lo que falta o viene null no rompe.
 void _queueFieldTests() {
   test('sin los campos de cola: nulos, la fila se lee igual', () {

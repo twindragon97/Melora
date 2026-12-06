@@ -1,4 +1,4 @@
-// Pruebas de `ArtworkFallback` (bloque B1): determinismo de las iniciales
+// Pruebas de `ArtworkFallback`: determinismo de las iniciales
 // y del índice de degradado.
 
 import 'package:flutter_test/flutter_test.dart';

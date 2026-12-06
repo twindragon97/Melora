@@ -1,4 +1,4 @@
-// M24c-6 C6a: reintento masivo de admin en el repositorio. Los cuerpos tienen
+// Reintento masivo de admin en el repositorio. Los cuerpos tienen
 // la forma que emite el servidor: `retryable_failed` va en la
 // RAÍZ del problem+json del 409.
 import 'package:dio/dio.dart';

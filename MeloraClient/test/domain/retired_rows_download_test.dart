@@ -1,4 +1,4 @@
-// B2: una fila retirada del proveedor y sin audio no es "algo que
+// Una fila retirada del proveedor y sin audio no es "algo que
 // descargar" ni "falta": no cuenta en el total ni activa "Download all".
 
 import 'package:flutter_test/flutter_test.dart';

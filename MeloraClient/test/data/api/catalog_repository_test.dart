@@ -1,5 +1,5 @@
 // Pruebas de `DioCatalogRepository`: traduce HTTP y `problem+json` a los
-// resultados de `catalog_result.dart` (M6 §4, §7 paso 7). Mismo doble de
+// resultados de `catalog_result.dart`. Mismo doble de
 // transporte que `auth_repository_test.dart`: un `HttpClientAdapter` de
 // `dio` que nunca abre un socket real.
 
@@ -89,7 +89,7 @@ void main() {
 
       // La ruta en sí nunca se afirmaba aquí: un doble que sólo revisa el
       // cuerpo de la respuesta no vería un `baseUrl + ruta` mal construido
-      // (el fallo real de M13, commit 73320a0, fue justo ese, en otro
+      // (un fallo real anterior fue justo ese, en otro
       // repositorio, y ninguna prueba de su clase lo cazó).
       expect(
         adapter.lastRequest?.uri.toString(),

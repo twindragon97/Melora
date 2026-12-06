@@ -1,5 +1,5 @@
-// Pruebas de `DioAuthRepository`: traduce HTTP a `LoginResult`
-// (`docs/specifications/m3-login.md` §3 y §6.1, ADR-0016). Usa un doble del
+// Pruebas de `DioAuthRepository`: traduce HTTP a `LoginResult`.
+// Usa un doble del
 // transporte (`HttpClientAdapter` de `dio`, no un servidor real): cada caso
 // simula directamente lo que el servidor respondería, así que ninguna de
 // estas pruebas depende de que haya un servidor levantado.
@@ -62,7 +62,7 @@ Map<String, dynamic> _validLoginBody({
   String userId = '9a8b7c6d-user',
   String username = 'test_user',
   String displayName = 'test_user',
-  // M4: el contrato del login creció con el par de renovación, y
+  // El contrato del login incluye el par de renovación, y
   // `isWellFormed` los exige. Sin ellos, este cuerpo deja de ser un login
   // válido -- que es exactamente lo que esta comprobación debe detectar.
   String refreshToken = '0f1c2d3e.AbCdEf0123456789-refresh-secret',
@@ -279,7 +279,7 @@ void main() {
       );
       final LoginResult result = await _login(_repositoryWith(adapter));
 
-      // Antes de B6, `isWellFormed` no comprobaba `expires_in`: un `200` sin
+      // Antes, `isWellFormed` no comprobaba `expires_in`: un `200` sin
       // ese campo pasaba como bien formado y producía
       // `AuthTokens(expiresIn: Duration.zero)`, una sesión caducada desde el
       // instante en que nace.
@@ -377,7 +377,7 @@ void main() {
       expect(request, isNotNull);
       expect(request!.uri.toString(), isNot(contains(secretPassword)));
       expect(request.headers.values.join(' '), isNot(contains(secretPassword)));
-      // Sí viaja en el cuerpo (`docs/specifications/m3-login.md` §3.1): eso
+      // Sí viaja en el cuerpo: eso
       // es la petición HTTP en sí, no una fuga.
       expect(request.data, isA<Map<String, dynamic>>());
       expect(
@@ -387,7 +387,7 @@ void main() {
     });
   });
 
-  // M13 §9: el cliente llamaba a `/me/downloads` sin `/api/v1`, el servidor
+  // El cliente llamaba a `/me/downloads` sin `/api/v1`, el servidor
   // respondía su 404 de enrutado, y ninguna prueba lo detectaba porque nunca
   // se afirmaba la ruta completa -- solo el resultado de dominio que el doble
   // ya había decidido devolver. Las rutas de abajo son las del servidor,

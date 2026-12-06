@@ -1,11 +1,11 @@
-/// `POST /me/downloads` de M13: traducción de las cuatro respuestas y de
+/// `POST /me/downloads`: traducción de las cuatro respuestas y de
 /// los errores en `downloads_repository.dart`.
 ///
 /// Mismo motivo que `matching_repository_test.dart`: es la única pieza que
 /// convierte la red en un resultado tipado, y el fallo concreto que pasaría
 /// inadvertido sin estas pruebas es confundir `already_in_pool` con
 /// `created` -- la pantalla diría "Requested" de una pista que ya estaba,
-/// que es justo el hallazgo que esta pieza cierra (M13, detail_scaffold.dart).
+/// que es justo el defecto que estas pruebas vigilan.
 library;
 
 import 'dart:convert';
@@ -24,7 +24,7 @@ import 'package:melora_client/data/api/downloads_responses.dart';
 /// esto (como estaba antes) el doble devuelve la misma respuesta fija sin
 /// mirar a qué ruta, con qué método o con qué cuerpo se le llamó, así que
 /// nunca podría cazar un `baseUrl + ruta` mal construido -- que es
-/// exactamente el fallo real de M13 (commit 73320a0): faltaba `/api/v1` en
+/// exactamente un fallo real anterior: faltaba `/api/v1` en
 /// las tres rutas y ninguna prueba se dio cuenta porque ninguna miraba
 /// `options`.
 class _FixedAdapter implements HttpClientAdapter {
@@ -366,7 +366,7 @@ void main() {
   // traducción de la respuesta y nada de la petición: responde igual sin
   // mirar a qué ruta, con qué método o con qué cuerpo se le llamó. Este
   // grupo es la contraparte: existe únicamente para que un `baseUrl + ruta`
-  // mal construido (el fallo real de M13, commit 73320a0: faltaba
+  // mal construido (un fallo real anterior: faltaba
   // `/api/v1` en las tres rutas) o un cuerpo con una clave mal escrita
   // (que el servidor respondería con 422, y que tampoco cazaría nadie sin
   // esto) tengan una prueba que los vea rojos.

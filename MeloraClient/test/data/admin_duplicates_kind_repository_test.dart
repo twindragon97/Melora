@@ -1,4 +1,4 @@
-// M24d-2 C7-1b: el tipo (`track`/`artist`) viaja en la forma que exige cada ruta
+// El tipo (`track`/`artist`) viaja en la forma que exige cada ruta
 // y las llamadas de pistas piden exactamente lo de antes (URL literal).
 library;
 

@@ -1,4 +1,4 @@
-/// M22b C3: `syncLovedNow` contra `m22b-loved-sync.md` §4.2 (`202` con estado,
+/// `syncLovedNow` contra el contrato del servidor (`202` con estado,
 /// `429` con `Retry-After`, `409` de vínculo).
 library;
 

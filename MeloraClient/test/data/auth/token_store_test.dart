@@ -1,12 +1,11 @@
-// Pruebas de `SecureTokenStore` (`docs/decisions/
-// 0017-meloraclient-credential-storage.md`): lo que esta batería verifica es
+// Pruebas de `SecureTokenStore`: lo que esta batería verifica es
 // el contrato de `token_store.dart`, no el almacén nativo de cada sistema
-// operativo (ADR-0017, consecuencias) -- probar el almacén real exige un
+// operativo -- probar el almacén real exige un
 // dispositivo o un entorno con almacén de verdad.
 //
 // El camino feliz usa `FlutterSecureStorage.setMockInitialValues`, el doble
-// de pruebas oficial del propio paquete. El camino de degradación (ADR-0017
-// punto 4: "si el almacén seguro no está disponible, no se persiste nada")
+// de pruebas oficial del propio paquete. El camino de degradación
+// ("si el almacén seguro no está disponible, no se persiste nada")
 // sustituye la plataforma por un doble que lanza en cada operación, como
 // simulación de un Linux sin `libsecret`.
 
@@ -590,7 +589,7 @@ void main() {
     });
 
     test('clear borra también la información de reanudación', () async {
-      // ADR-0017 punto 6. Si sobreviviera al cierre de sesión, el arranque
+      // Si sobreviviera al cierre de sesión, el arranque
       // siguiente intentaría reanudar una sesión que ya no existe.
       final SecureTokenStore store = SecureTokenStore();
       await store.writeRefreshToken('a-refresh-token');

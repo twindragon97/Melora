@@ -1,4 +1,4 @@
-// M24d C3: `GET .../merges` y `POST .../merges/{id}/undo` sobre las formas que
+// `GET .../merges` y `POST .../merges/{id}/undo` sobre las formas que
 // emite el servidor (`problem_response` pone `reason` junto a `code`).
 library;
 

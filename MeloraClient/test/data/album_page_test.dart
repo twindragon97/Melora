@@ -1,4 +1,4 @@
-// Parser de `GET /api/v1/albums/{ref}` (unified-album-view.md §2.3-§2.4).
+// Parser de `GET /api/v1/albums/{ref}`.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/album_page.dart';

@@ -1,5 +1,5 @@
-// M24a-3 C4: `DioAuthRepository.register` traduce `POST /auth/register`
-// (`docs/specifications/m24a-users.md` §4.3) con el doble del transporte de
+// `DioAuthRepository.register` traduce `POST /auth/register`
+// con el doble del transporte de
 // `dio`. El `200` tiene la forma del login.
 
 import 'dart:convert';

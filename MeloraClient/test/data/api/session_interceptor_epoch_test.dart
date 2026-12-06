@@ -1,4 +1,3 @@
-// M29 P5 (`docs/specifications/m29-session-hardening.md` §3.1 paso 3, §5 EP-*):
 // `onRequest` rechaza una petición cuya estampa de época ya no es la actual.
 // Sólo la alcanza el reintento de `onError`.
 
