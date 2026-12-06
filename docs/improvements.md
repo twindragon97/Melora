@@ -7463,5 +7463,10 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   de entrada usaria 999…» y «UID/GID fijos a 999 … no cambia nada en sus volumenes»; `DEFAULT_ID=999` del entrypoint
   sólo se alcanza con `-e PUID=` vacío. `deploy/README.md:113-114` sigue presentando la copia nocturna y su zona; no
   menciona `MELORA_MEDIA_HOST_PATH` (P19).
+- L. (Re-revisión de P18c/D-453, PASS; bajos.) El resto del comentario del UID fijo en `Dockerfile:73-80` sigue
+  hablando del 999 como si fuera el de ejecución, y conserva una referencia interna (P22). Los `:-true`/`:-4` del
+  compose publicado repiten el `ENV` de la imagen sin prueba que los ate. «dueno» sin eñe en el docstring de
+  `test_dockerfile_container_defaults.py`. La auditoría (PASS) pide para P19: confiar en un proxy sólo es seguro si el
+  puerto de api no se publica fuera del anfitrión, y decir dónde montar el fichero de `MELORA_SECRET_KEY_FILE`.
 - K. (Auditoría, informativo.) Con `MELORA_API_HOST=0.0.0.0` en la imagen, un `docker run --network host` suelto
   escucharía en todas las interfaces del anfitrión, y las métricas también si se fija su puerto.
