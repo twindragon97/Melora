@@ -51,7 +51,8 @@ async def test_el_plazo_con_tramas_pendientes_libera_la_suscripcion_por_el_cierr
 
     scope = dict(SCOPE)
     request = asyncio.create_task(app(scope, _never_disconnects, send))
-    await asyncio.wait_for(_until(lambda: bodies_written == 1 and len(hub_registry) == 1), TIMEOUT)
+    # Según la versión de FastAPI, el segundo cuerpo (el que se bloquea) llega a la vez que el primero.
+    await asyncio.wait_for(_until(lambda: bodies_written >= 1 and len(hub_registry) == 1), TIMEOUT)
 
     for _ in range(PENDING_EVENTS):
         hub_registry.notify_account_link_changes([AccountLinkChange(user_id=USER, state="linked")])

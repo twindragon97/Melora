@@ -162,7 +162,7 @@ async def test_el_corte_con_tramas_pendientes_termina_sin_excepcion_y_con_un_avi
     with caplog.at_level(logging.WARNING, logger=events_module.logger.name):
         request = asyncio.create_task(app(dict(SCOPE), _never_disconnects, send))
         await asyncio.wait_for(
-            _until(lambda: bodies_written == 1 and len(hub_registry) == 1), TIMEOUT
+            _until(lambda: bodies_written >= 1 and len(hub_registry) == 1), TIMEOUT
         )
         for _ in range(PENDING_EVENTS):
             hub_registry.notify_account_link_changes(
