@@ -1,4 +1,4 @@
-/// BUG-L2: el sondeo de descargas no se pausa cuando una ventana de escritorio
+/// El sondeo de descargas no se pausa cuando una ventana de escritorio
 /// pierde el foco (`inactive`), sólo cuando deja de verse. El servidor midió el
 /// patrón: el sondeo se paraba al cambiar de ventana y la fila se quedaba en
 /// «Queued» aunque la descarga acabara.

@@ -272,7 +272,7 @@ class DioAuthRepository implements AuthRepository {
       // un fallo de parseo que escapara a las comprobaciones de abajo no
       // puede dejar al interceptor esperando para siempre, ni puede
       // interpretarse como sesión muerta -- eso solo lo dice un `401` de
-      // verdad (R-C6).
+      // verdad.
       return const RefreshUnavailable();
     }
   }

@@ -1,6 +1,6 @@
-// L-C2 (`single-library-list.md`): guardar o quitar «Saved» desde la página de
-// un álbum de YouTube Music se refleja en la lista de la Biblioteca al volver,
-// sin esperar a que la lista se relea.
+// Guardar o quitar «Saved» desde la página de un álbum de YouTube Music se
+// refleja en la lista de la Biblioteca al volver, sin esperar a que la lista
+// se relea.
 
 import 'dart:async';
 

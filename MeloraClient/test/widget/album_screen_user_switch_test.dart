@@ -1,5 +1,4 @@
-// `AlbumScreen`: la última página buena es de un usuario (re-revisión de la vista
-// única, M-1). Si otro usuario entra y su propia lectura falla, no se le enseña
+// `AlbumScreen`: la última página buena es de un usuario. Si otro usuario entra y su propia lectura falla, no se le enseña
 // la página de quien estaba antes (guardado, lote y filas son por usuario).
 
 import 'dart:async';

@@ -1,4 +1,4 @@
-// U-C1: pegar un enlace de Spotify en Search abre la importación
+// Pegar un enlace de Spotify en Search abre la importación
 // directamente con esa URL, sin tarjeta de confirmación, y en escritorio
 // la pantalla no usa la shell móvil.
 

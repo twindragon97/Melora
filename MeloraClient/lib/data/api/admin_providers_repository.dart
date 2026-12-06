@@ -2,7 +2,7 @@
 /// en orden fijo. Pide `server.status.read`.
 ///
 /// `brake` ya llega `null` si ha vencido, así que el cliente no compara fechas
-/// contra el reloj para él. `rate_limited_until` no: por DM-6 puede traer una
+/// contra el reloj para él. `rate_limited_until` no: puede traer una
 /// hora pasada y seguir significando «Rate limited». El resultado es sellado:
 /// nunca se inventa un proveedor ni una cifra.
 library;

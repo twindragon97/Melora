@@ -1,4 +1,4 @@
-// UI-1: el aviso de `forgetFailed` en login y en conexión, en las
+// El aviso de `forgetFailed` en login y en conexión, en las
 // dos shells. Con `retained` aparece; con `partial` y `cleared`, no.
 
 import 'package:flutter/material.dart';
