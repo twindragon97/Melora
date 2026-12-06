@@ -1,4 +1,4 @@
-// M24d C5: «Compare» (D03), «Merge these tracks?» (D04) y los errores (D06) en
+// «Compare», «Merge these tracks?» y los errores en
 // escritorio. Las vistas previas salen de `fromJson` sobre la forma exacta de
 // `GET .../merge-preview`; el servidor calcula `audio_outcome` y
 // `cancels_download` y el cliente los enseña. Los dobles devuelven lo que
@@ -122,7 +122,7 @@ class _Repo implements AdminDuplicatesRepository {
     );
   }
 
-  // La pestaña Artists del segmento también se lee (D02h); estas pruebas son de
+  // La pestaña Artists del segmento también se lee; estas pruebas son de
   // pistas, así que no hay candidatos de artistas.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({
@@ -213,14 +213,14 @@ Future<void> _pumpList(WidgetTester tester, _Repo repo) async {
   await tester.pump();
 }
 
-/// De la tabla al panel D03.
+/// De la tabla al panel de comparación.
 Future<void> _openCompare(WidgetTester tester, _Repo repo) async {
   await _pumpList(tester, repo);
   await tester.tap(find.text('Compare').first);
   await tester.pumpAndSettle();
 }
 
-/// Del panel D03 al diálogo D04.
+/// Del panel de comparación al diálogo de confirmación.
 Future<void> _openConfirm(WidgetTester tester, _Repo repo) async {
   await _openCompare(tester, repo);
   await tester.tap(find.text('Merge'));

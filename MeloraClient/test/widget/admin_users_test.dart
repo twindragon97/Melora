@@ -1,5 +1,5 @@
-// M24a-2 C1: la lista de cuentas de «Users and access» es la del servidor
-// (`GET /admin/users`), no la del mock de M0. El JSON de aquí tiene la forma
+// La lista de cuentas de «Users and access» es la del servidor
+// (`GET /admin/users`), no la del mock. El JSON de aquí tiene la forma
 // que emite el servidor, con `fromJson` real.
 library;
 
@@ -276,7 +276,7 @@ void main() {
         final double luis = tester.getTopLeft(find.text('Luis')).dy;
         expect(joel, lessThan(marta));
         expect(marta, lessThan(luis));
-        // Nada del mock de M0 ni de la sección de invitaciones.
+        // Nada del mock ni de la sección de invitaciones.
         expect(find.textContaining('melora.io'), findsNothing);
         expect(find.text(AppStrings.adminInvitations), findsNothing);
         expect(find.text(AppStrings.adminInvited), findsNothing);

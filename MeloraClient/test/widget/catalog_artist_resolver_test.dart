@@ -1,7 +1,7 @@
-// M10 v2 C3 (B.1, B.2): `/catalog/artist/:id` es un resolutor. Con canal de
+// `/catalog/artist/:id` es un resolutor. Con canal de
 // YouTube Music salta, con `replace`, a la página viva; sin él pinta la página
 // de reserva: nombre, álbumes del servidor y Follow, sin "Similar
-// artists" (desviación §8.7).
+// artists".
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

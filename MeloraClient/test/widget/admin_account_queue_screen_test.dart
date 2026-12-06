@@ -1,5 +1,5 @@
-// M24c-4 C5b: ficha móvil de una cuenta en la cola de admin (marco 05). Los
-// cuerpos tienen la forma que emite el servidor (m24c-downloads.md §4.2) y
+// Ficha móvil de una cuenta en la cola de admin. Los
+// cuerpos tienen la forma que emite el servidor y
 // pasan por `fromJson` real.
 library;
 

@@ -1,4 +1,4 @@
-// M30 idioma, tramo 21: ajustes del servidor y botón «Test» de la
+// Traducción al español: ajustes del servidor y botón «Test» de la
 // administración.
 
 import 'package:flutter_test/flutter_test.dart';

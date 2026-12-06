@@ -1,4 +1,4 @@
-// M24c-7 C7d: al cambiar la prioridad de una fila de la ficha de una cuenta,
+// Al cambiar la prioridad de una fila de la ficha de una cuenta,
 // la fila se resalta y se anuncia, llegue el cambio por evento o por relectura.
 library;
 

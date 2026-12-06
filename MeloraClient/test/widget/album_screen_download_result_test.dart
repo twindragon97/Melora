@@ -1,6 +1,6 @@
 // La fila y el resumen de la vista única de álbum reflejan al momento lo que el
 // servidor contestó a Download o Cancelar, sin esperar al canal en tiempo real
-// ni a otra lectura (ui-feedback, regla 1). Portado de las pruebas M13 de
+// ni a otra lectura. Portado de las pruebas de
 // `download_result_syncs_catalog_row_test` y `download_cancel_syncs_catalog_row_test`,
 // que vivían sobre el catálogo del servidor.
 //

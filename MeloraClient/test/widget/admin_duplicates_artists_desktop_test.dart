@@ -1,4 +1,4 @@
-// M24d-2 C8-1: el segmento Artists de «Duplicates» en escritorio (maqueta D02h).
+// El segmento Artists de «Duplicates» en escritorio.
 // Las filas salen de `fromJson` sobre la forma exacta que emite el servidor,
 // `track_count` incluido.
 
@@ -439,7 +439,7 @@ void main() {
     expect(received?.a.name, 'Scorpions');
     expect(find.text('panel Scorpions'), findsOneWidget);
     // Dos paneles: la lista compacta sustituye a la tabla.
-    // D03c/D03d: la señal compacta va sin «=», que es solo del chip de D02h.
+    // La señal compacta va sin «=», que es solo del chip de la tabla.
     expect(find.textContaining('= '), findsNothing);
     expect(find.text('Same name'), findsOneWidget);
     expect(find.text('ARTIST A'), findsNothing);

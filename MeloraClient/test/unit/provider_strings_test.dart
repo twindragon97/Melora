@@ -1,4 +1,4 @@
-// M24b R5c: textos de la pantalla Providers que dependen de un valor.
+// Textos de la pantalla Providers que dependen de un valor.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/state/admin_providers_provider.dart';

@@ -1,4 +1,4 @@
-// Álbum externo (M14 Q2, M19 C8): las filas del proveedor muestran el estado
+// Álbum externo: las filas del proveedor muestran el estado
 // que el almacén de descargas da a su descarga, casado por `external_video_id`,
 // sin volver a pedir la página al proveedor y sin superposición ni sondeo
 // propios de la página.

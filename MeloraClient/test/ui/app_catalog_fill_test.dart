@@ -1,4 +1,4 @@
-// ADR-0045 (adenda): los marcadores se rellenan en UNA pasada, así que un
+// Los marcadores se rellenan en UNA pasada, así que un
 // valor que contiene otro marcador no se reescribe.
 
 import 'package:flutter_test/flutter_test.dart';

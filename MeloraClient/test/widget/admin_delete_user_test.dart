@@ -1,4 +1,4 @@
-// M24a-5 C1a: DELETE /admin/users/{id} y su confirmación (07 / D07). Los
+// DELETE /admin/users/{id} y su confirmación. Los
 // cuerpos de error son problem+json con `code`, como los emite el servidor.
 library;
 

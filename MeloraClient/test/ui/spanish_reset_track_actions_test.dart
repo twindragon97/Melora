@@ -1,4 +1,4 @@
-// M30 idioma, tramo 13: restablecer contraseña y acciones de pista.
+// Traducción al español: restablecer contraseña y acciones de pista.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

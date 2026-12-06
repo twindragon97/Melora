@@ -1,4 +1,4 @@
-// M30 B8: un icono o texto pintado ENCIMA de un degradado de marca usa
+// Un icono o texto pintado ENCIMA de un degradado de marca usa
 // `onAccent`, no `textPrimary`. En oscuro valen lo mismo (se veía bien por
 // casualidad); en claro `textPrimary` es casi negro sobre la baldosa de marca.
 

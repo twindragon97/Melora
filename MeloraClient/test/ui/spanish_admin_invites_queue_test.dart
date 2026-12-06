@@ -1,4 +1,4 @@
-// M30 idioma, tramo 18: invitaciones pendientes, crear invitación y principio
+// Traducción al español: invitaciones pendientes, crear invitación y principio
 // de la cola de descargas del servidor.
 
 import 'package:flutter_test/flutter_test.dart';

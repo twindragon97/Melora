@@ -1,5 +1,5 @@
-// M27 CWa: el detalle de artista del catalogo lee su propio `artwork`
-// (servidor S8b). El cuerpo se analiza con `ArtistDetailResponse.fromJson`
+// El detalle de artista del catalogo lee su propio `artwork`.
+// El cuerpo se analiza con `ArtistDetailResponse.fromJson`
 // para ejercitar el analisis real, no un objeto ya construido.
 
 import 'package:flutter/material.dart';

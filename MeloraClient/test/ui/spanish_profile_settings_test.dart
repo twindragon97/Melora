@@ -1,4 +1,4 @@
-// M30 idioma, tramo 9: Perfil (primer trozo) y Ajustes.
+// Traducción al español: Perfil (primer trozo) y Ajustes.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

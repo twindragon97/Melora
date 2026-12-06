@@ -1,4 +1,4 @@
-// M30 idioma, tramo 19: pausas, avisos y acciones de la cola de descargas del
+// Traducción al español: pausas, avisos y acciones de la cola de descargas del
 // servidor.
 
 import 'package:flutter_test/flutter_test.dart';

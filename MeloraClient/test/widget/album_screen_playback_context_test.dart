@@ -1,5 +1,5 @@
 // Reproducir desde `AlbumScreen` manda el contexto según la clase de
-// referencia (M8 C1; M10 v2 C7, D-215): un álbum del servidor `album`, uno de
+// referencia: un álbum del servidor `album`, uno de
 // YouTube Music `external_album`. La cola dice «Playing from <álbum>» y apunta
 // a `Routes.albumPage(ref)`; la tarjeta de Recently played abre esa ruta.
 

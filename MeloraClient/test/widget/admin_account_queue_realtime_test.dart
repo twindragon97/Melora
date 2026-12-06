@@ -1,6 +1,6 @@
-// M24c-4 C5d: tiempo real en la ficha de una cuenta (móvil 05 y panel D05).
+// Tiempo real en la ficha de una cuenta (móvil y panel de escritorio).
 // Los eventos pasan por `parseRealtimeEvent` real con la forma que emite el
-// servidor (m24c-downloads.md §4.3).
+// servidor.
 library;
 
 import 'dart:async';

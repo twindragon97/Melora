@@ -1,5 +1,5 @@
-// M24c-1a C1a: «Server download queue» en móvil lee `GET
-// /admin/downloads/queue`, no el mock de M0. Los JSON de aquí tienen la forma
+// «Server download queue» en móvil lee `GET
+// /admin/downloads/queue`, no el mock. Los JSON de aquí tienen la forma
 // que emite el servidor (`admin_downloads_queue.py`), con `fromJson` real:
 // `avatar_version` en cada cuenta y `pause.paused_by` (por defecto `null`; la fixture puede llevar autor).
 library;
@@ -323,7 +323,7 @@ void main() {
       expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
       expect(find.text('3'), findsOneWidget);
 
-      // El reintento ya no es inerte desde M24c-6: lo cubre
+      // El reintento ya no es inerte: lo cubre
       // `admin_queue_retry_flow_test.dart`.
       await tester.tap(find.text(AppStrings.adminMaxParallelJobs));
       await tester.pumpAndSettle();
@@ -381,7 +381,7 @@ void main() {
       expect(adapter.requests.length, 2);
     });
 
-    // Tocar la fila abre la ficha (M24c-4 C5b): se prueba, con router, en
+    // Tocar la fila abre la ficha: se prueba, con router, en
     // `admin_account_queue_screen_test.dart`.
     testWidgets('las filas de cuenta muestran el chevron', (
       WidgetTester tester,
@@ -566,7 +566,7 @@ void main() {
       });
 
       // Riverpod conserva el valor anterior mientras recarga: sin cuidado, la
-      // cola vieja se sellaba con la sesión nueva y se pintaba (M-1).
+      // cola vieja se sellaba con la sesión nueva y se pintaba.
       for (final (String name, SessionState Function(SessionState) change)
           in <(String, SessionState Function(SessionState))>[
             (

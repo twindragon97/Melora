@@ -1,8 +1,7 @@
-// M27 CW1 (m27-artwork §3.1, R-H3): el cableado de carátulas reales en el
+// El cableado de carátulas reales en el
 // catalogo, la busqueda y las paginas externas, mas lo que cuelga de la raiz.
 //
-// Los repositorios son dobles que devuelven objetos `artwork`: el servidor aun
-// no los manda en estas rutas (S8a/S8b/S9a).
+// Los repositorios son dobles que devuelven objetos `artwork`.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

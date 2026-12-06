@@ -1,4 +1,4 @@
-// M24a-2 C4: registro de auditoría (frames 11 / D11). El JSON de aquí tiene la
+// Registro de auditoría. El JSON de aquí tiene la
 // forma que emite `GET /api/v1/admin/audit`, con `fromJson` real: una persona
 // seudonimizada llega SIN `user_id` ni `display_name`, y un evento sin persona
 // destino trae `target_user: null` y un `resource`.

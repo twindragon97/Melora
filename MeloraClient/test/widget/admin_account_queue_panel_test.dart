@@ -1,4 +1,4 @@
-// M24c-4 C5c: panel de escritorio D05, ficha de una cuenta junto a la tabla de
+// Panel de escritorio: ficha de una cuenta junto a la tabla de
 // la cola. Los cuerpos tienen la forma que emite el servidor y pasan por
 // `fromJson` real.
 library;

@@ -1,4 +1,4 @@
-// Doble de `RecentSearchesController` para las pruebas de pantalla (M7 C9):
+// Doble de `RecentSearchesController` para las pruebas de pantalla:
 // arranca con la lista dada, sin sesion ni red, y anota lo que la pantalla le
 // pide. `record` es el punto donde acaba `recordCurrentSearch`, asi que anotarlo
 // prueba tambien la regla de «cuando se graba».

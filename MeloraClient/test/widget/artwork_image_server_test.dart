@@ -1,4 +1,4 @@
-// Pruebas de `ArtworkImage.server` (M27 C5, m27-artwork §3.5): escalera de
+// Pruebas de `ArtworkImage.server`: escalera de
 // estados, fundido, movimiento reducido y elección de perfil.
 
 import 'dart:async';

@@ -1,5 +1,5 @@
-// M14 C4a: «Download all» <-> «Cancel download» contra el servidor real, en
-// playlist y álbum del catálogo, en las dos shells (`m14-download-all.md` §5).
+// «Download all» <-> «Cancel download» contra el servidor real, en
+// playlist y álbum del catálogo, en las dos shells.
 //
 // El doble del repositorio apunta cada llamada con su fuente y su id: una
 // prueba que acepte cualquier argumento no demostraría que el botón pide la

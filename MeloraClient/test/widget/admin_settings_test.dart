@@ -1,6 +1,6 @@
-// M24b C5: pantalla «Server settings» (06a-06d / D06) y cambio de retención
-// (07a-07f / D07). Los cuerpos tienen la forma exacta que emite el servidor y
-// pasan por el `fromJson` y el Dio reales; solo la red es un adaptador.
+// Pantalla «Server settings» y cambio de retención. Los cuerpos tienen la
+// forma exacta que emite el servidor y pasan por el `fromJson` y el Dio
+// reales; solo la red es un adaptador.
 
 import 'dart:async';
 import 'dart:convert';

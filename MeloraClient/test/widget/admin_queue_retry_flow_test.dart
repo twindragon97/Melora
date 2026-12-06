@@ -1,4 +1,4 @@
-// M24c-6 C6d: fila «Retry failed jobs» -> confirmación -> repositorio, con el
+// Fila «Retry failed jobs» -> confirmación -> repositorio, con el
 // 409 que reabre la confirmación y los errores persistentes. Móvil y escritorio.
 // Los cuerpos tienen la forma que emite el servidor.
 library;

@@ -1,5 +1,5 @@
-// M24d C8-2: «Compare» de artistas en escritorio (D03c, D03d), la confirmación
-// (D04b) y los errores (D06). Las vistas previas salen de `fromJson` sobre la
+// «Compare» de artistas en escritorio, la confirmación
+// y los errores. Las vistas previas salen de `fromJson` sobre la
 // forma que emite el servidor. La preselección la propone el servidor: las
 // pruebas dan una respuesta donde el sugerido tiene MENOS pistas, que es lo que
 // distingue leer del servidor de re-derivar el criterio en el cliente.

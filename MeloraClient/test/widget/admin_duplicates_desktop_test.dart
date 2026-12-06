@@ -1,5 +1,5 @@
-// M24d C4: «Duplicates» en escritorio, entrada del hub «Server» (D01) y lista
-// de candidatos en tabla A | B (D02, estados a-f). Las filas salen de
+// «Duplicates» en escritorio, entrada del hub «Server» y lista
+// de candidatos en tabla A | B. Las filas salen de
 // `fromJson` sobre la forma exacta que emite el servidor.
 
 import 'dart:async';
@@ -127,7 +127,7 @@ class _FakeRepo implements AdminDuplicatesRepository {
     return undismissResult;
   }
 
-  // El recuento suma artistas (C9); con total 0 el número sigue siendo el de
+  // El recuento suma artistas; con total 0 el número sigue siendo el de
   // pistas.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({

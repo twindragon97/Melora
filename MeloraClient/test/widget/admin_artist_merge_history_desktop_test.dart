@@ -1,8 +1,8 @@
-// M24d C8-3: «Merge history» de escritorio con pestañas Tracks / Artists
-// (D-377, desviación consciente de D05b). Las filas salen de `fromJson` sobre
-// la forma que emite el servidor. Se mira: que artistas no se pide hasta
-// abrirla, que cada pestaña lee su propio estado, los estados D05c-h, y que
-// nada de lo que se lee en artistas habla de audio.
+// «Merge history» de escritorio con pestañas Tracks / Artists.
+// Las filas salen de `fromJson` sobre la forma que emite el servidor. Se mira:
+// que artistas no se pide hasta abrirla, que cada pestaña lee su propio
+// estado, los estados de la lista, y que nada de lo que se lee en artistas
+// habla de audio.
 
 import 'dart:async';
 

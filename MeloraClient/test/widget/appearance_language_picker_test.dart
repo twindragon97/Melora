@@ -1,4 +1,4 @@
-// M30: el selector de idioma de Ajustes → Apariencia ya se puede usar.
+// El selector de idioma de Ajustes → Apariencia ya se puede usar.
 library;
 
 import 'package:flutter/material.dart';

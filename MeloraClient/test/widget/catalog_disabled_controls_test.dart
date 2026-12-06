@@ -1,12 +1,11 @@
 /// Los controles de funciones que todavía no existen, en el catálogo real
-/// (M6 §6.3, regla del owner del 2026-09-16: visible pero deshabilitado, sin
-/// simular que funciona).
+/// (visible pero deshabilitado, sin simular que funciona).
 ///
 /// **Cada caso afirma también que el camino simulado no cambia.** El andamiaje
-/// de M6 es una opción aditiva apagada por defecto, y una opción aditiva que
+/// es una opción aditiva apagada por defecto, y una opción aditiva que
 /// nadie comprueba en su valor por defecto es una opción que algún día deja de
-/// estarlo sin que nada se queje: las pantallas de ejemplo son las que el owner
-/// aprobó en M0 y no pueden cambiar de aspecto en este milestone.
+/// estarlo sin que nada se queje: las pantallas de ejemplo no pueden cambiar
+/// de aspecto.
 library;
 
 import 'package:flutter/material.dart';
@@ -65,9 +64,8 @@ void main() {
     });
 
     test('una fila que **sí** trae `download` no lo pide: hay botón real', () {
-      // Es la condición que hace que M13 no tenga que tocar nada aquí: en
-      // cuanto el servidor empiece a emitir la acción, gana el botón que
-      // funciona y el andamiaje deja de aplicarse por sí solo.
+      // Cuando el servidor emite la acción, gana el botón que funciona y el
+      // andamiaje deja de aplicarse por sí solo.
       expect(
         shouldShowDisabledDownloadScaffold(
           _fila(
@@ -103,14 +101,13 @@ void main() {
     );
 
     // Se dibuja como la píldora del diseño aprobado, con el texto de la
-    // acción, no como un icono: es el mismo control que M13 habilitará.
+    // acción, no como un icono: es el mismo control que la versión habilitada.
     final String etiqueta = trackActionLabel(TrackAction.download);
     expect(find.text(etiqueta), findsOneWidget, reason: 'tiene que verse');
 
     // Visible **y** anunciado como deshabilitado. La semántica importa más
     // que el color: es lo que oye quien usa un lector de pantalla, y un
-    // control que se anuncia operativo sin serlo es la simulación que el
-    // owner prohibió el 2026-09-16.
+    // control que se anuncia operativo sin serlo es una simulación.
     final Semantics semantica = tester.widget<Semantics>(
       find
           .ancestor(of: find.text(etiqueta), matching: find.byType(Semantics))

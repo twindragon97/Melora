@@ -1,4 +1,4 @@
-// M24a-2 C2: detalle de cuenta (05 / 05b / D05 / D05b). Los cuerpos tienen la
+// Detalle de cuenta. Los cuerpos tienen la
 // forma que emite el servidor (`fromJson` real, problem+json con `code`).
 library;
 
@@ -629,7 +629,7 @@ void main() {
     expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
   });
 
-  // C2b: el detalle se parece 1:1 a 05 / D05 (`docs/design/m24a-*.html`).
+  // El detalle se parece 1:1 al diseño.
   _Handler listAndDetail() => (RequestOptions o) {
     if (o.uri.path == '/api/v1/admin/users') {
       return _json(<String, Object?>{

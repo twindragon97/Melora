@@ -1,4 +1,4 @@
-// M24d C2: «Compare» (03), «Merge these tracks?» (04) y los errores (06).
+// «Compare», «Merge these tracks?» y los errores.
 // Las vistas previas salen de `fromJson` sobre la forma exacta de
 // `GET .../merge-preview`; el servidor calcula `audio_outcome` y
 // `cancels_download` y el cliente los enseña: aquí los dobles devuelven lo
@@ -188,7 +188,7 @@ class _Repo implements AdminDuplicatesRepository {
     return undoResult;
   }
 
-  // Artistas (C7-1b): su batería está en `admin_duplicates_kind_repository_test`.
+  // Artistas: su batería está en `admin_duplicates_kind_repository_test`.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({
     required String baseUrl,
@@ -232,7 +232,8 @@ class _Repo implements AdminDuplicatesRepository {
     String? reason,
   }) => throw UnimplementedError();
 
-  // 05 (M24d C3) tiene su propia batería: `admin_merge_history_test.dart`.
+  // El historial de fusiones tiene su propia batería:
+  // `admin_merge_history_test.dart`.
   @override
   Future<MergeHistoryPageResult> fetchTrackMerges({
     required String baseUrl,

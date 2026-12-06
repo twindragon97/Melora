@@ -1,4 +1,4 @@
-// M27 C9b: el catalogo de maqueta ya no fabrica un `Artwork` con el id de la
+// El catalogo de maqueta ya no fabrica un `Artwork` con el id de la
 // pista como respaldo. Una fila del servidor (`item.artwork == null`) pinta por
 // `ArtworkImage.server`; las de maqueta conservan su `Artwork`.
 

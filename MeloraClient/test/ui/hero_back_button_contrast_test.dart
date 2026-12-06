@@ -1,4 +1,4 @@
-// M30: el botón de volver sobre la cabecera de detalle (artista, álbum, lista)
+// El botón de volver sobre la cabecera de detalle (artista, álbum, lista)
 // tenía el círculo fijo en azul noche translúcido; en claro el chevron
 // (`textPrimary`, casi negro) caía sobre un círculo oscuro. Icono y fondo se
 // tienen que mover juntos.

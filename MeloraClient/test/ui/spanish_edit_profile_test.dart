@@ -1,4 +1,4 @@
-// M30 idioma, tramo 11: editar perfil, sesiones, apariencia, avisos,
+// Traducción al español: editar perfil, sesiones, apariencia, avisos,
 // privacidad y ayuda.
 
 import 'package:flutter_test/flutter_test.dart';

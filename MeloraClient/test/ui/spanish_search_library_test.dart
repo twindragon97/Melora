@@ -1,4 +1,4 @@
-// M30 idioma, tramo 3: Búsqueda, Biblioteca y sus índices.
+// Traducción al español: Búsqueda, Biblioteca y sus índices.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

@@ -1,4 +1,4 @@
-// M24d-2 C7-3: la pestaña Artists de «Duplicates» en móvil (maqueta 02i). Las
+// La pestaña Artists de «Duplicates» en móvil. Las
 // filas salen de `fromJson` sobre la forma que emite el servidor; el repositorio
 // es un doble con compuertas para controlar cuándo contesta.
 

@@ -1,4 +1,4 @@
-// Pruebas de `FieldBox` (B4, revisión M3): cuando el `FocusNode` es del
+// Pruebas de `FieldBox`: cuando el `FocusNode` es del
 // padre (por ejemplo, `LoginScreen._passwordFocusNode`), `FieldBox` no lo
 // posee y no debe dejar rastro en él después de desmontarse.
 

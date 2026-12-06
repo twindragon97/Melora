@@ -1,6 +1,5 @@
-// M24a-3 C2: crear una invitación y ver el enlace una sola vez (marcos 02 / 02b
-// y D02 / D02b / D02c). El `201` tiene la forma de `m24a-users.md` §4.3 y pasa
-// por `fromJson` real.
+// Crear una invitación y ver el enlace una sola vez. El `201` tiene la forma
+// que emite el servidor y pasa por `fromJson` real.
 library;
 
 import 'dart:async';

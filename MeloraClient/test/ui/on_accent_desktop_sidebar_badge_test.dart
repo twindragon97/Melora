@@ -1,4 +1,4 @@
-// M30 B10: la insignia de la barra lateral de escritorio se pinta sobre el
+// La insignia de la barra lateral de escritorio se pinta sobre el
 // degradado `navCount`. Su estilo `AppTypography.badge` lleva `textPrimary`
 // dentro (casi negro en claro), así que el color se fija a `onAccent`.
 

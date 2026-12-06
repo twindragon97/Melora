@@ -1,4 +1,4 @@
-// M24d C6: «Merge history» en escritorio (D05, estados a-g). Las filas salen
+// «Merge history» en escritorio. Las filas salen
 // de `fromJson` sobre la forma exacta de `GET .../merges`; el `409` lleva el
 // `reason` que da el servidor. Lo que se mira: que la razón de un bloqueo es
 // **la del servidor** (el listado decía que se podía deshacer), que se queda

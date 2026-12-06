@@ -1,4 +1,4 @@
-// M19 C8c: en el álbum externo un cambio estructural de sus filas (entra, sale
+// En el álbum externo un cambio estructural de sus filas (entra, sale
 // o cambia de `row_state`) relee las filas por `track-rows/lookup` un segundo
 // después, no sólo la cabecera del lote. Sin ello, una pista que termina de
 // descargarse no pasaría a fila de catálogo reproducible hasta la siguiente

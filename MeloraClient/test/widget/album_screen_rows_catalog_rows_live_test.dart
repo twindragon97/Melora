@@ -1,4 +1,4 @@
-// Álbum externo vivo, filas del catálogo (M10 v2 C2b): una pista que el
+// Álbum externo vivo, filas del catálogo: una pista que el
 // servidor ya casó pero sin audio se descarga por el camino del catálogo
 // (`POST /me/downloads`). Con `video_id` en la fila, `track-rows/lookup` la
 // sigue (al pedir y en cada foto del canal) y mueve el recuadro de estado; sin

@@ -1,4 +1,4 @@
-// M30 idioma, tramo 8: Importar de Spotify.
+// Traducción al español: Importar de Spotify.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

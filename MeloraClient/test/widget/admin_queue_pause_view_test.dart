@@ -1,4 +1,4 @@
-// M24c-2 R6b: la vista de la pausa global. Sin `downloads.queue.manage` la fila
+// La vista de la pausa global. Sin `downloads.queue.manage` la fila
 // se oculta; con la petición en vuelo el interruptor no responde (y no pierde
 // el toque en silencio); los anuncios salen de una sola fuente y no al abrir
 // la pantalla; un 403 relee la cola. Los JSON tienen la forma del servidor.

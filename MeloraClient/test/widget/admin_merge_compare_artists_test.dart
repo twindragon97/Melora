@@ -1,4 +1,4 @@
-// M24d C7-4a: «Compare» de artistas en móvil (03c y 03d).
+// «Compare» de artistas en móvil.
 //
 // Las vistas previas salen de `fromJson` sobre la forma que emite el servidor.
 // La preselección la propone el servidor (`suggested_survivor_id`): las pruebas

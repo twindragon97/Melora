@@ -1,4 +1,4 @@
-// M19 C5: la superposición del almacén sobre una fila de lista mapea el
+// La superposición del almacén sobre una fila de lista mapea el
 // `row_state` y usa el criterio único de progreso; no recalcula nada.
 
 import 'package:flutter_test/flutter_test.dart';

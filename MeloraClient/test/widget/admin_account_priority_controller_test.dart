@@ -1,4 +1,4 @@
-// M24c-7 C7c: controlador de «Download next» / «Remove priority» y su cableado
+// Controlador de «Download next» / «Remove priority» y su cableado
 // en la ficha de una cuenta. Los cuerpos tienen la forma que emite el servidor
 // y pasan por `AdminAccountQueue.fromJson`.
 library;

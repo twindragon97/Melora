@@ -1,4 +1,4 @@
-// M30 A2c: el selector de tema de Ajustes → Apariencia cambia el modo, lo
+// El selector de tema de Ajustes → Apariencia cambia el modo, lo
 // guarda y se ve en el propio control.
 library;
 

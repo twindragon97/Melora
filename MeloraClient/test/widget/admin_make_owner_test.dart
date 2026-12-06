@@ -1,5 +1,5 @@
-// M24a-6 C1: POST /admin/users/{id}/owner-transfer y su confirmación (08 /
-// D08). Los cuerpos de error son problem+json con `code`, como los emite el
+// POST /admin/users/{id}/owner-transfer y su confirmación. Los cuerpos de
+// error son problem+json con `code`, como los emite el
 // servidor. El cableado en la ficha se prueba en `admin_user_detail_test.dart`.
 library;
 

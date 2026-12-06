@@ -1,4 +1,4 @@
-// `AlbumScreen` (M7 C10): cabecera y las dos clases de fila, sin seguir, cada
+// `AlbumScreen`: cabecera y las dos clases de fila, sin seguir, cada
 // estado de carga y error, y el tap del álbum en la búsqueda (móvil y
 // escritorio) hacia la ruta con su referencia.
 

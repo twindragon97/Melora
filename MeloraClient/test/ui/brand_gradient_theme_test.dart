@@ -1,4 +1,4 @@
-// M30 A2c: el degradado de marca (azul→violeta→magenta, cian en escritorio) es
+// El degradado de marca (azul→violeta→magenta, cian en escritorio) es
 // la identidad de Melora y NO cambia con el tema. Todos los degradados de
 // `AppGradients` se construyen con `blue`, `violet`, `pink` y `cyan`; esos
 // cuatro tokens valen lo mismo en las dos paletas, y lo que se oscurece para

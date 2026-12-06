@@ -1,4 +1,4 @@
-// M30: el icono de los estados vacío/error/restringido era blanco fijo al 55 %
+// El icono de los estados vacío/error/restringido era blanco fijo al 55 %
 // sobre un círculo con degradado translúcido; en claro desaparecía. Debe usar
 // el mismo alfa sobre la tinta del tema (decisión del owner).
 

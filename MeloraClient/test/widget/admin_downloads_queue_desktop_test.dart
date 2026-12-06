@@ -1,5 +1,5 @@
-// M24c-1a C1b: «Server download queue» en escritorio (marcos D01, D02 y D08 de
-// `docs/design/m24c-desktop.html`) lee `GET /admin/downloads/queue`. Los JSON
+// «Server download queue» en escritorio lee
+// `GET /admin/downloads/queue`. Los JSON
 // tienen la forma que emite el servidor.
 library;
 
@@ -112,8 +112,8 @@ void main() {
       // Sin freno no hay nota.
       expect(find.textContaining('Slowed down'), findsNothing);
       expect(adapter.requests.single.uri.queryParameters['register'], 'true');
-      // El chevron de D01 está en cada fila; tocarla no navega: abre el panel
-      // D05 en la misma página, que lee la ficha de la cuenta.
+      // El chevron está en cada fila; tocarla no navega: abre el panel
+      // de la cuenta en la misma página, que lee la ficha de la cuenta.
       expect(find.text('›'), findsNWidgets(3));
       await tester.tap(find.text('Joel'));
       await tester.pumpAndSettle();
@@ -222,7 +222,7 @@ void main() {
       expect(toggle.value, isTrue, reason: 'refleja la pausa del servidor');
       expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
 
-      // El reintento ya no es inerte desde M24c-6: lo cubre
+      // El reintento ya no es inerte: lo cubre
       // `admin_queue_retry_flow_test.dart`.
       await tester.tap(find.text(AppStrings.adminMaxParallelJobs));
       await tester.pumpAndSettle();

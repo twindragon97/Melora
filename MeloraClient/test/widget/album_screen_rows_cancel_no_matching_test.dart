@@ -1,4 +1,4 @@
-// Criterio heredado de M14 (M19 C8b): en un álbum externo con un «Download all»
+// En un álbum externo con un «Download all»
 // en curso, cancelar emite `downloads.changed` con los `removed`, y ninguna fila
 // vuelve a quedarse en «Matching» -- ni tras una foto REST posterior, ni tras
 // una foto del canal y su relectura por `track-rows/lookup`. La página no tiene
@@ -178,7 +178,7 @@ void main() {
         await tester.pump();
         expect(find.text(_matchingLabel), findsNothing);
 
-        // Foto del canal y su relectura por `lookup` (C7d).
+        // Foto del canal y su relectura por `lookup`.
         store.applySnapshot(
           version: 13,
           rows: const <DownloadListRow>[],

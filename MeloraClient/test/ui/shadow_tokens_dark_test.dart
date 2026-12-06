@@ -1,4 +1,4 @@
-// M30 B7: las diez sombras negras que estaban escritas a mano (siete al 95%,
+// Las diez sombras negras que estaban escritas a mano (siete al 95%,
 // tres al 90%) pasan a tokens. En oscuro cada una tiene que seguir valiendo
 // exactamente lo que valía: esta prueba fija esos valores.
 

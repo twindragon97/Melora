@@ -1,4 +1,4 @@
-// ADR-0045 (adenda): con contexto, una clave compuesta ausente cae al inglés,
+// Con contexto, una clave compuesta ausente cae al inglés,
 // nunca a la traducción sin contexto (que puede significar otra cosa).
 
 import 'package:flutter_test/flutter_test.dart';

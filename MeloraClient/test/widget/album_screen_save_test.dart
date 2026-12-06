@@ -1,4 +1,4 @@
-// «Save» / «Saved» en la cabecera de `AlbumScreen` (M10 C8, C20; D-99, D-203),
+// «Save» / «Saved» en la cabecera de `AlbumScreen`,
 // en las dos shells y para las dos clases de referencia: un álbum del
 // servidor escribe por `/me/library/albums` con su `album_id`, uno de YouTube
 // Music por `/me/library/external-albums` con su `browse_id`.

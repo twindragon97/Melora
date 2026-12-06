@@ -5,10 +5,10 @@ import 'package:melora_client/app/theme/app_palette.dart';
 import 'package:melora_client/ui/progress_strip.dart';
 import 'package:melora_client/ui/track_table_header.dart';
 
-/// Alfas que la pieza B2 pasó de `0xAAFFFFFF` a `AppColors.veil(0xAA)`.
+/// Alfas que se pasaron de `0xAAFFFFFF` a `AppColors.veil(0xAA)`.
 const List<int> _convertedAlphas = <int>[
   0x09, 0x0B, 0x0F, 0x14, 0x17, 0x1A, 0x1F, 0x24, 0x2E, 0xFF, //
-  // B5: escritorio y administración.
+  // Escritorio y administración.
   0x0A, 0x0D, 0x12, 0x14, 0x17, 0x1C, 0x3D, 0x4D, //
 ];
 

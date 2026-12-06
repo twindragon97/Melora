@@ -1,4 +1,4 @@
-// M30 idioma: singulares que salían en plural en español, anuncio de la sesión
+// Singulares que salían en plural en español, anuncio de la sesión
 // privada con el género correcto y nombre de proveedor dentro del catálogo.
 
 import 'package:flutter_test/flutter_test.dart';

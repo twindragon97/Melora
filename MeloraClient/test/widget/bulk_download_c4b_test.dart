@@ -1,4 +1,4 @@
-// M14 C4b: «Download all» <-> «Cancel download» contra el servidor real en
+// «Download all» <-> «Cancel download» contra el servidor real en
 // Liked Songs y en el álbum externo, en las dos shells.
 //
 // El doble del repositorio de lotes apunta cada llamada con su fuente y su id:
@@ -110,7 +110,7 @@ class _FakeBulkRepository implements BulkDownloadsRepository {
   BulkDownloadsResult<BulkPreview> previewResult = _preview();
   BulkState? stateAfterGet;
 
-  /// `version` de la raíz de las respuestas de crear y cancelar (M19 C4i2).
+  /// `version` de la raíz de las respuestas de crear y cancelar.
   int? responseVersion;
 
   void _set(ActiveBulk? bulk) => onChange(bulk);
@@ -312,7 +312,7 @@ Future<_Harness> _pump(
         likedViewSortStoreProvider.overrideWithValue(FakeLikedViewSortStore()),
         bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
         // La página de álbum externo lee las filas de descargas mientras hay
-        // lote (Q2); aquí no interesan y no deben dejar temporizadores.
+        // lote; aquí no interesan y no deben dejar temporizadores.
         downloadRowsRepositoryProvider.overrideWithValue(_NoDownloadRows()),
         serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),
         albumRepositoryProvider.overrideWithValue(albums),
@@ -524,7 +524,7 @@ void main() {
           expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);
         });
 
-        // Ni Liked ni el álbum externo sondean (M19 C8): el lote de la página
+        // Ni Liked ni el álbum externo sondean: el lote de la página
         // se relee con la cabecera, no con un temporizador propio.
         if (kind == _Kind.externalAlbum) {
           testWidgets('con lote activo la página no programa ningún sondeo', (

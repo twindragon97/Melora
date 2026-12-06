@@ -1,4 +1,4 @@
-// M30 idioma, tramo 20: pantalla de almacenamiento y bloque de copias de
+// Traducción al español: pantalla de almacenamiento y bloque de copias de
 // seguridad de la administración.
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,4 +1,4 @@
-// M30 B1: la fila «Appearance» de Perfil (móvil) y de Ajustes (escritorio)
+// La fila «Appearance» de Perfil (móvil) y de Ajustes (escritorio)
 // muestra el tema activo, no un «Dark» fijo.
 library;
 

@@ -1,4 +1,4 @@
-// D-195 entre dispositivos, ahora por la lectura de la página del álbum: un
+// Entre dispositivos, por la lectura de la página del álbum: un
 // álbum guardado aquí y quitado desde otro dispositivo se ve quitado al releer
 // la página (UUID y `ytm:`), pero la relectura no retira el override de un
 // guardado todavía en vuelo.

@@ -1,5 +1,4 @@
-// M30 idioma, tramo 6: Descargas, Elige una versión, Reproductor y Cola
-// (ADR-0045).
+// Traducción al español: Descargas, Elige una versión, Reproductor y Cola.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
@@ -62,7 +61,7 @@ void main() {
     );
     expect(AppStrings.queueMeta(3, 'Rock Classics'), '3 · Rock Classics');
     expect(AppStrings.queueMeta(3, null), '3');
-    // El decimal de los kHz lleva coma en español (M30, números).
+    // El decimal de los kHz lleva coma en español.
     expect(
       AppStrings.playerFormatInfoLine(
         codec: 'mp3',

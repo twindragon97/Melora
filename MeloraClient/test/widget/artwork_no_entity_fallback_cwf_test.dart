@@ -1,5 +1,5 @@
-// M27 CWf: sin artwork del servidor, el `artworkId` es null. Nunca el id de la
-// pista, del album ni del artista (CW1 los usaba como respaldo).
+// Sin artwork del servidor, el `artworkId` es null. Nunca el id de la
+// pista, del album ni del artista.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

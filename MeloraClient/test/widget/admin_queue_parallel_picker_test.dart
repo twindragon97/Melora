@@ -1,5 +1,4 @@
-// M24c-3 C4b: «Maximum parallel jobs» (marcos 06 de móvil y D06 de escritorio de
-// `docs/design/m24c-*.html`). Elegir un chip no pide nada; «Save» pide el
+// «Maximum parallel jobs». Elegir un chip no pide nada; «Save» pide el
 // `PUT`, la fila cambia antes de la respuesta y un error devuelve el valor y
 // deja marca persistente. Los JSON tienen la forma que emite el servidor.
 library;

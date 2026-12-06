@@ -1,4 +1,4 @@
-// M10 C16: el artista simulado ya no escribe en el atrezo de seguidos.
+// El artista simulado ya no escribe en el atrezo de seguidos.
 // Seguir a un artista real vive en `CatalogArtistScreen`; aquí no se ofrece el
 // botón, para que nada parezca funcionar sin hacer nada.
 

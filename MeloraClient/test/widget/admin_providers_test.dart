@@ -1,7 +1,7 @@
-// M24b C3: pantalla «Providers» de administración (marcos 04a-04k / D04), la
+// Pantalla «Providers» de administración, la
 // tabla de verdad del chip y el subtítulo de su fila. Las filas salen de
 // `fromJson` sobre la forma exacta de `GET /admin/providers`; nada del mock debe
-// ser alcanzable. C4: el botón «Test» (marco 05/D05) y sus cinco resultados.
+// ser alcanzable. El botón «Test» y sus cinco resultados.
 
 import 'dart:async';
 
@@ -29,7 +29,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_signed_in_session.dart';
 
 class _AdminSession extends FakeSignedInSession {
-  /// `server.maintenance.run`: lo que habilita el botón «Test» (C4).
+  /// `server.maintenance.run`: lo que habilita el botón «Test».
   static bool canTest = false;
 
   @override
@@ -163,7 +163,7 @@ Map<String, dynamic> _body({
   'providers': <Map<String, dynamic>>[yt ?? _yt(), sp ?? _sp(), fm ?? _fm()],
 };
 
-/// Cuerpo de `POST /admin/providers/{id}/test` (spec §2.4).
+/// Cuerpo de `POST /admin/providers/{id}/test`.
 Map<String, dynamic> _testBody(
   String result, {
   String? reason,
@@ -419,7 +419,7 @@ void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('Providers (${shell.name})', () {
       final bool isDesktop = shell == MeloraShell.desktop;
-      // En escritorio todos los chips llevan glifo (D04c-D04j).
+      // En escritorio todos los chips llevan glifo.
       const Map<String, String> glyphs = <String, String>{
         'Working': '✓',
         'Configured': '✓',
@@ -436,7 +436,7 @@ void main() {
       final String cantTestSlowed = isDesktop
           ? AppStrings.providersCantTestSlowedDesktop
           : AppStrings.providersCantTestSlowed;
-      // En escritorio el detalle va en la misma línea, tras « · » (D04h-D04j).
+      // En escritorio el detalle va en la misma línea, tras « · ».
       String detail(String text) => isDesktop
           ? '${AppStrings.providersConfiguredOnServer} · $text'
           : text;

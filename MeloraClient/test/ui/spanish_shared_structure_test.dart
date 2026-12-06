@@ -1,4 +1,4 @@
-// M30 tramo 2: la tabla española de la estructura compartida (disponibilidad,
+// La tabla española de la estructura compartida (disponibilidad,
 // acciones, primitivas, navegación). La clave es el inglés.
 
 import 'package:flutter_test/flutter_test.dart';

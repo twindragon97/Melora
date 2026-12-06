@@ -1,5 +1,4 @@
-// M24c-2 C3b: el interruptor «Pause the whole queue» (marcos 03 de móvil y D03
-// de escritorio de `docs/design/m24c-*.html`). Pausar pide confirmación,
+// El interruptor «Pause the whole queue». Pausar pide confirmación,
 // reanudar no; el toggle responde antes que el servidor y un error deja marca
 // persistente. Los JSON tienen la forma que emite el servidor.
 library;

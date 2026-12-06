@@ -1,4 +1,4 @@
-// M30 idioma: números en español (miles y decimales).
+// Números en español (miles y decimales).
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

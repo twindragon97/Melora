@@ -1,4 +1,4 @@
-// M24a-3 C4: completar el registro desde el formulario del marco 04 hasta
+// Completar el registro desde el formulario hasta
 // entrar en la app. El registro pasa por `SessionController.register`, que
 // termina por el mismo camino que un login. La respuesta `200` se construye con
 // `LoginResponse.fromJson` y la forma que emite el servidor (la misma del

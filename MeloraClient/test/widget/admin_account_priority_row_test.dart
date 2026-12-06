@@ -1,4 +1,4 @@
-// M24c-7 C7b: presentación de «Download next» / «Remove priority» en las filas
+// Presentación de «Download next» / «Remove priority» en las filas
 // de la ficha de una cuenta. Los cuerpos tienen la forma que emite el servidor
 // y pasan por `AdminAccountQueue.fromJson`.
 library;

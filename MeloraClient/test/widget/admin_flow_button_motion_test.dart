@@ -1,5 +1,5 @@
-// M24c-6 R14c: `AdminFlowButton` en vuelo no deja una rueda indeterminada
-// girando con disableAnimations ni con reduceMotion (ui-feedback-guide §3).
+// `AdminFlowButton` en vuelo no deja una rueda indeterminada
+// girando con disableAnimations ni con reduceMotion.
 library;
 
 import 'package:flutter/material.dart';

@@ -11,7 +11,7 @@ void main() {
   test('los textos interpolados conservan su variable', () {
     // `profileMeta` es la que se pinta de verdad. Había además una
     // `profileMemberSince` con el mismo texto que no usaba ninguna
-    // pantalla: se retiró en M5 al cambiar la etiqueta, en vez de
+    // pantalla: se retiró al cambiar la etiqueta, en vez de
     // arrastrar una cadena muerta con el texto viejo.
     expect(
       AppStrings.profileMeta(2023, 12),

@@ -1,5 +1,5 @@
-// M10 C9: «Follow» / «Following» real en la página de artista del catálogo,
-// en las dos shells (`m10-saves.md` §2.2.5, D-99 levantado).
+// «Follow» / «Following» real en la página de artista del catálogo,
+// en las dos shells.
 //
 // El botón sólo existe si la página trae `follow_artist`; su estado es
 // `followedArtistOverrides[id] ?? user_state.is_followed`; tocarlo escribe por el

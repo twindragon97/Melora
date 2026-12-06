@@ -1,4 +1,4 @@
-// M24d C7-5b: «Merge history» móvil con pestañas Tracks / Artists.
+// «Merge history» móvil con pestañas Tracks / Artists.
 // Las filas salen de `fromJson` sobre la forma que emite el servidor. Lo que
 // se mira: que la pestaña de artistas se pide solo al abrirla, que cada una
 // lee su propio estado, y que nada de lo que se lee en artistas habla de audio

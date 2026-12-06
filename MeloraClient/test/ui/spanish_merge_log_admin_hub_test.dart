@@ -1,5 +1,4 @@
-// M30 idioma, tramo 16: registro de fusiones y portada de Administración
-// (ADR-0045).
+// Traducción al español: registro de fusiones y portada de Administración.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/admin_duplicates_repository.dart'

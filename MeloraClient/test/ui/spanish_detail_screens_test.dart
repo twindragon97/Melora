@@ -1,4 +1,4 @@
-// M30 idioma, tramo 4: Álbum, Artista y Lista.
+// Traducción al español: Álbum, Artista y Lista.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

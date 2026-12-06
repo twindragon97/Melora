@@ -1,4 +1,4 @@
-// M25 P8: bloque de copias en Storage — lectura, botón «Back up now» y sondeo.
+// Bloque de copias en Storage — lectura, botón «Back up now» y sondeo.
 // Los cuerpos tienen la forma que emite `GET /admin/status/backup` y pasan por
 // `fromJson`; el fixture lleva `retention_limit` por omisión porque el servidor
 // lo emite siempre.
@@ -535,7 +535,7 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      // D-402: el 202 es el camino normal y la pasada puede acabar saltada
+      // El 202 es el camino normal y la pasada puede acabar saltada
       // después. Pulsa con el recuerdo ya puesto en el cuerpo de la relectura.
       Future<void> pressWith(
         WidgetTester tester,

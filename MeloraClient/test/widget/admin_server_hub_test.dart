@@ -1,5 +1,5 @@
-// M24b C7 (D-360.1): entrada «Server» de la barra lateral de escritorio, hub
-// D02 con los subtítulos reales y miga «Server ›» en las páginas hijas. Los
+// Entrada «Server» de la barra lateral de escritorio, hub
+// con los subtítulos reales y miga «Server ›» en las páginas hijas. Los
 // cuerpos pasan por el Dio y los parsers reales; solo la red es un adaptador.
 
 import 'dart:convert';

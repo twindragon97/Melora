@@ -1,6 +1,5 @@
-// M24a-3 C1: «Pending invites» de «Users and access» (marcos 01 / 03 y D01 /
-// D03), su detalle y revocar. Los cuerpos tienen la forma que emite el servidor
-// (`GET /admin/invitations`, contrato en `m24a-users.md` §4.3) y pasan por
+// «Pending invites» de «Users and access», su detalle y revocar. Los cuerpos
+// tienen la forma que emite el servidor (`GET /admin/invitations`) y pasan por
 // `fromJson` real.
 library;
 

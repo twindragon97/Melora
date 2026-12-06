@@ -1,4 +1,4 @@
-// M30 idioma, tramo 17: registro de auditoría, invitaciones y detalle de
+// Traducción al español: registro de auditoría, invitaciones y detalle de
 // cuenta.
 
 import 'package:flutter_test/flutter_test.dart';

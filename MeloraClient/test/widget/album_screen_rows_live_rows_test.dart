@@ -1,4 +1,4 @@
-// Álbum externo (M10 v2 C2, M19 C8): tras pedir una descarga desde la página,
+// Álbum externo: tras pedir una descarga desde la página,
 // `track-rows/lookup` sustituye la fila del proveedor por la del catálogo y
 // mueve el recuadro de estado, sin volver a pedir la página al proveedor y sin
 // sondeo propio: las relecturas las pide la foto del canal.
@@ -188,7 +188,7 @@ void main() {
         expect(find.text(_chip(1, Availability.notAvailable)), findsOneWidget);
         expect(harness.polls, isEmpty, reason: 'sin sondeo propio (C8)');
 
-        // Una foto del canal (C7d) relee por `lookup`.
+        // Una foto del canal relee por `lookup`.
         harness.container
             .read(externalAlbumLiveRowsProvider(_browseId).notifier)
             .reread();

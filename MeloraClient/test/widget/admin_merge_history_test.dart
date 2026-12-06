@@ -1,4 +1,4 @@
-// M24d C3: «Merge history» (05). Las filas salen de `fromJson` sobre la forma
+// «Merge history». Las filas salen de `fromJson` sobre la forma
 // exacta de `GET .../merges`; el `409` lleva `reason` como lo emite el
 // servidor. Los dobles devuelven lo que quieren y la prueba mira lo que se
 // pinta, sobre todo que la razón de un bloqueo es **la del servidor** y que

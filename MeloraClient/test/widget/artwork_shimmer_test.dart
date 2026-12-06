@@ -1,4 +1,4 @@
-// Pruebas del brillo de las portadas (M27 C6, m27-artwork §3.6): aparece a los
+// Pruebas del brillo de las portadas: aparece a los
 // 300 ms, se apaga al llegar la portada o a los 5 s, no existe con movimiento
 // reducido y comparte un solo reloj por lista.
 

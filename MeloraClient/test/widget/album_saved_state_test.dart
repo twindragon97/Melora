@@ -1,4 +1,4 @@
-// M10 C16: el álbum simulado ya no escribe en el atrezo de guardados.
+// El álbum simulado ya no escribe en el atrezo de guardados.
 // Guardar un álbum real vive en `CatalogAlbumScreen`; aquí no se ofrece el
 // botón, para que nada parezca funcionar sin hacer nada.
 

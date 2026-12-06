@@ -1,5 +1,4 @@
-// M24c-2 C3c: estado «en pausa» de la cola admin (marcos 04 de móvil y D04 de
-// escritorio de `docs/design/m24c-*.html`): la nota azul y el subtítulo «paused
+// Estado «en pausa» de la cola admin: la nota azul y el subtítulo «paused
 // by … at …» del interruptor. La hora se compara con la hora local calculada
 // aquí, no con un valor fijo. Los JSON tienen la forma que emite el servidor.
 library;

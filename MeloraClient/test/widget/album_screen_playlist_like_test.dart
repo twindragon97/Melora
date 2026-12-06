@@ -1,4 +1,4 @@
-// Álbum de YouTube Music = hijo de la playlist (M10 v2 C1, D-209/D-214): Play y
+// Álbum de YouTube Music = hijo de la playlist: Play y
 // Shuffle como en una playlist, tarjeta de estado con el recuento real,
 // Download all, y el toque de una fila sin audio por el camino que le toca
 // (catálogo: /me/downloads por track_id; proveedor: search-result por

@@ -1,6 +1,6 @@
-// M24c-6 C6b: la fila «Retry failed jobs» de la cola admin, con sus tres
-// estados de texto (D-344, D-345 Q6) y un callback inyectado. Sin hoja ni
-// repositorio: eso llega en C6c y C6d. Misma vista en móvil y en escritorio.
+// La fila «Retry failed jobs» de la cola admin, con sus tres
+// estados de texto y un callback inyectado. Sin hoja ni
+// repositorio. Misma vista en móvil y en escritorio.
 library;
 
 import 'dart:ui' show Tristate;

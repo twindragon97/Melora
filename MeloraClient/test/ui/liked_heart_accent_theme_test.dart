@@ -1,4 +1,4 @@
-// M30 B3: el corazón de "Me gusta" es un ICONO sobre superficie, no marca. Con
+// El corazón de "Me gusta" es un ICONO sobre superficie, no marca. Con
 // `pink` (#E91E8C, ~3,8:1 sobre blanco) no pasa AA en claro, así que usa
 // `pinkLight`, que sí se oscurece. El degradado de marca no se toca.
 

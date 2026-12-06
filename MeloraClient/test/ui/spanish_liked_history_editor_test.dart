@@ -1,4 +1,4 @@
-// M30 idioma, tramo 5: Favoritos, Historial y Crear/Editar lista.
+// Traducción al español: Favoritos, Historial y Crear/Editar lista.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

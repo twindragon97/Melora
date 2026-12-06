@@ -1,5 +1,5 @@
-// M24d C1: «Duplicates» en móvil, fila de entrada (01) y lista de candidatos
-// (02, estados a-f). Las filas salen de `fromJson` sobre la forma exacta de
+// «Duplicates» en móvil, fila de entrada y lista de candidatos.
+// Las filas salen de `fromJson` sobre la forma exacta de
 // `GET /admin/catalog/duplicates`; el repositorio es un doble con compuertas
 // para controlar cuándo contesta el servidor.
 
@@ -118,7 +118,8 @@ class _FakeRepo implements AdminDuplicatesRepository {
     return undismissResult;
   }
 
-  // 03/04 (M24d C2) tienen su propia batería: `admin_merge_compare_test.dart`.
+  // La comparación y la confirmación tienen su propia batería:
+  // `admin_merge_compare_test.dart`.
   @override
   Future<MergePreviewResult> fetchTrackMergePreview({
     required String baseUrl,
@@ -134,8 +135,8 @@ class _FakeRepo implements AdminDuplicatesRepository {
     String? reason,
   }) => throw UnimplementedError();
 
-  // Artistas (C7-1b): su batería está en `admin_duplicates_kind_repository_test`.
-  // Aquí solo alimenta el recuento de la fila (C9), que suma pistas y artistas:
+  // Artistas: su batería está en `admin_duplicates_kind_repository_test`.
+  // Aquí solo alimenta el recuento de la fila, que suma pistas y artistas:
   // sin pares de artistas, el número es el de pistas.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({
@@ -184,7 +185,8 @@ class _FakeRepo implements AdminDuplicatesRepository {
     String? reason,
   }) => throw UnimplementedError();
 
-  // 05 (M24d C3) tiene su propia batería: `admin_merge_history_test.dart`.
+  // El historial de fusiones tiene su propia batería:
+  // `admin_merge_history_test.dart`.
   @override
   Future<MergeHistoryPageResult> fetchTrackMerges({
     required String baseUrl,

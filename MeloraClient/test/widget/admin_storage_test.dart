@@ -1,4 +1,4 @@
-// M24b C2: pantalla «Storage» de administración (marcos 03a-03d / D03) y el
+// Pantalla «Storage» de administración y el
 // subtítulo de su fila en el hub. Las filas salen de `fromJson` sobre la forma
 // exacta que emiten `/admin/status/storage`, `/admin/status/lastfm-cache` y
 // `/server/stats`; nada del mock debe ser alcanzable.

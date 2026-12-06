@@ -1,4 +1,4 @@
-// M23c R-c8/R-c9: el orden y la agrupación de las familias de Home, en un solo
+// El orden y la agrupación de las familias de Home, en un solo
 // sitio. Los datos pasan por `MixSummary.tryParse` con la forma del servidor.
 
 import 'package:flutter_test/flutter_test.dart';
