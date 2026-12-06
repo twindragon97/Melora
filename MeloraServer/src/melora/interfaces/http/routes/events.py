@@ -35,6 +35,7 @@ from collections.abc import AsyncIterator, Callable
 from asyncio import Event
 from datetime import datetime, timezone
 
+import anyio
 from fastapi import APIRouter, Depends, Request
 from fastapi.routing import APIRoute
 from fastapi.sse import EventSourceResponse, ServerSentEvent
@@ -135,14 +136,19 @@ class _DeadlinedStreamRoute(APIRoute):
             if deadline_error is None:
                 raise
             if isinstance(exc, BaseExceptionGroup):
-                _, foreign = exc.split(lambda inner: _is_deadline_cut(inner, deadline_error))
+                matched, foreign = exc.split(
+                    lambda inner: _is_deadline_cut(inner, deadline_error)
+                    or isinstance(inner, _TEARDOWN_STREAM_ERRORS)
+                )
                 if foreign is not None:
                     # El corte se avisa aunque venga acompañado de un fallo ajeno; `from None`
                     # evita repetir en la traza el grupo entero, plazo incluido.
-                    if foreign is not exc:
+                    if matched is not None:
                         _log_write_deadline(scope)
                     raise foreign from None
             elif not _is_deadline_cut(exc, deadline_error):
+                # Un fallo suelto del desmontaje sustituye al plazo, que ya había saltado.
+                _log_write_deadline(scope)
                 raise
             _log_write_deadline(scope)
         finally:
@@ -155,6 +161,11 @@ class _DeadlinedStreamRoute(APIRoute):
                     logger.warning(
                         "No se pudo cerrar el generador de tramas del stream SSE", exc_info=True
                     )
+
+
+# Con tramas pendientes, al caer el plazo el desmontaje cierra el canal interno de FastAPI
+# mientras su inserción de latidos aún escribe en él: es consecuencia del corte, no un fallo.
+_TEARDOWN_STREAM_ERRORS = (anyio.BrokenResourceError, anyio.ClosedResourceError)
 
 
 def _is_deadline_cut(error: BaseException, deadline_error: TimeoutError) -> bool:

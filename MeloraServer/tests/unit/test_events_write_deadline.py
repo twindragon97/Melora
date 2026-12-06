@@ -14,12 +14,17 @@ from starlette.requests import ClientDisconnect
 
 from melora.interfaces.http.routes import events as events_module
 from melora.realtime.hub import HubRegistry
+from melora.realtime.listener import AccountLinkChange
 from melora.realtime.stream_registry import StreamRegistry, StreamTicket
 
 from tests.unit.test_events_route import USER, FakeLiveness, FakeReader, _app, _until
 
 TIMEOUT = 5.0
 SHORT_DEADLINE = 0.2
+# Con tramas pendientes el plazo debe dejar tiempo a que se acumulen antes de saltar.
+PENDING_DEADLINE = 0.6
+# FastAPI intercala dos búferes entre el generador y el `send`: hacen falta más eventos que huecos.
+PENDING_EVENTS = 8
 
 SCOPE = {
     "type": "http",
@@ -115,7 +120,9 @@ async def _run_blocked_client(
 
 
 async def test_una_excepcion_ajena_tras_el_plazo_no_se_traga(
-    hub_registry: HubRegistry, monkeypatch: pytest.MonkeyPatch
+    hub_registry: HubRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     monkeypatch.setattr(events_module, "SSE_WRITE_DEADLINE_SECONDS", SHORT_DEADLINE)
 
@@ -124,8 +131,50 @@ async def test_una_excepcion_ajena_tras_el_plazo_no_se_traga(
 
     monkeypatch.setattr(StreamTicket, "release", failing_release)
 
-    with pytest.raises(RuntimeError, match="fallo del desmontaje"):
-        await _run_blocked_client(hub_registry, StreamRegistry())
+    with caplog.at_level(logging.WARNING, logger=events_module.logger.name):
+        with pytest.raises(RuntimeError, match="fallo del desmontaje"):
+            await _run_blocked_client(hub_registry, StreamRegistry())
+
+    cut_warnings = [
+        r for r in caplog.records if "Stream SSE cortado" in r.getMessage()
+    ]
+    assert len(cut_warnings) == 1
+
+
+async def test_el_corte_con_tramas_pendientes_termina_sin_excepcion_y_con_un_aviso(
+    hub_registry: HubRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(events_module, "SSE_WRITE_DEADLINE_SECONDS", PENDING_DEADLINE)
+    streams = StreamRegistry()
+    app = _app(hub_registry, FakeLiveness(), expires_in=600.0, registry=streams)
+    bodies_written = 0
+
+    async def send(message: dict[str, object]) -> None:
+        nonlocal bodies_written
+        if message["type"] != "http.response.body":
+            return
+        bodies_written += 1
+        if bodies_written > 1:
+            await asyncio.Event().wait()
+
+    with caplog.at_level(logging.WARNING, logger=events_module.logger.name):
+        request = asyncio.create_task(app(dict(SCOPE), _never_disconnects, send))
+        await asyncio.wait_for(
+            _until(lambda: bodies_written == 1 and len(hub_registry) == 1), TIMEOUT
+        )
+        for _ in range(PENDING_EVENTS):
+            hub_registry.notify_account_link_changes(
+                [AccountLinkChange(user_id=USER, state="linked")]
+            )
+            await asyncio.sleep(0.02)
+        await asyncio.wait_for(request, TIMEOUT)
+
+    cut_warnings = [r for r in caplog.records if "Stream SSE cortado" in r.getMessage()]
+    assert len(cut_warnings) == 1
+    await asyncio.wait_for(_until(lambda: len(streams) == 0), TIMEOUT)
+    await asyncio.wait_for(_until(lambda: len(hub_registry) == 0), TIMEOUT)
 
 
 async def test_el_corte_por_plazo_deja_un_aviso_sin_ip_ni_token(
@@ -168,21 +217,43 @@ async def test_con_asgi_2_4_el_plazo_llega_como_client_disconnect_y_se_avisa(
     assert re.search(r"Stream SSE cortado: .*plazo", warnings[0].getMessage())
 
 
+class _UnrelatedDisconnect(ClientDisconnect):
+    """Un `ClientDisconnect` que nunca lleva contexto ni causa, por mucho que se lance
+    mientras se maneja otra excepción."""
+
+    @property
+    def __context__(self) -> BaseException | None:  # type: ignore[override]
+        return None
+
+    @__context__.setter
+    def __context__(self, value: BaseException | None) -> None:
+        pass
+
+
 async def test_con_asgi_2_4_un_client_disconnect_ajeno_al_plazo_no_se_traga(
     hub_registry: HubRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr(events_module, "SSE_WRITE_DEADLINE_SECONDS", SHORT_DEADLINE)
+
+    def failing_release(self: StreamTicket) -> None:
+        raise _UnrelatedDisconnect()
+
+    monkeypatch.setattr(StreamTicket, "release", failing_release)
     scope = {**SCOPE, "asgi": {"version": "3.0", "spec_version": "2.4"}}
     app = _app(hub_registry, FakeLiveness(), expires_in=600.0, registry=StreamRegistry())
 
     async def send(message: dict[str, object]) -> None:
         if message["type"] == "http.response.body":
-            raise OSError("conexión rota")
+            await asyncio.Event().wait()
 
-    with pytest.raises(BaseExceptionGroup) as raised:
-        await asyncio.wait_for(app(scope, _never_disconnects, send), TIMEOUT)
+    with caplog.at_level(logging.WARNING, logger=events_module.logger.name):
+        with pytest.raises(ClientDisconnect):
+            await asyncio.wait_for(app(scope, _never_disconnects, send), TIMEOUT)
 
-    matching, _ = raised.value.split(ClientDisconnect)
-    assert matching is not None
+    warnings = [r for r in caplog.records if r.name == events_module.logger.name]
+    assert len(warnings) == 1
 
 
 async def test_un_fallo_de_close_frames_no_tapa_la_excepcion_original(
