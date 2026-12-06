@@ -1,7 +1,7 @@
 /// Texto de búsqueda de escritorio.
 ///
 /// En escritorio la caja de búsqueda vive en la barra de título del shell y
-/// los resultados en la pantalla de búsqueda (M:L32-39 del prototipo de
+/// los resultados en la pantalla de búsqueda (como en el prototipo de
 /// escritorio); este controlador es lo que comparten. El móvil lleva la caja
 /// dentro de su propia pantalla y no lo necesita.
 library;

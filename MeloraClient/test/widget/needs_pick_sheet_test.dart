@@ -1,6 +1,6 @@
 // Regresión: pulsar «Show N rejected versions» no hacía nada.
 //
-// Lo encontró el owner probando la app. `showMeloraSheet` recibe una **lista de
+// `showMeloraSheet` recibe una **lista de
 // widgets ya construida**, y `_pickBody` se evaluaba una sola vez al abrirla:
 // el `ref.watch` de dentro no reconstruía nada, así que el estado cambiaba y la
 // pantalla no se enteraba.
@@ -184,7 +184,7 @@ void main() {
     showNeedsPickSheet(pageContext, pageRef, 't1', variantKey: 'variant-t1');
     await tester.pumpAndSettle();
 
-    // Con una sola candidata, el título no dice «varias» (lo vio el owner).
+    // Con una sola candidata, el título no dice «varias».
     expect(find.text("We're not sure about this one"), findsOneWidget);
     // Y el porqué, en inglés: el servidor manda códigos, no frases.
     expect(

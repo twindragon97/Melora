@@ -7,7 +7,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 import '../detail/detail_scaffold.dart';
 
-/// Botón atrás redondo y título de 23 px (M:L431-434, L622-625).
+/// Botón atrás redondo y título de 23 px.
 class PageHeader extends StatelessWidget {
   const PageHeader({
     required this.title,
@@ -43,7 +43,7 @@ class PageHeader extends StatelessWidget {
   }
 }
 
-/// Insignia en píldora con un punto: "Only you can see this" (M:L435-438).
+/// Insignia en píldora con un punto: "Only you can see this".
 class DotBadge extends StatelessWidget {
   const DotBadge({
     required this.label,

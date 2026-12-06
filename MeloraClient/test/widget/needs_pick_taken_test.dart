@@ -1,4 +1,4 @@
-// C8: la versión que ya es de otra pista no se elige.
+// La versión que ya es de otra pista no se elige.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

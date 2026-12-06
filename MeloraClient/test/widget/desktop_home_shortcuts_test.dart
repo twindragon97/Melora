@@ -1,4 +1,4 @@
-/// C14: los accesos de la Home de escritorio son datos reales. El
+/// Los accesos de la Home de escritorio son datos reales. El
 /// acceso «Liked songs» pinta el contador del resumen (un guion mientras no
 /// llega) y abre Liked; los álbumes guardados son los del servidor y abren la
 /// página real del álbum; sin guardados no hay tarjetas de álbum.

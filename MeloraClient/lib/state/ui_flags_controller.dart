@@ -2,7 +2,7 @@
 ///
 /// **Esto es andamiaje.** Sin backend real no hay otra forma de
 /// alcanzar loading/vacío/error/restringido/deshabilitado de forma fiable
-/// para las pruebas del Owner, así que este controlador permite forzar
+/// para las pruebas manuales, así que este controlador permite forzar
 /// esos estados desde Ajustes → `M0 demo states`. Se retira, o queda tras
 /// un flag de compilación de desarrollo, en cuanto exista backend real.
 /// Ninguna otra parte de `state/`

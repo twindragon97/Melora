@@ -1,6 +1,6 @@
 // Privacy: "Private session" sustituye a "Keep listening history" y
 // "Clear my history" desaparece. El interruptor gobierna el controlador local
-// de sesión privada (C2).
+// de sesión privada.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

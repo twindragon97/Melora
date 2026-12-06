@@ -137,8 +137,8 @@ class SessionInterceptor extends Interceptor {
 
   /// Los dos códigos que significan "este access token no sirve, pide otro".
   ///
-  /// `auth.token_expired` es el obvio. `auth.token_invalid` costó una tarde
-  /// del owner: **cada rotación sustituye el access token de la sesión**, así
+  /// `auth.token_expired` es el obvio. `auth.token_invalid` también cuenta:
+  /// **cada rotación sustituye el access token de la sesión**, así
   /// que una petición que ya iba de camino cuando otra refrescó llega con una
   /// credencial que no ha caducado pero **ya no existe**, y el servidor la
   /// llama inválida. Tratarlo como sesión muerta hacía que un toque en

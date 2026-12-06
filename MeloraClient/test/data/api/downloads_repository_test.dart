@@ -294,9 +294,8 @@ void main() {
 
   // El servidor ahora distingue, bajo el mismo 404, "la ruta no existe"
   // de "la pista no existe" -- antes el cliente los confundía en uno solo
-  // (hallazgo del owner: una imagen de servidor sin la ruta le hizo buscar
-  // el problema en la pista). Estas pruebas cubren los tres cuerpos que
-  // un 404 de este contrato puede traer.
+  // (por ejemplo, una imagen de servidor sin la ruta). Estas pruebas cubren
+  // los tres cuerpos que un 404 de este contrato puede traer.
   group('404: route_not_found frente a not_found', () {
     test('code "api.route_not_found" -> serverRouteMissing', () async {
       final RequestDownloadResult result = await _request(404, <String, dynamic>{

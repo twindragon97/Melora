@@ -7,7 +7,7 @@ import 'artwork_image.dart';
 
 /// Tarjeta de portada con título y subtítulo debajo: "Recently played",
 /// "Because you played…", los álbumes de un artista y la rejilla "Recently
-/// added" (M:L143-151, L189-197, L370-374, L418-422).
+/// added".
 ///
 /// El prototipo usa varios tamaños (126, 132 y el ancho de una rejilla) y dos
 /// intensidades de texto; todo llega por parámetro con los valores del HTML
@@ -46,7 +46,7 @@ class AlbumCard extends StatelessWidget {
 
   final double? initialsFontSize;
 
-  /// Aro rosa de las recomendaciones de "Because you played…" (M:L190).
+  /// Aro rosa de las recomendaciones de "Because you played…".
   final bool ring;
 
   /// Texto un punto más pequeño: los álbumes de un artista y la rejilla de

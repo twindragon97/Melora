@@ -2,9 +2,8 @@
 ///
 /// El hallazgo que esta prueba cierra: `TrackAction.download` enseñaba
 /// «Requested · título» con solo el `requestDownload` simulado (retirado)
-/// detrás -- estado en memoria, ningún byte en la red (lo encontró el
-/// owner). Estas pruebas fijan que, hoy, identificar primero y pedir de
-/// verdad es el único camino, y que las cuatro respuestas del servidor no
+/// detrás -- estado en memoria, ningún byte en la red. Estas pruebas fijan que, hoy, identificar primero
+/// y pedir de verdad es el único camino, y que las cuatro respuestas del servidor no
 /// producen el mismo toast.
 library;
 

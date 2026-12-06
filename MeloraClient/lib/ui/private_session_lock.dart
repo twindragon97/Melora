@@ -2,7 +2,7 @@
 ///
 /// Es el único indicio visible fuera de Privacy de que lo que suena no se
 /// registra. Se apaga solo al desactivar o caducar la sesión, porque el
-/// controlador (C2) notifica en ambos casos.
+/// controlador notifica en ambos casos.
 library;
 
 import 'package:flutter/material.dart';

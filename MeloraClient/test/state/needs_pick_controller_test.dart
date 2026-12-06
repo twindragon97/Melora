@@ -751,7 +751,7 @@ void main() {
   });
 
   test('las degradaciones viajan como codigo, no como frase', () {
-    // El owner vio la ventana en ingles con el texto en español. El servidor no
+    // Una ventana en ingles mostraba texto en español. El servidor no
     // decide el idioma de la interfaz, y ademas un codigo es mejor evidencia
     // que una frase que alguien reescribira.
     expect(

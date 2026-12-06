@@ -6,7 +6,7 @@ import '../app/theme/app_typography.dart';
 
 /// Campo de texto único de Melora: fondo relleno, sin borde visible en
 /// reposo y borde de acento al enfocar. Usado por las pantallas de acceso
-/// (bloque B6a) y por cualquier formulario futuro que necesite un campo de
+/// y por cualquier formulario futuro que necesite un campo de
 /// texto simple.
 class MeloraTextField extends StatelessWidget {
   const MeloraTextField({

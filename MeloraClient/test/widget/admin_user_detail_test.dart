@@ -41,7 +41,7 @@ Map<String, Object?> _denied(String reason) => <String, Object?>{
   'reason': reason,
 };
 
-/// Owner viendo a un oyente (05): todo lo que el servidor permite hoy.
+/// Owner viendo a un oyente: todo lo que el servidor permite hoy.
 Map<String, Object?> _listenerDetail({
   String status = 'active',
   List<String> revoked = const <String>[],

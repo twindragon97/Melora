@@ -1,4 +1,4 @@
-/// Panel derecho del shell de escritorio (D:L665-760): chasis con las
+/// Panel derecho del shell de escritorio: chasis con las
 /// pestañas "Now playing" y "Queue". El contenido de cada pestaña vive en su
 /// propio fichero:
 /// - `desktop_now_playing_panel.dart`

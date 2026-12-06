@@ -83,7 +83,7 @@ class DioArtworkTicketsRepository implements ArtworkTicketsRepository {
   }) async {
     final List<String> ids = artworkIds.toSet().toList(growable: false);
     int merged = 0;
-    // RA3-2: una respuesta que llega tras un cierre de sesión es del usuario
+    // Una respuesta que llega tras un cierre de sesión es del usuario
     // anterior y no se fusiona en el almacén del siguiente.
     final int epoch = currentEpoch();
     for (int start = 0; start < ids.length; start += kArtworkRenewalBatchSize) {

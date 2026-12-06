@@ -7,7 +7,7 @@ import 'button_size.dart';
 import 'primary_button.dart';
 
 /// Anatomía común de los estados vacío, de error y restringido, copiada del
-/// prototipo (M:L296-303 y L440-445): un círculo de 100 px con degradado y un
+/// prototipo: un círculo de 100 px con degradado y un
 /// icono tenue, título de 19 px, explicación de 13,5 px y una llamada a la
 /// acción en píldora con el degradado cian.
 ///
@@ -48,7 +48,7 @@ class StateLayout extends StatelessWidget {
                 shape: BoxShape.circle,
                 gradient: tileGradient,
               ),
-              // Desviación consciente del prototipo (decidida por el owner): el
+              // Desviación consciente del prototipo: el
               // prototipo lo pinta blanco fijo, pero los degradados son
               // translúcidos y en claro el icono desaparecía. Mismo alfa sobre
               // la tinta del tema: 0x8CFFFFFF en oscuro, tinta oscura en claro.

@@ -39,7 +39,7 @@ class PrivateSessionController extends Notifier<PrivateSessionState> {
     return const PrivateSessionState();
   }
 
-  /// Lectura síncrona para quien necesite decidir (C3). Se evalúa contra el
+  /// Lectura síncrona para quien necesite decidir. Se evalúa contra el
   /// reloj en cada llamada: el temporizador de abajo solo refresca la
   /// interfaz y en un proceso suspendido puede llegar tarde.
   bool get isActive {

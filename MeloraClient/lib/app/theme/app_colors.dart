@@ -65,7 +65,7 @@ abstract final class AppColors {
 
   // Opacidades de interacción y de superficie. No son colores en sí, pero
   // viven aquí porque solo tienen sentido moduladas sobre un color de la
-  // paleta de arriba (bloque B4a).
+  // paleta de arriba.
   /// Opacidad aplicada a un control mientras está presionado (los tres
   /// botones de `ui/`).
   static const double pressedOpacity = 0.82;
@@ -81,7 +81,7 @@ abstract final class AppColors {
   /// Color asociado a cada estado de disponibilidad de una pista, único
   /// para toda la app.
   ///
-  /// Copiado de `stateColor` del prototipo (M:L1123). `matching` no existe en
+  /// Copiado de `stateColor` del prototipo. `matching` no existe en
   /// el prototipo; comparte el azul de `downloading` porque también es una
   /// fase activa de la solicitud.
   static Color colorForAvailability(Availability availability) {
@@ -149,16 +149,16 @@ abstract final class AppColors {
   /// Viñeta de «Will be deleted» (`.ul.del li::marker`).
   static Color get deleteBullet => _active.deleteBullet;
 
-  /// Etiqueta «Will be deleted» (`#FF8FA0` en 07 / D07).
+  /// Etiqueta «Will be deleted» (`#FF8FA0`).
   static Color get deleteLabel => _active.deleteLabel;
 
-  /// Cifra «Failed» de la cola de descargas (`#FF8FA0` en 01 / D01).
+  /// Cifra «Failed» de la cola de descargas (`#FF8FA0`).
   static Color get failedLight => _active.failedLight;
 
-  /// Borde del `.modal` de D07 (`rgba(255,255,255,.09)`).
+  /// Borde del `.modal` del diseño (`rgba(255,255,255,.09)`).
   static Color get modalBorder => _active.modalBorder;
 
-  /// Sombra del `.modal` de D07 (`rgba(0,0,0,.95)`).
+  /// Sombra del `.modal` del diseño (`rgba(0,0,0,.95)`).
   static Color get modalShadow => _active.modalShadow;
 
   /// Título y viñeta de «Will be kept» (`.ul.keep li::marker`).
@@ -178,7 +178,7 @@ abstract final class AppColors {
       color.withValues(alpha: opacity);
 
   // -------------------------------------------------------------------------
-  // Cromo de escritorio (`desktop_shell.dart`, D:L26-117 y D:L665-797).
+  // Cromo de escritorio (`desktop_shell.dart`).
   //
   // El prototipo dibuja el chasis de escritorio con una escala fina de blanco
   // translúcido (`style-hover`) que no existía en el móvil. Cada parada de la
@@ -189,18 +189,18 @@ abstract final class AppColors {
 
   /// Borde entre las regiones fijas del chasis de escritorio: debajo de la
   /// barra de título, a la derecha del sidebar, a la izquierda del panel
-  /// derecho (D:L30, L62, L666): `rgba(255,255,255,.05)`.
+  /// derecho: `rgba(255,255,255,.05)`.
   static Color get chromeDivider => _active.chromeDivider;
 
   /// Separador entre la lista de navegación y "Your playlists" del sidebar
-  /// (D:L80): `rgba(255,255,255,.06)`.
+  /// `rgba(255,255,255,.06)`.
   static Color get sidebarSectionDivider => _active.sidebarSectionDivider;
 
-  /// Borde superior de la barra de reproducción de escritorio (D:L763), un
+  /// Borde superior de la barra de reproducción de escritorio, un
   /// punto más marcado que [chromeDivider]: `rgba(255,255,255,.06)`.
   static Color get playbackBarDivider => _active.playbackBarDivider;
 
-  /// Borde de la tarjeta "Playing from" de la cola de escritorio (D:L748):
+  /// Borde de la tarjeta "Playing from" de la cola de escritorio:
   /// `rgba(255,255,255,.06)`.
   static Color get playingFromCardBorder => _active.playingFromCardBorder;
 
@@ -227,16 +227,16 @@ abstract final class AppColors {
   static Color get interactiveFillIntense => _active.interactiveFillIntense;
 
   /// Pista vacía de la barra de progreso y de volumen de escritorio
-  /// (D:L783): `rgba(255,255,255,.1)`. Un punto más marcada que
+  /// `rgba(255,255,255,.1)`. Un punto más marcada que
   /// [progressTrack], que es la del móvil.
   static Color get desktopProgressTrack => _active.desktopProgressTrack;
 
   /// Fondo de la ficha técnica de "Now playing" en el panel derecho
-  /// (D:L688): `rgba(255,255,255,.04)`.
+  /// `rgba(255,255,255,.04)`.
   static Color get factCardFill => _active.factCardFill;
 
   /// Fondo de una tarjeta informativa del panel derecho: la cola vacía
-  /// (D:L722) y la tarjeta "Playing from" (D:L748): `rgba(255,255,255,.03)`.
+  /// y la tarjeta "Playing from": `rgba(255,255,255,.03)`.
   static Color get panelCardFill => _active.panelCardFill;
 
   /// Menú de fila de «Duplicates».
@@ -245,15 +245,15 @@ abstract final class AppColors {
   /// Aviso con «Undo» de «Duplicates» (`.toast` de `m24d-mobile.html`).
   static Color get undoToastSurface => _active.undoToastSurface;
 
-  /// Borde de la tarjeta de cola vacía (D:L722): `rgba(255,255,255,.12)`.
+  /// Borde de la tarjeta de cola vacía: `rgba(255,255,255,.12)`.
   static Color get panelCardBorder => _active.panelCardBorder;
 
-  /// Borde del toast de escritorio (D:L830), el mismo valor que
+  /// Borde del toast de escritorio, el mismo valor que
   /// [interactiveFillHighlight] pero como borde: `rgba(255,255,255,.08)`.
   static Color get toastBorder => _active.toastBorder;
 
   /// Sombra de un elemento elevado sobre el fondo: la portada de "Now
-  /// playing" (D:L688) y el toast (D:L830): `rgba(0,0,0,.95)`.
+  /// playing" y el toast: `rgba(0,0,0,.95)`.
   static Color get elevationShadow => _active.elevationShadow;
 
   /// Sombra del panel derecho cuando flota sobre el contenido en vez de
@@ -263,7 +263,7 @@ abstract final class AppColors {
   /// `--sh90`: sombra de las portadas de tarjeta, `rgba(0,0,0,.9)` en oscuro.
   static Color get heavyShadow => _active.heavyShadow;
 
-  /// Resplandor violeta del botón de play grande de escritorio (D:L776):
+  /// Resplandor violeta del botón de play grande de escritorio:
   /// violeta al 90%, `rgba(139,61,255,.9)`.
   static Color get playButtonGlow => _active.playButtonGlow;
 

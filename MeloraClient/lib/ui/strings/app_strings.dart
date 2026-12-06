@@ -135,7 +135,7 @@ abstract final class AppStrings {
   // Confianza de coincidencia: nunca un porcentaje.
   //
   // `matchConfidenceHigh/Medium/Low` («High», «Medium», «Low») vivían aquí y se
-  // retiraron en el tramo 6: pegaban la palabra suelta a «Coincidencia», lo que
+  // retiraron: pegaban la palabra suelta a «Coincidencia», lo que
   // en español daba «Coincidencia Alta», con mayúscula a mitad de frase. Ahora
   // la frase entera es la clave («High match» → «Coincidencia alta»), que
   // además deja al traductor decidir el orden.
@@ -1119,7 +1119,7 @@ abstract final class AppStrings {
   /// El prototipo solo tiene este texto, y asume que siempre hay varias. En la
   /// practica lo normal es que haya **una**: la mayoria de las preguntas no son
   /// un empate entre dos grabaciones, son una sola candidata con algo flojo --
-  /// la duracion, que sea un video. El owner lo vio en la build de Windows:
+  /// la duracion, que sea un video. Si no, saldria
   /// "We found several versions" encima de una unica fila.
   static String get needsPickSheetTitle =>
       AppCatalog.of('We found several versions');
@@ -1195,9 +1195,8 @@ abstract final class AppStrings {
   /// Por que Melora no esta segura de un candidato, traducido del codigo que
   /// manda el servidor.
   ///
-  /// El servidor manda codigos y **no** frases desde que el owner vio la
-  /// ventana en ingles con el texto en español: `duracion desconocida en algun
-  /// lado`. El servidor no decide el idioma de la interfaz, y ademas un codigo
+  /// El servidor manda codigos y **no** frases porque una ventana en ingles
+  /// mostraba texto en español: `duracion desconocida en algun lado`. El servidor no decide el idioma de la interfaz, y ademas un codigo
   /// es mejor evidencia -- reescribir una frase no debe cambiar lo que
   /// significa una fila guardada hace seis meses.
   static String needsPickDegradation(String code) => switch (code) {
@@ -3846,9 +3845,8 @@ abstract final class AppStrings {
   // `404`: el servidor no reconoce ese `track_id` ahora mismo. No es lo
   // mismo que decir que la pista "ya no está" -- eso afirmaría un pasado
   // (existió y desapareció) que el cliente no conoce; el 404 solo dice que
-  // este servidor no la reconoce (el hallazgo del owner: lo vio con tablas
-  // que faltaban en el servidor, y el texto anterior le hizo pensar que la
-  // pista había desaparecido).
+  // este servidor no la reconoce (por ejemplo, un servidor al que
+  // le faltan tablas).
   static String get downloadTrackNotFound =>
       AppCatalog.of("This server doesn't recognize that track.");
 
@@ -3978,8 +3976,8 @@ abstract final class AppStrings {
   /// Cuando `GET /me/downloads` no lista ninguna solicitud propia para esta
   /// pista: no hay nada que cancelar (ya terminó, falló, se canceló antes, o
   /// esa solicitud nunca llegó a existir para este usuario). Decirlo así, en
-  /// vez de "cancelado", es lo que evita repetir el defecto medido por el
-  /// owner -- un toast que afirma más de lo que el servidor confirmó.
+  /// vez de "cancelado", es lo que evita un toast que
+  /// afirma más de lo que el servidor confirmó.
   static String get downloadCancelNothingToCancel =>
       AppCatalog.of("There's no active download of yours to cancel.");
 

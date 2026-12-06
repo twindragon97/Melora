@@ -6,14 +6,14 @@ import 'package:flutter/material.dart';
 import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_typography.dart';
 
-/// Márgenes de página del prototipo de escritorio (D:L113): 26 arriba, 30 a
+/// Márgenes de página del prototipo de escritorio: 26 arriba, 30 a
 /// los lados y 34 abajo.
 const EdgeInsets desktopPagePadding = EdgeInsets.fromLTRB(30, 26, 30, 34);
 
 /// Ancho máximo de las páginas que son una columna de filas y tarjetas
 /// (Ajustes y todas sus subvistas, administración, Last.fm, importación).
 ///
-/// El prototipo fija 860 px (D:L614), pero lo hace sobre una ventana de
+/// El prototipo fija 860 px, pero lo hace sobre una ventana de
 /// 1440, donde esa columna ya ocupa todo el hueco disponible. Maximizada en
 /// una pantalla grande, ese tope dejaba un vacío enorme a la derecha, así
 /// que la columna crece con la ventana y solo se detiene cuando las filas
@@ -78,7 +78,7 @@ class DesktopPage extends StatelessWidget {
   }
 }
 
-/// Título de página: 30 px, 800 (D:L117).
+/// Título de página: 30 px, 800.
 class DesktopPageTitle extends StatelessWidget {
   const DesktopPageTitle({
     required this.title,
@@ -121,7 +121,7 @@ class DesktopPageTitle extends StatelessWidget {
   }
 }
 
-/// Título de sección: 19 px, 700 (D:L136), con texto o acción a la derecha.
+/// Título de sección: 19 px, 700, con texto o acción a la derecha.
 class DesktopSectionTitle extends StatelessWidget {
   const DesktopSectionTitle({
     required this.title,

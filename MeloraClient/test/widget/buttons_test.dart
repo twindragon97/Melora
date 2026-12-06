@@ -1,5 +1,5 @@
-// Pruebas de `PrimaryButton`, `GhostButton` y `DestructiveButton`
-// (bloque B4a): los cuatro estados de la especificación (normal, presionado,
+// Pruebas de `PrimaryButton`, `GhostButton` y `DestructiveButton`:
+// los cuatro estados de la especificación (normal, presionado,
 // cargando, deshabilitado).
 
 import 'package:flutter/material.dart';

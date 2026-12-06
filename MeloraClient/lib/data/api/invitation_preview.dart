@@ -71,7 +71,7 @@ class InvitationPreviewValid extends InvitationPreviewResult {
   final InvitationRole offeredRole;
   final String inviterDisplayName;
 
-  /// Código canónico que se previsualizó; el registro (C4) lo reutiliza.
+  /// Código canónico que se previsualizó; el registro lo reutiliza.
   final String code;
 }
 

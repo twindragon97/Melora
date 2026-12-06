@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/theme/app_colors.dart';
 
 /// Ecualizador de "sonando ahora", como lo dibuja el prototipo
-/// (`TrackRow.dc.html` L19-23 y M:L773-777).
+/// (`TrackRow.dc.html`).
 ///
 /// Tres barras de 3 px, cada una de su color —azul, violeta y rosa— con alturas
 /// de reposo 9, 15 y 7 px. Cada barra oscila en vertical entre 0,45 y 1,5 veces

@@ -659,7 +659,7 @@ final Map<String, List<MatchCandidate>> matchCandidatesByTrackId =
 // Lista de demostración que mezcla los siete estados de `Availability` a
 // la vez. No es un álbum ni una playlist
 // real del catálogo: es una selección transversal de pistas de varios
-// artistas para que el owner valide de un vistazo los siete estados.
+// artistas para ver de un vistazo los siete estados.
 // Usa el estado GLOBAL de cada pista (no la proyección por usuario): quien
 // construya un `TrackList` a partir de esto para la sesión de `joel` debe
 // aplicar `projectAvailabilityForUser` él mismo si quiere ver la privacidad

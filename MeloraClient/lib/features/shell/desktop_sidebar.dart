@@ -1,4 +1,4 @@
-/// Sidebar del shell de escritorio (D:L62-108): navegación principal,
+/// Sidebar del shell de escritorio: navegación principal,
 /// playlists del usuario y tarjeta de estado del servidor.
 library;
 
@@ -50,7 +50,7 @@ class _AdminEntry {
   final List<String> roots;
 }
 
-/// Orden de la maqueta (m24c-desktop, m24b-desktop D02): usuarios, cola,
+/// Orden de la maqueta: usuarios, cola,
 /// auditoría, servidor. Getter y no variable global: una global congelaría los
 /// rótulos en el idioma de la primera lectura.
 List<_AdminEntry> get _adminEntries => <_AdminEntry>[
@@ -447,7 +447,7 @@ class _SidebarPlaylist extends StatelessWidget {
   }
 }
 
-/// Tarjeta verde del servidor al pie del sidebar (D:L101-107).
+/// Tarjeta verde del servidor al pie del sidebar.
 class _ServerCard extends StatelessWidget {
   const _ServerCard({required this.host});
 

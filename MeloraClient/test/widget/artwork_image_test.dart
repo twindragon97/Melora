@@ -1,4 +1,4 @@
-// Pruebas de `ArtworkImage` (bloque B4a): el respaldo de iniciales es
+// Pruebas de `ArtworkImage`: el respaldo de iniciales es
 // determinista y solo se activa cuando no hay artwork.
 
 import 'package:flutter/material.dart';

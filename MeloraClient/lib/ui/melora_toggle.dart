@@ -4,7 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import '../app/theme/app_spacing.dart';
 
-/// Interruptor 44×26 del prototipo (M:L1206): pista con el degradado azul-violeta
+/// Interruptor 44×26 del prototipo: pista con el degradado azul-violeta
 /// cuando está activo, gris translúcido cuando no, y el punto siempre blanco.
 /// Deshabilitado, se atenúa entero.
 class MeloraToggle extends StatelessWidget {

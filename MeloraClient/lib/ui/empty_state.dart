@@ -4,7 +4,7 @@ import '../app/theme/app_gradients.dart';
 import '../app/theme/melora_shell.dart';
 import 'state_layout.dart';
 
-/// Lista o sección vacía (M:L439-446): círculo rosa-violeta, título,
+/// Lista o sección vacía: círculo rosa-violeta, título,
 /// explicación y una llamada a la acción opcional.
 class EmptyState extends StatelessWidget {
   const EmptyState({

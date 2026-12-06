@@ -4,7 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import '../app/theme/melora_shell.dart';
 
-/// Fila de chips de selección única (M:L231-235 y `chip`, M:L1151): píldoras de
+/// Fila de chips de selección única (`chip` del prototipo): píldoras de
 /// 36 px; la activa se tiñe de azul con borde azul, las demás casi
 /// transparentes. Se desplaza en horizontal si no caben.
 class FilterChips extends StatelessWidget {
@@ -54,7 +54,7 @@ class _Chip extends StatelessWidget {
   final String label;
   final bool selected;
 
-  /// 36 px en móvil (M:L232) y 34 en escritorio (D:L230).
+  /// 36 px en móvil y 34 en escritorio.
   final double height;
   final VoidCallback onTap;
 

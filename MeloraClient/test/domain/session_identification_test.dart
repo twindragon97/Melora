@@ -1,8 +1,8 @@
 /// Distinguir una sesión de la app de una que no se identificó.
 ///
-/// El owner encontró dos sesiones `Unknown device` / `unknown` en su lista,
-/// supuso de quién eran y las cerró. Acertó -- eran de `curl`, de una auditoría
-/// -- pero lo supuso, y en un servidor de verdad ese es el instinto equivocado.
+/// Una sesión `Unknown device` / `unknown` en la lista puede ser de `curl` o
+/// de una auditoría, y suponer de quién es en un servidor de verdad es el
+/// instinto equivocado.
 ///
 /// El dato ya estaba guardado; lo que faltaba era que la lista lo dijera.
 library;
@@ -64,7 +64,7 @@ void main() {
     // Un cliente futuro que declare su plataforma pero no se ponga nombre, o
     // al revés, **sí** se identificó: dijo algo. Tratarlo como anónimo
     // marcaría de sospechosa una app legítima, que es el fallo contrario y
-    // mucho peor -- enseñaría al owner a ignorar el aviso.
+    // mucho peor -- enseñaría a ignorar el aviso.
     expect(
       _session(deviceName: 'Unknown device', platform: 'android')
           .identifiedItself,

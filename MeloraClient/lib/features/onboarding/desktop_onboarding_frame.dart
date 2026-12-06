@@ -1,9 +1,9 @@
 /// Marco de escritorio para las pantallas de acceso.
 ///
 /// El prototipo de escritorio no dibuja conexión ni inicio de sesión: solo el
-/// móvil (M:L58-127). En Windows se reutilizan esas mismas pantallas, con su
+/// móvil. En Windows se reutilizan esas mismas pantallas, con su
 /// flujo y sus textos, dentro de una tarjeta centrada sobre el fondo del
-/// prototipo de escritorio (D:L25: dos halos, azul arriba a la izquierda y
+/// prototipo de escritorio (dos halos, azul arriba a la izquierda y
 /// rosa arriba a la derecha).
 library;
 

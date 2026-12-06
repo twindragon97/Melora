@@ -11,7 +11,8 @@ const Map<String, String> spanishTable = <String, String>{
   'Language': 'Idioma',
   'Auto follows your device language.':
       'Auto sigue el idioma de tu dispositivo.', // M
-  // Estructura compartida (tramo 2). «D» = diccionario del owner, «M» = mía.
+  // Estructura compartida. Los sufijos marcan el origen de la traducción:
+  // «D» = diccionario del diseño, «M» = propia.
   // Disponibilidad de pista.
   'On your server': 'En tu servidor', // D stAvailable
   'On server': 'En el servidor', // M (variante desktop de la anterior)
@@ -65,9 +66,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Choose': 'Elegir', // D
   // Confianza de coincidencia.
   // Primitivas del design system.
-  // NO sale del diseño, aunque el tramo 2 lo anotó como tal: su diccionario
-  // traduce «Only you can see this» → «Solo tú ves esto», que es OTRA cadena.
-  // Ésta es nuestra, por analogía con esa, y el owner puede corregirla.
+  // NO sale del diseño: su diccionario traduce «Only you can see this» →
+  // «Solo tú ves esto», que es OTRA cadena. Ésta es propia, por analogía con
+  // esa.
   'Only yours': 'Solo tuyo',
   'Restricted': 'Restringido', // M
   "You don't have permission to view this section":
@@ -106,7 +107,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Nothing to show here yet': 'Aún no hay nada que mostrar',
   'Good morning': 'Buenos días',
   'Good afternoon': 'Buenas tardes',
-  // El diseño del owner trae UN solo saludo (`Good evening` → «Buenas tardes»),
+  // El diseño trae UN solo saludo (`Good evening` → «Buenas tardes»),
   // así que no decide los tres que tiene la app. Los tres naturales en español
   // son días/tardes/noches, y dejar «tardes» en los dos deja «noches» sin usar.
   'Good evening': 'Buenas noches',
@@ -132,7 +133,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Genre mix': 'Mix de género',
   'Radio': 'Radio',
   // Los TÍTULOS de los mixes («Daily Mix 1», «AC/DC Mix») se quedan en inglés
-  // por decisión del owner: son nombres propios. Y hay un motivo de
+  // porque son nombres propios. Y hay un motivo de
   // coherencia además del de estilo: el título que se ve lo construye el
   // SERVIDOR (`mix_publisher_store.py:170`), y `mixCardTitle` es sólo la
   // reserva de cuando no llega ninguno. Traducir la reserva daría un título en
@@ -144,7 +145,7 @@ const Map<String, String> spanishTable = <String, String>{
       'No se pudo abrir Last.fm. Inténtalo de nuevo en un momento.',
   '1 song': '1 canción',
   '{count} songs': '{count} canciones',
-  // 5. Search. «D» = diccionario del owner (literal), «M» = mía.
+  // 5. Search. «D» = diccionario del diseño (literal), «M» = propia.
   'Songs, artists, albums': 'Canciones, artistas, álbumes', // D searchPlaceholder
   'Recent searches': 'Búsquedas recientes', // D recentSearches
   'Clear': 'Vaciar', // D clearQueue (mismo inglés)
@@ -160,9 +161,8 @@ const Map<String, String> spanishTable = <String, String>{
   'Melora found these elsewhere. Download one and it lands on your server for good.':
       'Melora las encontró fuera. Descarga una y queda en tu servidor para siempre.', // D notOnServerSub
   'Import playlist': 'Importar playlist', // M
-  // D, no M: el owner las escribió él en su diseño, fuera del diccionario
-  // (`searchChips`). Coinciden palabra por palabra — acertó, pero por
-  // casualidad.
+  // D, no M: están en el diseño, fuera del diccionario (`searchChips`).
+  // Coinciden palabra por palabra.
   'All': 'Todo',
   'Songs': 'Canciones',
   'Artists': 'Artistas',
@@ -213,8 +213,8 @@ const Map<String, String> spanishTable = <String, String>{
   'You have no followed artists yet': 'Aún no sigues a ningún artista', // M
   "Couldn't load your followed artists":
       'No se pudieron cargar los artistas que sigues', // M
-  // 6. Album, 7. Artist y 8. Playlist (tramo 4). «D» = diccionario del owner
-  // (M = móvil, E = escritorio), «T» = su tabla en línea, «M» = mía. Se
+  // 6. Album, 7. Artist y 8. Playlist. «D» = diccionario del diseño
+  // (M = móvil, E = escritorio), «T» = su tabla en línea, «M» = propia. Se
   // reutilizan sin repetir: Play, Cancel download, Try again, Needs your pick,
   // More y Album.
   'Shuffle': 'Aleatorio', // D E shuffle
@@ -270,12 +270,10 @@ const Map<String, String> spanishTable = <String, String>{
   'Follow': 'Seguir', // M
   'Following': 'Siguiendo', // M
   'Discography': 'Discografía', // M
-  // D, aunque el inglés NO coincida. El tramo 4 la descartó por eso y la regla
-  // que se lo hizo descartar era mía: pedía el inglés «literal». Pero es el
-  // MISMO ELEMENTO DE LA MISMA PANTALLA — el getter se llama
-  // `artistSimilarArtists` y el diseño titula esa sección con `similarArtists`
-  // (export, línea 391) —, así que manda su palabra. Y de paso es más corta,
-  // que en una cabecera importa.
+  // D, aunque el inglés NO coincida: es el MISMO ELEMENTO DE LA MISMA
+  // PANTALLA — el getter se llama `artistSimilarArtists` y el diseño titula
+  // esa sección con `similarArtists` —, así que manda su palabra. Y de paso
+  // es más corta, que en una cabecera importa.
   'Fans also like': 'Artistas similares',
   'This artist could not be found': 'No se encontró este artista', // M
   'This artist cannot be loaded from outside your server right now. Try again later':
@@ -316,7 +314,7 @@ const Map<String, String> spanishTable = <String, String>{
   "Couldn't confirm the save. Check your Library":
       'No se pudo confirmar el guardado. Revisa tu biblioteca', // M
   "You've reached the playlist limit": 'Has llegado al límite de playlists', // M
-  // 13. Favoritos, 14. Historial y 15-16. Crear/Editar playlist (tramo 5).
+  // 13. Favoritos, 14. Historial y 15-16. Crear/Editar playlist.
   'Only you can see this': 'Solo tú ves esto', // D onlyYou
   'No liked songs yet': 'Aún no tienes favoritos', // M
   'Tap the heart on any track and it lands here.':
@@ -387,10 +385,11 @@ const Map<String, String> spanishTable = <String, String>{
   '“{name}” will be removed from your library. This cannot be undone.':
       '«{name}» se quitará de tu biblioteca. No se puede deshacer.', // M
   'Drag to reorder': 'Arrastra para reordenar', // M
-  // 17-20. Descargas, Elige una versión, Reproductor y Cola (tramo 6). Del
-  // owner sólo se reutilizan «Downloads» y «Needs your pick» (tramo 2), «Clear»
+  // 17-20. Descargas, Elige una versión, Reproductor y Cola. Del
+  // diseño sólo se reutilizan «Downloads» y «Needs your pick», «Clear»
   // (= vaciar la cola), «Open» y la frase de la hoja de versiones, que coincide
-  // al carácter con una de su tabla en línea. El resto es mío, en su voz (tú).
+  // al carácter con una de su tabla en línea. El resto es propio, en su voz
+  // (tú).
   'Pause all': 'Pausar todo', // M
   'Resume all': 'Reanudar todo', // M
   'Nothing downloading': 'Nada en descarga', // T (dlEmptyTitle)
@@ -504,7 +503,7 @@ const Map<String, String> spanishTable = <String, String>{
   "Melora couldn't identify this track right now.":
       'Melora no pudo identificar esta pista ahora mismo.', // M
   // Reproductor y Cola.
-  'Queue': 'Cola', // M (glosario del plan; «Ajustes de la cola» es del owner)
+  'Queue': 'Cola', // M (glosario; «Ajustes de la cola» es del diseño)
   'Now playing': 'Ahora suena', // M
   'Previous': 'Anterior', // M
   'Next': 'Siguiente', // M
@@ -522,7 +521,7 @@ const Map<String, String> spanishTable = <String, String>{
       'Usa «Añadir a la cola» en cualquier canción para ponerla aquí.', // M
   'Remove': 'Quitar', // M
   '{count} · {source}': '{count} · {source}', // M (símbolo, no cambia)
-  // 24. Last.fm (tramo 7).
+  // 24. Last.fm.
   'Connect your Last.fm': 'Conecta tu Last.fm', // T
   'Scrobble what you play and get personalised mixes and recommendations. Melora does not generate them without it.':
       'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas. Melora no las genera sin él.', // M
@@ -648,7 +647,7 @@ const Map<String, String> spanishTable = <String, String>{
   '1 scrobble queued to retry': '1 scrobble en cola para reintentar', // M
   '{count} scrobbles queued to retry':
       '{count} scrobbles en cola para reintentar', // M
-  // 25. Importar de Spotify (tramo 8). Reutilizadas de antes: «Try again»,
+  // 25. Importar de Spotify. Reutilizadas de antes: «Try again»,
   // «Import playlist», «Import finished», «Open playlist», «Needs your pick»,
   // «Not found», «Failed», «Import failed», «Reading from Spotify…»,
   // «Finding songs · {done} of {total}» y «Something went wrong. Try again.».
@@ -760,11 +759,11 @@ const Map<String, String> spanishTable = <String, String>{
       'Has llegado al número máximo de playlists.', // M
   "Couldn't reach your Melora server. Check the connection and try again.":
       'No se pudo conectar con tu servidor de Melora. Revisa la conexión e inténtalo de nuevo.', // M
-  // 21-23. Perfil (primer trozo) y Ajustes (tramo 9).
+  // 21-23. Perfil (primer trozo) y Ajustes.
   'Your server': 'Tu servidor', // M
-  'Version {version}': 'Versión {version}', // M (el owner: «Versión 1.6»)
+  'Version {version}': 'Versión {version}', // M (el diseño: «Versión 1.6»)
   'Edit profile': 'Editar perfil', // T editProfile
-  'Your account': 'Tu cuenta', // M (el owner: «Cuenta y seguridad», otra fila)
+  'Your account': 'Tu cuenta', // M (el diseño: «Cuenta y seguridad», otra fila)
   'Appearance': 'Apariencia', // T appearance
   'Notifications': 'Notificaciones', // T notifs
   'Privacy': 'Privacidad', // T privacy
@@ -810,7 +809,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Not connected': 'Desconectado', // T
   'Server administration': 'Administración del servidor', // M
   'These controls affect every account on your server.':
-      'Estos controles afectan a todas las cuentas de tu servidor.', // M (el owner: «Afecta a todas las cuentas»)
+      'Estos controles afectan a todas las cuentas de tu servidor.', // M (el diseño: «Afecta a todas las cuentas»)
   'Playback': 'Reproducción', // T
   'Streaming quality': 'Calidad de reproducción', // T streamQuality
   'Automatic': 'Automática', // M
@@ -822,7 +821,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Force Home state': 'Forzar el estado de Inicio', // M
   'Force Search state': 'Forzar el estado de Búsqueda', // M
   'Force Library state': 'Forzar el estado de Biblioteca', // M
-  'Active': 'Activo', // M (el owner: «activo»)
+  'Active': 'Activo', // M (el diseño: «activo»)
   'Reset all demo states': 'Restablecer todos los estados de demostración', // M
   'General': 'General', // T
   'M0 demo states': 'Estados de demostración de M0', // M
@@ -838,7 +837,7 @@ const Map<String, String> spanishTable = <String, String>{
       'Se borrará 1 escucha que aún no se ha enviado.', // M
   '{count} listens not sent yet will be deleted.':
       'Se borrarán {count} escuchas que aún no se han enviado.', // M
-  // 21-22. Perfil, subvistas (tramo 10).
+  // 21-22. Perfil, subvistas.
   'Display name and avatar for this server.':
       'Nombre visible y avatar para este servidor.', // M
   'PNG or JPG, up to 2 MB': 'PNG o JPG, hasta 2 MB', // M
@@ -899,7 +898,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Too many attempts. Try again in {seconds} s.':
       'Demasiados intentos. Inténtalo de nuevo en {seconds} s.', // M
 
-  // 21-22. Perfil, editar perfil (tramo 11).
+  // 21-22. Perfil, editar perfil.
   'Change photo': 'Cambiar foto', // M
   'Remove photo': 'Quitar foto', // M
   'Leave empty to use your username.':
@@ -976,7 +975,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Version, guides and diagnostics.': 'Versión, guías y diagnóstico.', // T adaptada (helpAboutSub)
   'Server version': 'Versión del servidor', // M
   'Open source licenses': 'Licencias de código abierto', // T licenses
-  // 1-3. Arranque, Conectar, Entrar e invitación (tramo 12).
+  // 1-3. Arranque, Conectar, Entrar e invitación.
   'Your music, your way': 'Tu música, a tu manera', // T tagline
   'Connect to your server': 'Conecta con tu servidor', // T welcome
   'Melora streams from the library on your own machine. Point it at your server to begin.':
@@ -1062,7 +1061,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Confirm password': 'Confirmar contraseña', // M
   'Passwords do not match.': 'Las contraseñas no coinciden.', // M
   'Create account': 'Crear cuenta', // M
-  // 3 y 27-28. Restablecer contraseña y acciones de pista (tramo 13).
+  // 3 y 27-28. Restablecer contraseña y acciones de pista.
   // Reutilizadas de antes: «New password», «Confirm password», «Add to
   // playlist», «New playlist», «Download», «Cancel», «Retry» y «{count} songs».
   'Reset password': 'Restablecer contraseña', // M
@@ -1159,7 +1158,7 @@ const Map<String, String> spanishTable = <String, String>{
   'The server answered with something Melora did not understand.':
       'El servidor respondió algo que Melora no entendió.', // M
   // Los dos de móvil dicen «Liked Songs» y los de escritorio «liked songs»;
-  // el owner tiene una sola frase para el elemento, la de escritorio.
+  // el diseño tiene una sola frase para el elemento, la de escritorio.
   'Added to your Liked Songs': 'Añadida a tus favoritos', // T adaptada (favAdded)
   'Removed from Liked Songs': 'Quitada de favoritos', // T adaptada (favRemoved)
   'Added to your liked songs': 'Añadida a tus favoritos', // T (favAdded)
@@ -1202,7 +1201,7 @@ const Map<String, String> spanishTable = <String, String>{
       'Melora no pudo reproducir esta pista. Inténtalo de nuevo en un momento.', // M
   'Confirm': 'Confirmar', // M
   'Close': 'Cerrar', // M
-  // 27-28. Shells, navegación y listas de duplicados (tramo 14).
+  // 27-28. Shells, navegación y listas de duplicados.
   // Reutilizadas de antes: «Your playlists», «Administration», «Album»,
   // «Artist», «Playlist», «Mix», «Queue», «Go to artist», «Artists»,
   // «Try again».
@@ -1278,7 +1277,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Same name': 'Mismo nombre', // M
   'Same MusicBrainz ID': 'Mismo MusicBrainz ID', // M
 
-  // Comparar y fusionar duplicados (tramo 15).
+  // Comparar y fusionar duplicados.
   'Catalog data only. Pick the one to keep; the other is merged into it.':
       'Solo datos del catálogo. Elige cuál conservar; el otro se fusiona con él.', // M
   'Keeps': 'Se queda', // M
@@ -1356,7 +1355,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Undoing the merge…': 'Deshaciendo la fusión…', // M
   'Merge undone': 'Fusión deshecha', // M
 
-  // Registro de merges y 26. Administración, portada (tramo 16).
+  // Registro de merges y 26. Administración, portada.
   'Users': 'Usuarios', // M
   'Invite user': 'Invitar usuario', // T (inviteUser)
   'Disable': 'Desactivar', // M
@@ -1364,8 +1363,8 @@ const Map<String, String> spanishTable = <String, String>{
   'Transfer ownership': 'Transferir la propiedad', // M
   'Invitations': 'Invitaciones', // M
   'Requested by': 'Solicitado por', // M
-  'Storage': 'Almacenamiento', // M (el owner: «Almacenamiento y copias»)
-  'Sources': 'Fuentes', // M (el owner: «Fuentes de descarga»)
+  'Storage': 'Almacenamiento', // M (el diseño: «Almacenamiento y copias»)
+  'Sources': 'Fuentes', // M (el diseño: «Fuentes de descarga»)
   'Pick a section from Profile to manage this instance.':
       'Elige una sección en Perfil para administrar esta instancia.', // M
   'Owner': 'Propietario', // T (owner); glosario aprobado
@@ -1445,7 +1444,7 @@ const Map<String, String> spanishTable = <String, String>{
   'These artists have different MusicBrainz IDs, so they are different artists':
       'Estos artistas tienen MusicBrainz ID distintos, así que son artistas diferentes', // M
 
-  // 26. Administración: auditoría, invitaciones y detalle de cuenta (tramo 17).
+  // 26. Administración: auditoría, invitaciones y detalle de cuenta.
   'Audit log': 'Registro de auditoría', // M
   'Who did what, and when': 'Quién hizo qué y cuándo', // M
   'Who did what, and when. Read-only.':
@@ -1551,7 +1550,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Will be deleted': 'Se eliminará', // M
   'Will be kept': 'Se conservará', // M
   'Library: liked songs, saved albums, followed artists':
-      'Biblioteca: favoritos, álbumes guardados, artistas seguidos', // M (favoritos: palabra del owner)
+      'Biblioteca: favoritos, álbumes guardados, artistas seguidos', // M (favoritos: palabra del diseño)
   'All playlists created by {name}':
       'Todas las playlists creadas por {name}', // M
   'Listening history and Last.fm link':
@@ -1593,7 +1592,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Could not complete that. Try again.':
       'No se pudo completar. Inténtalo de nuevo.', // M
 
-  // 26. Administración: invitaciones pendientes, crear invitación y cola (tramo 18).
+  // 26. Administración: invitaciones pendientes, crear invitación y cola.
   'Pending invites': 'Invitaciones pendientes', // M
   'User invite': 'Invitación de Oyente', // M
   'Admin invite': 'Invitación de Admin', // M
@@ -1707,7 +1706,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Affects every account · paused by {name} at {time}':
       'Afecta a todas las cuentas · en pausa por {name} desde las {time}', // M
   'a deleted account': 'una cuenta eliminada', // M
-  // 26. Administración: pausas y avisos de la cola (tramo 19).
+  // 26. Administración: pausas y avisos de la cola.
   'Affects every account · paused at {time}':
       'Afecta a todas las cuentas · en pausa desde las {time}', // M
   'Downloads are paused for every account.':
@@ -1822,11 +1821,11 @@ const Map<String, String> spanishTable = <String, String>{
       'Disco, proveedores de música y ajustes de este servidor Melora.', // M
   'Disk usage on the machine running Melora.':
       'Uso de disco en la máquina que ejecuta Melora.', // T (admStorageLead)
-  // 26. Administración: almacenamiento y copias de seguridad (tramo 20).
+  // 26. Administración: almacenamiento y copias de seguridad.
   'Disk': 'Disco', // M
   'Last.fm cache': 'Caché de Last.fm', // M
   'Measuring…': 'Midiendo…', // M
-  'Backups': 'Copias de seguridad', // M (el owner: «Copias» en la leyenda de disco)
+  'Backups': 'Copias de seguridad', // M (el diseño: «Copias» en la leyenda de disco)
   "Couldn't load the backup status":
       'No se pudo cargar el estado de las copias de seguridad', // M
   "The server couldn't read its backups folder":
@@ -2012,7 +2011,7 @@ const Map<String, String> spanishTable = <String, String>{
   '{size} free': '{size} libres', // M
   'of {size}': 'de {size}', // M
 
-  // 26. Administración: ajustes del servidor (tramo 21). Reutilizadas de
+  // 26. Administración: ajustes del servidor. Reutilizadas de
   // antes: «Server», «Security», «Try again», «Change», «Save», «Saving…»,
   // «Loading…», «Done», «Tracks», «Albums», «of {size}».
   'Server settings': 'Ajustes del servidor', // M
@@ -2043,7 +2042,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Needs attention': 'Necesita atención', // M
   'days': 'días', // M
   'How long the server keeps the record of sign-ins and admin actions. Older entries are deleted.':
-      'Cuánto tiempo conserva el servidor el registro de accesos y acciones de administración. Las entradas más antiguas se eliminan.', // M («acceso»: palabra del owner para sign-in)
+      'Cuánto tiempo conserva el servidor el registro de accesos y acciones de administración. Las entradas más antiguas se eliminan.', // M («acceso»: palabra del diseño para sign-in)
   'Days': 'Días', // M
   'Enter a number of days.': 'Introduce un número de días.', // M
   'Keep it for at least 180 days.': 'Consérvalo al menos 180 días.', // M

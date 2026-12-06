@@ -154,7 +154,7 @@ class _MeloraAppState extends ConsumerState<MeloraApp> {
       // El toast móvil vive por encima del `Navigator`: las rutas fuera del
       // shell (editor de playlist, reproductor, cola) lo taparían si lo
       // pintara `MobileShell`. En escritorio lo sigue pintando `DesktopShell`.
-      // Un solo reloj de brillo para todas las listas (C6).
+      // Un solo reloj de brillo para todas las listas.
       builder: (BuildContext context, Widget? navigator) => LocaleScope(
         child: ThemeScope(
           child: ReducedMotionScope(

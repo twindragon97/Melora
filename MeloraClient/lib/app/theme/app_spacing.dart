@@ -41,8 +41,7 @@ abstract final class AppSpacing {
   //
   // Nota: la especificación solo fija valores exactos para sidebar, panel
   // derecho y hero. El resto (mini-player, bottom nav, barra de
-  // reproducción) son valores razonables sujetos a validación del owner
-  // durante el Owner Test Package.
+  // reproducción) son valores estimados.
   static const double miniPlayerHeight = 64;
   static const double bottomNavHeight = 64;
 
@@ -62,7 +61,7 @@ abstract final class AppSpacing {
   // Duraciones de animación.
   static const Duration splashDuration = Duration(milliseconds: 2200);
 
-  // Bloque B4a: primitivas del design system. Tokens usados por los
+  // Primitivas del design system. Tokens usados por los
   // widgets de `lib/ui/`; se añaden aquí en vez de dejar un literal en el
   // widget.
 
@@ -107,7 +106,7 @@ abstract final class AppSpacing {
   static const double skeletonShortLineWidthFactor = 0.6;
   static const Duration skeletonPulseDuration = Duration(milliseconds: 900);
 
-  // Bloque B4b: filas de pista y tarjetas.
+  // Filas de pista y tarjetas.
 
   /// Lado de la carátula de `TrackRow` (fila compacta de móvil), fijado
   /// explícitamente por la especificación en 48 px.
@@ -116,8 +115,8 @@ abstract final class AppSpacing {
   // Anchos de columna de `TrackTableRow` / `TrackTableHeader` (desktop).
   // La especificación fija las columnas (`#`, Title, Album, State, Time,
   // acción, ♥, ✕) pero no sus anchos exactos en píxeles: estos valores son
-  // una estimación razonable sujeta a validación del owner, igual que el
-  // resto de medidas de componentes conocidos de más arriba.
+  // una estimación, igual que el resto de medidas de componentes conocidos
+  // de más arriba.
   static const double trackTableIndexColumnWidth = 32;
   static const double trackTableDurationColumnWidth = 56;
   static const double trackTableActionColumnWidth = 40;
@@ -136,8 +135,7 @@ abstract final class AppSpacing {
 
   /// Tamaño de `MixCard`. Móvil (212×238) y el alto de desktop (216) están
   /// fijados por la especificación; el ancho de desktop no se fija ahí, así
-  /// que `mixCardWidthDesktop` es una estimación razonable sujeta a
-  /// validación del owner.
+  /// que `mixCardWidthDesktop` es una estimación.
   static const double mixCardWidthMobile = 212;
   static const double mixCardHeightMobile = 238;
   static const double mixCardHeightDesktop = 216;
@@ -145,17 +143,16 @@ abstract final class AppSpacing {
 
   /// Alto de la variante de ítem de lista de `PlaylistCard` (sidebar de
   /// desktop) y lado de su carátula, más pequeña que la de la rejilla.
-  /// Valores razonables sujetos a validación del owner.
+  /// Valores estimados.
   static const double playlistListItemHeight = 56;
   static const double playlistListItemArtworkSize = 40;
 
   /// Alto (y lado de la carátula cuadrada) de `QuickShortcutCard`, el
-  /// acceso rápido horizontal de desktop. Valor razonable sujeto a
-  /// validación del owner.
+  /// acceso rápido horizontal de desktop. Valor estimado.
   static const double quickShortcutHeight = 56;
 
-  // Bloque B5: cortes de ancho de desktop, únicos de todo el
-  // proyecto. `LayoutResolver` es el único fichero que los lee.
+  // Cortes de ancho de desktop, únicos de todo el proyecto.
+  // `LayoutResolver` es el único fichero que los lee.
   //
   // <1100          -> sidebar compacto a iconos (implica también overlay).
   // 1100-1279      -> panel derecho como overlay, sidebar completo.
@@ -170,20 +167,19 @@ abstract final class AppSpacing {
   static const double desktopMinHeight = 600;
 
   /// Ancho del sidebar compacto (solo iconos), por debajo de
-  /// [desktopCompactBreakpoint]. Valor razonable sujeto a validación del
-  /// owner: la especificación exige el corte pero no fija este ancho.
+  /// [desktopCompactBreakpoint]. Valor estimado: la especificación exige el
+  /// corte pero no fija este ancho.
   static const double sidebarCompactWidth = 72;
 
   // ---------------------------------------------------------------------
-  // Bloque B6b: Home y Search de móvil.
+  // Home y Search de móvil.
   // ---------------------------------------------------------------------
 
   /// Alto de una fila horizontal de accesos con `AlbumCard`/`PlaylistCard`
   /// (Recently played, Your playlists, biblioteca no personalizada de
   /// warming up): la carátula cuadrada por defecto más el hueco de dos
-  /// líneas de texto (título y subtítulo). Valor razonable sujeto a
-  /// validación del owner, igual que el resto de alturas de fila estimadas
-  /// de este fichero.
+  /// líneas de texto (título y subtítulo). Valor estimado, igual que el
+  /// resto de alturas de fila estimadas de este fichero.
   static const double homeShortcutRowHeight = albumCardSizeMobileDefault + 60;
 
   /// Alto de una casilla de la rejilla `Browse` de búsqueda (2 columnas),

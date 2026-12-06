@@ -1,5 +1,5 @@
 /// Contenido de la pestaña "Now playing" del panel derecho de escritorio
-/// (D:L676-698): portada, título, corazón y ficha técnica del asset.
+/// portada, título, corazón y ficha técnica del asset.
 library;
 
 import 'package:flutter/material.dart';

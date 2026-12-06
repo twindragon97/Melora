@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/api/admin_audit_repository.dart';
 import 'session_controller.dart';
 
-/// Filtros del registro (11 / D11). Son de selección única, como los chips del
+/// Filtros del registro. Son de selección única, como los chips del
 /// diseño.
 enum AuditFilter {
   all,

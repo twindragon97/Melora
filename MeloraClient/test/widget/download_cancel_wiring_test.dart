@@ -1,6 +1,6 @@
 /// "Cancel download" del menú de pista, cableado de verdad.
 ///
-/// El defecto medido por el owner: pulsación larga en la fila -> hoja ->
+/// El defecto: pulsación larga en la fila -> hoja ->
 /// "Cancel download" mostraba «Download request cancelled» y la fila seguía
 /// en `Queued`, sin que ninguna petición saliera -- `downloads.cancelRequest`
 /// era el controlador simulado, mudo si la pista no estaba en su

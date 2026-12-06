@@ -1,4 +1,4 @@
-// Pruebas de `StateChip` (bloque B4a): color y texto salen siempre del
+// Pruebas de `StateChip`: color y texto salen siempre del
 // tema y de `AppStrings`, con las divergencias móvil/desktop correctas.
 
 import 'package:flutter/material.dart';

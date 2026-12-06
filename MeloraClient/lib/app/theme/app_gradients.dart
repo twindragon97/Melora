@@ -37,7 +37,7 @@ abstract final class AppGradients {
   }
 
   // -------------------------------------------------------------------------
-  // Portadas por artista (`const G` del prototipo, M:L880-889).
+  // Portadas por artista (`const G` del prototipo).
   //
   // El prototipo no tiene imágenes: cada portada es uno de estos degradados
   // con dos iniciales encima. Se reproducen tal cual; las carátulas reales
@@ -92,8 +92,8 @@ abstract final class AppGradients {
   };
 
   /// Color dominante de cada portada. El prototipo lo usa para teñir el hero
-  /// de detalle (`detail.hero`, M:L1165) y el fondo del reproductor y la cola
-  /// (`np.tint`, M:L891-900).
+  /// de detalle (`detail.hero`) y el fondo del reproductor y la cola
+  /// (`np.tint`).
   static Color coverTint(String? key) => switch (key) {
     'thunder' => AppColors.blue,
     'black' => const Color(0xFF5B2E9E),
@@ -139,7 +139,7 @@ abstract final class AppGradients {
   // Botones y acentos.
   // -------------------------------------------------------------------------
 
-  /// Botón primario de conexión e inicio de sesión (M:L80, L121).
+  /// Botón primario de conexión e inicio de sesión.
   ///
   /// Los degradados que llevan colores de la paleta son getters y no
   /// `static final`, que congelaría la paleta del primer uso.
@@ -150,36 +150,36 @@ abstract final class AppGradients {
   ], const <double>[0, 0.55, 1]);
 
   /// Variante cian: Play del detalle, "Find music", "Discover music" y
-  /// "Connect Last.fm" (M:L302, L340, L444, L1502).
+  /// "Connect Last.fm".
   static LinearGradient get ctaCyan => cssLinear(100, <Color>[
     AppColors.cyan,
     AppColors.violet,
     AppColors.pink,
   ], const <double>[0, 0.55, 1]);
 
-  /// Contador del sidebar de escritorio y punto del toast (D:L76, D:L828).
+  /// Contador del sidebar de escritorio y punto del toast.
   static LinearGradient get navCount =>
       cssLinear(120, <Color>[AppColors.cyan, AppColors.pink]);
 
-  /// Play de la barra de reproducción de escritorio (D:L776).
+  /// Play de la barra de reproducción de escritorio.
   static LinearGradient get ctaCyanDiagonal => cssLinear(135, <Color>[
     AppColors.cyan,
     AppColors.violet,
     AppColors.pink,
   ], const <double>[0, 0.55, 1]);
 
-  /// Barra de progreso de escritorio, que empieza en cian (D:L783).
+  /// Barra de progreso de escritorio, que empieza en cian.
   static LinearGradient get progressCyan => cssLinear(90, <Color>[
     AppColors.cyan,
     AppColors.violet,
     AppColors.pink,
   ], const <double>[0, 0.6, 1]);
 
-  /// Píldora "Download" de una fila de escritorio (D:L1042).
+  /// Píldora "Download" de una fila de escritorio.
   static LinearGradient get actionCyan =>
       cssLinear(100, <Color>[AppColors.cyan, AppColors.violet]);
 
-  /// Icono de "Playing from" en la cola (M:L815).
+  /// Icono de "Playing from" en la cola.
   static LinearGradient get queueSource => cssLinear(150, <Color>[
     AppColors.cyan,
     AppColors.violet,
@@ -224,14 +224,14 @@ abstract final class AppGradients {
   static LinearGradient get likedDot =>
       cssLinear(135, <Color>[AppColors.pink, const Color(0xFFF2A8F0)]);
 
-  /// Avatar de Home (M:L136).
+  /// Avatar de Home.
   static LinearGradient get avatarHome => cssLinear(140, <Color>[
     AppColors.blue,
     AppColors.violet,
     AppColors.pink,
   ], const <double>[0, 0.55, 1]);
 
-  /// Avatar de Profile (M:L463).
+  /// Avatar de Profile.
   static LinearGradient get avatarProfile => cssLinear(140, <Color>[
     AppColors.cyan,
     AppColors.violet,
@@ -245,25 +245,25 @@ abstract final class AppGradients {
     MeloraShell.desktop => ctaCyan,
   };
 
-  /// Tarjeta de Last.fm y aviso de personalización (M:L661).
+  /// Tarjeta de Last.fm y aviso de personalización.
   static final LinearGradient lastFmCard = cssLinear(150, const <Color>[
     Color(0x24FF2D87),
     Color(0x1A2E7BFF),
   ]);
 
-  /// Tarjeta de administración del perfil (M:L486).
+  /// Tarjeta de administración del perfil.
   static final LinearGradient adminCard = cssLinear(150, const <Color>[
     Color(0x1AFFB238),
     Color(0x148B3DFF),
   ]);
 
-  /// Icono del estado vacío de Descargas (M:L297).
+  /// Icono del estado vacío de Descargas.
   static final LinearGradient emptyDownloads = cssLinear(150, const <Color>[
     Color(0x382E7BFF),
     Color(0x2EFF2D87),
   ]);
 
-  /// Icono del estado vacío de listas (M:L441).
+  /// Icono del estado vacío de listas.
   static final LinearGradient emptyList = cssLinear(150, const <Color>[
     Color(0x3DFF2D87),
     Color(0x298B3DFF),

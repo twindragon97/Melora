@@ -1,4 +1,4 @@
-/// Barra de título del shell de escritorio (D:L28-58): navegación de
+/// Barra de título del shell de escritorio: navegación de
 /// historial, caja de búsqueda, píldora de descargas activas y avatar.
 library;
 
@@ -159,7 +159,7 @@ class _HistoryButton extends StatelessWidget {
   }
 }
 
-/// Caja de búsqueda de la barra de título (D:L37-44): borde azul cuando se
+/// Caja de búsqueda de la barra de título: borde azul cuando se
 /// está en Search, anillo azul, botón para limpiar y el atajo Ctrl K.
 class _SearchBox extends ConsumerWidget {
   const _SearchBox({
@@ -276,7 +276,7 @@ class _SearchBox extends ConsumerWidget {
   }
 }
 
-/// Píldora azul "3 · downloads" de la barra de título (D:L49-51).
+/// Píldora azul "3 · downloads" de la barra de título.
 class _DownloadsChip extends StatelessWidget {
   const _DownloadsChip({required this.count});
 

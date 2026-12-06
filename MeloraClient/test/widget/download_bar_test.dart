@@ -1,4 +1,4 @@
-// Pruebas de `DownloadBar` (bloque B4a): solo dibuja los campos que el
+// Pruebas de `DownloadBar`: solo dibuja los campos que el
 // progreso realmente trae.
 
 import 'package:flutter/material.dart';

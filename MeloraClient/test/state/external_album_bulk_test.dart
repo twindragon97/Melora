@@ -1,4 +1,4 @@
-// `ExternalAlbumBulk` por usuario (R1d-L3 / R2b-L4): al cambiar de sesion el
+// `ExternalAlbumBulk` por usuario: al cambiar de sesion el
 // lote conocido del usuario anterior no sobrevive ni su lectura en vuelo lo pisa.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

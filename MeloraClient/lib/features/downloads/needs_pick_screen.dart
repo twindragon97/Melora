@@ -108,8 +108,7 @@ Future<void> _openPickSheetIfNeeded(
 
   // "We found several versions" delante de **una** seria mentira, y es el caso
   // normal: la mayoria de las preguntas no son un empate entre dos grabaciones,
-  // son una sola candidata con algo flojo. Lo vio el owner en la build de
-  // Windows.
+  // son una sola candidata con algo flojo.
   final bool varias = estado.candidates.length > 1;
   await showMeloraSheet<void>(
     context: context,
@@ -123,8 +122,7 @@ Future<void> _openPickSheetIfNeeded(
     // una **lista de widgets ya construida**, asi que llamar a `_pickBody`
     // directamente le daba una foto fija. El `ref.watch` de dentro no
     // reconstruia nada, y por eso pulsar «Show N rejected versions»
-    // cambiaba el estado y no pasaba nada en pantalla. Lo encontro el owner
-    // probando la app.
+    // cambiaba el estado y no pasaba nada en pantalla.
     children: <Widget>[
       Consumer(
         builder: (BuildContext _, WidgetRef sheetRef, Widget? _) => Column(

@@ -426,7 +426,7 @@ void main() {
       });
 
       // Una zona IANA de verdad puede ser larga: `America/Argentina/Buenos_Aires`
-      // son 30 caracteres y el owner la pone con `MELORA_BACKUP_TIMEZONE`. Antes
+      // son 30 caracteres y se fija con `MELORA_BACKUP_TIMEZONE`. Antes
       // desbordaba la fila, asi que esto NO es una prueba de un servidor roto.
       testWidgets('nocturna con una zona larga de verdad: no desborda', (
         tester,

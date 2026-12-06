@@ -7,7 +7,7 @@ import 'strings/app_strings.dart';
 import 'track_table_row.dart'
     show TrackTableLayout, trackTableActionWidth, trackTableShowsAlbum;
 
-/// Cabecera de columnas de `TrackTableRow` (D:L444-446): textos en mayúsculas
+/// Cabecera de columnas de `TrackTableRow`: textos en mayúsculas
 /// de 10,5 px y una línea tenue debajo.
 ///
 /// Sus anchos coinciden con los de `TrackTableRow` para que las filas queden

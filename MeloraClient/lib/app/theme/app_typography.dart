@@ -10,9 +10,8 @@ import 'melora_shell.dart';
 /// El prototipo escribe el tracking en píxeles (`letter-spacing:-.9px`), que en
 /// Flutter es directamente `letterSpacing`.
 ///
-/// La fuente es Plus Jakarta Sans, empaquetada en `assets/fonts/` (SIL OFL 1.1,
-/// aprobada por el owner). Ningún otro fichero de la app declara
-/// `fontFamily`.
+/// La fuente es Plus Jakarta Sans, empaquetada en `assets/fonts/`
+/// (SIL OFL 1.1). Ningún otro fichero de la app declara `fontFamily`.
 ///
 /// Los estilos son getters y no constantes porque llevan color, y el color se
 /// resuelve contra la paleta activa.
@@ -30,7 +29,7 @@ abstract final class AppTypography {
   // -------------------------------------------------------------------------
 
   /// Título de las pantallas de acceso: "Connect to your server", "Welcome
-  /// back" (M:L62, L101).
+  /// back".
   static TextStyle get display => TextStyle(
     fontFamily: fontFamily,
     fontSize: 30,
@@ -65,8 +64,7 @@ abstract final class AppTypography {
     MeloraShell.desktop => _screenTitleDesktop,
   };
 
-  /// Título de una pantalla con botón atrás: Settings, Liked songs, Last.fm
-  /// (M:L433, L624, L659).
+  /// Título de una pantalla con botón atrás: Settings, Liked songs, Last.fm.
   static TextStyle get pageTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 23,
@@ -75,7 +73,7 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
   );
 
-  /// Título de una subvista de perfil o administración (M:L526).
+  /// Título de una subvista de perfil o administración.
   static TextStyle get subTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 21,
@@ -105,7 +103,7 @@ abstract final class AppTypography {
   );
 
   /// Título de página de escritorio: el saludo de Home, Search, Downloads,
-  /// Your library (D:L117, 30 px).
+  /// Your library (30 px).
   static TextStyle get desktopPageTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 30,
@@ -116,7 +114,7 @@ abstract final class AppTypography {
   );
 
   /// Encabezado de sección de escritorio: "Made for you", "Quick picks"
-  /// (D:L136, 19 px).
+  /// (19 px).
   static TextStyle get desktopSectionTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 19,
@@ -125,7 +123,7 @@ abstract final class AppTypography {
     color: AppColors.textPrimary,
   );
 
-  /// Encabezado de sección: "Recently played", "Made for you" (M:L140).
+  /// Encabezado de sección: "Recently played", "Made for you".
   static TextStyle get sectionTitle => TextStyle(
     fontFamily: fontFamily,
     fontSize: 16.5,
@@ -165,7 +163,7 @@ abstract final class AppTypography {
   // Rótulos en mayúsculas.
   // -------------------------------------------------------------------------
 
-  /// Etiqueta de campo de formulario: "SERVER URL", "USERNAME" (M:L66).
+  /// Etiqueta de campo de formulario: "SERVER URL", "USERNAME".
   static TextStyle get fieldLabel => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11.5,
@@ -174,7 +172,7 @@ abstract final class AppTypography {
     color: AppColors.textFaint,
   );
 
-  /// Rótulo de grupo: "PLAYBACK", "NOW PLAYING", "NEXT UP" (M:L628, L771).
+  /// Rótulo de grupo: "PLAYBACK", "NOW PLAYING", "NEXT UP".
   static TextStyle get overline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
@@ -184,7 +182,7 @@ abstract final class AppTypography {
   );
 
   /// Rótulo con color de estado: grupos de Descargas y secciones de
-  /// resultados de búsqueda (M:L265, L308).
+  /// resultados de búsqueda.
   static TextStyle get stateOverline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12.5,
@@ -193,7 +191,7 @@ abstract final class AppTypography {
     color: AppColors.textFaint,
   );
 
-  /// Tipo de elemento en el hero de detalle: "ALBUM", "ARTIST" (M:L334).
+  /// Tipo de elemento en el hero de detalle: "ALBUM", "ARTIST".
   static TextStyle get heroKicker => TextStyle(
     fontFamily: fontFamily,
     fontSize: 10.5,
@@ -202,7 +200,7 @@ abstract final class AppTypography {
     color: AppColors.textSecondary,
   );
 
-  /// Tagline del splash (M:L48).
+  /// Tagline del splash.
   static TextStyle get tagline => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11,
@@ -322,7 +320,7 @@ abstract final class AppTypography {
   // Texto corrido.
   // -------------------------------------------------------------------------
 
-  /// Texto explicativo principal (15 px, M:L63).
+  /// Texto explicativo principal (15 px).
   static TextStyle get lead => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15,

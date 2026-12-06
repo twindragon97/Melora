@@ -68,7 +68,7 @@ Future<ExternalPageResult<PageT>> _loadPage<PageT>(
     if (result is ExternalPageSuccess<PageT>) {
       _pageRequester[result] = _Requester(requesterId);
     }
-    // CF16: un `ref` invalidado sigue «montado» hasta su reconstrucción, que
+    // Un `ref` invalidado sigue «montado» hasta su reconstrucción, que
     // bajo Flutter espera al siguiente frame. La sesión se lee en el momento: si
     // ya no es de quien pidió, la respuesta no fusiona carátulas en el almacén
     // del usuario que entra.

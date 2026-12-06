@@ -11,13 +11,13 @@ import 'package:flutter/widgets.dart';
 /// Separación entre la status bar y el contenido de una pestaña.
 const double pageTopGap = 12;
 
-/// Margen lateral de todas las pantallas (M:L131, `padding:0 20px`).
+/// Margen lateral de todas las pantallas (`padding:0 20px`).
 const double pageSideGap = 20;
 
 /// Hueco inferior bajo el último elemento de una pestaña.
 const double pageBottomGap = 150;
 
-/// Carril horizontal de tarjetas (M:L141, `overflow-x:auto;padding:0 20px 4px`).
+/// Carril horizontal de tarjetas (`overflow-x:auto;padding:0 20px 4px`).
 ///
 /// Usa una fila dentro de un scroll horizontal en lugar de un `ListView`: así
 /// toma la altura de su contenido y no hay que reservarla a mano, que es lo que

@@ -555,11 +555,11 @@ class DownloadListRow {
     );
   }
 
-  /// La misma fila con otro motivo de espera (la capa optimista de U2).
+  /// La misma fila con otro motivo de espera (la capa optimista).
   DownloadListRow withQueueWait(DownloadQueueWait? wait) =>
       _withQueue(position: queuePosition, wait: wait);
 
-  /// La misma fila con otro puesto en la cola (la capa optimista de U3b).
+  /// La misma fila con otro puesto en la cola (la capa optimista).
   DownloadListRow withQueuePosition(int? position) =>
       _withQueue(position: position, wait: queueWait);
 

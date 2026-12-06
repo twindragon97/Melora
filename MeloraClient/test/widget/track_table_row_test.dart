@@ -1,4 +1,4 @@
-// Pruebas de `TrackTableRow` (bloque B4b): todas las columnas se pintan,
+// Pruebas de `TrackTableRow`: todas las columnas se pintan,
 // `✕` solo aparece con `onCancel` y el estado sale como chip (no como punto
 // de móvil).
 

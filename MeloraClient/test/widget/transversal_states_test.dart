@@ -1,4 +1,4 @@
-// Pruebas de los cuatro estados transversales (bloque B4a): se construyen
+// Pruebas de los cuatro estados transversales: se construyen
 // y muestran título, texto y CTA cuando toca.
 
 import 'package:flutter/material.dart';

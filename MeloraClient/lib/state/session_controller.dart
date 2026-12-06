@@ -215,12 +215,6 @@ class SessionState {
 
 /// Versión de producto mostrada tras autenticar (no forma parte del
 /// handshake público, solo se conoce ya con sesión).
-///
-/// Nota para el owner: `mock/mock_users.dart` documenta en su cabecera que
-/// `ServerInfo` "no tiene campo propio" para esto, pero `domain/session.dart`
-/// sí declara `ServerInfo.serverVersion` (nullable, para justo este caso).
-/// Ese comentario del mock parece desactualizado respecto al dominio
-/// actual; este controlador usa el campo que sí existe.
 const String _demoServerProductVersion = '1.6.2';
 
 /// Tope del `logout` de `signOut` y `changeServer`: el servidor puede

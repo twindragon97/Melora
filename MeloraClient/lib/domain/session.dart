@@ -153,9 +153,8 @@ class Session {
   /// La app de Melora manda las dos cosas siempre en Android y en
   /// Windows (`SessionController._defaultDeviceName`), así que una sesión así
   /// no es ninguno de los dispositivos del usuario: es `curl`, un script o una
-  /// herramienta. El owner se encontró dos en su lista, **supuso** de quién
-  /// eran y las cerró; acertó, pero la lista no le daba nada con lo que
-  /// decidir.
+  /// herramienta. Con un nombre así la lista no da nada con lo que decidir de
+  /// quién es.
   ///
   /// Las dos condiciones, no una: el nombre puede faltar en un cliente futuro
   /// legítimo que sí declare su plataforma, y al revés. Solo la ausencia de

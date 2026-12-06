@@ -1,4 +1,4 @@
-// X12 (portada a la vista única): una fila en Matching no se cuenta también en
+// Una fila en Matching no se cuenta también en
 // Queued. El servidor ya la suma dentro de `queued` y el contrato no trae
 // `matching`, así que la pantalla lo cuenta de las filas y lo descuenta.
 

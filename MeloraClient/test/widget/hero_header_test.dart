@@ -1,4 +1,4 @@
-// Pruebas de `HeroHeader` (bloque B4b): variante móvil y desktop, los
+// Pruebas de `HeroHeader`: variante móvil y desktop, los
 // botones que recibe se pintan tal cual se los pasan, y el resumen
 // agregado de descargas solo muestra los contadores distintos de cero.
 

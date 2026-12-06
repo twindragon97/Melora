@@ -6,7 +6,7 @@ import '../domain/artwork.dart';
 import 'artwork_image.dart';
 
 /// Artista en círculo con su nombre debajo: "Similar artists" y el índice de
-/// artistas seguidos (M:L385-388).
+/// artistas seguidos.
 class ArtistCard extends StatelessWidget {
   const ArtistCard({
     required this.name,

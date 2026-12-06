@@ -83,7 +83,7 @@ class AppPalette {
   /// La paleta de hoy.
   static const AppPalette dark = AppPalette();
 
-  /// La paleta clara oficial, generada por el owner en su proyecto de diseño
+  /// La paleta clara oficial del diseño
   /// (`.mel-root.mel-light`).
   ///
   /// Lo que viene **del diseño**: fondos (`--page`, `--bg`, `--surf`), los cinco

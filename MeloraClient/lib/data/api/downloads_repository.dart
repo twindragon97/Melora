@@ -34,8 +34,7 @@ enum DownloadsErrorCode {
 
   /// `404` con `code: "api.route_not_found"`: la ruta no existe en este
   /// servidor. No es un dato ausente, es un despliegue desactualizado o
-  /// incompleto (el hallazgo del owner: una imagen anterior a que la ruta
-  /// existiera le hizo buscar el problema en la pista durante un buen rato).
+  /// incompleto (por ejemplo, una imagen anterior a que la ruta existiera).
   serverRouteMissing,
 
   /// `409`: la identidad de la pista no está confirmada todavía.

@@ -1,5 +1,5 @@
 /// Tiles de álbum y artista de escritorio: rejilla de álbumes de 160 px y
-/// círculos de artista de 108 px (D:L514-533). Los usan Búsqueda, el detalle
+/// círculos de artista de 108 px. Los usan Búsqueda, el detalle
 /// de artista y la Biblioteca.
 library;
 
@@ -14,7 +14,7 @@ import '../../state/catalog_controller.dart';
 import '../../ui/artwork_image.dart';
 import '../../ui/hoverable.dart';
 
-/// Artista en círculo de 108 px (D:L529-533).
+/// Artista en círculo de 108 px.
 class DesktopArtistTile extends ConsumerWidget {
   const DesktopArtistTile({
     required this.name,
@@ -68,7 +68,7 @@ class DesktopArtistTile extends ConsumerWidget {
   }
 }
 
-/// Álbum en rejilla de 160 px (D:L514-519).
+/// Álbum en rejilla de 160 px.
 class DesktopAlbumTile extends ConsumerWidget {
   const DesktopAlbumTile({
     required this.album,

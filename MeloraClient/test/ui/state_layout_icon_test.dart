@@ -1,6 +1,6 @@
 // El icono de los estados vacío/error/restringido era blanco fijo al 55 %
 // sobre un círculo con degradado translúcido; en claro desaparecía. Debe usar
-// el mismo alfa sobre la tinta del tema (decisión del owner).
+// el mismo alfa sobre la tinta del tema.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

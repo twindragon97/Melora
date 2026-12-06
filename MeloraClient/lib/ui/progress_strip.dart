@@ -4,7 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_gradients.dart';
 import 'reduced_motion.dart';
 
-/// Barra fina de progreso del mini-player (M:L703): pista translúcida a todo
+/// Barra fina de progreso del mini-player: pista translúcida a todo
 /// el ancho que se le dé y relleno con degradado que crece desde la izquierda,
 /// con los extremos redondeados.
 class ProgressStrip extends StatelessWidget {

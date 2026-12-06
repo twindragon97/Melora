@@ -4,7 +4,7 @@ import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 import 'strings/app_strings.dart';
 
-/// Encabezado de sección (M:L140, L158-161): título de 16,5 px y, a la
+/// Encabezado de sección: título de 16,5 px y, a la
 /// derecha, un texto discreto opcional.
 ///
 /// Cuando la sección es privada del usuario, ese texto es "Only yours". En el

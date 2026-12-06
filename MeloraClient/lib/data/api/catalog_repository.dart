@@ -55,7 +55,7 @@ class DioCatalogRepository implements CatalogRepository {
     } on DioException catch (exception) {
       return ArtistListFailure(_translate(exception));
     } catch (_) {
-      // Catch de último recurso (B1, patrón de `auth_repository.dart`): un
+      // Catch de último recurso (patrón de `auth_repository.dart`): un
       // `200` cuya forma no encaja lanza dentro de `fromJson`, y no puede
       // dejar a quien llama sin resultado.
       return const ArtistListFailure(CatalogErrorCode.invalidResponse);
