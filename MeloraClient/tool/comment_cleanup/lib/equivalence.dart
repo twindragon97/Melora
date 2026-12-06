@@ -12,17 +12,36 @@ class EquivalenceResult {
   bool get isIdentical => difference == null;
 }
 
+/// Una de las dos versiones no es Dart sintacticamente valido. El parser se
+/// recupera de los errores inventando tokens, asi que comparar sus tokens
+/// daria veredictos falsos: se aborta en lugar de emitir uno.
+class SourceParseError implements Exception {
+  SourceParseError(this.message);
+  final String message;
+
+  @override
+  String toString() => 'SourceParseError: $message';
+}
+
 final _lineDirective = RegExp(
-  r'^//(?!/)\s*(ignore(_for_file)?\s*:|coverage\s*:\s*ignore|'
-  r'dart\s+format\s+(off|on)\b|@dart\s*=)',
+  r'^///?\s*(ignore(_for_file)?\s*:|coverage\s*:\s*ignore|'
+  r'dart\s+format\s+(off|on|width\s*=\s*\d+)|@dart\s*=)',
 );
-final _docDirective = RegExp(r'\{@(template|macro)\b[^}]*\}|@nodoc\b');
+final _docDirective = RegExp(
+  r'\{@(template|macro)\b[^}]*\}|\{@endtemplate\}|@nodoc\b|'
+  r'@docImport\b[^\n]*',
+);
 
 /// Compara [before] y [after] ignorando comentarios, pero exigiendo que el
 /// flujo de tokens y las directivas (que viven en comentarios) coincidan.
+///
+/// Lanza [SourceParseError] si alguna de las dos versiones tiene errores de
+/// sintaxis.
 EquivalenceResult compareSources(String before, String after) {
-  final tokensBefore = _significantTokens(before);
-  final tokensAfter = _significantTokens(after);
+  final parsedBefore = _Parsed('antes', before);
+  final parsedAfter = _Parsed('despues', after);
+  final tokensBefore = parsedBefore.tokens;
+  final tokensAfter = parsedAfter.tokens;
 
   final shared = tokensBefore.length < tokensAfter.length
       ? tokensBefore.length
@@ -43,8 +62,8 @@ EquivalenceResult compareSources(String before, String after) {
     );
   }
 
-  final directivesBefore = _directives(before);
-  final directivesAfter = _directives(after);
+  final directivesBefore = parsedBefore.directives;
+  final directivesAfter = parsedAfter.directives;
   final sharedDirectives = directivesBefore.length < directivesAfter.length
       ? directivesBefore.length
       : directivesAfter.length;
@@ -65,45 +84,87 @@ EquivalenceResult compareSources(String before, String after) {
   return const EquivalenceResult.identical();
 }
 
-List<Token> _significantTokens(String source) {
-  final tokens = <Token>[];
-  var token = _scan(source);
-  while (true) {
-    tokens.add(token);
-    if (token.type == TokenType.EOF) break;
-    token = token.next!;
-  }
-  return tokens;
-}
-
-/// Directivas en orden de aparicion, con el texto normalizado.
-List<String> _directives(String source) {
-  final directives = <String>[];
-  var token = _scan(source);
-  while (true) {
-    Token? comment = token.precedingComments;
-    while (comment != null) {
-      final text = comment.lexeme;
-      if (_lineDirective.hasMatch(text)) {
-        directives.add(_normalize(text));
-      }
-      for (final match in _docDirective.allMatches(text)) {
-        directives.add(_normalize(match.group(0)!));
-      }
-      comment = comment.next;
+/// Una version del fichero ya parseada y validada.
+class _Parsed {
+  _Parsed(String side, String source)
+    : _text = source.replaceAll('\r\n', '\n') {
+    final result = parseString(content: _text, throwIfDiagnostics: false);
+    if (result.errors.isNotEmpty) {
+      final first = result.errors.first;
+      throw SourceParseError(
+        '$side: ${result.errors.length} errores de sintaxis, el primero: '
+        '${first.message} (posicion ${first.offset})',
+      );
     }
-    if (token.type == TokenType.EOF) break;
-    token = token.next!;
+    var token = result.unit.beginToken;
+    while (true) {
+      if (_isRecoveryToken(token)) {
+        throw SourceParseError(
+          '$side: token sintetico ${_short(token.lexeme)} en la posicion '
+          '${token.offset}',
+        );
+      }
+      tokens.add(token);
+      if (token.type == TokenType.EOF) break;
+      token = token.next!;
+    }
   }
-  return directives;
+
+  final String _text;
+  final List<Token> tokens = [];
+
+  /// Directivas en orden de aparicion. Cada una lleva el texto normalizado,
+  /// el indice del token de codigo al que precede y a que linea afecta: una
+  /// directiva en linea propia afecta a la linea siguiente, una al final de
+  /// una linea afecta a esa linea.
+  late final List<String> directives = _collectDirectives();
+
+  List<String> _collectDirectives() {
+    final found = <String>[];
+    for (var index = 0; index < tokens.length; index++) {
+      Token? comment = tokens[index].precedingComments;
+      while (comment != null) {
+        final text = comment.lexeme;
+        final place = _placement(comment, tokens[index], index);
+        if (_lineDirective.hasMatch(text)) {
+          found.add('${_normalize(text)} $place');
+        }
+        for (final match in _docDirective.allMatches(text)) {
+          found.add('${_normalize(match.group(0)!)} $place');
+        }
+        comment = comment.next;
+      }
+    }
+    return found;
+  }
+
+  String _placement(Token comment, Token codeToken, int index) {
+    final lineStart = comment.offset == 0
+        ? 0
+        : _text.lastIndexOf('\n', comment.offset - 1) + 1;
+    final isOwnLine = _text.substring(lineStart, comment.offset).trim().isEmpty;
+    if (!isOwnLine) return '[token $index, fin de linea]';
+    final commentLine = _lineOf(comment.offset);
+    final distance = _lineOf(codeToken.offset) - (commentLine + 1);
+    return '[token $index, linea propia, distancia $distance]';
+  }
+
+  int _lineOf(int offset) {
+    var line = 0;
+    for (var cursor = 0; cursor < offset; cursor++) {
+      if (_text.codeUnitAt(cursor) == 0x0A) line++;
+    }
+    return line;
+  }
 }
 
-Token _scan(String source) {
-  final normalized = source.replaceAll('\r\n', '\n');
-  return parseString(
-    content: normalized,
-    throwIfDiagnostics: false,
-  ).unit.beginToken;
+/// El analyzer marca como sinteticos todos los tokens de longitud cero. Dos
+/// de ellos son legitimos: el EOF y el tramo de cadena vacio entre dos
+/// interpolaciones contiguas (`'$a$b'`).
+bool _isRecoveryToken(Token token) {
+  if (!token.isSynthetic) return false;
+  if (token.type == TokenType.EOF) return false;
+  return !(token.type == TokenType.STRING && token.lexeme.isEmpty);
 }
 
 String _normalize(String text) => text.replaceAll(RegExp(r'\s+'), ' ').trim();

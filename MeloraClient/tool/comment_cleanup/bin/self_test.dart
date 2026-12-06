@@ -2,15 +2,145 @@ import 'dart:io';
 
 import 'package:comment_cleanup/equivalence.dart';
 
+/// Un caso espera IDENTICO, DIFERENTE o ERROR (una de las versiones no
+/// parsea). Si [reason] no es nulo, debe aparecer en el motivo.
 class _Case {
-  const _Case(this.name, this.before, this.after, {required this.identical});
+  const _Case(
+    this.name,
+    this.before,
+    this.after, {
+    required this.identical,
+    this.isError = false,
+    this.reason,
+  });
   final String name;
   final String before;
   final String after;
   final bool identical;
+  final bool isError;
+  final String? reason;
 }
 
+const _syntaxError = 'errores de sintaxis';
+
 const _cases = <_Case>[
+  _Case(
+    'cierre de llave borrado con comentario final',
+    'void f() {\n  g();\n} // fin\n',
+    'void f() {\n  g();\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'cierre de clase borrado con comentario final',
+    'class A {\n  void f() {}\n} // A\n',
+    'class A {\n  void f() {}\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'punto y coma borrado junto a un comentario',
+    'void f() {\n  g(); // x\n  h();\n}\n',
+    'void f() {\n  g() \n  h();\n}\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'parentesis sin cerrar',
+    'void f() {\n  g(h(1)); // x\n}\n',
+    'void f() {\n  g(h(1); \n}\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'corchete sin cerrar',
+    'var a = [1]; // x\n',
+    'var a = [1;\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'comentario de bloque sin cerrar',
+    'int a = 1; /* x */\n',
+    'int a = 1; /* x\n',
+    identical: false,
+    isError: true,
+    reason: _syntaxError,
+  ),
+  _Case(
+    'version anterior invalida',
+    'void f() {\n',
+    'void f() {}\n',
+    identical: false,
+    isError: true,
+    reason: 'antes',
+  ),
+  _Case(
+    'comentario entre ignore y codigo borrado',
+    '// ignore: avoid_print\n// nota\nvoid f() => print(1);\n',
+    '// ignore: avoid_print\nvoid f() => print(1);\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'comentario entre ignore y codigo anadido',
+    '// ignore: avoid_print\nvoid f() => print(1);\n',
+    '// ignore: avoid_print\n// nota\nvoid f() => print(1);\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'ignore movido a otra sentencia',
+    'void f() {\n  // ignore: avoid_print\n  print(1);\n  print(2);\n}\n',
+    'void f() {\n  print(1);\n  // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'ignore de final de linea a linea propia',
+    'void f() {\n  print(1); // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1);\n  // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'interpolaciones contiguas no son tokens sinteticos',
+    "String f(int a, int b) => '\$a\$b'; // uno\n",
+    "String f(int a, int b) => '\$a\$b'; // dos\n",
+    identical: true,
+  ),
+  _Case(
+    'ignore con un comentario previo cambiado',
+    '// uno\n// ignore: avoid_print\nvoid f() => print(1);\n',
+    '// dos\n\n// ignore: avoid_print\nvoid f() => print(1);\n',
+    identical: true,
+  ),
+  _Case(
+    'doc /// ignore borrado',
+    '/// ignore: avoid_print\nint a = 1;\n',
+    'int a = 1;\n',
+    identical: false,
+    reason: 'directivas',
+  ),
+  _Case(
+    'dart format width borrado',
+    '// dart format width=100\nint a = 1;\n',
+    'int a = 1;\n',
+    identical: false,
+    reason: 'directivas',
+  ),
+  _Case(
+    'docImport borrado',
+    "/// @docImport 'a.dart';\nint a = 1;\n",
+    'int a = 1;\n',
+    identical: false,
+    reason: 'directivas',
+  ),
   _Case(
     'comentario // cambiado',
     'int a = 1; // uno\n',
@@ -64,6 +194,7 @@ const _cases = <_Case>[
     '/// {@template t}\n/// Texto.\n/// {@endtemplate}\nint a = 1;\n',
     '/// Texto.\nint a = 1;\n',
     identical: false,
+    reason: 'directivas: 2 -> 0',
   ),
   _Case(
     'nodoc borrado',
@@ -92,12 +223,28 @@ void main() {
 int _runAll() {
   var failures = 0;
   for (final testCase in _cases) {
-    final result = compareSources(testCase.before, testCase.after);
-    final ok = result.isIdentical == testCase.identical;
+    var isIdentical = false;
+    var isError = false;
+    var detail = '';
+    try {
+      final result = compareSources(testCase.before, testCase.after);
+      isIdentical = result.isIdentical;
+      detail = result.difference ?? '';
+    } on Object catch (error) {
+      isError = true;
+      detail = '$error';
+    }
+    final reason = testCase.reason;
+    final ok =
+        isIdentical == testCase.identical &&
+        isError == testCase.isError &&
+        (reason == null || detail.contains(reason));
     if (!ok) failures++;
-    final verdict = result.isIdentical
+    final verdict = isError
+        ? 'ERROR ($detail)'
+        : isIdentical
         ? 'IDENTICO'
-        : 'DIFERENTE (${result.difference})';
+        : 'DIFERENTE ($detail)';
     stdout.writeln('${ok ? 'OK  ' : 'FAIL'} ${testCase.name} -> $verdict');
   }
   failures += _gitRoundTrip();
