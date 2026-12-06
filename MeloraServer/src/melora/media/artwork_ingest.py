@@ -412,8 +412,8 @@ class ArtworkFetcher:
     ) -> None:
         # Desalojo LRU de un lote: se intenta una vez antes de negarse por presupuesto.
         self._make_room = make_room
-        # Sólo para el paquete de prueba del owner: la configuración ya lo
-        # deja a 0 fuera de desarrollo.
+        # Sólo para pruebas manuales: la configuración lo deja a 0 fuera de
+        # desarrollo.
         self._dev_fetch_delay_seconds = dev_fetch_delay_seconds
         self._store = store
         self._fetcher = fetcher

@@ -246,7 +246,7 @@ _ARTISTS: tuple[_DemoArtist, ...] = (
 )
 
 # 7 álbumes: 4 con `release_type='album'`, 1
-# `compilation` (agrupados como "5 álbumes" en el reparto del owner, que
+# `compilation` (agrupados como "5 álbumes" en el reparto de la maqueta, que
 # habla en el sentido genérico de "publicación de formato largo" y no del
 # valor exacto de la columna), 1 `single`, 1 `ep`.
 _ALBUMS: tuple[_DemoAlbum, ...] = (

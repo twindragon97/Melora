@@ -2,8 +2,8 @@
 
 **No es una formalidad.** Los valores de los pesos y de los umbrales de
 duración son *hipótesis de partida sin datos*: se eligieron razonando sobre fades,
-silencios finales y radio edits, no midiendo. El corpus que los calibraría está
-aplazado por decisión del owner. Compilarlos como constantes convertiría
+silencios finales y radio edits, no midiendo, y no hay corpus que los calibre.
+Compilarlos como constantes convertiría
 una hipótesis en una verdad que nadie podría revisar sin tocar código.
 
 **El modo baseline, y hasta dónde llega de verdad.** Todo
@@ -131,8 +131,8 @@ class MatchingSettings:
     #: Music cambia sin avisar, de un día para otro, y un corte en diez filas
     #: deja menos margen para ese movimiento que un corte en veinte.
     #:
-    #: Se quedan subidos porque es la decisión del owner y porque el
-    #: coste es nulo, no porque se haya medido una mejora.
+    #: Se quedan subidos porque el coste es nulo, no porque se haya medido
+    #: una mejora.
     #:
     #: **Subirlos no cuesta una petición más**: el límite es un parámetro de la
     #: misma llamada. Lo que cuesta es puntuar más filas, que es trabajo local.

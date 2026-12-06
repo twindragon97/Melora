@@ -22,7 +22,7 @@ from melora.lastfm.loved_duration_demand import LOVED_AWAITING_DURATION_SQL
 from melora.lastfm.signal_store import LinkGuard
 from melora.lastfm.signal_turns import SIGNALS, DueSignal
 
-# Un usuario ya vinculado (el owner) no necesita migración de datos: sus filas se crean aquí.
+# Un usuario ya vinculado no necesita migración de datos: sus filas se crean aquí.
 # `FOR SHARE OF link` (aquí y en la siguiente): la purga de instancia toma `lastfm_link` en EXCLUSIVE; sin este
 # bloqueo la lectura podría ver un vínculo anterior a su commit y dejar filas huérfanas después.
 _ENSURE_SYNC_ROWS = text(

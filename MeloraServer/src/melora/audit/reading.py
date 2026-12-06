@@ -108,7 +108,7 @@ class AuditFilters:
 
     action: str | None = None
     # Primer segmento de la acción (`users` para `users.disable`): las
-    # pantallas 11 / D11 filtran por familia (Accounts, Sign-ins), no por acción.
+    # pantallas de auditoría filtran por familia (Accounts, Sign-ins), no por acción.
     action_family: str | None = None
     resource_type: str | None = None
     resource_id: str | None = None

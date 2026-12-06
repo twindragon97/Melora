@@ -104,10 +104,9 @@ logger = logging.getLogger(__name__)
 #: `acquisition.preferred_source_format` -> selector `-f` de yt-dlp
 #: Todos terminan en `bestaudio` y **ninguno en `/best`**:
 #: ese respaldo baja un `.mp4` con vídeo pegado (ver el docstring del módulo).
-#: El respaldo `bestaudio` es el "como hoy": si la
-#: fuente no ofrece lo preferido, se baja lo mejor que haya y `acquire` lo
-#: avisa; no se falla el trabajo ("canciones que no se pueden tener" está
-#: descartado por el owner). Convertir ese caso a AAC queda pendiente.
+#: El respaldo `bestaudio`: si la fuente no ofrece lo preferido, se baja lo
+#: mejor que haya y `acquire` lo avisa; no se falla el trabajo, porque dejar
+#: canciones sin poder tenerlas es peor. No se convierte ese caso a AAC.
 #:
 #: **`aac` filtra por `acodec=mp4a.40.2` (AAC-LC), no sólo por `ext=m4a`**: el
 #: formato `139` también es M4A pero es HE-AAC (`mp4a.40.5`) a 49 kbps. Con

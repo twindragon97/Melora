@@ -1,7 +1,6 @@
 """Guardar un álbum externo: la parte transaccional de `PUT /me/library/external-albums`.
 
-Pasos 3, 6 y 7 de la especificación `saved-album-import.md`; la red (`fetch_album`)
-queda fuera y la hace la ruta entre el paso 3 y el 6. Sin E/S de red.
+La red (`fetch_album`) queda fuera y la hace la ruta antes de llamar aquí. Sin E/S de red.
 
 `import_and_save` abre **una** transacción: bloqueo consultivo del usuario (clave
 11) -> tope diario -> `write_album_import` -> auditoría -> `put_saved_album`.

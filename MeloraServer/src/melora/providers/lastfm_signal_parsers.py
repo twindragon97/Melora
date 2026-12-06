@@ -4,17 +4,17 @@ Reciben el `dict` que devuelve `LastFmClient.read`; no llaman a la red ni a la b
 
 Tres reglas mandan sobre el resto:
 
-- **Vacío no es malformado (DM-7).** Sólo una clave contenedora presente, sin elementos, es «vacío». Una
+- **Vacío no es malformado.** Sólo una clave contenedora presente, sin elementos, es «vacío». Una
   respuesta sin la clave contenedora, o de tipo inesperado, lanza `LastFmReadError(MALFORMED)`, para que
   una respuesta rara nunca borre datos del usuario.
 - **Se descarta la fila, no la respuesta.** Una fila sin nombre, con `match` fuera de 0..1, con un número no
   numérico o fuera de `int4`, o con un nombre hostil (NUL, surrogate suelto, demasiado largo) se cuenta en
   `dropped` y se omite. Ninguna fila rompe el parser: sólo `LastFmReadError` sale de aquí.
-- **Sin datos útiles no es vacío (CF1).** Si todas las filas se descartaron, o `total > 0` y no hay filas
+- **Sin datos útiles no es vacío.** Si todas las filas se descartaron, o `total > 0` y no hay filas
   (salvo una página pedida más allá del final), la respuesta es `MALFORMED`. Las filas `nowplaying` no
   cuentan como descartadas. El parser es puro: `dropped` lo registra el lector.
 
-`mbid`, imágenes y URL no se leen (DM-10). La identidad es `normalize_name` / `normalize_title`.
+`mbid`, imágenes y URL no se leen. La identidad es `normalize_name` / `normalize_title`.
 """
 
 from __future__ import annotations

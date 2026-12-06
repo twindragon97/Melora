@@ -509,7 +509,7 @@ def build_admin_backup_router(
       reciente que el intervalo. El cuerpo lleva `retry_after_s` (segundos, redondeado hacia arriba), `next_allowed_at`
       (ISO, UTC) y la cabecera `Retry-After`: la pantalla puede ofrecer pulsar DE NUEVO a partir de ese instante, no
       antes. Es 409 y no 429 para no confundirse con el limitador global de peticiones. Tras un fallo tampoco se
-      puede reintentar de inmediato (decision del owner).
+      puede reintentar de inmediato.
     - `503 backup.interval_unverifiable`: no se pudo leer cuando fue el ultimo intento (directorio de copias ilegible,
       raiz ausente, o fallo de E/S sobre la marca, que vive en el volumen de INSTANCIA). NO se arranca: no saber no
       abre la puerta. No se arregla esperando. Una marca con contenido basura o fecha futura NO da este 503: se

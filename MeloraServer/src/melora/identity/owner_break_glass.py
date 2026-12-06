@@ -82,8 +82,8 @@ desincronizarse (el mismo espíritu del testigo de auditoría anterior):
 la credencial se trate como comprometida tras usarse: el reset deja la cuenta en
 `credential_state = 'must_change'` y el login lo devuelve en
 `user.credential_state`. El servidor **no restringe ninguna operación** por ello
-(decisión del owner: el cliente aún no tiene la pantalla de cambio forzoso, y
-restringir lo dejaría fuera de su instancia). Cambiar la contraseña por cualquier
+(el cliente no tiene pantalla de cambio forzoso, y restringir dejaría al Owner
+fuera de su instancia). Cambiar la contraseña por cualquier
 camino devuelve la cuenta a `'ok'`. El comando sigue avisando al operador.
 
 Lo que **no** protege: a un atacante con acceso a la base de datos, que ya

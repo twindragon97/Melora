@@ -576,9 +576,8 @@ class Settings:
 def parse_backup_timezone(raw: str) -> tzinfo:
     """`MELORA_BACKUP_TIMEZONE` -> `tzinfo`; un nombre invalido lanza `ConfigurationError`.
 
-    Ausente o vacia ya llega aqui como `UTC` (`_optional`), sin ruido: el
-    servidor del owner no tiene la variable y no debe dejar de arrancar por
-    ello. Presente y mal escrita es otra cosa: es un error del operador, y
+    Ausente o vacia ya llega aqui como `UTC` (`_optional`), sin ruido: un
+    servidor sin la variable no debe dejar de arrancar por ello. Presente y mal escrita es otra cosa: es un error del operador, y
     caer en silencio a UTC (o dejar la copia sin programar) se veria solo
     cuando faltase una copia. Por eso se niega a arrancar, igual que
     `parse_int_env`: el fallo sale en el primer arranque tras el cambio, con
@@ -1232,7 +1231,7 @@ def load_matching_settings() -> "MatchingSettings":
 # **La cuota no tiene valor por defecto en código.** El ADR es explícito: "no hay ningún
 # valor rígido en código", y que no haya cuota es una decisión distinta de que
 # haya una cuota inventada por quien escribe el servicio. Ausente == sin cuota.
-# `preferred_source_format` sí lo tiene (`aac`): lo fijó el owner.
+# `preferred_source_format` sí tiene valor por defecto (`aac`).
 MAX_ACTIVE_REQUESTS_PER_USER_ENV = f"{_ENV_PREFIX}MAX_ACTIVE_REQUESTS_PER_USER"
 PREFERRED_SOURCE_FORMAT_ENV = f"{_ENV_PREFIX}ACQUISITION_PREFERRED_SOURCE_FORMAT"
 
