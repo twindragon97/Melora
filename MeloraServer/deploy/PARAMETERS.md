@@ -65,14 +65,16 @@ contenedores afectados.
 
 | Parámetro | Por qué |
 |---|---|
-| `MELORA_DB_NAME`, `MELORA_DB_OWNER_USER`, `MELORA_DB_APP_USER`, `MELORA_DB_WORKER_USER` | La base y los roles se crean la primera vez que `postgres` arranca con el volumen `pgdata` vacío. Cambiar un nombre después crea un rol o una base nuevos y vacíos, o hace fallar el arranque; no renombra los existentes. Los tres nombres de rol, y el del superusuario, deben ser distintos entre sí. |
+| `MELORA_DB_NAME`, `MELORA_DB_OWNER_USER`, `MELORA_DB_APP_USER`, `MELORA_DB_WORKER_USER` | La base y los roles se crean la primera vez que `postgres` arranca con el volumen `pgdata` vacío. Cambiar un nombre después crea un rol o una base nuevos y vacíos, o hace fallar el arranque; no renombra los existentes. Los tres nombres de rol, y el del superusuario, deben ser distintos entre sí y distintos de `melora_backup`. |
 | La clave maestra (`MELORA_SECRET_KEY` / `MELORA_SECRET_KEY_FILE` / `secret.key`) | Cifra secretos ya guardados (vinculaciones de Last.fm). Con otra clave dejan de poder descifrarse. Ver el apartado 7. |
 | Las contraseñas de los roles de la base | Las genera `postgres` una sola vez y no se regeneran. Ver el apartado 8. |
 | El Owner inicial | Sólo se lee mientras no exista un Owner activo; cambiar las variables después no hace nada. |
 | `MELORA_ENVIRONMENT` | Debe ser `production` (el valor por defecto). `development` es sólo para quien desarrolla Melora. |
 
-Se pueden cambiar sin riesgo (recrear los contenedores basta): `PUID`/`PGID` (apartado 12), `MELORA_VERSION`, las
-rutas de carpetas del anfitrión (moviendo antes los datos), puerto publicado, proxy, copias y todo el ajuste fino.
+Se pueden cambiar sin riesgo (recrear los contenedores basta): `MELORA_VERSION`, las rutas de carpetas del anfitrión
+(moviendo antes los datos), puerto publicado, proxy, copias y todo el ajuste fino. `PUID`/`PGID` también, salvo que
+las pistas o las copias estén en una carpeta del anfitrión: el contenedor no le cambia el dueño y el worker no
+arranca si no puede escribir (apartado 12).
 
 ## 5. Red y proxy
 
@@ -130,8 +132,10 @@ seguridad no la incluye por diseño**: guárdala aparte.
   directa. Móntalo en **sólo lectura en `api` y en `worker`** (los dos leen la clave) y, para restaurar, también en
   `restore`; con una ruta fuera del volumen `keyring`, el volumen `keyring` deja de ser quien la guarda.
 - `MELORA_SECRET_KEY`: el valor directo. Menos recomendable: queda en el entorno del contenedor.
-- Si la defines, el servidor no genera una por su cuenta. Con la clave equivocada, los secretos guardados no se
-  pueden descifrar. Para llevar la clave a otra máquina, ver «Llevar Melora a otra máquina» en `README.md`.
+- Con `MELORA_SECRET_KEY` definida, el servidor no genera nada. Con `MELORA_SECRET_KEY_FILE`, si el fichero no existe
+  en el primer arranque (todavía no hay nada cifrado), `api` genera la clave en esa ruta: la ruta debe estar en un
+  volumen o carpeta montada antes de arrancar, o la clave se pierde al recrear el contenedor. Si defines las dos y el
+  fichero no existe, no arranca. Con la clave equivocada, los secretos guardados no se pueden descifrar. Para llevar la clave a otra máquina, ver «Llevar Melora a otra máquina» en `README.md`.
 - El worker monta `keyring` en sólo lectura: quien genera la clave es `api`, así que `api` debe haber arrancado
   primero (el compose ya lo ordena).
 
@@ -178,13 +182,18 @@ envío de escuchas se ajustan en el apartado 15.
 
 - `MELORA_WORKER_SLOTS` (apartado 2): descargas simultáneas. La imagen ya trae 4; el valor por defecto del programa
   sin la imagen sería 1.
-- Las herramientas de descarga (yt-dlp) se instalan y actualizan solas en el volumen `toolchain`, de modo que el
-  worker necesita salida a Internet. `MELORA_YTDLP_AUTO_UPDATE=false` (también `0`, `no`, `off`) desactiva la
-  actualización automática; el resto de valores la deja activa. `MELORA_YTDLP_SMOKE_VIDEO_ID` es el identificador de
-  vídeo (11 caracteres) con el que se comprueba una versión nueva antes de usarla; el defecto es válido.
+- La imagen ya trae yt-dlp y deno como respaldo fijo. El volumen `toolchain` sólo guarda las versiones nuevas que
+  baja el actualizador (desde PyPI); el worker necesita Internet para descargar pistas, no para instalarse.
+  `MELORA_YTDLP_AUTO_UPDATE=false` (también `0`, `no`, `off`) desactiva la actualización automática y además hace que
+  se ignore una versión ya instalada en el volumen y se use la de la imagen; el resto de valores la deja activa.
+  `MELORA_YTDLP_SMOKE_VIDEO_ID` es el identificador de vídeo (11 caracteres) con el que se comprueba una versión
+  nueva antes de usarla; el defecto es válido.
 - `MELORA_MUSICBRAINZ_CONTACT`: correo o URL (ASCII, hasta 200 caracteres) que se incluye en la cabecera de las
   peticiones a MusicBrainz, que lo pide a quien lo usa. Vacío apaga esa capa de enriquecimiento.
 - `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT`: `aac` (defecto), `opus` o `auto`. Cualquier otro valor impide arrancar.
+- `MELORA_YTDLP_AUTO_UPDATE`, `MELORA_YTDLP_SMOKE_VIDEO_ID`, `MELORA_MUSICBRAINZ_CONTACT` y
+  `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT` no están en el compose: se añaden al `environment` de **worker**
+  (apartado 3). La última la lee también `api`: ponla en los dos con el mismo valor.
 - Los ficheros temporales de una descarga viven en `/data/tmp`, que **no es un volumen**: está en la capa del
   contenedor y se vacía en cada arranque de `api` y `worker`. No montes ahí una carpeta con contenido que quieras
   conservar.
@@ -205,7 +214,9 @@ envío de escuchas se ajustan en el apartado 15.
 cuenta `melora` a esos ids, reasigna el propietario de las carpetas de datos y baja privilegios (sin capacidades y
 con `no-new-privileges`). Si usas una carpeta propia para las pistas o las copias, pon en `PUID`/`PGID` el usuario y
 grupo de su dueño (`id -u`, `id -g` en Linux): el contenedor **no cambia nunca el propietario de una carpeta del
-anfitrión**.
+anfitrión montada en `/data/media` o `/backups`**. En cambio, una carpeta del anfitrión montada con un override en
+otra ruta de datos (`/data/artwork`, `/data/cache`, `/data/instance`, `/keyring`, `/data/toolchain`) sí se reasigna
+entera.
 
 Con una excepción que conviene conocer: el punto de entrada decide que `/data/media` o `/backups` es un volumen con
 nombre de Docker (y entonces reasigna su propietario de forma recursiva) **por la forma de la ruta de origen**: si
@@ -255,7 +266,7 @@ Prometheus. Vacío (el defecto) las apaga. Un valor no numérico o igual al de l
 ## 15. Ajuste fino
 
 Valores por defecto razonables; no hace falta tocarlos. Para usar uno, añádelo al `environment` del servicio de la
-columna «Lee» (apartado 3). Un valor fuera de rango o no numérico impide arrancar y el mensaje nombra la variable. La
+columna «Lee» (apartado 3). Un valor fuera de rango o no numérico impide arrancar (salvo donde se indica) y el mensaje nombra la variable. La
 columna «Rango» indica el mínimo y, cuando existe, el máximo.
 
 ### Servidor, sesiones y contraseñas
@@ -268,8 +279,8 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | `MELORA_API_PORT` | `8000` | puerto | Puerto interno de la API. | api |
 | `MELORA_LOG_LEVEL` | `INFO` | DEBUG, INFO, WARNING, ERROR, CRITICAL | Nivel de log. | api, worker |
 | `MELORA_MIGRATION_LOCK_TIMEOUT_MS` | `5000` | entero | Espera máxima por el candado de las migraciones. | api |
-| `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | `15` | número | Intervalo del latido de mantenimiento del worker (sólo una línea de log). | worker |
-| `MELORA_AUDIT_PURGE_INTERVAL_SECONDS` | `3600` | >= 1 | Cada cuánto se purga la auditoría caducada. | api |
+| `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` | `15` | número | Intervalo del latido de mantenimiento del worker (una línea de log); es además el tic con el que el worker comprueba la purga de auditoría. No lo pongas a 0 ni negativo. | worker |
+| `MELORA_AUDIT_PURGE_INTERVAL_SECONDS` | `3600` | >= 1 | Cada cuánto se purga la auditoría caducada. | worker |
 | `MELORA_MINIMUM_CLIENT_VERSION` | `0.1.0` | versión | Versión mínima de la app cliente que el servidor acepta. | api |
 | `MELORA_SERVER_NAME` | vacío | texto | Nombre que el servidor muestra a los clientes. | api |
 | `MELORA_ACCESS_TOKEN_TTL_SECONDS` | `900` | >= 1 | Vida del token de acceso. | api |
@@ -278,9 +289,9 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | `MELORA_REFRESH_TTL_REMEMBERED_DAYS` | `90` | >= 1 | Vida de la sesión con «recordar dispositivo». | api |
 | `MELORA_REFRESH_TTL_SESSION_HOURS` | `24` | >= 1 | Vida de la sesión sin recordar el dispositivo. | api |
 | `MELORA_SESSION_ABSOLUTE_MAX_DAYS` | `180` | >= 1 | Tope absoluto de una sesión aunque se renueve. | api |
-| `MELORA_PASSWORD_ARGON2_MEMORY_KIB` | `65536` | por encima de un mínimo de seguridad | Memoria del hash de contraseñas. Por debajo del mínimo no arranca. | api |
-| `MELORA_PASSWORD_ARGON2_TIME_COST` | `3` | por encima de un mínimo de seguridad | Pasadas del hash. | api |
-| `MELORA_PASSWORD_ARGON2_PARALLELISM` | `1` | por encima de un mínimo de seguridad | Paralelismo del hash. | api |
+| `MELORA_PASSWORD_ARGON2_MEMORY_KIB` | `65536` | >= 19456 | Memoria del hash de contraseñas, en KiB. Por debajo del mínimo no arranca. | api |
+| `MELORA_PASSWORD_ARGON2_TIME_COST` | `3` | >= 2 | Pasadas del hash. | api |
+| `MELORA_PASSWORD_ARGON2_PARALLELISM` | `1` | >= 1 | Paralelismo del hash. | api |
 | `MELORA_PASSWORD_HASH_MAX_CONCURRENCY` | `2` | >= 1 | Hashes simultáneos. | api |
 | `MELORA_MAX_REQUEST_BODY_BYTES` | `65536` | >= 1 | Tamaño máximo del cuerpo de una petición. | api |
 | `MELORA_REALTIME_ENABLED` | `true` | true/false | Canal de eventos en tiempo real. | api |
@@ -336,7 +347,7 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | `MELORA_BULK_DRAIN_PURGE_AFTER_DAYS` | `30` | >= 1 | Días que se conserva lo ya terminado. | api |
 | `MELORA_MATCHING_DURATION_EXACT_SECONDS` | `3` | >= 0 | Diferencia de duración que cuenta como exacta. | api, worker |
 | `MELORA_MATCHING_DURATION_TOLERATED_SECONDS` | `15` | >= 0 | Diferencia de duración tolerada. | api, worker |
-| `MELORA_MATCHING_DURATION_SAME_TAG_SECONDS` | `60` | >= 0 | Tolerancia con la misma etiqueta de versión. | api, worker |
+| `MELORA_MATCHING_DURATION_SAME_TAG_SECONDS` | `60` | >= 0 | Tolerancia con la misma etiqueta de versión. Los tres umbrales de duración deben cumplir exacta <= tolerada <= misma etiqueta, o no arranca. | api, worker |
 | `MELORA_MATCHING_BAND_HIGH_MIN` | `80` | >= 50 | Puntuación mínima de confianza alta. | api, worker |
 | `MELORA_MATCHING_BAND_MEDIUM_MIN` | `55` | >= 1 y menor que la alta | Puntuación mínima de confianza media. | api, worker |
 | `MELORA_MATCHING_RUNNER_UP_MARGIN` | `5` | >= 1 | Ventaja mínima sobre el segundo candidato. | api, worker |
@@ -347,7 +358,7 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | `MELORA_MATCHING_VERIFY_ALBUM_RESCUE` | `true` | true/false | Verifica el rescate por álbum. | api, worker |
 | `MELORA_MATCHING_BASELINE_MODE` | `false` | true/false | Modo de diagnóstico que asocia todo sin bandas de confianza. No lo actives en uso normal. | api, worker |
 | `MELORA_MATCHING_SCORE_WEIGHTS` | vacío | objeto JSON con pesos conocidos | Sustituye pesos de la puntuación; una clave desconocida impide arrancar. | api, worker |
-| `MELORA_ARTWORK_ROOT` | `/data/artwork` | ruta absoluta | Carpeta de carátulas. | api |
+| `MELORA_ARTWORK_ROOT` | `/data/artwork` | ruta absoluta | Carpeta de carátulas. También la lee `restore`, que no la recibe en el compose: no la cambies (o habría que ponerla igual en `api` y en `restore`). | api |
 | `MELORA_ARTWORK_STORAGE_BUDGET_BYTES` | 10 GiB | >= 1 | Presupuesto de disco de las carátulas. | api |
 | `MELORA_ARTWORK_MIN_FREE_BYTES` | 1 GiB | >= 0 | Espacio libre mínimo para seguir guardando carátulas. | api |
 | `MELORA_ARTWORK_DEV_FETCH_DELAY_MS` | `0` | >= 0 | Retraso artificial para desarrollo; déjalo en 0. | api |
@@ -356,7 +367,7 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 
 | Variable | Defecto | Rango | Efecto | Lee |
 |---|---|---|---|---|
-| `MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE` | `20` | 1-600 | Vistas previas por minuto y usuario. | api |
+| `MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE` | `20` | 1-600 | Vistas previas por minuto y usuario; el mismo cupo lo comparten las rutas `/album` y `/track` de Spotify. | api |
 | `MELORA_SPOTIFY_IMPORT_MAX_READING` | `1` | 1-20 | Importaciones leyéndose a la vez por usuario. | api |
 | `MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED` | `5` | 1-50 | Importaciones sin terminar por usuario. | api |
 | `MELORA_SPOTIFY_IMPORT_RUNNER_ENABLED` | `true` | true/false | Proceso que ejecuta las importaciones. | api |
@@ -369,7 +380,7 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | Variable | Defecto | Rango | Efecto | Lee |
 |---|---|---|---|---|
 | `MELORA_SCROBBLE_ENQUEUE_WINDOW_DAYS` | `14` | 1-365 | Antigüedad máxima de una escucha que se envía a Last.fm. | api, worker |
-| `MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS` | `14` | 1-365 | Días que se conserva un envío ya terminado. | worker |
+| `MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS` | `14` | 1-365 | Días que se conserva un envío ya terminado. Debe valer lo mismo en los dos servicios. | api, worker |
 | `MELORA_SCROBBLE_MAX_ATTEMPTS` | `10` | 1-100 | Intentos de envío por escucha. | worker |
 | `MELORA_SCROBBLE_BREAKER_BASE_SECONDS` | `60` | 1-3600 | Espera inicial del cortacircuitos tras fallos. | api, worker |
 | `MELORA_SCROBBLE_BREAKER_MAX_SECONDS` | `3600` | 1-86400 | Tope de esa espera. | api, worker |
