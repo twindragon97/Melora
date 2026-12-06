@@ -4699,6 +4699,15 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-455 · M26 P21: el e2e del compose de la release corre en `release.yml` y bloquea la publicación (2026-12-06, decidida)
+
+ADR-0046 dejó las pruebas fuera del workflow de release: la batería local era la puerta antes de cada tag. P21 propone
+un job que ejecute `tests/e2e/test_release_compose.py` (P20), que sólo necesita Docker —levanta el compose de
+despliegue con su propio PostgreSQL— y ningún secreto. El owner elige, con la opción recomendada, **que el job corra
+también en el ensayo (`workflow_dispatch`) y que las imágenes y la release dependan de él**: si falla, no se publica.
+La batería completa (unidad, integración) sigue siendo local, como dice ADR-0046. Se descartaron el job sólo
+informativo y dejarlo todo en local.
+
 ### D-454 · M26: el aviso de carpeta de copias sin escritura se muestra en Administración (2026-12-06, decidida)
 
 La revisión de P19 encontró que `api` guarda con `set_backup_volume_warning()` el aviso de que `/backups` no admite

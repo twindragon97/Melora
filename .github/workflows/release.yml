@@ -5,7 +5,8 @@
 #   imágenes ni crea release.
 #
 # Nunca se dispara por pull_request / pull_request_target: los secretos de firma no deben quedar al alcance de código
-# ajeno. Las pruebas no corren aquí (ADR-0046, riesgos): la batería local es la puerta antes de cada tag.
+# ajeno. Aquí sólo corre la prueba e2e del compose de la release, y bloquea la publicación; el resto de las
+# baterías siguen siendo locales y son la puerta antes de cada tag.
 name: release
 
 on:
@@ -64,10 +65,42 @@ jobs:
             echo "prerelease=$PRERELEASE"
           } >> "$GITHUB_OUTPUT"
 
-  # Las imágenes se publican sólo cuando los tres clientes han construido.
+  # Levanta el compose de la release con imágenes que construye la propia prueba. Si falla, no se publica nada.
+  compose-e2e:
+    name: Prueba e2e del compose de la release
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sale de la misma imagen que usa el Dockerfile, así las dos versiones de uv no se separan; `pip install`
+      # sobre el Python del sistema lo rechaza Ubuntu 24.04 (entorno gestionado externamente).
+      - name: Instalar uv
+        run: |
+          mkdir -p "$RUNNER_TEMP/uv-bin"
+          id=$(docker create ghcr.io/astral-sh/uv:0.12)
+          docker cp "$id:/uv" "$RUNNER_TEMP/uv-bin/uv"
+          docker rm "$id"
+          echo "$RUNNER_TEMP/uv-bin" >> "$GITHUB_PATH"
+
+      - name: Instalar el proyecto y sus dependencias de desarrollo
+        working-directory: MeloraServer
+        run: uv sync --frozen --group dev
+
+      - name: Prueba e2e del compose
+        working-directory: MeloraServer
+        env:
+          MELORA_E2E: "1"
+        run: uv run pytest tests/e2e/test_release_compose.py -q -p no:cacheprovider
+
+  # Las imágenes se publican sólo cuando los tres clientes han construido y el compose ha pasado su prueba.
   images:
     name: Imágenes Docker (api y worker)
-    needs: [meta, android, windows, linux]
+    needs: [meta, compose-e2e, android, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -366,7 +399,7 @@ jobs:
   release:
     name: Crear la release
     if: needs.meta.outputs.publish == 'true'
-    needs: [meta, images, android, windows, linux]
+    needs: [meta, compose-e2e, images, android, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -391,6 +424,8 @@ jobs:
 
           cp MeloraServer/deploy/docker-compose.yml dist/melora-docker-compose.yml
           cp MeloraServer/deploy/env.example dist/melora.env.example
+          cp MeloraServer/deploy/PARAMETERS.md dist/melora-PARAMETERS.md
+          cp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
           cp branding/melora-logo.png dist/melora-logo.png
 
           if [ -f "docs/releases/${TAG}.md" ]; then
@@ -415,4 +450,6 @@ jobs:
             dist/Melora-"${VERSION}"-x86_64.AppImage \
             dist/melora-docker-compose.yml \
             dist/melora.env.example \
+            dist/melora-PARAMETERS.md \
+            dist/THIRD_PARTY_NOTICES.md \
             dist/melora-logo.png

@@ -81,6 +81,9 @@ ni versión común: el cliente decía `0.1.0+1` y el servidor `0.24.0`.
 - **[RIESGO] Las pruebas no corren en CI.** Las de integración necesitan PostgreSQL con varias bases y roles, y los
   *workflows* de este ADR sólo construyen y publican. La batería sigue siendo la puerta, en este equipo y antes de
   cada *tag*. Disparador: cuando haya contribuciones externas, añadir un *workflow* de pruebas sin secretos.
+  **Actualizado el 2026-12-06 (D-455):** `release.yml` ejecuta ahora el e2e del compose de la release
+  (`tests/e2e/test_release_compose.py`, sólo Docker y sin secretos) y las imágenes y la release dependen de él. Las
+  baterías de unidad e integración siguen siendo locales.
 - **[RIESGO] Linux se publica sin probar.** Se dice así en el README y en las notas del release.
 - **[RIESGO] Lo que no se ha fijado:** la imagen `postgres:16-alpine` (igual que en desarrollo) y, según se pueda
   confirmar, la versión de Inno Setup que instala `choco`. Las *actions* y `appimagetool` sí van fijados, este
