@@ -1,0 +1,9 @@
+name: comment_cleanup
+description: Comprobador de que un cambio en ficheros Dart solo toca comentarios.
+publish_to: none
+
+environment:
+  sdk: ^3.9.0
+
+dependencies:
+  analyzer: 10.0.1
