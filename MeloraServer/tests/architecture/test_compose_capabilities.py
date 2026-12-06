@@ -34,11 +34,28 @@ _ENTRYPOINT = _SERVER_ROOT / "docker" / "melora-entrypoint.sh"
 _REQUIRED_SETPRIV_ARGUMENTS = ("--no-new-privs", "--inh-caps=-all", "--bounding-set=-all")
 _HARDENED_SERVICES = ("api", "worker", "restore")
 _EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
+# `postgres` difiere entre los dos composes: el publicado pasa por un envoltorio que, en cada
+# rearranque, entrega a `postgres` un directorio temporal (CHOWN) y le cambia el modo (FOWNER).
+_EXPECTED_POSTGRES_CAP_ADD = {
+    "desarrollo": ["DAC_OVERRIDE", "SETGID", "SETUID"],
+    "publicado": ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"],
+}
 
 
 def _service(compose_path: Path, name: str) -> dict[str, Any]:
     document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
     return document["services"][name]
+
+
+@pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
+def test_postgres_drops_all_capabilities_and_adds_only_the_measured_ones(compose_name: str) -> None:
+    service = _service(_COMPOSES[compose_name], "postgres")
+    assert service.get("security_opt") == ["no-new-privileges:true"]
+    assert service.get("cap_drop") == ["ALL"]
+    assert not service.get("privileged", False)
+    for host_namespace in ("pid", "ipc", "network_mode"):
+        assert service.get(host_namespace) != "host", host_namespace
+    assert sorted(service.get("cap_add", [])) == _EXPECTED_POSTGRES_CAP_ADD[compose_name]
 
 
 @pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
