@@ -1,5 +1,5 @@
-/// Resultado de `PATCH /api/v1/me/email` (`docs/specifications/m24a-users.md`
-/// §2.5). Mismo patrón cerrado que `ChangePasswordResult`: esta capa traduce
+/// Resultado de `PATCH /api/v1/me/email`. Mismo patrón cerrado que
+/// `ChangePasswordResult`: esta capa traduce
 /// HTTP, y la pantalla decide qué mostrar y dónde.
 library;
 

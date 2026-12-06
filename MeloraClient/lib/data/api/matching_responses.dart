@@ -1,7 +1,7 @@
-/// Las respuestas de las tres rutas de M12
+/// Las respuestas de las tres rutas de matching
 /// (`interfaces/http/routes/matching.py`).
 ///
-/// `D-33` y `D-110` punto 1: la confianza llega en **banda** —`high`, `medium`,
+/// La confianza llega en **banda** —`high`, `medium`,
 /// `low`— y el servidor no manda ningún porcentaje. El `score` y su desglose sí
 /// viajan, porque la invariante 4 del contrato de matching pide que la decisión
 /// sea reproducible desde lo guardado y porque las degradaciones solo se
@@ -66,8 +66,8 @@ class MatchCandidateResponse {
   ///
   /// Antes era un `bool` y el servidor colapsaba su `video_type` —que es
   /// opcional— con un `==`, así que lo desconocido llegaba como `false` y la
-  /// pantalla pintaba «Video» para una grabación de tipo desconocido (CR-3).
-  /// El cliente no ve el identificador del proveedor (ADR-0002: ningún campo
+  /// pantalla pintaba «Video» para una grabación de tipo desconocido.
+  /// El cliente no ve el identificador del proveedor (ningún campo
   /// crudo cruza la frontera), solo lo que significa.
   final bool? isOfficialAudio;
 
@@ -113,8 +113,8 @@ class ResolutionResponse {
   final List<MatchCandidateResponse> candidates;
 
   /// Los rechazados, con su motivo. Llegan en su propia lista y no mezclados
-  /// porque la pantalla los enseña en otro sitio —tras un desplegable,
-  /// `D-110` punto 4—, y mezclarlos obligaría a filtrar para pintar.
+  /// porque la pantalla los enseña en otro sitio —tras un desplegable—,
+  /// y mezclarlos obligaría a filtrar para pintar.
   final List<MatchCandidateResponse> discarded;
 }
 
@@ -141,9 +141,7 @@ class ResolutionRequestResponse {
   ///
   /// Era `String` a secas y el `as String` reventaba con el `null`, lo que
   /// salia como "Melora couldn't identify this track right now" para una
-  /// cancion perfectamente identificada. Lo encontro el owner probando la app,
-  /// y lo causo el arreglo del hallazgo F1: cambie el contrato del servidor y
-  /// no mire quien lo consumia. Misma junta entre capas que S5.
+  /// cancion perfectamente identificada.
   final String? id;
 
   final String state;

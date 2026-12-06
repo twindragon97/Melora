@@ -1,4 +1,4 @@
-/// Repositorio de `/api/v1/me/library…` (M10 C1, `m10-saves.md` §2.2).
+/// Repositorio de `/api/v1/me/library…`.
 ///
 /// Resumen de biblioteca, los tres listados con cursor (pistas likeadas,
 /// álbumes guardados, artistas seguidos), las escrituras idempotentes de cada
@@ -37,7 +37,7 @@ class LibrarySummary {
       playlists: _int(json, 'playlists'),
       savedAlbums: _int(json, 'saved_albums'),
       followedArtists: _int(json, 'followed_artists'),
-      // Un servidor anterior a M10 no lo manda: 0, no una respuesta inválida.
+      // Un servidor antiguo no lo manda: 0, no una respuesta inválida.
       followedExternalArtists:
           _optionalInt(json, 'followed_external_artists') ?? 0,
     );
@@ -49,7 +49,7 @@ class LibrarySummary {
   final int followedArtists;
 
   /// Seguidos externos cuya identidad **no** es un artista ya seguido en el
-  /// catálogo (`m10-external-library.md` §7.3b): se suma a [followedArtists]
+  /// catálogo: se suma a [followedArtists]
   /// sin doble cuenta.
   final int followedExternalArtists;
 
@@ -256,7 +256,7 @@ enum LibrarySavesErrorCode {
   notImportable,
 }
 
-/// Códigos estables del cuerpo de error (`{"code": …}`), §7.3 y §7.13.
+/// Códigos estables del cuerpo de error (`{"code": …}`).
 const Map<String, LibrarySavesErrorCode> _errorCodeByWire =
     <String, LibrarySavesErrorCode>{
       'external.rate_limited': LibrarySavesErrorCode.providerRateLimited,

@@ -1,6 +1,4 @@
-/// Versión de cliente e identificación `X-Melora-Client`
-/// (`docs/decisions/0011-api-contract-and-versioning.md` §1,
-/// `docs/decisions/0016-meloraclient-networking.md` punto 6).
+/// Versión de cliente e identificación `X-Melora-Client`.
 ///
 /// `kMeloraClientVersion` **debe** coincidir con la parte SemVer de
 /// `version:` en `pubspec.yaml` (sin el `+build`). No se lee `pubspec.yaml`

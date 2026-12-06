@@ -1,6 +1,5 @@
-/// Modelo del cuerpo `200` de `POST /api/v1/auth/login`
-/// (`docs/specifications/m3-login.md` §3.2). Parseo tolerante a mano
-/// (ADR-0016 punto 9: sin generación de código): un campo que este modelo no
+/// Modelo del cuerpo `200` de `POST /api/v1/auth/login`. Parseo tolerante a
+/// mano (sin generación de código): un campo que este modelo no
 /// lee se ignora, y cualquier campo con un tipo inesperado cae a un valor por
 /// defecto seguro en vez de lanzar. `AuthRepository` decide,
 /// aparte, si los campos obligatorios llegaron con contenido: este modelo
@@ -39,7 +38,7 @@ class LoginResponse {
   });
 
   /// `json['x'] as String? ?? ''` no cae al valor por defecto cuando la clave
-  /// existe con un tipo distinto (B1, revisión M2, ya reproducido con el
+  /// existe con un tipo distinto (igual que en el
   /// handshake): cada campo se comprueba con `is`, nunca con `as`.
   factory LoginResponse.fromJson(Map<String, dynamic> json) {
     final Object? userJson = json['user'];
@@ -51,8 +50,6 @@ class LoginResponse {
       user: userJson is Map<String, dynamic>
           ? LoginUserResponse.fromJson(userJson)
           : const LoginUserResponse(id: '', username: '', displayName: ''),
-      // M4 (`docs/specifications/m4-sessions.md` §7.1): cambio aditivo sobre
-      // el cuerpo de M3, ya servido por el servidor real.
       refreshToken: _stringOr(json['refresh_token'], ''),
       refreshExpiresInSeconds: _intOr(json['refresh_expires_in'], 0),
     );
@@ -68,11 +65,10 @@ class LoginResponse {
 
   /// Contrato mínimo verificable sin ambigüedad: si el servidor respondió
   /// `200` pero cualquiera de estos campos falta o llegó vacío, el cuerpo "no
-  /// encaja con el contrato" (`docs/specifications/m3-login.md` §6.1,
-  /// `LoginServerError`), igual que un `product_id` inesperado invalida un
+  /// encaja con el contrato" (`LoginServerError`), igual que un `product_id` inesperado invalida un
   /// handshake `200`.
   ///
-  /// B6 (revisión M3): `expires_in` faltaba de esta lista. `_intOr` cae a `0`
+  /// `expires_in` está en esta lista porque `_intOr` cae a `0`
   /// tanto si la clave no existe como si llega con otro tipo, así que sin
   /// este `> 0` un `200` sin `expires_in` (o con un tipo distinto) pasaba
   /// como bien formado y producía `AuthTokens(expiresIn: Duration.zero)`: una

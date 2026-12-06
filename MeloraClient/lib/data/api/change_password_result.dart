@@ -1,5 +1,5 @@
-/// Resultado de `POST /api/v1/me/password` (`docs/specifications/m24a-users.md`
-/// §0.3 y §1.6). Mismo patrón cerrado que `LoginResult`: esta capa traduce
+/// Resultado de `POST /api/v1/me/password`. Mismo patrón cerrado que
+/// `LoginResult`: esta capa traduce
 /// HTTP, y la pantalla decide qué mostrar y dónde.
 library;
 

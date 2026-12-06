@@ -117,7 +117,7 @@ abstract class ExternalPageRepository {
     required String genre,
   });
 
-  /// `POST /api/v1/catalog/track-rows/lookup` (M10 v2 S1): la fila del catálogo
+  /// `POST /api/v1/catalog/track-rows/lookup`: la fila del catálogo
   /// de cada `video_id`, o `null` si el servidor aún no la tiene. Sólo base de
   /// datos: no toca al proveedor ni gasta cupo de búsqueda, a diferencia de
   /// [album]. Ids fuera de formato se descartan antes de salir; sin ninguno

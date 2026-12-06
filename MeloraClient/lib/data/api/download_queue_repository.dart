@@ -9,7 +9,7 @@
 /// este cliente conozca.
 ///
 /// Los éxitos exponen `version` y `revision`: quien llama los adopta como suelo
-/// del `DownloadSyncStore` (M19, regla 1). Aquí no se toca ningún almacén.
+/// del `DownloadSyncStore`. Aquí no se toca ningún almacén.
 library;
 
 import 'package:dio/dio.dart';
@@ -88,8 +88,8 @@ class PauseFailure extends PauseResult {
 
 abstract class DownloadQueueRepository {
   /// `POST /me/bulk-downloads/{bulk_id}/rotate` con `{"track_id": ...}` o, para
-  /// una pista del proveedor aun sin identificar, `{"external_video_id": ...}`
-  /// (D-243): exactamente uno de los dos.
+  /// una pista del proveedor aun sin identificar, `{"external_video_id": ...}`;
+  /// exactamente uno de los dos.
   Future<RotateResult> rotateBulkItem({
     required String baseUrl,
     required String bulkId,

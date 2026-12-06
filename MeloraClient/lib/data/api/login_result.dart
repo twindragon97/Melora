@@ -1,7 +1,6 @@
-/// Resultado de dominio de `AuthRepository.login`
-/// (`docs/specifications/m3-login.md` §6.1): un conjunto cerrado de seis
+/// Resultado de dominio de `AuthRepository.login`: un conjunto cerrado de seis
 /// resultados. Quien decide qué fase de sesión resulta de esto es
-/// `SessionController`, no esta capa (ADR-0016 punto 3): aquí solo se
+/// `SessionController`, no esta capa: aquí solo se
 /// traduce HTTP, sin decidir ninguna regla de negocio.
 library;
 

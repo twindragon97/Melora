@@ -1,22 +1,21 @@
-/// Modelos de los tres endpoints de catálogo de M6
-/// (`docs/specifications/m6-catalog.md` §4,
-/// `MeloraServer/src/melora/interfaces/http/routes/catalog.py`). Parseo
-/// tolerante a mano, sin generación de código (ADR-0016 punto 9): cada
+/// Modelos de los tres endpoints de catálogo
+/// (`MeloraServer/src/melora/interfaces/http/routes/catalog.py`). Parseo
+/// tolerante a mano, sin generación de código: cada
 /// modelo lee exactamente lo que el servidor manda hoy, campo por campo,
-/// incluidos los que M6 siempre deja en `null`/vacío (`artwork`,
+/// incluidos los que el servidor suele dejar en `null`/vacío (`artwork`,
 /// `download_progress`, `pick_ref`, `failure`, `available_actions`) --
 /// omitirlos aquí sería perder parte del contrato sin ningún error que lo
-/// señale, justo lo que M6 §6.5 pide evitar.
+/// señale.
 ///
 /// **Dos niveles de tolerancia, a propósito.** Los campos que dan
 /// identidad y estructura a un objeto (`id`, `title`, `track`,
 /// `availability`, `item_id`, `position`...) usan los `_requireX` de más
 /// abajo: si faltan o llegan con otro tipo, el `fromJson` lanza
 /// `FormatException` en vez de construir un objeto a medias -- el mismo
-/// "catch de último recurso" que ya usa `auth_repository.dart` (B1,
-/// revisión M2) atrapa esa excepción una capa más arriba, en
+/// "catch de último recurso" que ya usa `auth_repository.dart` atrapa
+/// esa excepción una capa más arriba, en
 /// `catalog_repository.dart`, y la traduce a un resultado de fallo. Los
-/// campos que M6 declara "siempre null/vacío hoy" (`artwork`, `pick_ref`,
+/// campos que suelen venir "null/vacío" (`artwork`, `pick_ref`,
 /// `download_progress`...) usan los `_optionalX`, que devuelven `null` si
 /// el valor no está o no es del tipo esperado, sin tirar el objeto entero
 /// por una hoja que ni siquiera tiene productor todavía.
@@ -29,10 +28,10 @@ import 'search_responses.dart' show ExternalArtistOnServer;
 
 /// `track.availability` del recurso compartido:
 /// **no** es el mismo vocabulario que `track_list_item.availability`
-/// (`domain/track.dart Availability`, ADR-0011 §10.2) -- tres valores
+/// (`domain/track.dart Availability`) -- tres valores
 /// contra siete, de significado distinto (compartido y sin estado en
 /// vuelo, frente a la proyección por usuario). Vive aquí y no en
-/// `domain/`, porque ningún modelo de dominio de M0 tiene un campo para la
+/// `domain/`, porque ningún modelo de dominio tiene un campo para la
 /// disponibilidad compartida del recurso `track` en sí
 /// (`TrackListItem.availability` ya cubre la fila, no el recurso).
 enum SharedTrackAvailability {
@@ -124,9 +123,7 @@ class AlbumSummaryResponse {
       releaseType: _requireString(json, 'release_type', 'AlbumSummaryResponse'),
       edition: _requireString(json, 'edition', 'AlbumSummaryResponse'),
       totalTracks: _optionalInt(json['total_tracks']),
-      // D-98: sin tabla de carátulas en M6; el campo viaja `null` siempre.
-      // Se modela igual para no perder parte del contrato el día que deje
-      // de estarlo.
+      // `null` si el álbum no tiene carátula.
       artwork: ServerArtwork.tryParse(json['artwork']),
     );
   }
@@ -161,7 +158,7 @@ class ArtistDetailResponse {
       'albums',
       'ArtistDetailResponse',
     );
-    // M10 §2.2.5: aditivos y opcionales, como en `AlbumDetailResponse`.
+    // Aditivos y opcionales, como en `AlbumDetailResponse`.
     final Object? rawActions = json['available_actions'];
     final Object? rawUserState = json['user_state'];
     final Object? rawIsFollowed = rawUserState is Map<String, dynamic>
@@ -198,11 +195,11 @@ class ArtistDetailResponse {
   /// normal.
   final String? redirectedFrom;
 
-  /// Carátula del propio artista (M27 S8b); tolerante: ausente o malformada
+  /// Carátula del propio artista; tolerante: ausente o malformada
   /// da `null`, sin ramificar el resto del análisis.
   final ServerArtwork? artwork;
 
-  /// Canal de YouTube Music del artista (M10 v2 B.1), o `null` si aún no se
+  /// Canal de YouTube Music del artista, o `null` si aún no se
   /// conoce: sin él no hay página viva a la que ir.
   final String? youtubeMusicBrowseId;
 
@@ -343,7 +340,7 @@ class TrackResponse {
               _requireMap(json, 'album', 'TrackResponse'),
             ),
       durationMs: _requireInt(json, 'duration_ms', 'TrackResponse'),
-      // ADR-0001 §5 R1: siempre `null` en v1, sin productor todavía.
+      // Siempre `null` en v1, sin productor todavía.
       isrc: _optionalString(json['isrc']),
       variant: TrackVariantResponse.fromJson(
         _requireMap(json, 'variant', 'TrackResponse'),
@@ -351,7 +348,7 @@ class TrackResponse {
       variantKey: _requireString(json, 'variant_key', 'TrackResponse'),
       // Un valor que este cliente no reconoce cae a `unavailable`: es el
       // extremo "no hay audio" de este vocabulario de tres valores
-      // (ADR-0011 §8). `metadataOnly` también significa "sin audio", pero
+      // `metadataOnly` también significa "sin audio", pero
       // como estado *normal*; caer ahí para un valor no reconocido
       // afirmaría más de lo que el dato puede sostener sobre si hubo o no
       // un intento, así que se prefiere el extremo más conservador.
@@ -388,8 +385,8 @@ String? _assetIdFromAudioField(Object? value) {
   return assetId is String ? assetId : null;
 }
 
-/// `audio: { "asset_id": "...", "duration_ms": ... }` (ADR-0011 §7.1 §7.2,
-/// D-126): la duración medida del fichero descargado, que no coincide con
+/// `audio: { "asset_id": "...", "duration_ms": ... }` : la
+/// duración medida del fichero descargado, que no coincide con
 /// la del catálogo (`TrackResponse.durationMs`) -- medido, hasta 9 s de
 /// diferencia. Mismo criterio de tolerancia que [_assetIdFromAudioField]:
 /// una forma que no encaje se lee como "sin duración medida todavía", nunca
@@ -422,8 +419,7 @@ class UserStateResponse {
   final DateTime? addedAt;
 }
 
-/// `{ failure_class, reason_code }` de ADR-0011 §10.1. Nunca aparece en M6
-/// (`failed` no es alcanzable sin descargas, M13), pero se modela igual.
+/// `{ failure_class, reason_code }` del contrato de la API.
 class TrackFailureResponse {
   const TrackFailureResponse({
     required this.failureClass,
@@ -445,17 +441,15 @@ class TrackFailureResponse {
   final String reasonCode;
 }
 
-/// `download_progress` de ADR-0011 §10.7. Nunca aparece en M6 -- el servidor
-/// lo manda siempre `null` hasta M13 --, así que ninguna prueba de este
-/// milestone puede recorrer este camino y hay que dejar por escrito lo que
-/// tiene de trampa.
+/// `download_progress` del contrato de la API. Hay que dejar por escrito lo
+/// que tiene de trampa.
 ///
 /// **Dos de los cinco nombres del contrato no coinciden con los del modelo de
 /// dominio**, y la versión anterior de esta función leía los del modelo:
 /// `percent` en vez de `progress_percent` y `bytes_per_second` en vez de
 /// `speed_bytes_per_second`. No fallaba: producía un `DownloadProgress` con
-/// esos dos campos a `null`, que según §10.7 es un valor **legítimo** ("stream
-/// sin `Content-Length`, progreso indeterminado"). El resultado en M13 habría
+/// esos dos campos a `null`, que es un valor **legítimo** ("stream
+/// sin `Content-Length`, progreso indeterminado"). El resultado habría
 /// sido una barra indeterminada y sin velocidad en **todas** las descargas,
 /// con aspecto de limitación del proveedor en vez de error de parseo.
 DownloadProgress? _downloadProgressFromJson(Object? value) {
@@ -532,7 +526,7 @@ class TrackListItemResponse {
       userState: UserStateResponse.fromJson(
         _requireMap(json, 'user_state', 'TrackListItemResponse'),
       ),
-      // §10.2: un valor que este cliente no reconoce cae a `notAvailable`,
+      // Un valor que este cliente no reconoce cae a `notAvailable`,
       // nunca a `available` -- mismo razonamiento que
       // `Availability.fromWire` documenta en `domain/track.dart`.
       availability:
@@ -545,17 +539,17 @@ class TrackListItemResponse {
       failure: failureJson is Map<String, dynamic>
           ? TrackFailureResponse.fromJson(failureJson)
           : null,
-      // §10.6: acciones que este cliente no reconoce se ignoran, nunca
+      // Las acciones que este cliente no reconoce se ignoran, nunca
       // hacen fallar el parseo de la fila entera.
       availableActions: TrackAction.listFromWire(rawActions),
-      // ADR-0011 §7.1: la fila lleva `audio: {asset_id}`, no `track`.
+      // La fila lleva `audio: {asset_id}`, no `track`.
       assetId: _assetIdFromAudioField(json['audio']),
-      // D-126: la fila también lleva `audio.duration_ms`, no `track`.
+      // La fila también lleva `audio.duration_ms`, no `track`.
       measuredDurationMs: _audioDurationMsFromField(json['audio']),
-      // Aditivo (M10 v2 S1b): sólo lo mandan las páginas externas y la
+      // Aditivo: sólo lo mandan las páginas externas y la
       // consulta de filas; en el resto de pantallas queda `null`.
       videoId: _nonEmptyString(json['video_id']),
-      // Aditivo (M14 QF3): un servidor anterior no lo manda, y entonces vale
+      // Aditivo: un servidor anterior no lo manda, y entonces vale
       // `false` (la fila no se sondea rápido por una cola que no sabemos propia).
       acquisitionJob: json['acquisition_job'] == true,
       // Aditivo: sólo las filas servidas desde la copia de un álbum
@@ -633,7 +627,7 @@ PlaybackState _playbackStateFromWire(String value) {
   return PlaybackState.idle;
 }
 
-/// `track_list` de ADR-0011 §10.1: el descriptor que declara si esta lista
+/// `track_list`: el descriptor que declara si esta lista
 /// admite `Download all`.
 class TrackListDescriptorResponse {
   const TrackListDescriptorResponse({
@@ -656,15 +650,14 @@ class TrackListDescriptorResponse {
     );
   }
 
-  /// Enumeración abierta por la regla aditiva del ADR-0011 §1: en M6
-  /// siempre es `"album"`.
+  /// Enumeración abierta: hoy siempre es `"album"`.
   final String kind;
   final String? id;
   final bool supportsBulkDownload;
   final int? revision;
 }
 
-/// `download_summary` de ADR-0011 §10.5.
+/// `download_summary` del contrato de la API.
 class DownloadSummaryResponse {
   const DownloadSummaryResponse({
     required this.total,
@@ -689,7 +682,7 @@ class DownloadSummaryResponse {
   }
 
   /// `null` si falta o está incompleto. [fromJson] exige las siete claves
-  /// (Q1 de M14: nunca quitar ninguna); esto es para los sitios donde un
+  /// (nunca se quita ninguna); esto es para los sitios donde un
   /// resumen roto no debe invalidar el cuerpo que lo lleva.
   static DownloadSummaryResponse? tryParse(Object? raw) {
     if (raw is! Map<String, dynamic>) {
@@ -781,9 +774,8 @@ int? _optionalInt(Object? value) => value is int ? value : null;
 /// máquina con huso horario distinto de UTC, dos clientes que parseen el
 /// mismo `"2020-05-15"` obtendrían instantes distintos. Para una fecha de
 /// calendario eso es ambiguo y evitable, así que una cadena sin `T` se
-/// ancla a medianoche UTC antes de parsear. `added_at` (M6: siempre
-/// `null`, pero un timestamp completo con hora y zona cuando exista) pasa
-/// sin tocar.
+/// ancla a medianoche UTC antes de parsear. Un timestamp completo
+/// con hora y zona (`added_at`) pasa sin tocar.
 DateTime? _optionalDate(Object? value) {
   if (value is! String) {
     return null;

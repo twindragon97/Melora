@@ -1,6 +1,5 @@
-/// Resultados de dominio de los tres endpoints de catálogo de M6
-/// (`docs/specifications/m6-catalog.md` §4). Mismo patrón cerrado que
-/// `BootstrapResult` y `SessionListResult` (ADR-0016 punto 3): esta capa
+/// Resultados de dominio de los tres endpoints de catálogo. Mismo patrón
+/// cerrado que `BootstrapResult` y `SessionListResult`: esta capa
 /// solo traduce HTTP y `problem+json` a un resultado que la capa de estado
 /// puede leer sin volver a mirar `dio`; ninguna regla de negocio vive aquí.
 library;

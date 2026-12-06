@@ -1,5 +1,4 @@
-/// Cuerpo de `POST /api/v1/auth/login` (`docs/specifications/m3-login.md`
-/// §3.1).
+/// Cuerpo de `POST /api/v1/auth/login`.
 library;
 
 class LoginRequest {
@@ -15,11 +14,10 @@ class LoginRequest {
   final String username;
   final String password;
 
-  /// En M3 se persiste en la sesión pero no tiene efecto observable: su
-  /// efecto (TTL del refresh y persistencia en el cliente) es de M4.
+  /// Se persiste en la sesión.
   final bool rememberDevice;
 
-  /// D-96: identificador del aparato, generado por el cliente.
+  /// Identificador del aparato, generado por el cliente.
   final String? deviceId;
   final String? deviceName;
   final String? platform;

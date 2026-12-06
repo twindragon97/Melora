@@ -21,7 +21,7 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'downloads_responses.dart';
 
 /// El `origin` de una solicitud creada desde el botón Download de una pista.
-/// Única variante que M13 cablea; un bulk mandará otro valor.
+/// Única variante que se manda desde ese botón; un bulk manda otro valor.
 const String explicitDownloadOrigin = 'explicit_download';
 
 enum DownloadsErrorCode {
@@ -111,7 +111,7 @@ abstract class DownloadsRepository {
     required String origin,
   });
 
-  /// `POST /me/downloads/{job_id}/cancel`. Siempre `200` (`D-83`): no hay un
+  /// `POST /me/downloads/{job_id}/cancel`. Siempre `200`: no hay un
   /// caso de "no encontrado" que traducir.
   Future<CancelDownloadResult> cancelDownload({
     required String baseUrl,
@@ -135,7 +135,7 @@ abstract class DownloadRetryRepository {
   });
 }
 
-/// `GET /me/downloads?view=rows`: el conjunto completo de M14 (lotes, picks,
+/// `GET /me/downloads?view=rows`: el conjunto completo (lotes, picks,
 /// fallos, filas externas, ids anulables). La vista por defecto de
 /// [DownloadsRepository.listDownloads] sigue siendo solo jobs vivos, que es lo
 /// que entienden los clientes ya instalados.

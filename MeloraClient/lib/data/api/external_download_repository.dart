@@ -1,14 +1,13 @@
-/// Repositorio del Download de un resultado externo (M7 C6):
+/// Repositorio del Download de un resultado externo:
 /// `POST /api/v1/me/downloads/search-result` con `{"video_id"}`.
 ///
-/// Contrato: `docs/specifications/m7-search.md` §3.1.4. El éxito tiene el
-/// mismo cuerpo que `POST /me/downloads`. Los errores se distinguen por el
+/// El éxito tiene el mismo cuerpo que `POST /me/downloads`. Los errores se distinguen por el
 /// `code` estable del cuerpo y **no** por el estado HTTP: tres de ellos
 /// comparten 429 y tres comparten 422, y cada uno se explica distinto.
 ///
 /// Va aparte de `downloads_repository.dart` porque ese contrato parte del
 /// `track_id` de una pista del catálogo y este de un `video_id` que el
-/// servidor aún no conoce (hallazgo B5): mezclarlos invita a enrutar la fila
+/// servidor aún no conoce: mezclarlos invita a enrutar la fila
 /// externa por la acción de pista.
 library;
 

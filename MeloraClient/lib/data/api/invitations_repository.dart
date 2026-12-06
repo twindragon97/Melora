@@ -1,4 +1,4 @@
-/// Invitaciones sin sesión (`POST /api/v1/invitations/preview`, ADR-0039 §2).
+/// Invitaciones sin sesión (`POST /api/v1/invitations/preview`).
 /// Pública: va por el `Dio` de login, sin `SessionInterceptor`, igual que
 /// `AuthRepository.login`.
 library;

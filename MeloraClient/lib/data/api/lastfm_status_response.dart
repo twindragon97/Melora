@@ -1,5 +1,4 @@
-/// Parser del cuerpo de `GET /api/v1/me/integrations/lastfm`
-/// (`docs/specifications/m21-lastfm-link.md` §1.1).
+/// Parser del cuerpo de `GET /api/v1/me/integrations/lastfm`.
 ///
 /// El estado lo decide **sólo** la cadena `state`, nunca la presencia de una
 /// clave: un campo nuevo del servidor ya rompió una vez al cliente instalado

@@ -1,5 +1,4 @@
-/// Repositorio de `/api/v1/me/integrations/lastfm…` (M21 C2,
-/// `m21-lastfm-link.md` §1.1-§1.5).
+/// Repositorio de `/api/v1/me/integrations/lastfm…`.
 ///
 /// Mismo patrón que `spotify_imports_repository.dart`: resultado sellado,
 /// código de error propio y cero excepciones hacia fuera. El cuerpo de estado
@@ -14,7 +13,7 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'catalog_responses.dart' show TrackListItemResponse;
 import 'lastfm_status_response.dart';
 
-/// Códigos de error de §1.2-§1.3 más los de red.
+/// Códigos de error del servidor más los de red.
 enum LastFmErrorCode {
   /// 409 `lastfm_not_configured`.
   notConfigured,
@@ -129,13 +128,13 @@ abstract class LastFmRepository {
   /// `DELETE /link`, idempotente.
   Future<LastFmResult<void>> unlink({required String baseUrl});
 
-  /// `POST /scrobbles/retry`: responde con el estado de §2.1.
+  /// `POST /scrobbles/retry`: responde con el estado actual.
   Future<LastFmResult<LastFmStatus>> retryScrobbles({required String baseUrl});
 
-  /// `POST /loved-sync` (M22b §4.2, «Sync now»): `202` con el estado de §2.1.
+  /// `POST /loved-sync` («Sync now»): `202` con el estado actual.
   Future<LastFmResult<LastFmStatus>> syncLovedNow({required String baseUrl});
 
-  /// `GET /scrobbles/recent`. Un `404` (servidor anterior a M22) es
+  /// `GET /scrobbles/recent`. Un `404` (servidor sin ese endpoint) es
   /// una lista vacía, no un fallo.
   Future<LastFmResult<List<RecentScrobbleResponse>>> recentScrobbles({
     required String baseUrl,

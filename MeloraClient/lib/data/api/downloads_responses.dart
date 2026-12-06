@@ -1,13 +1,13 @@
-/// Modelos de las rutas de descargas reales de M13
+/// Modelos de las rutas de descargas reales
 /// (`interfaces/http/routes/downloads.py`).
 ///
 /// Mismo patrón que `matching_responses.dart`: parseo tolerante a mano, sin
 /// generación de código. `track` en `already_in_pool` tiene la misma forma
-/// que el recurso compartido de catálogo (`TrackResponse`, M6), así que se
+/// que el recurso compartido de catálogo (`TrackResponse`), así que se
 /// reutiliza en vez de duplicar su parseo.
 ///
-/// `speed_bps` y `eta_s` de [DownloadInfoResponse] vienen **siempre `null`**
-/// en M13: ningún worker escribe deltas entre dos lecturas todavía.
+/// `speed_bps` y `eta_s` de [DownloadInfoResponse] pueden venir `null`: el
+/// servidor sólo los da mientras descarga y con muestras suficientes.
 ///
 /// `percent` **no**, y la versión anterior de este comentario lo afirmaba mal.
 /// El servidor lo deriva de `bytes_done`/`bytes_total` (`_percent` en
@@ -17,9 +17,9 @@
 /// porque un job recién nacido no tiene `bytes_total` todavía -- pero
 /// `GET /me/downloads` sobre un job en marcha puede traer un número real.
 ///
-/// Pintar el progreso es M16. Hasta entonces este cliente no interpola ni
-/// promedia, y `applyDownloadResult` borra `downloadProgress` en vez de
-/// apoyarse en que `percent` venga vacío (`D-37`): la regla es no inventar un
+/// Este cliente no interpola ni promedia el progreso, y
+/// `applyDownloadResult` borra `downloadProgress` en vez de apoyarse en que
+/// `percent` venga vacío: la regla es no inventar un
 /// progreso, no suponer que el servidor no manda ninguno.
 library;
 
@@ -32,7 +32,7 @@ import 'catalog_responses.dart' show TrackResponse;
 /// para proyectar su fila (`interfaces/http/track_row.py`, `OwnJobPhase`):
 /// `requested`/`resolving` -> `matching`, `queued`/`paused` -> `queued`,
 /// `downloading`/`validating` -> `downloading`. `awaiting_pick` es un pick
-/// de **fuente** que ningún camino de M13 produce todavía, pero se
+/// de **fuente** que ningún camino produce todavía, pero se
 /// traduce a `needsPick` igualmente para no dejar un valor del contrato sin
 /// destino. Un `state` que este cliente no reconoce cae en `matching`: es
 /// la lectura conservadora de "hay un job en marcha, fase desconocida" --
@@ -65,7 +65,7 @@ enum DownloadResult {
   /// Se creó una solicitud de descarga nueva.
   created,
 
-  /// `POST /me/downloads/search-result` (auditoría H1): el servidor acepta la
+  /// `POST /me/downloads/search-result`: el servidor acepta la
   /// petición sin decir si creó el job o se unió al de otro usuario, porque
   /// esa diferencia delataba la actividad ajena.
   accepted,
@@ -105,13 +105,12 @@ class DownloadInfoResponse {
     return DownloadInfoResponse(
       jobId: _requireString(json, 'job_id', 'DownloadInfoResponse'),
       // El servidor puede resolver a la pista superviviente de una fusión
-      // (ADR-0011): este campo es el `track_id` **vigente**, que puede no
+      // Este campo es el `track_id` **vigente**, que puede no
       // coincidir con el que se mandó en la petición.
       trackId: _requireString(json, 'track_id', 'DownloadInfoResponse'),
       // `JobState` del job, siempre presente
       // (`routes/downloads.py _download_body`): es lo que permite pintar la
-      // fila con el estado real sin volver a preguntar nada (hallazgo del
-      // owner, M13).
+      // fila con el estado real sin volver a preguntar nada.
       state: _requireString(json, 'state', 'DownloadInfoResponse'),
       bytesDone: _optionalInt(json['bytes_done']),
       bytesTotal: _optionalInt(json['bytes_total']),
@@ -177,9 +176,9 @@ class RequestDownloadResponse {
       download != null && result != DownloadResult.previousFailureSkipped;
 
   /// La `Availability` que la fila de esta pista debe pintar **en el
-  /// instante en que el servidor respondió**, sin pedir nada más (hallazgo
-  /// del owner, M13): antes de esto la fila se quedaba en `notAvailable`
-  /// aunque el `download` ya confirmara lo contrario.
+  /// instante en que el servidor respondió**, sin pedir nada más: así la fila
+  /// no se queda en `notAvailable` aunque el `download` ya confirme lo
+  /// contrario.
   ///
   /// `alreadyInPool` no trae `download` (solo `track`), así que es el único
   /// caso que no pasa por [availabilityFromJobState]. Los otros tres
@@ -199,7 +198,7 @@ class RequestDownloadResponse {
 
 /// Cuerpo `200` de `POST /me/downloads/{job_id}/cancel`.
 ///
-/// `D-83`: siempre `{"result": "cancelled"}`, también si el job no existe o
+/// Siempre `{"result": "cancelled"}`, también si el job no existe o
 /// no es del usuario -- el servidor no distingue las dos cosas a propósito,
 /// y este cliente tampoco lo intenta.
 class CancelDownloadResponse {
@@ -262,12 +261,12 @@ class DownloadListResponse {
     );
   }
 
-  /// Solo las filas con job y pista (las que ya conocía M13): una fila de lote
+  /// Solo las filas con job y pista (las que tienen forma de [DownloadInfoResponse]): una fila de lote
   /// sin job o externa no cabe en [DownloadInfoResponse] y no se descarta,
   /// vive en [rows].
   final List<DownloadInfoResponse> items;
 
-  /// Todas las filas del servidor, con ids anulables (M14 S8).
+  /// Todas las filas del servidor, con ids anulables.
   final List<DownloadListRow> rows;
 
   /// Versión por usuario del estado de descargas; `null` si el
@@ -278,7 +277,7 @@ class DownloadListResponse {
   /// `null` si el servidor no los manda.
   final DownloadRowsSummary? summary;
 
-  /// M15: el usuario tiene sus descargas en pausa (`paused_by_you` de la raíz).
+  /// El usuario tiene sus descargas en pausa (`paused_by_you` de la raíz).
   /// `null` si el servidor no lo manda: no se asume ni pausa ni reanudado.
   final bool? pausedByYou;
 }
@@ -315,7 +314,7 @@ class DownloadRowsSummary {
   final int needsPick;
   final int failed;
 
-  /// La cifra de la insignia (spec §5): el grupo "Queued" incluye matching.
+  /// La cifra de la insignia: el grupo "Queued" incluye matching.
   int get activeCount => downloading + queued + matching;
 
   @override
@@ -332,7 +331,7 @@ class DownloadRowsSummary {
       Object.hash(downloading, queued, matching, needsPick, failed);
 }
 
-/// `row_state` de una fila de `GET /me/downloads` (M14 S8). Un valor ausente
+/// `row_state` de una fila de `GET /me/downloads`. Un valor ausente
 /// o desconocido es [queued]: la lectura que no promete nada que el servidor
 /// no haya dicho y que sigue contando como pendiente.
 enum DownloadRowState {
@@ -364,7 +363,7 @@ enum DownloadQueueWait {
   deferred,
 
   /// Solo del cliente, nunca viene del servidor: lo que enseña una fila tras
-  /// «Resume all» hasta que llega su estado real (M15 U2, D-241).
+  /// «Resume all» hasta que llega su estado real.
   waitingToStart;
 
   static DownloadQueueWait? tryParse(Object? value) {
@@ -418,11 +417,11 @@ class DownloadDisplaySnapshot {
   final int? durationMs;
   final String? thumbnail;
 
-  /// Carátula del servidor (m27 §3.1); `null` si falta o no es un objeto.
+  /// Carátula del servidor; `null` si falta o no es un objeto.
   final ServerArtwork? artwork;
 }
 
-/// Una fila de `GET /me/downloads` tal como la manda el servidor tras S8/S8b.
+/// Una fila de `GET /me/downloads` tal como la manda el servidor.
 /// `jobId`, `trackId` y `variantKey` son nulos en filas de lote sin job y en
 /// filas externas; no hay clave `track`.
 class DownloadListRow {
@@ -499,21 +498,21 @@ class DownloadListRow {
   final String? externalVideoId;
   final DownloadDisplaySnapshot? displaySnapshot;
 
-  /// Con `progressSeq` ordenan el progreso de un job (M19 §3, regla 5).
+  /// Con `progressSeq` ordenan el progreso de un job.
   final int? attempt;
   final int? progressSeq;
 
-  /// M15: puesto en la cola (`#n`) y motivo de espera. Sólo vienen con la fila
+  /// Puesto en la cola (`#n`) y motivo de espera. Sólo vienen con la fila
   /// en cola; `null` en un servidor que no los manda.
   final int? queuePosition;
   final DownloadQueueWait? queueWait;
 
-  /// M15 S8: el servidor dice si tocar la fila la rota (está en la `Q` de un
+  /// El servidor dice si tocar la fila la rota (está en la `Q` de un
   /// lote). `null` en un servidor anterior: Downloads usa entonces su
   /// heurística (`isDownloadRowRotatable`).
   final bool? reprioritizable;
 
-  /// M15 F9: el lote que gobierna una fila diferida (sin job). Con 'trackId'
+  /// El lote que gobierna una fila diferida (sin job). Con 'trackId'
   /// es lo que hace falta para rotarla. `null` si no aplica o
   /// en un servidor anterior.
   final String? bulkId;
@@ -645,7 +644,7 @@ class DownloadListRow {
     resolutionId: resolutionId,
   );
 
-  /// Spec §19.1: una fila sin job no ofrece Cancel propio; se cancela desde
+  /// Una fila sin job no ofrece Cancel propio; se cancela desde
   /// el "Cancel download" de la lista.
   bool get canCancel => jobId != null;
 
@@ -677,7 +676,7 @@ class DownloadListRow {
 /// La clave con la que el servidor fusiona filas (`download_rows.py _key`):
 /// `(track, track_id, variant_key)` si hay pista, si no `(external, id)`.
 ///
-/// Un pick de importación (M20 [DM-9]) no tiene pista ni vídeo externo hasta
+/// Un pick de importación no tiene pista ni vídeo externo hasta
 /// que se elige: sin [resolutionId] todos compartirían `external|` y la lista
 /// se quedaría con uno solo.
 String downloadRowKey({
@@ -759,7 +758,7 @@ double? _optionalDouble(Object? value) {
 double? _optionalPercent(Object? value) =>
     _optionalDouble(value)?.clamp(0.0, 100.0);
 
-/// R-M5: el contenido de una carátula es su id, su estado y su blurhash. `url`
+/// El contenido de una carátula es su id, su estado y su blurhash. `url`
 /// y `expires_at` cambian en cada renovación del ticket y no cuentan; si
 /// contaran, cada renovación parecería un cambio de contenido.
 bool _hasSameArtworkContent(ServerArtwork? mine, ServerArtwork? theirs) {

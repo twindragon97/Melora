@@ -1,4 +1,4 @@
-/// Repositorio de `GET /api/v1/me/history` (M8 C5, `m8-library.md` §2.4.1).
+/// Repositorio de `GET /api/v1/me/history`.
 ///
 /// Mismo patrón que `recent_searches_repository.dart`: reutiliza el `Dio` de
 /// sesión y traduce los fallos al vocabulario de errores del catálogo. El

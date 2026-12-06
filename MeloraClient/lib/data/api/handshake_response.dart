@@ -1,17 +1,14 @@
-/// Modelo del cuerpo de `GET /api/v1/server` (`docs/specifications/
-/// m2-handshake.md` §2.1). Parseo tolerante a mano (ADR-0016 punto 9: sin
+/// Modelo del cuerpo de `GET /api/v1/server`. Parseo tolerante a mano (sin
 /// generación de código): un campo que este modelo no lee simplemente se
 /// ignora, y cualquier campo con un tipo inesperado cae a un valor por
-/// defecto seguro en vez de lanzar (ADR-0011 §1, regla de compatibilidad
-/// hacia delante).
+/// defecto seguro en vez de lanzar.
 library;
 
 import '../../domain/server_artwork.dart';
 
 export '../../domain/server_artwork.dart' show ArtworkProfile;
 
-/// El único `product_id` que identifica un servidor Melora
-/// (`docs/specifications/m2-handshake.md` §2.1).
+/// El único `product_id` que identifica un servidor Melora.
 const String kMeloraProductId = 'melora';
 
 /// Mayores de API que este cliente sabe hablar. Una sola hoy; `api_version`
@@ -32,9 +29,8 @@ class HandshakeResponse {
 
   /// `json['x'] as String? ?? ''` **no** cae al valor por defecto cuando la
   /// clave existe con un tipo distinto: en Dart, un `as` fallido lanza,
-  /// nunca produce `null` (B1, revisión M2, reproducido con
-  /// `{'product_id': 123, ...}` -> `type 'int' is not a subtype of type
-  /// 'String?'`). Por eso cada campo se comprueba con `is` en vez de `as`:
+  /// nunca produce `null` (con `{'product_id': 123, ...}` da `type 'int' is not
+  /// a subtype of type 'String?'`). Por eso cada campo se comprueba con `is` en vez de `as`:
   /// esta factory cumple lo que promete el docstring del fichero ("cae a un
   /// valor por defecto en vez de lanzar") también cuando el campo existe
   /// pero con el tipo equivocado, no solo cuando falta.
@@ -61,8 +57,7 @@ class HandshakeResponse {
   final bool authenticationRequired;
   final List<String> serverFeatures;
 
-  /// Escalera de tamaños de carátula (`docs/specifications/m27-artwork.md`
-  /// §2.4). Vacía si el servidor es antiguo o el campo viene mal: entonces no
+  /// Escalera de tamaños de carátula. Vacía si el servidor es antiguo o el campo viene mal: entonces no
   /// se piden imágenes.
   final List<ArtworkProfile> artworkProfiles;
 }

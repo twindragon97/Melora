@@ -118,7 +118,7 @@ abstract class MatchingRepository {
 
   /// `POST /api/v1/resolutions/{id}/choice`.
   ///
-  /// [videoId] en `null` es "ninguna de éstas" (§13.3 punto 4): no afirma
+  /// [videoId] en `null` es "ninguna de éstas": no afirma
   /// ninguna identidad.
   Future<ChoiceResult> choose({
     required String baseUrl,

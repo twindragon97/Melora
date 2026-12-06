@@ -1,7 +1,6 @@
 /// Repositorio del handshake (`GET /api/v1/server`,
-/// `docs/specifications/m2-handshake.md` §2 y §3.1). Traduce HTTP a
-/// [HandshakeResult]; no decide fases de conexión ni ninguna otra regla de
-/// negocio (ADR-0016 punto 3), eso es de `SessionController`.
+/// Traduce HTTP a [HandshakeResult]; no decide fases de conexión ni ninguna
+/// otra regla de negocio, eso es de `SessionController`.
 library;
 
 import 'package:dio/dio.dart';
@@ -17,9 +16,8 @@ abstract class HandshakeRepository {
   Future<HandshakeResult> fetchHandshake(String baseUrl);
 }
 
-/// Tope de tamaño para el cuerpo de la respuesta del handshake (B7, revisión
-/// M2 de seguridad). Un handshake legítimo son cientos de bytes
-/// (`docs/specifications/m2-handshake.md` §2.1); sin este límite, `dio`
+/// Tope de tamaño para el cuerpo de la respuesta del handshake. Un
+/// handshake legítimo son cientos de bytes; sin este límite, `dio`
 /// bufferiza el cuerpo entero en memoria y lo decodifica como JSON antes de
 /// que nadie lo mire, y `kHandshakeTimeout` no protege frente a un servidor
 /// rápido o en red local que mande un cuerpo enorme. 64 KiB deja margen
@@ -37,7 +35,7 @@ class DioHandshakeRepository implements HandshakeRepository {
     try {
       return await _fetchHandshake(baseUrl);
     } catch (_) {
-      // Catch de último recurso (B1, revisión M2, capa 2): cualquier
+      // Catch de último recurso: cualquier
       // excepción que no sea `DioException` -por ejemplo, un fallo de
       // parseo que escapara pese a la comprobación de tipo de arriba, o uno
       // que ocurra dentro de `_translate`/`_parseProblem` al traducir un
@@ -53,7 +51,7 @@ class DioHandshakeRepository implements HandshakeRepository {
 
   Future<HandshakeResult> _fetchHandshake(String baseUrl) async {
     try {
-      // B7: corta la descarga en cuanto se supera el tope, en vez de dejar
+      // Corta la descarga en cuanto se supera el tope, en vez de dejar
       // que `dio` bufferice un cuerpo arbitrariamente grande antes de que el
       // parseo de arriba tenga ocasión de rechazarlo. `onReceiveProgress` se
       // llama por cada trozo recibido, antes de que el transformador de
@@ -73,7 +71,7 @@ class DioHandshakeRepository implements HandshakeRepository {
       final Map<String, dynamic>? body = _asJsonMap(response.data);
       if (body == null) {
         // 200, pero la forma no es la de un handshake: hay algo ahí, pero no
-        // es un servidor Melora reconocible (§3.2, fila 2).
+        // es un servidor Melora reconocible.
         return const HandshakeResult.failure(
           ApiError(code: kApiErrorCodeInvalidResponse),
         );
@@ -95,7 +93,7 @@ class DioHandshakeRepository implements HandshakeRepository {
     final Response<dynamic>? response = exception.response;
     if (response == null) {
       // Sin respuesta: no resuelve, no conecta, TLS inválido, tiempo de
-      // espera agotado (§3.2, penúltima fila).
+      // espera agotado.
       return const ApiError(code: kApiErrorCodeNetwork);
     }
     final ApiError? problem = _parseProblem(response);
@@ -104,7 +102,7 @@ class DioHandshakeRepository implements HandshakeRepository {
     }
     // Respuesta de error sin `problem+json` interpretable (por ejemplo, un
     // 5xx genérico de un proxy delante del servidor): error de dominio con
-    // el `status`, nunca un éxito silencioso (ADR-0016 punto 4).
+    // el `status`, nunca un éxito silencioso.
     return ApiError(code: kApiErrorCodeNetwork, status: response.statusCode);
   }
 
@@ -116,7 +114,7 @@ class DioHandshakeRepository implements HandshakeRepository {
     }
     // `detail` es diagnóstico neutro (`ApiError`, arriba): si el servidor lo
     // manda con un tipo distinto de texto, se descarta en vez de lanzar
-    // (B1, mismo patrón de comprobación de tipo que `HandshakeResponse`).
+    // (mismo patrón de comprobación de tipo que `HandshakeResponse`).
     final Object? detail = body['detail'];
     return ApiError(
       code: code,

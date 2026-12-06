@@ -1,4 +1,4 @@
-/// Repositorio de `POST /api/v1/me/listens` (M8 C4, `m8-library.md` §2.3.2).
+/// Repositorio de `POST /api/v1/me/listens`.
 ///
 /// Mismo patrón que `downloads_repository.dart`: reutiliza el `Dio` de sesión
 /// y solo traduce HTTP. Qué hacer con cada resultado (salir de la cola o

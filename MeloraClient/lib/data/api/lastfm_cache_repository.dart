@@ -1,5 +1,4 @@
-/// Repositorio de `GET /api/v1/admin/status/lastfm-cache` (M24b S2b/C2, spec
-/// `m24b-instance.md` §2.2). Solo con `server.status.read`.
+/// Repositorio de `GET /api/v1/admin/status/lastfm-cache`. Solo con `server.status.read`.
 ///
 /// El servidor suma `loved` y `profile` en `private_bytes`: el cliente no
 /// conoce ni enseña esas categorías por separado.
@@ -58,7 +57,7 @@ class LastfmCacheUsage {
     required this.privateBytes,
   });
 
-  /// `null`: el servidor aún no ha medido la caché (estado 03c / D03e).
+  /// `null`: el servidor aún no ha medido la caché.
   final DateTime? measuredAt;
   final int totalBytes;
   final int evictionThresholdBytes;

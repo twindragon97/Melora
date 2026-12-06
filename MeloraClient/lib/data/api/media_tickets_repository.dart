@@ -5,9 +5,8 @@
 /// `Bearer` y refresca el token de sesión sin nada adicional aquí.
 ///
 /// Esto pide **el ticket**, no los bytes de audio: la respuesta trae una URL
-/// que el motor de reproducción pide directamente (ADR-0016 §final, "la red
-/// del audio es del paquete de reproducción, no de esta capa"), con su
-/// propio cliente HTTP, nunca con este `Dio`.
+/// que el motor de reproducción pide directamente (la red del audio es del
+/// paquete de reproducción, no de esta capa), con su propio cliente HTTP, nunca con este `Dio`.
 library;
 
 import 'package:dio/dio.dart';
@@ -17,8 +16,7 @@ import 'auth_repository.dart' show sessionDioProvider;
 import 'media_tickets_responses.dart';
 
 /// Perfiles aceptados en v1: `original` y `high`, nada más.
-/// P7 solo pide `original` -- la preferencia de calidad es de una
-/// fase posterior.
+/// Solo se pide `original`; la preferencia de calidad no se usa todavía.
 const String kDefaultAudioTicketProfile = 'original';
 
 enum MediaTicketsErrorCode {
@@ -50,7 +48,7 @@ class MediaTicketsFailure extends MediaTicketsResult {
 
 abstract class MediaTicketsRepository {
   /// Pide un ticket de audio para [assetId]. Un solo elemento por llamada:
-  /// P7 reproduce una pista a la vez, así que el lote de hasta 50 del
+  /// Se reproduce una pista a la vez, así que el lote de hasta 50 del
   /// contrato no hace falta todavía.
   Future<MediaTicketsResult> requestAudioTicket({
     required String baseUrl,
