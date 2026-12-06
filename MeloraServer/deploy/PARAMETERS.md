@@ -28,7 +28,7 @@ Son los que el compose ya pasa al contenedor, de modo que basta con ponerlos en 
 |---|---|---|---|
 | `MELORA_VERSION` | `latest` | Etiqueta de las imágenes. `latest` es la última versión estable; fija un número (p. ej. `1.0.0`) para decidir tú cuándo actualizas. | compose |
 | `MELORA_API_PUBLISHED_PORT` | `8000` | Puerto del anfitrión donde se publica la API. Dentro del contenedor sigue siendo el 8000. | compose |
-| `MELORA_PUBLIC_URL` | vacío | Dirección con la que los clientes llegan al servidor (`http://192.168.1.10:8000` o `https://musica.example.org`). Se usa en los enlaces de invitación, de restablecimiento y en el retorno de Last.fm. Sólo `http` o `https`, sin usuario, sin parámetros ni `#`; admite una ruta si el proxy cuelga Melora de un subdirectorio. Con `http` el log lo avisa: es aceptable en una red local. | api, worker |
+| `MELORA_PUBLIC_URL` | vacío | Dirección con la que los clientes llegan al servidor (`http://192.168.1.10:8000` o `https://musica.example.org`). Se usa en los enlaces de invitación, de restablecimiento y en el retorno de Last.fm. Sólo `http` o `https`, sin usuario, sin parámetros ni `#`; admite una ruta si el proxy cuelga Melora de un subdirectorio. Con `http` el log lo avisa: todo viaja sin cifrar, contraseñas incluidas; aceptable sólo en una red local de confianza. | api, worker |
 | `MELORA_TRUSTED_PROXIES` | vacío | Proxies inversos de confianza (apartado 5). | api |
 | `MELORA_NIGHTLY_BACKUP_ENABLED` | `true` | Copia nocturna automática (`true`/`false`). | api |
 | `MELORA_BACKUP_TIMEZONE` | vacío (UTC) | Zona horaria IANA (p. ej. `Europe/Madrid`) en la que se calcula la hora de la copia nocturna (03:00 de esa zona). Un nombre que no existe impide arrancar. | api |
@@ -90,12 +90,16 @@ peticiones). Vacío, el valor por defecto, significa ninguno. Cómo declararlo b
   Cuanto más amplia la lista, más gente puede hacerse pasar por otra IP. Se rechazan `*`, `0.0.0.0/0` y `::/0`, las
   redes más amplias que `/8` (IPv4) o `/16` (IPv6) y las IPv6 que incrustan IPv4 de forma equivalente. Una entrada con
   un valor inválido impide arrancar.
-- **Con proxy activo, no publiques el 8000 a la red**: publícalo sólo en el bucle local (cambia en el compose
-  `"${MELORA_API_PUBLISHED_PORT:-8000}:8000"` por `"127.0.0.1:${MELORA_API_PUBLISHED_PORT:-8000}:8000"`), o no lo
-  publiques si el proxy está en la red del compose, y deja fuera de la lista el bucle local y la pasarela. En Docker Desktop
-  las conexiones al puerto publicado llegan desde la pasarela del bridge; si esa pasarela está en la lista, cualquiera
-  que se salte el proxy falsifica su IP. Confiar en un proxy sólo es seguro si el puerto de `api` no es alcanzable
-  fuera del anfitrión.
+- **Con proxy activo, el puerto de `api` no debe ser alcanzable sin pasar por él.** Según dónde esté el proxy:
+  - **Proxy en un contenedor de la red del compose** (lo recomendable): pon la IP de ese contenedor y **quita** la
+    línea `ports:` de `api`; el proxy llega por la red interna.
+  - **Proxy instalado en el propio anfitrión**: publica el puerto sólo en el bucle local (cambia en el compose
+    `"${MELORA_API_PUBLISHED_PORT:-8000}:8000"` por `"127.0.0.1:${MELORA_API_PUBLISHED_PORT:-8000}:8000"`). `api`
+    verá al proxy con la IP de la pasarela del bridge, y ésa es la que hay que poner. Ten en cuenta que entonces
+    cualquier proceso del anfitrión puede falsificar su IP.
+  - **Nunca** pongas la pasarela en la lista con el puerto publicado en todas las interfaces: en ese caso (y siempre
+    en Docker Desktop) las conexiones de fuera llegan desde la pasarela, y cualquiera que se salte el proxy falsifica
+    su IP.
 - **El proxy debe añadir la IP del cliente** a `X-Forwarded-For` (nginx: `$proxy_add_x_forwarded_for`; Caddy y
   Traefik lo hacen por defecto), no reenviar la cabecera del cliente tal cual ni usar sólo `X-Real-IP`. Si no, el
   cliente elige la clave con la que se le limita.
@@ -131,7 +135,9 @@ seguridad no la incluye por diseño**: guárdala aparte.
   log. Copia ese fichero a un sitio seguro.
 - `MELORA_SECRET_KEY_FILE`: ruta, **dentro del contenedor**, de un fichero que tú montas. Gana sobre la variable
   directa. Móntalo en **sólo lectura en `api` y en `worker`** (los dos leen la clave) y, para restaurar, también en
-  `restore`; con una ruta fuera del volumen `keyring`, el volumen `keyring` deja de ser quien la guarda.
+  `restore`; con una ruta fuera del volumen `keyring`, el volumen `keyring` deja de ser quien la guarda. El fichero
+  tiene que ser **de `PUID:PGID` y con modo `0600`** (nadie más puede leerlo): si no, el servidor se niega a usarlo,
+  y fuera de `/keyring` el contenedor no le cambia el dueño.
 - `MELORA_SECRET_KEY`: el valor directo. Menos recomendable: queda en el entorno del contenedor.
 - Con `MELORA_SECRET_KEY` definida, el servidor no genera nada. Con `MELORA_SECRET_KEY_FILE`, **el fichero debe
   existir antes de arrancar**. Si falta en el primer arranque (todavía no hay nada cifrado), `api` intenta generarlo
@@ -221,7 +227,7 @@ con `no-new-privileges`). Si usas una carpeta propia para las pistas o las copia
 grupo de su dueño (`id -u`, `id -g` en Linux): el contenedor **no cambia nunca el propietario de una carpeta del
 anfitrión montada en `/data/media` o `/backups`**. En cambio, una carpeta del anfitrión montada con un override en
 otra ruta de datos (`/data/artwork`, `/data/cache`, `/data/instance`, `/keyring`, `/data/toolchain`) sí se reasigna
-entera.
+entera, con todo lo que contenga: usa siempre una carpeta vacía dedicada sólo a eso.
 
 Con una excepción que conviene conocer: el punto de entrada decide que `/data/media` o `/backups` es un volumen con
 nombre de Docker (y entonces reasigna su propietario de forma recursiva) **por la forma de la ruta de origen**: si
@@ -240,7 +246,8 @@ No son fallos:
 - **«Unsupported upgrade request.»** y **«No supported WebSocket library detected. Please use pip install…»** si
   algún cliente o escáner intenta abrir un WebSocket. Melora no usa WebSockets y los tiene desactivados a propósito;
   no hay nada que instalar.
-- Con `MELORA_PUBLIC_URL` en `http`: aviso de que los enlaces viajan sin cifrar. Aceptable en red local.
+- Con `MELORA_PUBLIC_URL` en `http`: aviso de que el tráfico viaja sin cifrar. Eso incluye contraseñas de login,
+  tokens de sesión y enlaces de invitación y restablecimiento: aceptable sólo en una red local de confianza.
 - La primera vez, `api` avisa de que ha generado la clave maestra: copia el fichero.
 
 Códigos de salida del proceso que conviene reconocer: el **5** significa que PostgreSQL rechazó la credencial o que
@@ -290,7 +297,7 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 | `MELORA_SERVER_NAME` | vacío | texto | Nombre que el servidor muestra a los clientes. | api |
 | `MELORA_ACCESS_TOKEN_TTL_SECONDS` | `900` | >= 1 | Vida del token de acceso. | api |
 | `MELORA_SESSION_LAST_SEEN_THROTTLE_SECONDS` | `60` | >= 0 | Frecuencia mínima con la que se anota «visto por última vez». | api |
-| `MELORA_REFRESH_REUSE_GRACE_SECONDS` | `60` | >= 0 | Margen en el que reusar un token de renovación no se toma por robo. | api |
+| `MELORA_REFRESH_REUSE_GRACE_SECONDS` | `60` | >= 0 | Margen en el que reusar un token de renovación no se toma por robo. Súbelo como mucho unos segundos: un margen grande debilita la detección de un token robado. | api |
 | `MELORA_REFRESH_TTL_REMEMBERED_DAYS` | `90` | >= 1 | Vida de la sesión con «recordar dispositivo». | api |
 | `MELORA_REFRESH_TTL_SESSION_HOURS` | `24` | >= 1 | Vida de la sesión sin recordar el dispositivo. | api |
 | `MELORA_SESSION_ABSOLUTE_MAX_DAYS` | `180` | >= 1 | Tope absoluto de una sesión aunque se renueve. | api |
