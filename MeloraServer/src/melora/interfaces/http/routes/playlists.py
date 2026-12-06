@@ -1,4 +1,4 @@
-"""Rutas de lectura de playlists (M9 S3, `m9-playlists.md` §2.2).
+"""Rutas de lectura de playlists.
 
 `GET /api/v1/me/playlists` y `GET /api/v1/me/playlists/{playlist_id}`. Solo
 sesión de usuario: el `user_id` sale de la sesión. `melora/library` devuelve
@@ -6,12 +6,12 @@ registros; **esta ruta compone** las filas con la misma función que el
 catálogo y el historial (`local_track_row`), así que la disponibilidad es la del
 usuario que mira.
 
-Escrituras (S4): `POST`, `PATCH`, `DELETE` exigen `playlists.manage.own`, un
+Escrituras: `POST`, `PATCH`, `DELETE` exigen `playlists.manage.own`, un
 limitador por usuario y, en `PATCH`, `If-Match` (428 si falta, 409 si es vieja).
 El tope de 8 KiB del cuerpo lo aplica `RequestBodyLimitMiddleware` antes de que
 nada lea el cuerpo.
 
-Ajena, borrada e inexistente dan el mismo 404. La visibilidad D-150 se
+Ajena, borrada e inexistente dan el mismo 404. La visibilidad se
 comprobó al añadir, así que aquí no se vuelve a filtrar: una pista
 que estuvo en la playlist sigue saliendo.
 
@@ -329,7 +329,7 @@ def _active_import_body(active: ActiveImport | None) -> dict[str, object] | None
 def playlist_summary_body(
     summary: PlaylistSummary, artwork_tiles: list[dict[str, object]]
 ) -> dict[str, object]:
-    """Resumen de §2.2.1. `artwork` es `null` en M9; `artwork_tiles` va siempre."""
+    """Resumen de la playlist. `artwork` es `null`; `artwork_tiles` va siempre."""
     return {
         "id": str(summary.id),
         "name": summary.name,
@@ -360,7 +360,7 @@ def playlist_detail_body(
     bulk_info: ListBulkInfo,
     artwork: RequestArtwork | None = None,
 ) -> dict[str, object]:
-    """Detalle de §2.2.2. Un ítem cuya pista no tiene metadatos se omite (FK
+    """Detalle de la playlist. Un ítem cuya pista no tiene metadatos se omite (FK
     `RESTRICT` lo hace imposible salvo carrera), mejor que un 500.
 
     `artwork` llega a las filas y a las teselas del resumen; su `artwork` sigue a `null`."""
@@ -470,7 +470,7 @@ def build_playlists_router(
     max_items: int = MAX_ITEMS_PER_PLAYLIST,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`artwork` (M27 S8c): sin él las carátulas de las filas del detalle siguen a `null`."""
+    """`artwork`: sin él las carátulas de las filas del detalle siguen a `null`."""
     router = APIRouter()
 
     def _throttled(session: AuthenticatedSession, request_id: str | None) -> JSONResponse | None:
@@ -517,7 +517,7 @@ def build_playlists_router(
             # La cabecera y los elementos se leen con `FOR SHARE`, que la
             # transacción `READ ONLY` de la versión rechaza: por eso la
             # proyección de descargas y la versión van en una transacción
-            # nueva, después (spec m19 §1.2, ADR-0027 §4).
+            # nueva, después.
             async with versioned_read(engine, user_id=session.user_id) as (
                 versioned_connection,
                 version,
@@ -589,7 +589,7 @@ def build_playlists_router(
                 track_id = body.initial_track_id
                 if track_id is not None:
                     track_id = await lock_live_track_id(connection, track_id)
-                # D-150: la misma función que la ingesta de `listen`; antes de escribir nada.
+                # La misma función que la ingesta de `listen`; antes de escribir nada.
                 if track_id is not None and not await is_track_addable_by_user(
                     connection, session.user_id, track_id
                 ):
@@ -699,7 +699,7 @@ def build_playlists_router(
             async with engine.begin() as connection:
                 # Con bloqueo: sustituye a la resolución del borde, que no esperaba al merge.
                 track_id = await lock_live_track_id(connection, body.track_id)
-                # D-150: inexistente y no visible dan lo mismo.
+                # Inexistente y no visible dan lo mismo.
                 if not await is_track_addable_by_user(connection, session.user_id, track_id):
                     return write_failure_response(WriteStatus.UNKNOWN_TRACK, request_id)
                 outcome = await add_item(

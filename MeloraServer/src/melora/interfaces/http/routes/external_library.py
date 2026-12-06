@@ -1,4 +1,4 @@
-"""Artistas externos seguidos y albumes externos guardados (M10 S16 y S19 prima; §7.3, §7.6, §7.13).
+"""Artistas externos seguidos y albumes externos guardados.
 
 ```
 PUT    /api/v1/me/library/external-artists?browse_id=<id>   -> 200 {"followed_at": "..."}
@@ -19,7 +19,7 @@ Limitado es 429 `external.rate_limited`; inexistente, caído o roto es 503
 `provider_unavailable` y no se escribe nada. El `browse_id` no va a ningún
 registro propio.
 
-`/external-albums` (D-257, `saved-album-import.md` §2): `PUT` guarda el album **copiandolo al
+`/external-albums`: `PUT` guarda el album **copiandolo al
 catalogo** compartido. Si la copia ya existe (`album_provider_ref`) basta `library.manage.own`:
 sin proveedor ni tope. Crearla exige ademas `downloads.request` (403), lee el album del proveedor
 fuera de transaccion y la importa y guarda en una sola (`import_and_save`, con tope diario).
@@ -29,7 +29,7 @@ inexistente 404, no importable 422 `library.album_not_importable`, tope 429
 Biblioteca lista los albumes guardados por la vista unica.
 
 Las filas llevan `catalog_artist_id` si el canal es un artista del catalogo
-(identidad, S25; una consulta por pagina) y `null` si no; dejar de seguir borra
+(identidad; una consulta por pagina) y `null` si no; dejar de seguir borra
 tambien la relacion del catalogo (`follow_identity`).
 """
 
@@ -239,8 +239,8 @@ def build_external_library_router(
 ) -> APIRouter:
     """`write_rate_limiter` es el de `build_library_router`; `external_search`, el de la búsqueda.
 
-    `artwork` (M27 S9b): sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
-    `artwork_backfill` (S-bf2): las filas servidas sin `artwork_id` se encolan para resolverse.
+    `artwork`: sin él `artwork_id` queda `NULL` al escribir y las filas salen con `null`.
+    `artwork_backfill`: las filas servidas sin `artwork_id` se encolan para resolverse.
     `album_import_daily_cap`: albumes creados por usuario y 24 h en `PUT /external-albums`.
     """
     router = APIRouter()
@@ -432,7 +432,7 @@ def build_external_library_router(
                 session.session_id,
                 browse_id,
                 # Crear la copia escribe en el catalogo compartido: exige ademas `downloads.request`
-                # (ADR-0020). Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
+                # Si falta, `PermissionDeniedError` sale como 403 por los manejadores.
                 lambda: require_downloads_request(request, session),
             )
         except AlbumSaveError as error:

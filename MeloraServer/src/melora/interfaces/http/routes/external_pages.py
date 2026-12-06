@@ -1,6 +1,6 @@
-"""Página externa de artista y utilidades de álbum (M7 S21 y S22, `m7-search.md` §3.1.1).
+"""Página externa de artista y utilidades de álbum.
 
-El endpoint `GET /external/albums/{browse_id}` se retiró (vista única, S-B1): lo sirve
+El endpoint `GET /external/albums/{browse_id}` se retiró (vista única): lo sirve
 `GET /api/v1/albums/{ref}` (`routes/albums.py`), que sigue usando `serve_external_album`,
 `read_album_copy` y `lookup_or_problem` de aquí.
 
@@ -21,29 +21,29 @@ límite por usuario lleno, 200 con `rate_limited`, nunca 429. El limitador es el
 de la búsqueda (la misma instancia de `ExternalSearchService`).
 
 **Pistas.** Las del álbum y las `top_tracks` del artista pasan por el filtro único
-de S13 (`split_external_tracks`): las que ya son del servidor salen como fila de
+(`split_external_tracks`): las que ya son del servidor salen como fila de
 pista del catálogo, el resto como fila externa, siempre en el orden del
 proveedor y cada `video_id` una sola vez (`_compose_tracks`).
 
-**Conexiones (§4.3 punto 8).** Primero el proveedor, sin conexión; después, solo
+**Conexiones.** Primero el proveedor, sin conexión; después, solo
 si hay pistas que cruzar, una conexión corta.
 
-**Estado del usuario (S17, D-205).** La página de artista lleva `user_state`
+**Estado del usuario.** La página de artista lleva `user_state`
 (`is_followed`, `followed_at`) y `available_actions` (`follow_artist` con
 `library.manage.own`). Seguir es por identidad: cuenta seguir este canal o el
 artista del catálogo al que corresponde (`follow_identity`). Una conexión corta
 **después** del proveedor, como las pistas; la página degradada no lo lleva.
 
-**Álbum (S20').** La página de álbum lleva `user_state {is_saved, saved_at}` y
+**Álbum.** La página de álbum lleva `user_state {is_saved, saved_at}` y
 `available_actions` (`save_album` con `library.manage.own`), con la misma
 mecánica; sin identidad de álbum.
 
-**Lookup (M10 v2 S1).** `POST /api/v1/catalog/track-rows/lookup` devuelve, por
+**Lookup.** `POST /api/v1/catalog/track-rows/lookup` devuelve, por
 `video_id`, la fila de pista del catálogo o `null`. Solo base de datos: sin
 proveedor ni cupo (sondeo del álbum externo). Misma visibilidad y misma fila que
 las páginas (`compose_catalog_rows_by_video_id`).
 
-**Género (S15).** `GET /api/v1/genres/{genre}` vive aquí porque es el
+**Género.** `GET /api/v1/genres/{genre}` vive aquí porque es el
 mismo patrón: `genre` fuera de `GenreKey` es 422 sin proveedor ni cupo, y las
 pistas pasan por `_compose_tracks`.
 
@@ -146,13 +146,13 @@ from melora.realtime.progress_cache import ProgressCache
 logger = logging.getLogger(__name__)
 
 #: `?language=` de la página del artista: `en`, `es`, `pt-BR`. Mal formado es 422;
-#: bien formado pero fuera de la lista blanca se resuelve a `en` (design §C.2).
+#: bien formado pero fuera de la lista blanca se resuelve a `en`.
 _LANGUAGE_PATTERN = r"^[a-z]{2}(-[A-Z]{2})?$"
 
 
 def _external_download_state(items: list[tuple[str, str | None]]) -> RowAvailability:
     """Estado de una fila del proveedor (sin pista del catálogo) según el item
-    de lote **propio** que la cubre; sin item, `not_available` (m14 §3.5).
+    de lote **propio** que la cubre; sin item, `not_available`.
     """
     return derive_row_availability(
         RowAvailabilityInputs(
@@ -170,8 +170,8 @@ def _external_track_body(
 ) -> dict[str, object]:
     """Fila del proveedor. **Nunca lleva la clave `track`**: los clientes
     instalados distinguen filas externas de filas del catálogo por esa clave.
-    `download_state` es aditivo (m14 §14 Q2). `artwork` sale a `null` y la ruta lo
-    rellena tras registrar las imágenes (M27 S9a).
+    `download_state` es aditivo. `artwork` sale a `null` y la ruta lo
+    rellena tras registrar las imágenes.
     """
     return {
         "download_state": download_state.value,
@@ -271,7 +271,7 @@ async def compose_catalog_rows_by_video_id(
     """(`video_id` -> fila de pista del catálogo, o `None` si no es visible; versión; carátulas).
 
     La versión de «mis descargas» sale de la misma transacción que las
-    proyecciones (`versioned_read`, spec m19 §1.2).
+    proyecciones (`versioned_read`).
 
     Sólo base de datos: sin proveedor ni cupo. Usa la misma visibilidad
     (`find_visible_catalog_tracks`) y la misma fila (`catalog_row`) que las
@@ -499,7 +499,7 @@ async def _artist_user_state(
 ) -> tuple[dict[str, object], list[str], _OnYourServerInputs]:
     """`user_state`, `available_actions` y lo de `on_your_server` de la página externa del artista.
 
-    D-205 para lo primero. `on_your_server` (M10 v2 S4) va siempre: vacío y con total 0
+    `on_your_server` va siempre: vacío y con total 0
     si el canal no es de ningún artista del catálogo o no hay nada visible. Todo en la
     misma conexión corta, tras el proveedor; las filas pasan por `catalog_row`, la
     misma de las demás páginas.
@@ -628,7 +628,7 @@ def _copy_rows(
     """Las filas de la copia en orden; una pista no visible no sale.
 
     Una posición que el proveedor ya no lista lleva `upstream: {"available": false}`
-    (sin fecha: [A3]) y no ofrece descarga, porque no hay de dónde bajarla.
+    (sin fecha) y no ofrece descarga, porque no hay de dónde bajarla.
     """
     rows: list[dict[str, object]] = []
     for position in copy.positions:
@@ -676,7 +676,7 @@ async def _serve_album_copy(
     copy: AlbumCopy,
     refresh_task: BackgroundTask | None = None,
 ) -> AlbumPage | JSONResponse:
-    """`GET /albums/ytm:{browse_id}` (`routes/albums.py`) con copia leída (D-257.3): cero llamadas al proveedor.
+    """`GET /albums/ytm:{browse_id}` (`routes/albums.py`) con copia leída: cero llamadas al proveedor.
 
     Mismo cuerpo que la página viva; añade `album.album_id` y `upstream` en las filas marcadas.
     """
@@ -766,9 +766,9 @@ async def serve_external_album(
     browse_id: str,
     copy: AlbumCopy | None,
 ) -> AlbumPage | JSONResponse:
-    """Copia sin proveedor si tiene lista; si no, la página viva (D-257 §3.2 pasos 2-5)."""
+    """Copia sin proveedor si tiene lista; si no, la página viva."""
     request_id = request_id_of(request)
-    # Sin copia nunca se refresca: abrir la página no crea copias (§3.2 paso 2).
+    # Sin copia nunca se refresca: abrir la página no crea copias.
     refresh_task = (
         BackgroundTask(album_refresher.refresh, browse_id)
         if album_refresher is not None
@@ -780,11 +780,11 @@ async def serve_external_album(
         return await _serve_album_copy(
             engine, permission_store, artwork, request, session, browse_id, copy, refresh_task
         )
-    # Con copia sin lista (`fetched_at` NULL), S5 completa la lista al fondo con `refresh_task`.
+    # Con copia sin lista (`fetched_at` NULL), se completa la lista al fondo con `refresh_task`.
     album_id = None if copy is None else copy.album_id
     fetched = await external_search.fetch_album(user_id=session.user_id, browse_id=browse_id)
     # También con la lectura viva fallida: guardado es estado de la base, no del proveedor
-    # (spec §2.3: una fila guardada debe verse guardada aunque YouTube Music no conteste).
+    # (una fila guardada debe verse guardada aunque YouTube Music no conteste).
     state = await _user_state_or_problem(
         lambda: _album_user_state(engine, permission_store, session, album_id),
         request_id,
@@ -888,7 +888,7 @@ async def _album_page_inputs(
     progress_cache: ProgressCache | None = None,
 ) -> tuple[_TrackPageInputs, ListBulkInfo, int]:
     """Lecturas, lote activo y versión del álbum externo en una sola transacción
-    (`versioned_read`, spec m19 §1.2). Va **después** del proveedor: dentro no
+    (`versioned_read`). Va **después** del proveedor: dentro no
     cabe E/S externa. Las filas se componen luego, con las carátulas ya cargadas.
     """
     async with versioned_read(engine, user_id=session.user_id) as (connection, version):
@@ -1014,8 +1014,7 @@ def build_external_pages_router(
     """`external_search` es la misma instancia que usa la búsqueda: el cupo es uno.
 
     `track_rows_lookup_limiter` es solo de `POST /catalog/track-rows/lookup`.
-    `artwork` (M27 S9a): sin él, las carátulas de álbum y artista externos van a `null`.
-    El género queda fuera de S9a.
+    `artwork`: sin él, las carátulas de álbum y artista externos van a `null`.
     """
     router = APIRouter()
 

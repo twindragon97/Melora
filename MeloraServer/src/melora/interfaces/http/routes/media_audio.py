@@ -2,14 +2,14 @@
 
 Sirve los bytes de un asset ya materializado, con `Range`. Solo T0 y T1:
 el fichero tal cual. No hay transcodificación, ni caché de ella, ni ffmpeg; los
-perfiles que la exigirían no están en `PLAYBACK_PROFILES` y vuelven con D-72.
+perfiles que la exigirían no están en `PLAYBACK_PROFILES` y dan 404.
 
 La autorización (`media_authorization.authorize_audio_request`) es una
 dependencia de la ruta y por tanto **se resuelve antes de este handler**: el
 ticket y la sesión se validan antes de mirar `Range`.
 
 Qué no aparece nunca en la respuesta: atribución, solicitante, popularidad ni
-actividad de otros usuarios (frontera 3 de ADR-0003, D-45, D-47), ni si la
+actividad de otros usuarios, ni si la
 instancia usa credenciales Premium. El lector de `audio_asset` ni
 siquiera selecciona esas columnas. Y el ticket no se escribe en ningún log.
 

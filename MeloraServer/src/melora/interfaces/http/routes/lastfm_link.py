@@ -1,4 +1,4 @@
-"""`/api/v1/me/integrations/lastfm` (M21 S5, `docs/specifications/m21-lastfm-link.md` §1.1-§1.5).
+"""`/api/v1/me/integrations/lastfm`.
 
 Traduce HTTP sobre `LastFmLinkService`. Ninguna respuesta, error ni log lleva la `sk`, el token de
 Last.fm, el secreto ni firma; `api_key` sólo aparece dentro de `authorize_url`.
@@ -41,15 +41,15 @@ from melora.platform.timestamps import format_contract_timestamp
 logger = logging.getLogger(__name__)
 
 LASTFM_PATH = "/api/v1/me/integrations/lastfm"
-#: DM-8, por usuario y minuto. Fijos de momento: hacerlos configurables exige ajustar el despliegue.
+#: Por usuario y minuto. Fijos de momento: hacerlos configurables exige ajustar el despliegue.
 START_RATE_LIMIT_PER_MINUTE = 6
 CONFIRM_RATE_LIMIT_PER_MINUTE = 12
-#: M22 §2.3, igual que `START_RATE_LIMIT_PER_MINUTE`.
+#: Igual que `START_RATE_LIMIT_PER_MINUTE`.
 RETRY_RATE_LIMIT_PER_MINUTE = 6
 
 
 def state_body(view: LinkStateView) -> dict[str, object]:
-    """§1.1: todas las claves siempre, `None` cuando no aplican."""
+    """Todas las claves siempre, `None` cuando no aplican."""
     pending = view.pending
     return {
         "state": view.state,
@@ -89,7 +89,7 @@ def state_body(view: LinkStateView) -> dict[str, object]:
 
 
 def _loved_sync_body(status: LovedSyncStatus) -> dict[str, object]:
-    """M22b §4.1: todas las claves siempre, `None` cuando no aplican."""
+    """Todas las claves siempre, `None` cuando no aplican."""
     return {
         "state": status.state,
         "paused_reason": status.paused_reason,
@@ -137,7 +137,7 @@ def build_lastfm_link_router(
     )
 
     async def _can_see_missing_settings(session: AuthenticatedSession) -> bool:
-        # `missing_settings` sólo para quien administra el servidor (DM-5).
+        # `missing_settings` sólo para quien administra el servidor.
         effective = await permission_store.load(session.user_id, Role(session.role))
         return Permission.SERVER_SETTINGS_MANAGE in effective.permissions
 

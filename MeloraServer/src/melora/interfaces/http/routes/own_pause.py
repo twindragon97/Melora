@@ -1,11 +1,11 @@
-"""Pausa propia de las descargas (M15 S7a2; ADR-0028 §6).
+"""Pausa propia de las descargas.
 
 - `POST /api/v1/me/downloads/pause` -> `200 {"paused_by_you": true, "version"}`;
 - `POST /api/v1/me/downloads/resume` -> `200 {"paused_by_you": false, "version"}`.
 
 Sin cuerpo, permiso `downloads.manage.own`, y el mismo limitador por usuario que
-la rotación (los cuatro endpoints de cola de M15 comparten cupo). `PauseResult.wrote`
-no sale en la respuesta: `resume` lo usa para despertar al drenador (S7a3).
+la rotación (los endpoints de cola comparten cupo). `PauseResult.wrote`
+no sale en la respuesta: `resume` lo usa para despertar al drenador.
 """
 
 from __future__ import annotations

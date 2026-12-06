@@ -1,4 +1,4 @@
-"""`POST /api/v1/invitations/preview` (M24a-3 S4, ADR-0039 §2): pública, sin sesión, sin efectos.
+"""`POST /api/v1/invitations/preview`: pública, sin sesión, sin efectos.
 
 Siempre `200` con `{ valid: false }` (más `reason` si el código existe pero no vale) o
 `{ valid: true, server_name?, offered_role, inviter_display_name }`. Nunca id, hash ni código.

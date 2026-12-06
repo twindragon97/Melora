@@ -1,14 +1,14 @@
-"""Likes de la biblioteca propia (M10 S5 y S6, `m10-saves.md` §2.2).
+"""Likes de la biblioteca propia.
 
-Lectura (S6): `GET /api/v1/me/library/tracks` (Liked Songs, keyset por
+Lectura: `GET /api/v1/me/library/tracks` (Liked Songs, keyset por
 `(liked_at, track_id)` descendente) y `GET …/tracks/contains?ids=`. Solo
 sesión: leer lo propio no exige `library.manage.own`. Los metadatos se cargan
 **por id, sin filtro de visibilidad** (`load_local_track_metadata` y
-`load_track_projections` no lo tienen; el filtro D-150 vive en
+`load_track_projections` no lo tienen; el filtro de visibilidad vive en
 `search_local_tracks`), así que una pista likeada que dejó de verse **sigue** en
 la página. `contains` solo mira `track_like` del solicitante.
 
-Escrituras (S5): `PUT` y `DELETE /api/v1/me/library/tracks?id=<uuid>`. El `user_id` sale de la
+Escrituras: `PUT` y `DELETE /api/v1/me/library/tracks?id=<uuid>`. El `user_id` sale de la
 sesión; el id de la pista va en la **query** y no en la ruta, porque la ruta sale
 en los logs junto a la petición y la query se tapa entera. Sin cuerpo:
 `RequestBodyLimitMiddleware` rechaza con 413 un `PUT` con cuerpo no vacío
@@ -18,15 +18,15 @@ pequeño no recibe 413 y el handler lo ignora (igual que los de playlists).
 
 Idempotentes: dar like dos veces responde 200 con la fecha **original** y quitar
 uno ausente responde 204. Quién puede recibir like lo decide
-`is_track_addable_by_user` (D-186: sin audio sí; D-188: externas nunca), que
+`is_track_addable_by_user` (sin audio sí; externas nunca), que
 incluye «ya likeada por ti»; así un `PUT` sobre un like que ya existe no se
 rechaza porque la pista haya dejado de verse. Inexistente y no añadible dan el
 mismo 404, sin oráculo. `DELETE` nunca comprueba visibilidad.
 
-Álbumes guardados y artistas seguidos (S9): `GET`/`PUT`/`DELETE` en
+Álbumes guardados y artistas seguidos: `GET`/`PUT`/`DELETE` en
 `…/albums` y `…/artists`, con la misma forma (id en la query, sin cuerpo,
-idempotentes, límite de escritura propio). Guardar exige que el álbum exista (Q4);
-seguir exige que el artista sea visible (`artist_visible_sql`, D-193), y oculto e
+idempotentes, límite de escritura propio). Guardar exige que el álbum exista;
+seguir exige que el artista sea visible (`artist_visible_sql`), y oculto e
 inexistente dan el mismo 404. Los listados no filtran por visibilidad: lo ya
 guardado o seguido sigue en la lista.
 
@@ -134,7 +134,7 @@ _CONTAINS_PATH = _TRACKS_PATH + "/contains"
 #: `contains` pregunta por los corazones de una pantalla, no por la biblioteca.
 MAX_CONTAINS_IDS = 50
 #: Prefijo del `item_id` de Liked: la clave primaria hace imposible repetir una
-#: pista, pero ADR-0011 §10.1 prohíbe `item_id == track_id`.
+#: pista, pero `item_id` no puede coincidir con `track_id`.
 LIKED_ITEM_ID_PREFIX = "liked-"
 
 # Ausente o mal formado: el 422 `validation_error` común.
@@ -233,7 +233,7 @@ def saved_albums_body(
 ) -> dict[str, object]:
     """Sobre de álbumes guardados. Sin metadatos (la FK `RESTRICT` lo impide salvo carrera) se omite.
 
-    `browse_id` (aditivo, D-257): sólo en los álbumes que son copia de uno externo; en el resto
+    `browse_id` (aditivo): sólo en los álbumes que son copia de uno externo; en el resto
     la clave **no se emite** (el cliente instalado ignora claves desconocidas, y así `null` no
     se confunde con un valor).
     """
@@ -326,7 +326,7 @@ def build_library_router(
     *,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`artwork` (M27 S8b): sin él las carátulas siguen a `null`."""
+    """`artwork`: sin él las carátulas siguen a `null`."""
     router = APIRouter()
 
     async def load_artwork(
@@ -395,7 +395,7 @@ def build_library_router(
                 all_liked_track_ids = await list_all_liked_track_ids(connection, session.user_id)
                 user_states = await load_user_states(connection, session.user_id, track_ids)
             # La proyección de descargas y la versión, en una transacción nueva
-            # tras cerrar la anterior (spec m19 §1.2, ADR-0027 §4).
+            # tras cerrar la anterior.
             async with versioned_read(engine, user_id=session.user_id) as (
                 versioned_connection,
                 version,
@@ -466,7 +466,7 @@ def build_library_router(
         try:
             async with engine.connect() as connection:
                 # Solo `track_like` del solicitante, sin visibilidad.
-                # R1 (m24d-merge §2.6): se pregunta por las vigentes, pero se responde con las
+                # Se pregunta por las vigentes, pero se responde con las
                 # claves pedidas; el cliente instalado descarta las que no pidió.
                 live_ids = await resolve_live_track_ids(connection, track_ids)
                 liked = await liked_among(connection, session.user_id, list(set(live_ids.values())))
@@ -626,7 +626,7 @@ def build_library_router(
             return throttled
         try:
             async with engine.begin() as connection:
-                # Guardar exige lo mismo que abrir la página del álbum: que exista (Q4).
+                # Guardar exige lo mismo que abrir la página del álbum: que exista.
                 # `load_albums_with_primary_artist` comparte condición con
                 # `_SELECT_ALBUM_SQL` (`GET /albums/{id}`); si esa gana un filtro, este
                 # `PUT` debe ganarlo también.
@@ -680,7 +680,7 @@ def build_library_router(
                 # en la que un merge deja el follow colgado de un artista absorbido.
                 live_artist_id = await lock_live_artist_id(connection, artist_id)
                 # Un PUT sobre una relación que ya existe responde 200 con su fecha sin
-                # volver a mirar la visibilidad (`m10-saves.md` §2.2, ADR-0024 §2): el
+                # volver a mirar la visibilidad: el
                 # artista pudo dejar de verse después de seguirlo.
                 followed_at = await followed_at_of_artist(
                     connection, session.user_id, live_artist_id

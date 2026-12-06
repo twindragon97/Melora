@@ -1,15 +1,15 @@
-"""`GET /api/v1/media/artwork/{artwork_id}/{profile}` (M27 spec §1.7, S7a).
+"""`GET /api/v1/media/artwork/{artwork_id}/{profile}`.
 
-S7a puso la ruta y su autorización; S7b sirve los bytes: el derivado WebP del perfil
+Sirve los bytes: el derivado WebP del perfil
 (nunca el original) y el *fetch-through* de las filas `pending`/`failed`. Lo que no se
 puede servir a tiempo responde `404 artwork.pending` con `Retry-After: 5`; el `304` de
 quien ya tiene la representación (`If-None-Match`) no genera nada.
 
 Orden: la validación del perfil y del id y la autorización son dependencias de la ruta
 (`capability.requires_artwork_ticket_or_session`) y corren antes que este handler, en
-ese orden. Aquí se limita por sesión y por usuario (L2) y se resuelve el alias.
+ese orden. Aquí se limita por sesión y por usuario y se resuelve el alias.
 
-Un id desconocido se responde igual que una fila `pending` (L1): la ruta no sirve para
+Un id desconocido se responde igual que una fila `pending`: la ruta no sirve para
 saber qué ids existen. Nunca aparece en la respuesta nada de ningún usuario.
 """
 
@@ -43,7 +43,7 @@ from melora.platform.errors import DatabaseUnavailableError
 logger = logging.getLogger(__name__)
 
 PENDING_RETRY_AFTER_SECONDS: Final = 5
-#: Con `Authorization: Bearer` no hay ticket que acote la vida (spec §1.7).
+#: Con `Authorization: Bearer` no hay ticket que acote la vida.
 BEARER_MAX_AGE_SECONDS: Final = 86_400
 SESSION_LIMIT_PER_MINUTE: Final = 600
 USER_LIMIT_PER_MINUTE: Final = 1200
@@ -135,7 +135,7 @@ def build_media_artwork_router(
     ) -> Response:
         artwork = await reader.find(artwork_id)
         if artwork is not None and _wire_state(artwork) == "pending":
-            # Fetch-through (R-M3): sólo adelanta lo que el paso 2 ya podría reclamar.
+            # Fetch-through: sólo adelanta lo que el paso de fondo ya podría reclamar.
             await fetch_through(artwork.survivor_id)
             artwork = await reader.find(artwork_id)
         if artwork is None:
@@ -162,7 +162,7 @@ def build_media_artwork_router(
         try:
             body = await derivatives.render(content_hash, profile)
         except OriginalMissingError:
-            # R-M1: `available` sin fichero no se arregla solo; se devuelve a `pending` y la
+            # `available` sin fichero no se arregla solo; se devuelve a `pending` y la
             # siguiente petición (o el paso de fondo) la vuelve a traer.
             logger.warning("media.artwork: %s available sin original en disco", artwork.survivor_id)
             await reader.mark_original_missing(artwork.survivor_id, content_hash)

@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/integrations/lastfm/scrobbles/recent` (M22 S12b, `m22-scrobbling.md` §2.2).
+"""`GET /api/v1/me/integrations/lastfm/scrobbles/recent`.
 
 Solo sesión de usuario; el `user_id` es el de la sesión. Las filas se componen con
 `local_track_row`, igual que el historial, así que la disponibilidad es la del usuario que mira.

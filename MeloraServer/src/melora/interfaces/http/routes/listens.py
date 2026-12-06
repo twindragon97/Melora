@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/listens` (M8 S3, `m8-library.md` §2.3.2).
+"""`POST /api/v1/me/listens`.
 
 Solo sesión de usuario: el `user_id` sale de la sesión, nunca del cuerpo. Cada
 ítem pasa por `validate_listen` (puro) y, si pasa, por `record_listen`; todo el
@@ -168,7 +168,7 @@ def build_listens_router(
         try:
             async with engine.begin() as connection:
                 enqueuer = ScrobbleEnqueuer(connection, session.user_id, now, enqueue_window_days)
-                # M24d: el cliente instalado puede mandar una pista fusionada; se cuenta para la
+                # El cliente instalado puede mandar una pista fusionada; se cuenta para la
                 # vigente. Una consulta por nivel de salto para todo el lote, no una por ítem.
                 live_ids = await resolve_live_track_ids(
                     connection, [item.track_id for item in body.items]
@@ -200,7 +200,7 @@ def build_listens_router(
                         outcome = await _record_if_visible(
                             connection, session.user_id, listen, verdict.context
                         )
-                        # Misma transacción: si falla, cae también la escucha (M22 S5).
+                        # Misma transacción: si falla, cae también la escucha.
                         await enqueuer.enqueue(listen, outcome)
                     results.append(_result_of(outcome))
         except DatabaseUnavailableError as error:

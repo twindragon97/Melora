@@ -1,11 +1,10 @@
 """`GET /api/v1/me/bootstrap`.
 
-Lo que el cliente necesita para dibujarse entero, en una sola llamada. Hasta
-ahora la app **suponía** quién eras: copiaba el usuario de demostración de M0 y
-le cambiaba tres campos, así que cualquiera que iniciase sesión se convertía en
-Owner dentro de la aplicación. Esta es la llamada que lo sustituye.
+Lo que el cliente necesita para dibujarse entero, en una sola llamada. El
+cliente toma de aquí quién es el usuario y qué puede hacer, en lugar de
+suponerlo.
 
-Solo exige sesión. Leer **lo tuyo** no es ninguno de los 25 permisos del
+Solo exige sesión. Leer **lo tuyo** no es ninguno de los permisos del
 catálogo y no debe serlo: un permiso para poder saber quién eres sería un
 permiso que, si faltara, dejaría al usuario autenticado y sin poder dibujar
 nada.
@@ -88,10 +87,10 @@ def build_me_router(
                     "username": profile.username,
                     "display_name": profile.display_name,
                     "email": profile.email,
-                    # Aditivo (M24a-1b S4): `null` si no hay avatar. Cambia con cada subida.
+                    # Aditivo: `null` si no hay avatar. Cambia con cada subida.
                     "avatar_version": profile.avatar_version,
-                    # Dato de **presentación**. ADR-0006 §1 prohíbe autorizar
-                    # por rol, no mostrarlo, y la interfaz aprobada enseña la
+                    # Dato de **presentación**. Está prohibido autorizar
+                    # por rol, no mostrarlo, y la interfaz enseña la
                     # etiqueta. El servidor no lee este campo para decidir
                     # nada: la autorización va por `permissions`.
                     "role": profile.role.value,
@@ -106,8 +105,8 @@ def build_me_router(
                 # comparación byte a byte y ensucia los diagnósticos.
                 "permissions": sorted(p.value for p in effective.permissions),
                 "permissions_version": effective.version,
-                # Vacío en M5 y presente a propósito: ADR-0011 §5 lo declara
-                # el mecanismo de compatibilidad, y una lista vacía significa
+                # Vacío aquí y presente a propósito: es el mecanismo de
+                # compatibilidad, y una lista vacía significa
                 # "nada opcional anunciado", no error.
                 "server_features": [],
             },

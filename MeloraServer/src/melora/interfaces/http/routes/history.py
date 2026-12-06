@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/history` (M8 S4, `m8-library.md` §2.4.1, D-168).
+"""`GET /api/v1/me/history`.
 
 Solo sesión de usuario: la consulta usa el `user_id` de la sesión, nunca uno de
 la URL. `melora/playback` devuelve escuchas; **esta ruta compone** las filas con
@@ -7,7 +7,7 @@ disponibilidad es la del usuario que mira.
 
 **Pista ya no visible.** Una escucha se queda en el historial aunque la pista
 haya perdido el audio: sale con su fila y `availability` por usuario
-(`not_available` ⇒ sigue D-09, el cliente ofrece descargar). Solo se omite una
+(`not_available`: el cliente ofrece descargar). Solo se omite una
 escucha cuya pista no tenga metadatos, que la FK `RESTRICT` de `listen.track_id`
 hace imposible salvo carrera; omitirla es mejor que un 500.
 
@@ -75,7 +75,7 @@ def build_history_router(
     *,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """`artwork` (M27 S8c): sin él las carátulas de las filas siguen a `null`."""
+    """`artwork`: sin él las carátulas de las filas siguen a `null`."""
     router = APIRouter()
 
     @router.get(_PATH, include_in_schema=False, **requires_session_only())
@@ -87,8 +87,8 @@ def build_history_router(
     ) -> JSONResponse:
         request_id = request_id_of(request)
         try:
-            # Versión, escuchas, proyecciones y estado en una sola foto (spec m19
-            # §1.2); los metadatos, que no dependen del estado de descarga, fuera.
+            # Versión, escuchas, proyecciones y estado en una sola foto;
+            # los metadatos, que no dependen del estado de descarga, fuera.
             async with versioned_read(engine, user_id=session.user_id) as (connection, version):
                 # `limit + 1` para saber si hay otra página sin una segunda consulta.
                 fetched = await list_history(
@@ -178,7 +178,7 @@ def _items(
                     availability=projection.availability,
                     audio=projection.audio,
                     permissions=permissions,
-                    # ADR-0011 §10.1 / spec: `item_id` de la fila = `listen_id`.
+                    # `item_id` de la fila = `listen_id`.
                     item_id=str(listen.listen_id),
                     position=len(items) + 1,
                     # Indexado, no `.get`: una pista sin estado debe fallar, no emitir `false`.

@@ -1,4 +1,4 @@
-"""`GET /invite/{code}` (M24a-3 S7): página pública de un enlace de invitación.
+"""`GET /invite/{code}`: página pública de un enlace de invitación.
 
 Es para quien abre el enlace sin tener la app. **No consulta la base ni tiene
 efectos** (no recibe engine): no distingue un código válido de uno inválido, así
@@ -10,7 +10,7 @@ el `Host` de la petición, solo si tiene sintaxis de host segura
 (`identity.link_base.is_valid_link_host`); nunca se almacena. Todo lo que se
 pinta pasa por `html.escape`.
 
-Sin JavaScript: la maqueta (W1/W2) pinta botones «Copy» que aquí no existen.
+Sin JavaScript: la maqueta pinta botones «Copy» que aquí no existen.
 El código y la dirección van en texto seleccionable.
 
 La ruta se redacta en todos los registros (`platform.logging`).

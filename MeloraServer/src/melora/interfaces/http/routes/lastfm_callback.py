@@ -1,4 +1,4 @@
-"""`GET /api/v1/integrations/lastfm/callback?token=...` (M21 S6, spec §1.6/§2.6, ADR-0033).
+"""`GET /api/v1/integrations/lastfm/callback?token=...`.
 
 Endpoint público de la lista cerrada: lo abre el navegador del usuario cuando Last.fm
 lo redirige, sin sesión de Melora. Responde **siempre** lo mismo (200, misma página, mismas

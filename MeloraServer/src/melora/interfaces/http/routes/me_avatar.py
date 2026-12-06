@@ -1,4 +1,4 @@
-"""Foto de perfil (M24a-1b S4, m24a-users §2.3, B8).
+"""Foto de perfil.
 
 - `PUT /api/v1/me/avatar`: cuerpo binario; el `Content-Type` no decide nada (el tipo sale de los bytes).
   El cuerpo se lee a trozos y se corta al pasar de `AVATAR_MAX_BYTES`: no se lee el resto.

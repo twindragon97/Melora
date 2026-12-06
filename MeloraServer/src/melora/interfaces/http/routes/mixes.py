@@ -1,4 +1,4 @@
-"""`GET /api/v1/me/mixes` y `GET /api/v1/me/mixes/{id}` (M23b S14, generation §8).
+"""`GET /api/v1/me/mixes` y `GET /api/v1/me/mixes/{id}`.
 
 Sólo lectura y sólo del usuario de la sesión: el `user_id` sale de la sesión, nunca de la URL.
 Un mix de otro usuario y uno inexistente dan el **mismo** `404`. Las filas del detalle son las
@@ -64,7 +64,7 @@ logger = logging.getLogger(__name__)
 _PATH = "/api/v1/me/mixes"
 #: Espacio de nombres de los `item_id` de las filas: una pista puede repetirse, la posición no.
 _ITEM_ID_NAMESPACE = uuid.UUID("5f0c6b0e-8d57-4d0e-9a53-6f3a2f1b7a11")
-#: El dispositivo puede estar en otra zona horaria que el servidor (m23c §6).
+#: El dispositivo puede estar en otra zona horaria que el servidor.
 LOCAL_DATE_TOLERANCE_DAYS = 1
 
 
@@ -77,7 +77,7 @@ def mix_summary_body(summary: MixSummary, artwork: RequestArtwork | None) -> dic
         "item_count": summary.item_count,
         "artist_names": list(summary.artist_names),
         "artwork": [] if artwork is None else artwork.mix_tiles_of(summary.id),
-        # Los cuatro, siempre presentes (m23c §5.1): `title` y `seed` valen null, nunca faltan.
+        # Los cuatro, siempre presentes: `title` y `seed` valen null, nunca faltan.
         "title": summary.title,
         "seed": None if summary.seed is None else {"kind": summary.seed[0], "name": summary.seed[1]},
         "origin": summary.origin,
@@ -278,7 +278,7 @@ def build_mixes_router(
     """`artwork`: sin él las teselas del mix salen vacías y las carátulas de las filas a `null`.
 
     `write_rate_limiter` es **el mismo** de las escrituras de playlist: guardar un mix cuenta como una.
-    `radio_rate_limiter`: el de `POST /me/radios`, aparte (10/min por usuario, m23c §3).
+    `radio_rate_limiter`: el de `POST /me/radios`, aparte (10/min por usuario).
     """
     router = APIRouter()
     if radio_rate_limiter is None:
@@ -357,7 +357,7 @@ def build_mixes_router(
             return radio_rate_limited_response(request_id, retry_after_s)
         try:
             async with engine.begin() as connection:
-                # M24d §2.6.1: la semilla y `entry_ref` han de ser la pista o el artista vivos, no
+                # La semilla y `entry_ref` han de ser la pista o el artista vivos, no
                 # los absorbidos. `ALBUM` es la tercera clase y no se resuelve: `album` no tiene
                 # `merged_into_id`, así que mandar su id por un resolvedor de otra tabla sería
                 # incorrecto por intención aunque hoy devolviera el id intacto.

@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/now-playing` (M22 S10, spec m22 §2.4, ADR-0034 punto 2).
+"""`POST /api/v1/me/now-playing`.
 
 "Ahora suena" a Last.fm: efímero, sin reintento, sin escribir nada y sin esperar a Last.fm. La
 ruta responde `204` tanto si lo envió a los hilos como si lo descartó (sin vínculo, `auth_error`,
@@ -45,7 +45,7 @@ from melora.providers.lastfm_client import LastFmError
 logger = logging.getLogger(__name__)
 
 _PATH = "/api/v1/me/now-playing"
-#: Separación mínima entre dos envíos del mismo usuario (spec §2.4).
+#: Separación mínima entre dos envíos del mismo usuario.
 MIN_INTERVAL_SECONDS = 2.0
 #: Tope de usuarios recordados; al llegar se olvidan los que ya vencieron.
 _MAX_TRACKED_USERS = 4096
@@ -147,7 +147,7 @@ class NowPlayingService:
             link = (await connection.execute(_SELECT_LINK, {"user_id": user_id})).mappings().first()
             if link is None or link["status"] != LastFmLinkStatus.LINKED.value:
                 return None
-            # M24d: el cliente instalado puede mandar una pista fusionada; suena la vigente.
+            # El cliente instalado puede mandar una pista fusionada; suena la vigente.
             track_id = await resolve_live_track_id(connection, track_id)
             if not await is_track_visible_to_user(connection, user_id, track_id):
                 return None

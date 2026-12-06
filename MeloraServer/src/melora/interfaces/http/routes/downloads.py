@@ -1,30 +1,23 @@
-"""`POST /me/downloads`, `GET /me/downloads`, `POST /me/downloads/{job_id}/cancel`
-(M13, ADR-0005 y ADR-0011 §4a/§55/§92; decisiones de alcance en
-`docs/specifications/m13-download.md` §6).
+"""`POST /me/downloads`, `GET /me/downloads`, `POST /me/downloads/{job_id}/cancel`.
 
 Traduce HTTP puro sobre `AcquisitionService`, que ya hace todo el trabajo de
-dominio (admisión E1-E3, retirada, lecturas propias). Esta capa no abre
+dominio (admisión, retirada, lecturas propias). Esta capa no abre
 transacciones ni toca `acquisition/store.py` directamente.
 
-### El hueco del paso 8 (`NOTIFY`)
+### Sin `NOTIFY` al admitir
 
-ADR-0005 §3 numera un paso 8: avisar por `NOTIFY` a un worker ocioso tras
-admitir un job. **No se emite en M13**, aquí ni en el servicio: no existe
-todavía ningún worker que haga `LISTEN`, así que inventar el nombre de canal
-ahora sería una convención que la tarea del worker tendría que adivinar o
-descartar. El efecto observable es que una petición que responde `201
-created` no despierta a nadie -- el job sólo avanza cuando algo (hoy, nada)
-lo reclama por *polling* de la cola. Se señala aquí y no sólo en el
-docstring de `AcquisitionService.ensure_playable` porque es en esta capa
-donde se ve el contrato roto: "aceptado" no implica "en marcha".
+Admitir un job no emite ningún `NOTIFY` hacia un worker ocioso, ni aquí ni en
+el servicio: no hay una convención de nombre de canal registrada para ello, y
+el worker reclama los jobs por *polling* de la cola. El efecto observable es
+que una petición que responde `201 created` no despierta a nadie: "aceptado"
+no implica "en marcha".
 
-### Dos decisiones de esta pieza, no citas de ADR
+### Dos decisiones de esta capa
 
 1. **Mapeo de errores de dominio a HTTP** (`ensure_playable_error_response`):
    razonado caso por caso más abajo, junto a cada rama.
-2. **`on_failed` en el cuerpo de `POST /me/downloads`.** ADR-0011 §92 fija el
-   cuerpo como `{track_id, variant_key, origin}` -- es anterior a la política
-   `on_failed` de D-82 (m13-download.md §6.1) y no dice cómo un cliente pide
+2. **`on_failed` en el cuerpo de `POST /me/downloads`.** El cuerpo base es
+   `{track_id, variant_key, origin}` y no dice cómo un cliente pide
    explícitamente "Try again" sobre un `failed` propio. Sin un campo para
    eso, el servidor no tiene manera de distinguir una repetición pasiva
    (debe quedarse en `previous_failure_skipped`) de un reintento explícito
@@ -32,7 +25,7 @@ donde se ve el contrato roto: "aceptado" no implica "en marcha".
    con el mismo valor por defecto que el servicio (`skip`), en vez de
    inventar un segundo endpoint o una cabecera: es el mismo recurso y la
    misma clave de convergencia, sólo cambia la política ante un fallo
-   propio. Queda como deuda contra ADR-0011 §92, igual que marca m13-download.md.
+   propio.
 """
 
 from __future__ import annotations
@@ -92,7 +85,7 @@ _DATABASE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 
 
 class RequestDownloadBody(BaseModel):
-    """`{track_id, variant_key, origin}` de ADR-0011 §92, más `on_failed`
+    """`{track_id, variant_key, origin}`, más `on_failed`
     (ver el docstring del módulo, punto 2).
     """
 
@@ -138,14 +131,14 @@ def _rate_limited_response(request_id: str | None, retry_after_s: int) -> JSONRe
 
 
 def _download_body(snapshot: OwnDownloadSnapshot) -> dict[str, object]:
-    """El objeto `download` del contrato, con el progreso de ADR-0005 §11.
+    """El objeto `download` del contrato, con su progreso.
 
     `speed_bps` y `eta_s` son `null` aquí: la velocidad no se persiste, viaja
     en el aviso en memoria, y los de una fila viva los pone
     `_download_list_row_body` desde la proyección.
     """
     if is_paused_by_you(snapshot.requester_state, snapshot.state):
-        # D-233: «Paused by you» se ve igual sea cual sea el job real; el
+        # «Paused by you» se ve igual sea cual sea el job real; el
         # cuerpo es el de un job en cola recién admitido, con bytes en 0 como
         # `_fresh_admission_body` para no romper al cliente que los lee como int.
         return {
@@ -187,7 +180,7 @@ def project_row_progress(
     progreso `attempt` y `progress_seq` van a `null` y el resto sigue el cuerpo
     del job).
 
-    Las reglas SA-1 (aviso sólo con job `downloading` e intento igual al de la
+    Las reglas (aviso sólo con job `downloading` e intento igual al de la
     base, recorte, nunca por debajo de lo persistido) viven en
     `acquisition.progress_projection`, compartidas con las filas de las listas.
     """
@@ -225,9 +218,9 @@ def _download_list_row_body(
     progress: JobProgress | None = None,
     artwork_refs: Mapping[UUID, ArtworkRef] | None = None,
 ) -> dict[str, object]:
-    """Una fila de `GET /me/downloads` (M14 S8). Aditiva sobre `_download_body`.
+    """Una fila de `GET /me/downloads`. Aditiva sobre `_download_body`.
 
-    Las filas externas llevan `display_snapshot.artwork` **sin firmar** (M27 S9c): quien
+    Las filas externas llevan `display_snapshot.artwork` **sin firmar**: quien
     sirve la fila a una sesión la firma después (`download_artwork.sign_row_bodies`).
 
     Las once claves heredadas conservan su nombre y significado: `state` sigue
@@ -295,7 +288,7 @@ def download_row_bodies(
     progress_cache: ProgressCache | None,
     artwork_refs: Mapping[UUID, ArtworkRef] | None = None,
 ) -> list[dict[str, object]]:
-    """Las filas de `view=rows` con el progreso de memoria proyectado (S7a).
+    """Las filas de `view=rows` con el progreso de memoria proyectado.
 
     `artwork_refs`: carátulas resueltas por el id pedido (`RequestArtwork.by_id`).
 
@@ -401,8 +394,8 @@ def ensure_playable_error_response(
 
     - **`TrackNotFoundError` -> `404 not_found`.** Mismo trato que
       `matching.py` da a `UnknownTrackError`: no hay nada que ocultar sobre
-      la existencia de una pista del catálogo compartido (D-83 protege jobs
-      y solicitantes, no el catálogo).
+      la existencia de una pista del catálogo compartido (la privacidad protege
+      jobs y solicitantes, no el catálogo).
     - **`VariantKeyMismatchError` -> `422 variant_key_mismatch`.** No es un
       conflicto de estado (eso sería `409`): es que los propios argumentos de
       la llamada no concuerdan entre sí, el mismo defecto que
@@ -410,14 +403,12 @@ def ensure_playable_error_response(
       identificador que no corresponde a lo que debería.
     - **`TrackIdentityNotConfirmedError` -> `409 identity_not_confirmed`.**
       La pista existe, pero no está todavía en el estado que esta acción
-      exige (identidad confirmada, E1 de ADR-0005 §3): mismo patrón que
+      exige (identidad confirmada, E1): mismo patrón que
       `ResolutionNotPendingError` en `matching.py`, un conflicto entre la
       acción pedida y el estado actual del recurso, no un dato inválido.
-    - **`ActiveRequestQuotaExceededError` -> `429`.** ADR-0005 §5.7 deja esto
-      como residuo abierto ("error de dominio o `429`"); se elige `429`
-      porque la cuota es, en los términos en los que el propio ADR la nombra,
-      un límite de *cuántas* solicitudes puede tener abiertas este usuario a
-      la vez -- la misma familia de "demasiadas peticiones" que ya usa esta
+    - **`ActiveRequestQuotaExceededError` -> `429`.** Se elige `429`
+      porque la cuota es un límite de *cuántas* solicitudes puede tener
+      abiertas este usuario a la vez -- la misma familia de "demasiadas peticiones" que ya usa esta
       capa para los límites por minuto, aunque aquí no haya una ventana fija:
       el hueco se libera cancelando una solicitud propia (`POST
       .../cancel`), no esperando un tiempo. Por eso no lleva `Retry-After`:
@@ -475,7 +466,7 @@ async def ensured_availability_response(
     """La respuesta de `POST /me/downloads`, compartida con `.../search-result`:
     misma forma sea cual sea el camino que llevó hasta `ensure_playable`.
 
-    `uniform_admission_variant_key` (solo `.../search-result`, ADR-0020 §3.3): si
+    `uniform_admission_variant_key` (solo `.../search-result`): si
     viene, `created` y `joined` se responden igual -- `202 accepted` con el cuerpo
     de una admisión nueva, sin leer el snapshot del job compartido --; ni el
     código ni el progreso de un job ajeno delatan que otro pidió la pista antes.
@@ -506,7 +497,7 @@ async def ensured_availability_response(
     version, download_body = await _own_download_body(service, result, user_id=user_id)
 
     if result.outcome is EnsureOutcome.PREVIOUS_FAILURE_SKIPPED:
-        # m13-download.md §6.1: no se creó ni se unió a nada -- la pista
+        # No se creó ni se unió a nada -- la pista
         # sigue fallida a propósito, en espera de un "Try again" ("on_failed
         # = retry") explícito del usuario.
         return JSONResponse(
@@ -545,9 +536,9 @@ def build_downloads_router(
     progress_cache: ProgressCache | None = None,
     artwork: ArtworkServing | None = None,
 ) -> APIRouter:
-    """Las tres rutas de descarga de M13.
+    """Las tres rutas de descarga.
 
-    `rate_limiter` sólo protege `POST /me/downloads` (F2, mismo patrón que
+    `rate_limiter` sólo protege `POST /me/downloads` (mismo patrón que
     `matching.py`): el número de la ventana se fija en `app.py`, donde vive
     el resto de límites por minuto de este proceso, no aquí.
     """
@@ -607,10 +598,10 @@ def build_downloads_router(
         view: Annotated[Literal["rows", "summary"] | None, Query()] = None,
         session: AuthenticatedSession = Depends(require_session),
     ) -> JSONResponse:
-        """Tres vistas (M14 fix F0, review R1c-B1). Sin `view`, el cuerpo de
+        """Tres vistas. Sin `view`, el cuerpo de
         siempre: sólo los jobs vivos propios con las once claves heredadas,
         que es lo único que el cliente ya instalado sabe parsear (`job_id` y
-        `track_id` son cadenas obligatorias). `view=rows` es la lista de M14
+        `track_id` son cadenas obligatorias). `view=rows` es la lista
         (cuatro fuentes, filas sin job o sin pista incluidas) y `view=summary`
         sus conteos, sin cargar metadatos de catálogo. Un `view` desconocido
         da 422 por validación.
@@ -721,14 +712,11 @@ def build_downloads_router(
     @router.post(
         "/api/v1/me/downloads/{job_id}/cancel",
         include_in_schema=False,
-        # ADR-0011 §10.6 ata `cancel_own_request` a `downloads.manage.own`, y
-        # `track_row.py` (`_ACTION_REQUIRED_PERMISSION`) ya anuncia la fila
-        # con ese permiso -- esta ruta llevaba `downloads.request`, que es el
-        # de `download`, no el de cancelar. No era alcanzable mientras los
-        # tres paquetes de rol concedan ambos juntos, pero en cuanto exista
-        # concesión por usuario, revocar solo `downloads.manage.own` no
-        # habría quitado la capacidad de cancelar: un bypass del permiso que
-        # el contrato declara, no una exigencia de más.
+        # Cancelar exige `downloads.manage.own`, y `track_row.py`
+        # (`_ACTION_REQUIRED_PERMISSION`) ya anuncia la fila con ese permiso.
+        # Exigir `downloads.request`, que es el de `download`, no el de
+        # cancelar, permitiría que revocar solo `downloads.manage.own` no
+        # quitara la capacidad de cancelar.
         **requires_permission(Permission.DOWNLOADS_MANAGE_OWN),
     )
     async def cancel_download(
@@ -739,7 +727,7 @@ def build_downloads_router(
         request_id = _request_id(request)
         try:
             # El resultado de `withdraw_request` no se mira más allá de
-            # capturar el error de base de datos: D-83 exige que "no existe",
+            # capturar el error de base de datos: hace falta que "no existe",
             # "no es mío" y "ya lo había retirado" den la misma respuesta
             # observable, y `WithdrawOutcome` ya las colapsa en
             # `nothing_to_withdraw` a propósito -- bifurcar aquí sobre su

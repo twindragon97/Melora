@@ -6,19 +6,18 @@ pista es el primer paso de una descarga, y ese permiso es concedible y retirable
 por usuario: un oyente al que se le ha retirado no puede meter
 grabaciones en la pool compartida por la puerta de atrás de «solo estaba
 mirando». Leer el expediente y elegir van con el mismo permiso porque son partes
-de la misma solicitud; `downloads.manage.own` queda para cancelar y reintentar,
-que es M13 y después.
+de la misma solicitud; `downloads.manage.own` queda para cancelar y reintentar.
 
 **El aislamiento por usuario no se escribe aquí.** `store.read_dossier` y
 `store.read_state` exigen `requested_by_user_id` en la firma y sin valor por
-defecto (hallazgo M11-7), así que estas rutas no pueden olvidarlo: olvidarlo es
+defecto, así que estas rutas no pueden olvidarlo: olvidarlo es
 un error de tipos. Lo que sí es responsabilidad de aquí es no distinguir «no
 existe» de «no es tuya» -- las dos salen `404` --, porque la
 diferencia le diría a quien prueba identificadores que ha acertado con uno.
 
-**La confianza sale en banda, nunca como número** (D-33, D-110 punto 1). El
-score y su desglose **sí** viajan, porque la invariante 4 pide que la decisión
-sea explicable y M12 enseña las degradaciones; lo que el contrato no expone es
+**La confianza sale en banda, nunca como número**. El
+score y su desglose **sí** viajan, porque la decisión tiene que ser explicable
+y el cliente enseña las degradaciones; lo que el contrato no expone es
 un porcentaje presentable. El cliente recibe `band` y `degradations`, y el
 desglose va aparte para que una interfaz pueda enseñarlo sin convertirlo en un
 «98 %».
@@ -78,7 +77,7 @@ _VIDEO_ID_PATTERN = r"^[A-Za-z0-9_-]{11}$"
 class ChoiceBody(BaseModel):
     """La elección: un candidato, o nada.
 
-    `video_id` ausente o `null` significa «ninguna de éstas» (§13.3 punto 4).
+    `video_id` ausente o `null` significa «ninguna de éstas».
     Son el mismo caso a propósito: un cliente que manda `{}` y uno que manda
     `{"video_id": null}` quieren decir lo mismo, y tratarlos distinto sería una
     trampa sin ninguna ventaja.
@@ -142,15 +141,15 @@ def _candidate_body(row: dict[str, object]) -> dict[str, object]:
     con ellos. Lo que no viaja es un porcentaje: `band` es lo que la interfaz
     debe enseñar.
     """
-    # Tres estados, no un booleano (hallazgo CR-3). `video_type` es
+    # Tres estados, no un booleano. `video_type` es
     # `str | None` en el contrato del proveedor, y colapsarlo con `==` hacía
     # que «el proveedor no lo dijo» llegara al cliente como «no es audio
     # oficial». El cliente promete omitir ese dato cuando no se sabe, y con un
     # booleano **no puede**: pintaba «Video» para una grabación de tipo
     # desconocido.
     #
-    # Es el patrón de S5 otra vez: la capa de arriba prometiendo algo que la de
-    # abajo ya había destruido.
+    # Es un caso de la capa de arriba prometiendo algo que la de abajo ya había
+    # destruido.
     video_type = row["video_type"]
     return {
         "video_id": row["video_id"],
@@ -203,7 +202,7 @@ def _dossier_body(dossier: dict[str, object]) -> dict[str, object]:
         },
         # Separados en la respuesta y no por una bandera en cada fila: la
         # pantalla los enseña en sitios distintos -- los candidatos arriba, las
-        # descartadas tras un desplegable (D-110 punto 4) -- y mezclarlos
+        # descartadas tras un desplegable -- y mezclarlos
         # obligaría al cliente a filtrar para pintar.
         "candidates": [_candidate_body(row) for row in offered],
         "discarded": [_candidate_body(row) for row in discarded],
@@ -219,10 +218,9 @@ def build_matching_router(
 ) -> APIRouter:
     """Las tres rutas, con el límite **por usuario** de la cara.
 
-    **F2** de la auditoría de seguridad: `POST /resolution` es la ruta más cara
-    del servidor -- entre dos y seis llamadas a YouTube Music, 15 s de espera
-    máxima cada una -- y no tenía ningún límite. Un usuario autenticado en bucle
-    podía:
+    `POST /resolution` es la ruta más cara del servidor -- entre dos y seis
+    llamadas a YouTube Music, 15 s de espera máxima cada una --, así que sin
+    límite un usuario autenticado en bucle podría:
 
     - **agotar la frontera externa para todos**: el proveedor es uno por proceso,
       con cuatro hilos y un semáforo sin tiempo de espera, así que las
@@ -430,8 +428,8 @@ def build_matching_router(
                     if outcome is ChoiceOutcome.CONFIRMED
                     else ResolutionState.DISMISSED.value
                 ),
-                # Lo que M13 va a necesitar saber, dicho ya: una identidad
-                # confirmada es descargable; un descarte no afirma nada.
+                # Una identidad confirmada es descargable; un descarte no
+                # afirma nada.
                 "identity_confirmed": outcome is ChoiceOutcome.CONFIRMED,
             },
         )

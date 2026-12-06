@@ -1,4 +1,4 @@
-"""`GET` y `PUT /api/v1/me/personalization/settings` (M23a S11, spec m23a-signals §2.2, DM-16, DM-17).
+"""`GET` y `PUT /api/v1/me/personalization/settings`.
 
 El usuario sale siempre de la sesión, nunca del cuerpo. `GET` no crea fila: sin ella el valor es `true`.
 `PUT` hace upsert por `user_id` y, en la misma transacción, adelanta `next_eval_at` si ya hay fila de

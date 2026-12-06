@@ -1,13 +1,13 @@
-"""`GET /api/v1/events`: el stream SSE de «mis descargas» (M19 S9a/S9b, spec m19 §1.6).
+"""`GET /api/v1/events`: el stream SSE de «mis descargas».
 
 Traduce `realtime.event_stream.supervise_event_stream` a bloques SSE. El token
 va en la cabecera `Authorization` (`require_session`), nunca en la URL, y el
 `user_id` del suscriptor sale **sólo** de esa sesión.
 
-Cada evento es `event: <tipo>\ndata: <envoltorio compacto>\n\n`, sin `id:`
-(spec §2). El latido (`: ping` tras 15 s ocioso) lo inserta FastAPI.
+Cada evento es `event: <tipo>\ndata: <envoltorio compacto>\n\n`, sin `id:`.
+El latido (`: ping` tras 15 s ocioso) lo inserta FastAPI.
 
-### Admisión (S9b)
+### Admisión
 
 `admit_event_stream` corre antes de que empiece el stream y es lo único que
 puede contestar con un estado distinto de 200. Aplica los límites del
@@ -247,11 +247,11 @@ def build_events_router(
     producción, los del núcleo.
 
     `artwork` firma, en cada trama de filas y con la sesión de **este** stream, la URL de
-    `display_snapshot.artwork` (M27 S9c). Sin él las filas salen sin URL.
+    `display_snapshot.artwork`. Sin él las filas salen sin URL.
 
     `registry` lo construye quien necesite verlo desde fuera (`create_app` lo
     deja en `app.state.stream_registry`); `shutdown_event` es el apagado del
-    servidor, que cada stream vigila (S9c)."""
+    servidor, que cada stream vigila."""
     router = APIRouter(route_class=_DeadlinedStreamRoute)
     clock = now or (lambda: datetime.now(timezone.utc))
     # `is None`, no `or`: un registro vacío es falso (`__len__`).

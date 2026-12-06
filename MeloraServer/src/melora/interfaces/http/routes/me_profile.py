@@ -1,4 +1,4 @@
-"""`PATCH /api/v1/me/profile` (M24a-1b S2): cambiar el propio nombre para mostrar.
+"""`PATCH /api/v1/me/profile`: cambiar el propio nombre para mostrar.
 
 Sólo exige sesión (`requires_session_only`); sin contraseña actual ni reautenticación. `204` si va bien (o si
 el valor ya era ese), `400 users.display_name_invalid`. La lógica vive en `identity/profile_change.py`.

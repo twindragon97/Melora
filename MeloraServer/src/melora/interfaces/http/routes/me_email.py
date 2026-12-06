@@ -1,4 +1,4 @@
-"""`PATCH /api/v1/me/email` (M24a-1b S1, ADR-0039 §5): cambiar o quitar el propio email.
+"""`PATCH /api/v1/me/email`: cambiar o quitar el propio email.
 
 Exige una sesión válida y nada más (`requires_session_only`). La lógica vive en
 `identity/email_change.py`; aquí sólo se traduce HTTP.

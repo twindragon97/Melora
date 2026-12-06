@@ -17,7 +17,7 @@ Garantías que esta capa no delega en quien llame:
 Un asset no disponible no hace fallar el lote entero: renovar cincuenta
 tickets no debe perderse porque uno de los assets se retiró entretanto.
 
-La URL que se devuelve junto al ticket usa la grafía de ADR-0008 §5.2, con el
+La URL que se devuelve junto al ticket lleva el
 prefijo `/api/v1`. El endpoint que sirve esos bytes es otra pieza.
 """
 
@@ -54,7 +54,7 @@ logger = logging.getLogger(__name__)
 #: Una cola larga cabe de sobra; más que esto es un cliente pidiendo "todo".
 MAX_REFERENCES_PER_REQUEST = 50
 
-#: Más ids que esto es un cliente pidiendo "todo el catálogo" (spec M27 §1.8).
+#: Más ids que esto es un cliente pidiendo "todo el catálogo".
 MAX_ARTWORK_IDS_PER_REQUEST = 200
 
 _AUDIO_PATH = "/api/v1/media/audio"
@@ -88,7 +88,7 @@ class ArtworkReferences(BaseModel):
 class MediaTicketsBody(BaseModel):
     """Audio: de 1 a 50 elementos. Carátulas: exactamente un elemento con sus ids.
 
-    No se mezclan (spec M27 §1.8): cada rama tiene su permiso y su respuesta.
+    No se mezclan: cada rama tiene su permiso y su respuesta.
     """
 
     model_config = {"extra": "forbid"}
@@ -105,13 +105,13 @@ class MediaTicketsBody(BaseModel):
 
 
 def audio_url(asset_id: UUID, profile: str, ticket: str) -> str:
-    """Ruta de bytes de ADR-0008 §5.2: `/api/v1/media/audio/{asset_id}?prf=&ticket=`."""
+    """Ruta de bytes: `/api/v1/media/audio/{asset_id}?prf=&ticket=`."""
     query = urlencode({"prf": profile, "ticket": ticket}, quote_via=quote)
     return f"{_AUDIO_PATH}/{asset_id}?{query}"
 
 
 def artwork_url(artwork_id: UUID, ticket: str) -> str:
-    """Plantilla con el literal `{profile}` que el cliente sustituye (spec M27 §2.1)."""
+    """Plantilla con el literal `{profile}` que el cliente sustituye."""
     return _ARTWORK_URL_TEMPLATE.format(
         artwork_id=artwork_id, ticket=quote(ticket, safe="")
     )
@@ -145,10 +145,10 @@ def _artwork_element(
     status: ArtworkWireStatus | None,
     signed: tuple[str, datetime] | None,
 ) -> dict[str, object]:
-    """Un elemento con la forma de spec §2.1 sin `inherited`.
+    """Un elemento de carátulas sin `inherited`.
 
     Un id desconocido (`status is None`) sale como `pending` sin BlurHash y con
-    URL firmada, igual que una fila conocida sin bytes (L1): no se distingue
+    URL firmada, igual que una fila conocida sin bytes: no se distingue
     "no existe" de "aún no hay".
     """
     state = status.state if status else "pending"
@@ -230,7 +230,7 @@ def build_media_tickets_router(
             if isinstance(keyring, JSONResponse):
                 return keyring
             if interest is not None:
-                # Un id desconocido sale `pending` sin BlurHash (L1), así que también se anota.
+                # Un id desconocido sale `pending` sin BlurHash, así que también se anota.
                 interest.register(
                     session.session_id,
                     [
