@@ -1,6 +1,6 @@
 """Marca persistente de intento de copia (`backup-attempt`) y el estado de salud de las copias que se deriva de ella.
 
-`m25-p7-plan.md` §4 quater. La marca es un instante UTC `T` que la pasada escribe **dentro de la clave 15, justo antes
+La marca es un instante UTC `T` que la pasada escribe **dentro de la clave 15, justo antes
 de `create_backup`**. Una copia buena posterior a `T` la resuelve; si no llega ninguna y la clave esta libre, el
 ultimo intento fallo. Vive en el directorio de instancia, junto a las demas marcas, y no lleva `user_id` ni secretos.
 
@@ -144,7 +144,7 @@ def read_attempt_mark(instance_directory: Path) -> datetime | None:
     interpretar, o es naive, lanza `UnreadableAttemptMarkError`: nunca se degrada un ilegible a `None`.
 
     GEMELO de `read_last_purge_watermark` (`melora/lastfm/purge_pending_marker.py`): mismo directorio, mismo modelo de
-    amenaza, mismo tope de 256 bytes, y desde D-396 el mismo lector (`melora.platform.safe_read`), asi que un
+    amenaza, mismo tope de 256 bytes y el mismo lector (`melora.platform.safe_read`), asi que un
     endurecimiento ya no puede quedarse en una sola copia.
 
     La conversion a UTC va DENTRO del `try` (`0001-01-01T00:00:00+05:00` lanza `OverflowError`, que no es
@@ -237,7 +237,7 @@ def read_backup_health(
 
     - `mark_directory` es el volumen de instancia (`/data/instance`), donde vive `backup-attempt`. Vive ahi porque una
       restauracion no se lleva ese volumen y porque, si lo que falla es el destino de las copias, la marca no podria
-      escribirse alli (`m25-p7-plan.md` §2.2).
+      escribirse alli.
     - `backups_directory` es `<backup_root>/<instance_id>`, donde viven las copias. `latest_good_backup` compara el
       `instance_id` del manifiesto con el NOMBRE de este directorio, asi que solo puede recibir el directorio de
       copias. Con el de instancia no encontraria nunca ninguna copia buena y el estado saldria `never_run` o

@@ -1,12 +1,9 @@
 """`TrackAvailability` compartida, derivada solo de assets.
 
-**Nunca de jobs** (D-83): un job de adquisición en vuelo no existe para esta
-proyección, sea cual sea su estado. En M6 la semilla no inserta ningún
-`AudioAsset`, así que toda pista sale `metadata_only` -- pero eso lo decide
-la consulta al no encontrar filas, no un atajo del código que devuelva un
-valor fijo. Escribir esa comprobación de verdad, contra las tablas de
-verdad, es el motivo explícito por el que M6 crea `audio_asset` y
-`track_asset` sin tener todavía ningún audio (m6-catalog.md §2.3).
+**Nunca de jobs**: un job de adquisición en vuelo no existe para esta
+proyección, sea cual sea su estado. Una pista sin ninguna fila de
+`track_asset` sale `metadata_only`, y eso lo decide la consulta al no
+encontrar filas, no un atajo del código que devuelva un valor fijo.
 """
 
 from __future__ import annotations
@@ -21,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 
 class TrackAvailability(StrEnum):
-    """Los tres valores de ADR-0001 §7 / ADR-0011 §8. `metadata_only` es
+    """Los tres valores de disponibilidad. `metadata_only` es
     normal, no un error.
     """
 
@@ -35,7 +32,7 @@ class TrackAvailability(StrEnum):
 # fila de `track_asset` produce un único grupo con `state` a `NULL`, y
 # `bool_or` de una condición sobre `NULL` es `NULL` -- que el `CASE` de abajo
 # trata como "ninguna de las dos", cayendo en `metadata_only` exactamente
-# como pide la tabla de ADR-0001 §7. El orden de los `WHEN` importa: si hay
+# como corresponde. El orden de los `WHEN` importa: si hay
 # **algún** asset `available`, la pista está disponible aunque otro de sus
 # assets esté `missing`; `unavailable` solo se alcanza cuando ningún asset
 # enlazado llegó a estar disponible.
@@ -85,7 +82,7 @@ async def load_track_availability(
 
 @dataclass(frozen=True, slots=True)
 class PlayableAsset:
-    """El asset reproducible de una pista, con su duración **medida** (D-126).
+    """El asset reproducible de una pista, con su duración **medida**.
 
     Par inseparable a propósito, no dos campos sueltos: un `asset_id` sin la
     duración con la que se midió su fichero no sirve para dibujar la barra de

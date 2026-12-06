@@ -1,7 +1,7 @@
-"""Decidir y mezclar el refresco de una copia de álbum (saved-album-import.md §3.3).
+"""Decidir y mezclar el refresco de una copia de álbum.
 
 Módulo **puro**: sin red, sin base de datos, sin reloj propio (`now` entra como
-parámetro). El servicio (S5b) lee, llama a `plan_album_refresh` y escribe lo que
+parámetro). El servicio lee, llama a `plan_album_refresh` y escribe lo que
 la decisión dice; aquí sólo se decide.
 
 `catalog/` no importa de `interfaces/`: el estado de la lectura es un enum propio
@@ -34,9 +34,9 @@ BACKOFF_WAIT = timedelta(minutes=15)
 #: Espera tras una omisión (no importable, o por encima del tope de posiciones): es determinista,
 #: releer a los 15 min da lo mismo y gasta el presupuesto horario de lecturas.
 SKIP_WAIT = timedelta(hours=24)
-#: Una sospecha se confirma con una segunda lectura sospechosa tras este tiempo (A2).
+#: Una sospecha se confirma con una segunda lectura sospechosa tras este tiempo.
 SUSPECT_CONFIRMATION_WAIT = timedelta(hours=24)
-#: Se sospecha si se pierde *más* de esta fracción de las posiciones presentes (A2).
+#: Se sospecha si se pierde *más* de esta fracción de las posiciones presentes.
 _SUSPECT_LOST_FRACTION_NUMERATOR = 1
 _SUSPECT_LOST_FRACTION_DENOMINATOR = 2
 
@@ -83,7 +83,7 @@ class ExistingEntry:
 
 @dataclass(frozen=True, slots=True)
 class NewEntry:
-    """Posición nueva: S5b crea la pista con la lógica del importador."""
+    """Posición nueva: el servicio crea la pista con la lógica del importador."""
 
     track_no: int
     position: PlannedPosition

@@ -1,10 +1,10 @@
-"""Bucle de la copia nocturna (ADR-0044 decision 1; m25-backup.md; D-393).
+"""Bucle de la copia nocturna.
 
 Vive en `api`, al lado de `run_periodic_flush`, y se arranca igual (como tarea que se cancela al apagar).
 No toma ningun cerrojo: la exclusion entre replicas la da la clave 15 DENTRO de `run_backup_pass`. Tampoco
 escribe ni lee la marca de fallo: la escribe la pasada.
 
-Cadencia (D-393, decision del owner): UNA HORA FIJA, las 03:00 HORA LOCAL DEL SERVIDOR (no UTC, no un
+Cadencia: UNA HORA FIJA, las 03:00 HORA LOCAL DEL SERVIDOR (no UTC, no un
 intervalo). Con un intervalo cada reinicio desplazaria la copia hasta caer en horas de uso, y la copia lee
 el volumen de medios entero. Es hora local porque el proposito es «cuando no uso la aplicacion», tambien al
 cambiar la hora en marzo y octubre.

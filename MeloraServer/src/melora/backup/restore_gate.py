@@ -81,7 +81,7 @@ def evaluate_restore_gate_readings(readings: RestoreGateReadings) -> RestoreGate
         signals.append(RestoreSignal.S1_MARKER)
     if readings.marker_unverifiable:
         signals.append(RestoreSignal.S1_MARKER_UNVERIFIABLE)
-    # `>` no es S2: el espejo por delante del fichero es la ventana normal de §8.2.
+    # `>` no es S2: el espejo por delante del fichero es la ventana normal.
     if readings.mirror_generation < readings.journal_last_generation:
         signals.append(RestoreSignal.S2_DATABASE_BEHIND_JOURNAL)
     if readings.reconciliation_state in PENDING_RECONCILIATION_STATES:
@@ -144,11 +144,11 @@ async def _read_journal_last_generation(instance_directory: Path) -> int:
 async def evaluate_worker_restore_gate(
     connection: AsyncConnection, *, instance_directory: Path
 ) -> RestoreGateResult:
-    """La compuerta tal como la ve el worker (ADR-0010 3.3.2): sólo S1, S2 y S3, en solo lectura.
+    """La compuerta tal como la ve el worker: sólo S1, S2 y S3, en solo lectura.
 
     S4 y S5 no son del worker, y no es un descuido: S5 necesita las versiones de clave de los
-    tombstones y el llavero, y el worker no tiene `k_tombstone` (ADR-0010 2.3); S4 ya impide que
-    `api` abra la compuerta (3.3.3). Con S1, S2 o S3 el resultado es el mismo que daría `api`,
+    tombstones y el llavero, y el worker no tiene `k_tombstone`; S4 ya impide que
+    `api` abra la compuerta. Con S1, S2 o S3 el resultado es el mismo que daría `api`,
     porque la decisión sigue siendo `evaluate_restore_gate_readings`: las dos lecturas que el worker
     no hace se pasan vacías, y con ellas S5 no puede añadirse. Sólo importa si la compuerta está
     abierta, no cuál de los dos cierres es.

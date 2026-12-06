@@ -1,10 +1,9 @@
-"""Paso 7 de la reconciliacion: verificacion en fallo cerrado (ADR-0004 §8.4, M25 P4-8).
+"""Paso 7 de la reconciliacion: verificacion en fallo cerrado.
 
 Recalcula desde cero y comprueba que no queda rastro de ninguna identidad con tombstone vigente. No se fia de los
 recuentos de los pasos 4 y 5: su sentido es desconfiar de ellos.
 
-Disciplina de ADR-0006 §13.4: el tombstone guarda un digest, no el `user_id`, asi que aqui NO se puede resolver un
-`user_id` desde el tombstone. La verificacion va al reves: recorre las tablas, y por cada `user_id` que encuentra
+El tombstone guarda un digest, no el `user_id`, asi que aqui NO se puede resolver un `user_id` desde el tombstone. La verificacion va al reves: recorre las tablas, y por cada `user_id` que encuentra
 calcula su digest (con cada version de clave presente en los registros vigentes) y mira si coincide. Ningun mensaje
 lleva `user_id` ni digest: solo tabla, columna y recuento de filas.
 """
@@ -22,12 +21,10 @@ from melora.data.user_scoped_tables import USER_SCOPED_TABLES
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.reconcile import EffectiveRecord, JournalReconciliationError
 
-# Ademas del registro de §7: la identidad misma y las dos columnas de usuario de la auditoria.
+# Ademas de `USER_SCOPED_TABLES`: la identidad misma y las dos columnas de usuario de la auditoria.
 # `catalog_merge_moved_row` (CASCADE_DELETED_USER_TABLES) NO se recorre, y la razon es SOLO esta: su FK es
 # ON DELETE CASCADE hacia `app_user`, asi que no puede sobrevivir a la fila de `app_user`, que SI se verifica aqui.
-# Antes el comentario daba tambien que `melora_app` no tiene privilegios sobre ella. Esa razon ya no
-# vale --la reconciliacion corre como propietario desde la enmienda de ADR-0004 §8.4-- y la conclusion aguanta por
-# la otra. Queda dicho para que nadie recupere el argumento caduco.
+# Que `melora_app` no tenga privilegios sobre ella no es el motivo: la reconciliacion corre como propietario.
 _FIXED_COLUMNS: tuple[tuple[str, str], ...] = (
     ("app_user", "id"),
     ("audit_event", "actor_user_id"),

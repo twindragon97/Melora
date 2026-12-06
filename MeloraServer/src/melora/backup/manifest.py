@@ -1,6 +1,6 @@
-"""Manifiesto de una copia de seguridad: modelo, lectura validada y escritura atomica (M25 P2b-1).
+"""Manifiesto de una copia de seguridad: modelo, lectura validada y escritura atomica.
 
-Esquema fijado en `docs/specifications/m25-backup.md` («El manifiesto se fija aqui»). Reglas que son codigo:
+Reglas que son codigo:
 
 - `manifest_version` se comprueba ANTES que cualquier otro campo; una version desconocida se rechaza.
 - Nunca una clave ni un secreto: el llavero solo declara QUE VERSIONES hacen falta, como conjuntos ordenados.
@@ -80,7 +80,7 @@ class DatabaseSection:
 
 @dataclass(frozen=True, slots=True)
 class KeyringSection:
-    """Versiones del llavero que la copia necesita conservar (ADR-0004 §6.1 reglas 5 y 6)."""
+    """Versiones del llavero que la copia necesita conservar."""
 
     key_versions_required: tuple[int, ...]
     digest_key_versions_required: tuple[int, ...]
@@ -93,7 +93,7 @@ class BackupManifest:
     finished_at: str
     database: DatabaseSection
     keyring: KeyringSection
-    #: Los rellenan P2c y P2d; `None` hasta entonces.
+    #: Se rellenan al copiar los ficheros y al exportar el diario; `None` antes.
     files: Mapping[str, Any] | None = None
     journal_export: Mapping[str, Any] | None = None
 
@@ -202,8 +202,8 @@ def read_manifest(path: Path) -> BackupManifest:
 def write_manifest_atomically(directory: Path, manifest: BackupManifest) -> Path:
     """Escribe `manifest.json` en `directory`: temporal en el mismo directorio, fsync, `os.replace`, fsync del dir.
 
-    Mismo patron que `security_journal/checkpoint.py`, mas el fsync del directorio que el ADR-0044 §4 exige y
-    que alli no existe. Modo 0600.
+    Mismo patron que `security_journal/checkpoint.py`, mas el fsync del directorio, que
+    alli no existe. Modo 0600.
     """
     content = manifest.to_json()
     if len(content.encode("utf-8")) > MANIFEST_READ_LIMIT:

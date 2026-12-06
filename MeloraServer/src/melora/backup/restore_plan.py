@@ -1,10 +1,10 @@
-"""Leer y validar una copia de seguridad antes de restaurarla, y el marcador S1 (M25 P3-1).
+"""Leer y validar una copia de seguridad antes de restaurarla, y el marcador S1.
 
-Orden de la restauracion (`docs/specifications/m25-backup.md`): S1 -> validar -> restaurar base -> restaurar
+Orden de la restauracion: S1 -> validar -> restaurar base -> restaurar
 ficheros. Este modulo es S1 y validar; no ejecuta `pg_restore` ni copia ficheros.
 
-Lo que NO se valida aqui: el MAC del diario (necesita el llavero) ni su cadena (es trabajo de la reconciliacion,
-P4). Solo la integridad de bytes, que es barata y detecta una copia corrupta antes de empezar.
+Lo que NO se valida aqui: el MAC del diario (necesita el llavero) ni su cadena (es trabajo de la reconciliacion).
+Solo la integridad de bytes, que es barata y detecta una copia corrupta antes de empezar.
 """
 
 from __future__ import annotations
@@ -228,7 +228,7 @@ def _check_dump(backup_directory: Path, manifest: BackupManifest) -> Path:
 
 
 def _check_alembic_revision(manifest: BackupManifest) -> None:
-    """El arranque solo migra hacia delante (ADR-0044, decision 9): un volcado mas nuevo que el codigo no se
+    """El arranque solo migra hacia delante: un volcado mas nuevo que el codigo no se
     recupera, y descubrirlo despues de sobrescribir los volumenes seria lo peor posible."""
     revision = manifest.database.alembic_revision
     if revision not in known_alembic_revisions():

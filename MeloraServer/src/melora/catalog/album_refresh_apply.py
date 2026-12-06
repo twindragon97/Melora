@@ -1,16 +1,16 @@
-"""Aplicar la decisión de un refresco de copia de álbum (saved-album-import.md §3.3, «Aplicar»).
+"""Aplicar la decisión de un refresco de copia de álbum.
 
 Una transacción, sin red, sobre la conexión del llamante y sin `COMMIT` (como
 `write_album_import`). La reserva, el presupuesto del proveedor y la lectura son
-de quien llama (S5b2).
+de quien llama.
 
 Dos reglas mandan sobre todo lo demás:
 
-- **Cerco [R10]:** lo primero es leer la fila de `album_provider_ref` con
+- **Cerco:** lo primero es leer la fila de `album_provider_ref` con
   `FOR UPDATE` y comprobar que `refresh_claimed_until` sigue siendo el valor que
   este trabajador reservó. Si no, otro trabajador la tomó (o la reserva expiró y
   se renovó): no se escribe nada.
-- **Unión obligatoria [A7]:** todo `UPDATE` de `album` o `album_track` usa el
+- **Unión obligatoria:** todo `UPDATE` de `album` o `album_track` usa el
   `album_id` leído de esa fila. Un álbum que no es una copia no se toca nunca.
 
 Nunca se borra: la aplicación no tiene `DELETE`. Una pista existente no se

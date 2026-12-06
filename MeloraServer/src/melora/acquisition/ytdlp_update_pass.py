@@ -1,4 +1,4 @@
-"""Una pasada del actualizador de yt-dlp (ADR-0010 §4.2 punto 3 d-g, D-160).
+"""Una pasada del actualizador de yt-dlp.
 
 Encadena las piezas ya hechas: limpiar instalaciones a medias, consultar PyPI,
 decidir, instalar, probar y conmutar. No programa nada (quién la llama y cada

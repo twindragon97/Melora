@@ -1,5 +1,5 @@
-"""Operaciones con efectos del actualizador de yt-dlp (ADR-0010 §4.2 punto 3
-a, b, c; D-160): consultar PyPI, instalar en un entorno nuevo y probarlo.
+"""Operaciones con efectos del actualizador de yt-dlp: consultar PyPI,
+instalar en un entorno nuevo y probarlo.
 
 Red y subprocesos son inyectables (`fetch`, `run`) para que las pruebas no
 toquen ni PyPI ni pip. No conmuta `current` ni escribe `.ready`: eso es

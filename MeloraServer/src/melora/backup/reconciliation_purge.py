@@ -1,8 +1,8 @@
-"""Paso 5, fase B de la reconciliacion: purga de las identidades resucitadas (ADR-0004 §8.4-§8.5, M25 P4-7).
+"""Paso 5, fase B de la reconciliacion: purga de las identidades resucitadas.
 
 Vive en `backup/` y no en `platform/security_journal/` porque no nombra el diario: trabaja solo contra la base, y
-desde aqui puede llamar a la rutina REAL del borrado normal (`identity/user_deletion`) en vez de copiarla (§8.5:
-la misma rutina, porque dos que deban hacer lo mismo divergen).
+desde aqui puede llamar a la rutina REAL del borrado normal (`identity/user_deletion`) en vez de copiarla:
+la misma rutina, porque dos que deban hacer lo mismo divergen.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ async def purge_resurrected_identities(engine: AsyncEngine, pseudonyms_by_user_i
 
     `pseudonyms_by_user_id` es el emparejamiento que ya hizo la contencion (paso 4): el seudonimo es el del tombstone
     del diario que casó con la identidad. Aqui NO se vuelve a buscar por `app_user.subject_digest`: ese valor lo
-    deja el relleno una sola vez y puede llevar otra version de clave que el tombstone (§8.5: una sola forma de
+    deja el relleno una sola vez y puede llevar otra version de clave que el tombstone (una sola forma de
     encontrarlo). Nunca se genera un seudonimo nuevo.
 
     Como el borrado normal, y en su orden: marca la pausa de cola de la cuenta y avisa al planificador, borra el

@@ -118,7 +118,7 @@ async def run_reconciliation(
     lease_seconds: float = DEFAULT_LEASE_SECONDS,
     heartbeat_period_seconds: float = DEFAULT_HEARTBEAT_PERIOD_SECONDS,
 ) -> ReconciliationOutcome:
-    """Reclama y ejecuta los pasos 1 a 8. `engine` conecta como `melora_owner` (ADR-0004 §8.4, enmienda M25 P4).
+    """Reclama y ejecuta los pasos 1 a 8. `engine` conecta como `melora_owner`.
 
     Si otra replica tiene la reclamacion con el lease vivo, NO es un error: devuelve
     `ReconciliationOutcome(completed=False, held_by=...)` sin tocar nada y el llamador decide como esperar.

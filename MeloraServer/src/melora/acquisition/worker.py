@@ -1,43 +1,25 @@
-"""El bucle del worker: reclama un job, descarga, publica. ADR-0005 §9.
+"""El bucle del worker: reclama un job, descarga, publica.
 
-Encargo de M13 citado literalmente en el prompt de la tarea:
-reclamación con `SELECT ... FOR UPDATE SKIP LOCKED` + lease condicional, con
+Reclamación con `SELECT ... FOR UPDATE SKIP LOCKED` + lease condicional, con
 la descarga **siempre después del commit**; heartbeat que renueva el lease
 sin tocar el lock del planificador; reaper que recupera leases vencidos y
 borra el temporal; reintentos con backoff exponencial + jitter (sin suelo para
-`rate_limited`: lo frena el planificador, ADR-0028); progreso acotado a como mucho una escritura por segundo o un
+`rate_limited`: lo frena el planificador); progreso acotado a como mucho una escritura por segundo o un
 5 %; cancelación cooperativa en los puntos de control; y job envenenado tras
 `max_lease_recoveries` sin dejar nunca un error.
 
 ### Dónde vive el SQL de este módulo, y por qué no en `acquisition/store.py`
 
-El encargo pide explícitamente no tocar `acquisition/store.py` (entregado y
-verificado) y, si hiciera falta una función nueva del store, decirlo en el
-informe en vez de improvisarla. Las operaciones de este módulo (reclamar,
-renovar lease, leer/escribir progreso, decidir reintento/fallo/poison,
-reclamar leases vencidos) no tienen hoy ninguna función equivalente en
-`store.py` -- sólo existen las de admisión y retirada. Así
-que el SQL de este encargo vive **aquí**, en el módulo nuevo que el encargo sí
-autoriza a crear, en vez de en los cuatro ficheros marcados como
-no-tocar. Es una decisión de este implementador, no una cita del ADR, y se
-señala en el informe para que se revise: el patrón establecido por
-`service.py`/`store.py` (store.py = SQL, service.py = orquestación, con
-pruebas de orquestación que sustituyen cada función de store.py por un doble,
-ver `test_acquisition_withdraw.py`) sugiere que, en una siguiente pasada, este
-SQL debería moverse a `store.py` para mantener la misma separación. No se
-mueve ahora sólo porque la instrucción de esta tarea lo prohíbe explícitamente.
-
-**Revisión M2 (posterior a M13):** esa siguiente pasada ocurrió, pero sólo a
-medias y a propósito. Las tres sentencias que devuelven un job a `queued`
-(`retry_job_after_transient_failure`, `requeue_job_after_lease_expiry`, y
-`store.retry_failed_job` que ya vivía en `store.py`, retirada en M24c-5) se movieron/consolidaron
-en `store.py` porque habían divergido en silencio: sólo una de las tres
-limpiaba el progreso (`bytes_done`/`bytes_total`/`progress_updated_at`) del
-intento muerto, y un `GET /me/downloads` enseñaba un porcentaje que mentía
-(D-37). El resto del SQL de este módulo (reclamación, lease, progreso,
-`job_attempt`) se queda aquí -- moverlo era una refactorización más grande,
-fuera del alcance de ese arreglo, y la nota de arriba sigue siendo la
-decisión vigente para esa parte.
+Las operaciones de este módulo (reclamar, renovar lease, leer/escribir
+progreso, decidir reintento/fallo/poison, reclamar leases vencidos) viven
+**aquí** y no en `store.py`, que sólo tiene las de admisión y retirada. Las
+dos sentencias que devuelven un job a `queued`
+(`retry_job_after_transient_failure` y `requeue_job_after_lease_expiry`) sí
+están en `store.py`, porque habían divergido en silencio: sólo una limpiaba el
+progreso (`bytes_done`/`bytes_total`/`progress_updated_at`) del intento
+muerto, y un `GET /me/downloads` enseñaba un porcentaje que mentía. El resto
+del SQL de este módulo (reclamación, lease, progreso, `job_attempt`) se queda
+aquí.
 
 ### Por qué la descarga nunca puede ocurrir dentro de la transacción de reclamación
 
@@ -97,8 +79,7 @@ from melora.providers.audio_source import (
 
 logger = logging.getLogger(__name__)
 
-#: ADR-0004 §3 / `publication.py`: el temporal de un job vive aquí mientras se
-#: descarga. Sólo el worker lo usa -- `publish_audio` recibe ya la ruta del
+#: El temporal de un job vive aquí mientras se descarga. Sólo el worker lo usa -- `publish_audio` recibe ya la ruta del
 #: fichero descargado, nunca este directorio entero.
 _DEFAULT_TMP_JOBS_ROOT = Path("/data/tmp/jobs")
 
@@ -113,8 +94,8 @@ def default_worker_id() -> str:
     """Un identificador de proceso razonablemente único para `locked_by` y
     `job_attempt.worker_id`.
 
-    No es un secreto ni necesita serlo (ADR-0005 §11 sólo prohíbe cookies,
-    tokens y URLs firmadas en los logs): es sólo para poder atribuir qué
+    No es un secreto ni necesita serlo (lo que no debe ir a los logs son
+    cookies, tokens y URLs firmadas): es sólo para poder atribuir qué
     proceso tiene cada lease al leer la tabla a mano durante una incidencia.
     """
     return f"{socket.gethostname()}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
@@ -141,7 +122,7 @@ class ClaimedJob:
 class JobInput:
     """Lo que el worker necesita saber de la pista para poder descargarla.
 
-    `video_id` sale de `track_recording` (identidad confirmada, M11);
+    `video_id` sale de `track_recording` (identidad confirmada);
     `expected_duration_ms` de `track.duration_ms_canonical`, para que
     `publish_audio` pueda validar la duración medida contra ella.
     """
@@ -160,12 +141,12 @@ def compute_backoff(
     random_unit: Callable[[], float] = random.random,
 ) -> timedelta:
     """`base * 2**(attempt_no - 1)`, topado, con jitter ±`jitter_fraction`
-    (ADR-0005 §8). No hay suelo para `rate_limited`: lo que impide golpear a
-    YouTube es el freno de instancia.
+    No hay suelo para `rate_limited`: lo que impide golpear a YouTube es el
+    freno de instancia.
 
     `attempt_no` es el número de intento que se **va a hacer** (1 para el
     primer reintento, no 0): así `attempt_no=1` da `base_seconds` sin topar
-    todavía, que es la lectura literal de "30 s × 2^(n-1)" del encargo.
+    todavía, que es la lectura literal de "30 s × 2^(n-1)".
 
     `random_unit` se inyecta para que las pruebas no dependan de
     `random.random()` de verdad: debe devolver un valor en `[0, 1)`, igual que
@@ -218,10 +199,9 @@ def decide_failure_disposition(
     settings: WorkerSettings,
     random_unit: Callable[[], float] = random.random,
 ) -> FailureDisposition:
-    """ADR-0005 §8: reintentable y con cupo -> `RetryDisposition`; si no,
-    terminal. `RETRYABLE_FAILURES` ya decide qué clases son candidatas
-    (`models.py`); esta función sólo añade el cupo de intentos, que es lo que
-    el ADR describe aparte ("un fallo reintentable ... attempts += 1").
+    """Reintentable y con cupo -> `RetryDisposition`; si no, terminal.
+    `RETRYABLE_FAILURES` ya decide qué clases son candidatas (`models.py`);
+    esta función sólo añade el cupo de intentos.
     """
     attempts_after = attempts_before + 1
     if failure_class in RETRYABLE_FAILURES and attempts_after < settings.max_attempts:
@@ -246,8 +226,7 @@ def decide_failure_disposition(
 @dataclass(frozen=True, slots=True)
 class LeaseRequeueDisposition:
     """El lease venció pero el job todavía no es un job envenenado: vuelve a
-    `queued` con backoff normal, clase `transient` (ADR-0005 §8: "jobs con
-    `lease_expires_at < now()` vuelven a `queued` ... clase `transient`")."""
+    `queued` con backoff normal, clase `transient`."""
 
     attempts: int
     lease_recoveries: int
@@ -271,8 +250,8 @@ def decide_lease_expiry_disposition(
     settings: WorkerSettings,
     random_unit: Callable[[], float] = random.random,
 ) -> LeaseExpiryDisposition:
-    """ADR-0005 §8: "si supera `max_lease_recoveries` ... pasa a `failed` con
-    `failure_class = poison`". `lease_recoveries_before` es el valor que la
+    """Si supera `max_lease_recoveries`, pasa a `failed` con
+    `failure_class = poison`. `lease_recoveries_before` es el valor que la
     fila tenía *antes* de esta recuperación; la comparación es sobre el valor
     ya incrementado, que es lo que "supera" describe.
     """
@@ -297,8 +276,8 @@ def decide_lease_expiry_disposition(
 class ProgressThrottle:
     """Decide si un punto de progreso se escribe, sin tocar la base.
 
-    "Como máximo una vez por segundo y job, o cada 5 %, lo que ocurra antes"
-    (ADR-0005 §11): el primer punto siempre se escribe (no hay "antes" con el
+    "Como máximo una vez por segundo y job, o cada 5 %, lo que ocurra antes":
+    el primer punto siempre se escribe (no hay "antes" con el
     que comparar), y a partir de ahí se escribe si pasó el intervalo mínimo
     *o* si el porcentaje avanzó lo bastante desde la última escritura.
 
@@ -332,7 +311,7 @@ class ProgressThrottle:
     @staticmethod
     def _percent_of(progress: AcquisitionProgress) -> float | None:
         if progress.downloaded_bytes is None or not progress.total_bytes:
-            # D-37: sin `total_bytes` no hay porcentaje honesto que calcular,
+            # Sin `total_bytes` no hay porcentaje honesto que calcular,
             # ni siquiera para decidir si escribir -- se cae al criterio de
             # tiempo, que no necesita este dato.
             return None
@@ -410,7 +389,7 @@ class LatestProgressWriter:
 
 # --- SQL de este módulo (ver el docstring de arriba sobre por qué aquí) ----
 
-#: ADR-0028 §2.3: la función elige, cobra, marca `downloading` e inserta el
+#: La función elige, cobra, marca `downloading` e inserta el
 #: `job_attempt` en la misma transacción. Devuelve una fila por job reclamado
 #: (como mucho `:max_jobs`; con ritmo, una por llamada) o la **centinela**
 #: (`job_id` NULL) con la espera sugerida.
@@ -425,16 +404,16 @@ _DEADLOCK_DETECTED_SQLSTATE = "40P01"
 _SCHEDULER_STATE_MISSING_SQLSTATE = "MLR09"
 #: `RAISE ... USING ERRCODE = 'MLR02'` de `melora_scheduler_report`: el intento ya
 #: no es de este worker (lease perdida, reaper, informe repetido). Es el fencing
-#: de siempre (H-4 de M13): no se cierra nada y no es un error.
+#: de lease: no se cierra nada y no es un error.
 _ATTEMPT_LOST_SQLSTATE = "MLR02"
 
 _SCHEDULER_REPORT_SQL = text(
     "SELECT melora_scheduler_report(:worker_id, :job_id, :attempt_no, :outcome)"
 )
 
-#: Eventos de salud que `melora_scheduler_report` puede devolver (spec m15 §1.2).
+#: Eventos de salud que `melora_scheduler_report` puede devolver.
 #: No hay `CHECK` que los respalde -- es un valor de retorno --, así que el
-#: worker valida contra esta lista antes de escribir nada en el log (D2-S.2).
+#: worker valida contra esta lista antes de escribir nada en el log.
 _SCHEDULER_HEALTH_EVENTS = (
     "brake_started",
     "bot_check",
@@ -456,7 +435,7 @@ async def _report_to_scheduler(
 ) -> object:
     """Informa del resultado. Debe ser la **primera** sentencia de la
     transacción de cierre: toma `acquisition_scheduler FOR UPDATE` y lo retiene
-    hasta el `COMMIT` (D2-S.5), así que entre esta llamada y el `COMMIT` sólo
+    hasta el `COMMIT`, así que entre esta llamada y el `COMMIT` sólo
     puede haber SQL.
 
     Devuelve el evento de salud de la función, sin registrarlo: la transacción
@@ -484,7 +463,7 @@ async def _report_to_scheduler(
 #: Errores transitorios de la transacción de cierre: `55P03` (el `lock_timeout`
 #: de 5 s de la función sobre la fila del planificador), `40P01` (deadlock) y
 #: `57014` (`statement_timeout`). Si la transacción abortó no hay nada
-#: confirmado, y ADR-0028 §2.4 permite repetir un informe no confirmado.
+#: confirmado, y repetir un informe no confirmado es válido.
 _QUERY_CANCELED_SQLSTATE = "57014"
 _CLOSE_RETRYABLE_SQLSTATES = (
     _LOCK_NOT_AVAILABLE_SQLSTATE,
@@ -527,7 +506,7 @@ async def _run_closing_transaction(
 
 
 def _log_scheduler_health(event: object) -> None:
-    """D2-S.2: línea sin `job_id`, sin racha y sin datos de usuario. Un nombre
+    """Línea sin `job_id`, sin racha y sin datos de usuario. Un nombre
     fuera de la lista se registra como desconocido **sin eco del valor**.
     """
     if event is None:
@@ -651,12 +630,9 @@ async def _renew_lease(
 _RENEW_LEASE_SQL = text("SELECT melora_renew_lease(:worker_id, :job_id, :attempt_no, :lease_ttl)")
 
 
-#: H-4, extensión (pregunta respondida en este encargo): ¿también aquí, que
-#: no mueve `state`? Sí -- un worker zombi (H-5) escribiendo la fase de un
-#: intento que ya no es suyo es observabilidad que miente igual que
-#: `bytes_done` (retirado en S7b), aunque con menos
-#: impacto porque la fase no sobrevive a ningún cálculo (D-37 es sobre
-#: progreso, no sobre fase). Mismo fencing que las sentencias de transición
+#: Fencing también aquí, aunque no mueve `state`: un worker zombi escribiendo
+#: la fase de un intento que ya no es suyo es observabilidad que miente.
+#: Mismo fencing que las sentencias de transición
 #: (`locked_by` + `state = 'downloading'`, mismo motivo: la fila sólo se
 #: toca si el estado en que está todavía coincide con quien dice tenerla).
 #:
@@ -674,8 +650,7 @@ _SET_PHASE_SQL = text(
 )
 
 
-#: R2-M3 (ADR-0028 §7, spec m15-queue §1.3): el intento deja anotado qué se
-#: descarga (el video id). Transacción propia y corta, nunca abierta durante la
+#: El intento deja anotado qué se descarga (el video id). Transacción propia y corta, nunca abierta durante la
 #: descarga (`idle_in_transaction_session_timeout` de 10 s). Sin mirar el
 #: `rowcount`, igual que `_set_phase`: si el intento ya no está abierto no hay
 #: nada que anotar.
@@ -719,7 +694,7 @@ _NOTIFY_PROGRESS_SQL = text("SELECT pg_notify(:channel, :payload)")
 
 
 async def _send_progress_notification(engine: AsyncEngine, payload: str) -> None:
-    """Publica el aviso en una conexión AUTOCOMMIT propia (spec M19 §1.3).
+    """Publica el aviso en una conexión AUTOCOMMIT propia.
 
     AUTOCOMMIT para que el aviso salga en el acto y no quede retenido, ni
     retenga nada, en la transacción de otra escritura.
@@ -743,7 +718,7 @@ async def _is_cancel_requested(engine: AsyncEngine, *, job_id: uuid.UUID) -> boo
         )
 
 
-#: M24d S7c: relectura **con la fila bloqueada** justo antes de publicar.
+#: Relectura **con la fila bloqueada** justo antes de publicar.
 #: `_is_cancel_requested` lee sin bloqueo y antes de `publish_audio`, que tarda
 #: (ffprobe, hash, rename): un merge que levante `cancel_requested` o cancele el
 #: job en ese intervalo no se veía. `FOR KEY SHARE` es el modo más débil que
@@ -772,10 +747,10 @@ async def _publication_is_cancelled(
     return bool(row.cancel_requested) or row.state == JobState.CANCELLED.value
 
 
-#: H-4 (auditoría de seguridad M13): fencing de lease. Estas tres sentencias
+#: Fencing de lease. Estas tres sentencias
 #: las ejecuta un worker que **cree** seguir siendo dueño del job (su propia
 #: corrutina de `_run_attempt` sigue viva), pero puede llevar ya un lease
-#: vencido -- H-5 es justo lo que hace probable ese escenario: el reaper ya
+#: vencido: el reaper ya
 #: pudo haber reencolado el job (y borrado su temporal) mientras este mismo
 #: worker seguía bloqueado terminando una descarga sana. Sin `locked_by =
 #: :worker_id AND state = 'downloading'`, un worker así ("zombi") publicaría
@@ -837,7 +812,7 @@ _FINISH_JOB_ATTEMPT_SQL = text(
     "WHERE job_id = :job_id AND attempt_no = :attempt_no AND ended_at IS NULL"
 )
 
-#: L1 (re-revisión de S7a3): el reaper recupera el job de un worker que no
+#: El reaper recupera el job de un worker que no
 #: llegó a cerrar su intento. Sin `ended_at`, `read_job_attempts` lo seguía
 #: viendo abierto y, entre el claim siguiente y el insert del intento nuevo, la
 #: proyección podía servir el aviso del intento muerto. `job_attempt.error_class`
@@ -877,7 +852,7 @@ async def _load_job_input(
 
 
 def attempt_tmp_dir(tmp_jobs_root: Path, job_id: uuid.UUID, attempt_no: int) -> Path:
-    """`<tmp_jobs_root>/<job_id>/<attempt_no>` (R2-M4): el temporal es del
+    """`<tmp_jobs_root>/<job_id>/<attempt_no>`: el temporal es del
     intento, no del job, para que un intento perdido que aún escribe y el que
     reclama el job después nunca compartan directorio."""
     return tmp_jobs_root / str(job_id) / str(attempt_no)
@@ -908,7 +883,7 @@ class AcquisitionWorker:
 
     Un `AcquisitionWorker` representa el trabajo de un solo proceso; la
     concurrencia entre **varios** procesos/`worker_id` la da `SKIP LOCKED`,
-    no esta clase (ADR-0005 §9: "varios workers").
+    no esta clase.
     """
 
     def __init__(
@@ -1020,7 +995,7 @@ class AcquisitionWorker:
         lease_lost = False
 
         def cancel_attempt_if_lease_lost(finished: asyncio.Task[None]) -> None:
-            # R2-M4: `_heartbeat_loop` sólo termina sola cuando
+            # `_heartbeat_loop` sólo termina sola cuando
             # `melora_renew_lease` dijo `False`. Sin cancelar el intento,
             # `acquire` seguiría hasta `acquire_timeout_seconds` pidiendo a
             # YouTube para un intento perdido. Cancelar `acquire` mata el
@@ -1047,7 +1022,7 @@ class AcquisitionWorker:
                 claimed.attempt_no,
             )
         except AttemptLostError:
-            # `MLR02` del informe (I19): el intento ya no es de este worker, la
+            # `MLR02` del informe: el intento ya no es de este worker, la
             # transacción de cierre se deshizo entera. No es un error y no se
             # reintenta el informe.
             logger.warning(
@@ -1073,7 +1048,7 @@ class AcquisitionWorker:
 
     async def _heartbeat_loop(self, job_id: uuid.UUID, attempt_no: int) -> None:
         """Renueva la lease cada `heartbeat_interval_seconds` hasta que se
-        cancela (ADR-0005 §9: `lease_ttl / 4` en los valores de arranque).
+        cancela (`lease_ttl / 4` en los valores de arranque).
 
         Una renovación que falla por la base de datos se registra y el bucle
         sigue: si el fallo persiste, la lease termina venciendo y el reaper
@@ -1153,7 +1128,7 @@ class AcquisitionWorker:
         )
 
         async def write_current(progress: AcquisitionProgress) -> None:
-            # D-224: el progreso por tick ya no se escribe en la fila; viaja
+            # El progreso por tick no se escribe en la fila; viaja
             # sólo por `pg_notify`. `notify` no lanza (registra con límite).
             await notifier.notify(
                 bytes_done=progress.downloaded_bytes or 0,
@@ -1197,8 +1172,7 @@ class AcquisitionWorker:
                 await progress_writer.close()
 
         try:
-            # Plazo global por intento (hallazgo de revisión de código,
-            # m13-download.md §4.6): `--socket-timeout 30` de
+            # Plazo global por intento: `--socket-timeout 30` de
             # `youtube_music_audio.py` es por socket, no global, así que un
             # yt-dlp colgado -- no un error, un proceso que simplemente no
             # avanza -- mantenía el job vivo indefinidamente: el *heartbeat*
@@ -1221,8 +1195,8 @@ class AcquisitionWorker:
         except TimeoutError:
             # `TRANSIENT`, no una clase nueva: un cuelgue puede ser pasajero,
             # y si se repite, los reintentos se agotan y el job acaba
-            # terminal por el camino normal -- igual que el 403 anti-bot
-            # (m13-download.md §4.5.1). El mensaje persistido sale del
+            # terminal por el camino normal -- igual que el 403 anti-bot.
+            # El mensaje persistido sale del
             # catálogo como cualquier otro fallo (`_finish_failure`); éste es
             # sólo el detalle crudo para el log de depuración.
             await self._finish_failure(
@@ -1290,7 +1264,7 @@ class AcquisitionWorker:
         # `publish_audio` mide, valida, hashea y renombra **antes** de escribir
         # ninguna fila (ver su docstring), así que va en su propia transacción,
         # *antes* de la de cierre: el informe de la de cierre toma la fila del
-        # planificador hasta el `COMMIT` (D2-S.5) y no puede esperar a ffprobe,
+        # planificador hasta el `COMMIT` y no puede esperar a ffprobe,
         # al hash ni al `rename`. Si el cierre pierde el intento, el asset ya
         # publicado se queda en la pool compartida, como siempre.
         #
@@ -1303,7 +1277,7 @@ class AcquisitionWorker:
             {"media_root": self._media_root} if self._media_root is not None else {}
         )
         async with self._engine.begin() as connection:
-            # M24d S7c: con la fila del job bloqueada, antes de tocar nada.
+            # Con la fila del job bloqueada, antes de tocar nada.
             if await _publication_is_cancelled(connection, job_id=job_id):
                 published = None
             else:
@@ -1343,18 +1317,17 @@ class AcquisitionWorker:
                 },
             )
             if result.rowcount == 0:
-                # H-4: fencing. El `UPDATE` de arriba no tocó ninguna fila --
+                # Fencing. El `UPDATE` de arriba no tocó ninguna fila --
                 # ya no somos dueños de este intento (el lease venció y el
                 # reaper, u otro worker, ya movió el job). No escribimos
                 # `job_attempt` ni `job_event` de un intento que ya no es
                 # nuestro: hacerlo pisaría el historial del intento que sí lo
                 # es ahora.
                 #
-                # Qué pasa con lo que `publish_audio` ya hizo (decisión de
-                # este arreglo, no una cita del ADR): el `rename` al layout
+                # Qué pasa con lo que `publish_audio` ya hizo: el `rename` al layout
                 # final y el `INSERT` de `audio_asset`/`track_asset` ya se
                 # confirmaron en su propia transacción, anterior a la de
-                # cierre -- no se deshacen. D-03 dice que la
+                # cierre -- no se deshacen. La
                 # pool de audio es compartida entre usuarios; unos bytes ya
                 # hasheados, validados y en su ruta final son contenido
                 # correcto para *cualquier* job que pida esta misma pista
@@ -1460,10 +1433,10 @@ class AcquisitionWorker:
         `stderr` de ffprobe (`AudioSourceError`/`AudioValidationError`), o un
         texto ya propio del worker (p. ej. "no se encontró identidad
         confirmada..."). Lo primero es contenido de un proceso externo y
-        H-2 (auditoría de seguridad M13) prohíbe que llegue tal cual a una
+        no debe llegar tal cual a una
         columna que una ruta HTTP proyecta (`routes/downloads.py`): puede
         nombrar rutas internas del servidor, este mismo `job_id` dentro de
-        una ruta de fichero, o -- el día que D-29 traiga credenciales de
+        una ruta de fichero, o -- si algún día hay credenciales de
         instancia -- un fichero de cookies o un token. Por eso **solo** el
         mensaje de catálogo de `FAILURE_CATALOG_MESSAGES` se persiste; el
         texto crudo se registra en el log del worker (nivel `debug`, nunca
@@ -1524,7 +1497,7 @@ class AcquisitionWorker:
                 )
                 still_ours = result.rowcount > 0
             if not still_ours:
-                # H-4: fencing. No escribimos nada más de un intento que ya
+                # Fencing. No escribimos nada más de un intento que ya
                 # no es nuestro (ver la nota gemela en `_finish_success`); no
                 # hay ningún asset publicado que considerar aquí -- este
                 # camino solo se alcanza tras un fallo, nunca tras
@@ -1581,10 +1554,10 @@ class AcquisitionWorker:
         attempt_no: int,
         downloaded: AcquiredAudio | None = None,
     ) -> None:
-        """D-35/ADR-0005 §7.4: el worker aborta en su punto de control. Los
+        """El worker aborta en su punto de control. Los
         bytes ya descargados (si los hay) se descartan junto con el
-        temporal -- a diferencia de `validating`, que nunca se cancela
-        (D-03), aquí el job **no** llegó a validar, así que no hay ningún
+        temporal -- a diferencia de `validating`, que nunca se cancela,
+        aquí el job **no** llegó a validar, así que no hay ningún
         asset que la pool pudiera aprovechar.
         """
         job_id = claimed.id
@@ -1617,7 +1590,7 @@ class AcquisitionWorker:
                 },
             )
             if result.rowcount == 0:
-                # H-4: fencing (ver la nota gemela en `_finish_success`). Los
+                # Fencing (ver la nota gemela en `_finish_success`). Los
                 # bytes ya descargados nunca pasaron por `publish_audio` en
                 # este camino (ver el docstring de arriba: no hay asset que
                 # considerar), así que no hay nada que deba sobrevivir salvo
@@ -1708,7 +1681,7 @@ class AcquisitionWorker:
                 settings=self._settings,
                 random_unit=self._random_unit,
             )
-            # D3-B2: el reaper cierra el intento **antes** de tocar el job, y
+            # El reaper cierra el intento **antes** de tocar el job, y
             # sus sentencias del job no llevan el `EXISTS ... ended_at IS NULL`
             # de los cierres del worker: el job ya está bloqueado por la
             # selección y, con ese `EXISTS`, el intento recién cerrado haría

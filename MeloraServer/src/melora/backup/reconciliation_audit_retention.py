@@ -1,6 +1,6 @@
-"""Paso 6 de la reconciliacion: la retencion se aplica a la auditoria que trae el volcado (ADR-0004 §8.4, M25 P4-8b).
+"""Paso 6 de la reconciliacion: la retencion se aplica a la auditoria que trae el volcado.
 
-Corre como `melora_owner` (enmienda de ADR-0004 §8.4): no usa `audit_purge_expired_batch`, que esta pensada para el
+Corre como `melora_owner`: no usa `audit_purge_expired_batch`, que esta pensada para el
 servicio, sino `restore_purge_expired_audit` (migracion 0080). La logica de lotes y la entrada resumen
 `audit.retention.purged` (actor `system`) son las de `audit.retention`, no una copia.
 """

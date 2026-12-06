@@ -1,4 +1,4 @@
-"""Importar un álbum del proveedor al catálogo compartido (D-257, saved-album-import.md §1.2-1.3).
+"""Importar un álbum del proveedor al catálogo compartido.
 
 Dos mitades, como `search_result_materialization.py`:
 
@@ -6,7 +6,7 @@ Dos mitades, como `search_result_materialization.py`:
   se escriben y rechaza lo que no se puede importar.
 - `write_album_import` escribe sobre la conexión del llamante: sin `COMMIT`, sin
   E/S de red. El tope diario, el cerrojo consultivo y la auditoría son de quien
-  la llama (S3).
+  la llama.
 
 El llamante pasa el álbum ya leído (con la sustitución OMV por ATV hecha por
 `fetch_album`) y la bandera `audio_versions_resolved` como parámetros simples:
@@ -35,7 +35,7 @@ from melora.catalog.variant import VariantDescriptor
 from melora.platform.errors import DatabaseUnavailableError
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, AlbumDetail, ArtistRef
 
-#: Más posiciones que esto no se importan (spec §1.3): 422 `library.album_not_importable`.
+#: Más posiciones que esto no se importan: 422 `library.album_not_importable`.
 MAX_ALBUM_POSITIONS = 200
 
 PROVIDER = "youtube_music"
@@ -74,11 +74,11 @@ class AlbumImportRejected(Exception):
 
 
 class AlbumNotImportableError(AlbumImportRejected):
-    """Sin posiciones importables, sin artista o título de álbum, o por encima del tope (S3: 422)."""
+    """Sin posiciones importables, sin artista o título de álbum, o por encima del tope (422)."""
 
 
 class AlbumProviderUnavailableError(AlbumImportRejected):
-    """La sustitución OMV por ATV falló y hay OMV: se guardarían como OMV pistas con ATV (S3: 503)."""
+    """La sustitución OMV por ATV falló y hay OMV: se guardarían como OMV pistas con ATV (503)."""
 
 
 @dataclass(frozen=True, slots=True)

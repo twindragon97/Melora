@@ -1,11 +1,11 @@
-"""Ejecutar una restauracion: `pg_restore` y la vuelta de los ficheros a sus volumenes (M25 P3-2).
+"""Ejecutar una restauracion: `pg_restore` y la vuelta de los ficheros a sus volumenes.
 
-Orden (`docs/specifications/m25-backup.md`): validar (solo lee) -> S1 -> restaurar la base -> restaurar ficheros.
+Orden: validar (solo lee) -> S1 -> restaurar la base -> restaurar ficheros.
 `write_restore_marker` necesita el `RestorePlan` que devuelve `validate_backup`, asi que la validacion va
 literalmente antes; no toca nada, y una copia rechazada no deja marcador. S1 va antes de la primera escritura:
 si el proceso muere a mitad, el fallo seguro es «reconciliacion pendiente» y no «todo en orden».
 
-Este modulo NO borra el marcador S1: lo borra la reconciliacion al terminar (ADR-0004 8.4, paso 8). Borrarlo
+Este modulo NO borra el marcador S1: lo borra la reconciliacion al terminar (paso 8). Borrarlo
 aqui abriria la compuerta sin reconciliar.
 """
 
@@ -179,7 +179,7 @@ def build_pg_restore_argv(executable: str, settings: Settings, dump_file: Path) 
     """Argumentos de `pg_restore`. La contrasena NO esta aqui: va en `PGPASSWORD` (ver `build_pg_restore_env`).
 
     - Completa, nunca `--data-only`: en un volcado custom los disparadores van despues de los datos, asi que
-      una restauracion completa no dispara el del diario (R-2) y `--data-only` si.
+      una restauracion completa no dispara el del diario y `--data-only` si.
     - `--clean --if-exists`: `melora_owner` no puede borrar la base ni se podria estando conectado a ella.
     - `--single-transaction`: un fallo a mitad deja la base como estaba. Incompatible con `--jobs`.
     - Rol propietario, no el de copia: hace falta DDL.
@@ -225,7 +225,7 @@ async def restore_backup(
 ) -> RestoreResult:
     """Validar -> S1 -> `pg_restore` -> ficheros. Todo fallo sale como `BackupError`; el marcador S1 se queda.
 
-    S1 va en el directorio de instancia (`/data/instance`, ADR-0004 8.3), que es donde lo consulta la compuerta
+    S1 va en el directorio de instancia (`/data/instance`), que es donde lo consulta la compuerta
     al arrancar; NUNCA en el volumen de copias, donde la compuerta no lo veria.
     """
     # Diferidos como en `create_database_backup`: traen rutas del despliegue.

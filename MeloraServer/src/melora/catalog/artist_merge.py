@@ -1,4 +1,4 @@
-"""Ejecutar el merge de dos artistas (M24d-2 S12-3, spec m24d-merge §2.3 y §3.2).
+"""Ejecutar el merge de dos artistas.
 
 Hermano de `track_merge.py` y con la misma forma: una transaccion y una conexion; se bloquean las dos filas de
 `artist` en orden de id con `lock_timeout`, se escribe la auditoria `catalog.artist.merged` (que
@@ -44,7 +44,7 @@ _MERGE_SQL = text(
     "CAST(:merge_id AS uuid), CAST(:absorbed AS uuid), CAST(:survivor AS uuid), :reason)"
 )
 
-# Un artista no tiene audio ni job de descarga que cancelar. El contrato §2.3 mantiene las dos claves para que la
+# Un artista no tiene audio ni job de descarga que cancelar. El contrato mantiene las dos claves para que la
 # respuesta de pistas y la de artistas tengan la misma forma; por eso van fijas (una constante y un valor en línea) y no como un dato sin implementar.
 _NO_AUDIO_OUTCOME = "none"
 

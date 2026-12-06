@@ -1,11 +1,11 @@
-"""Paso 4b de la reconciliacion: reaplicar ESTADO y ROL del diario sobre la base restaurada (M25 P4 ronda 2, B2-b).
+"""Paso 4b de la reconciliacion: reaplicar ESTADO y ROL del diario sobre la base restaurada.
 
 Va entre la contencion (4) y la purga (5), y tiene que ir ANTES de la purga: si el Owner A traspaso a B y despues se
 borro a A, la base restaurada tiene a A como unico Owner y la purga de A fallaria con `LAST_OWNER` en cada arranque.
 
 Reglas de este modulo:
 
-* **Misma rutina que los servicios** (ADR-0004 §8.5): la escritura es `identity.account_state_write`, que tambien
+* **Misma rutina que los servicios**: la escritura es `identity.account_state_write`, que tambien
   usan `UserStatusService`, `UserAccessService` y `OwnerTransferService`. Aqui NO se escribe en el diario (el paso 8
   falla cerrado si el espejo se mueve), NO se audita por identidad (la reconciliacion se audita una vez, en el
   paso 8) y NO se avisa a nadie (el paso 4 ya revoco todas las sesiones).
@@ -46,7 +46,7 @@ Reglas de este modulo:
   profundidad. A una identidad resucitada no se le reaplican.
 * **Operaciones que no tocan rol, estado ni permisos** (ni entran en `retains_owner` ni en `touched_user_ids`):
   `UnlinkExternalAccount` purga los datos privados del proveedor con la misma funcion que el camino vivo, y
-  `MarkCredentialMustChange` pone `app_user.credential_state = 'must_change'` (D-105: solo informa). Una base
+  `MarkCredentialMustChange` pone `app_user.credential_state = 'must_change'` (solo informa). Una base
   restaurada trae hashes antiguos y el diario registra `credential_changed` sin el hash, asi que marcar es lo unico
   seguro. A una identidad resucitada no se le reaplica ninguna de las dos.
 * Ningun `user_id`, digest ni seudonimo en mensajes: solo recuentos.
@@ -114,7 +114,7 @@ class ReapplyResult:
     #: Entradas omitidas sobre el Owner protegido (las tres ramas con `retains_owner`: rol, estado y diff de permisos).
     #: **Campo propio a proposito**: el sujeto SI existe y se
     #: omite por decision, mientras que `skipped_unknown_subject` significa exactamente «no esta en la base».
-    #: Confundir los dos fue la mitad del hallazgo H1/MEDIA-1 y no se vuelve a hacer.
+    #: No hay que confundirlos.
     skipped_protected_owner: int
     #: Con valor por defecto para no romper a quien construye el resultado sin este recuento.
     external_accounts_unlinked: int = 0
@@ -300,7 +300,7 @@ async def reapply_security_state(
     #      del diario hoy no se alcanza (lo impide `reapply_plan`); se queda porque cubre ademas una fila
     #      `granted = false` heredada de la copia restaurada, que no viene de ninguna linea del diario.
     #
-    # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`, D-328.4) prohibe
+    # Un Owner `disabled` en la propia copia no es alcanzable hoy: `permissions.py` (`can_act_on`) prohibe
     # desactivar al Owner y su rol solo cambia con `owner.transfer`, cuyo destino debe estar activo. Solo vendria de una
     # copia anterior a esa regla o de SQL manual. Ese estado heredado no lo causo este paso, asi que no se juzga: si
     # se juzgara, cualquier linea de estado sobre otro usuario bloquearia esa restauracion en cada arranque.

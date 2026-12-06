@@ -1,4 +1,4 @@
-"""Reclamación de la reconciliación de restauración (ADR-0004 §8.4, paso 0).
+"""Reclamación de la reconciliación de restauración (paso 0).
 
 Sólo la ficha de exclusión y la máquina de estados de la fila única `restore_reconciliation`;
 ningún paso de la reconciliación vive aquí.
@@ -93,7 +93,7 @@ async def claim_reconciliation(
     """Reclama la fila si está libre y si todavía hay motivo para reconciliar.
 
     Libre es: no `running`, o `running` con el lease caducado. Y el motivo se reevalúa AQUÍ, con la
-    fila bloqueada, con la misma compuerta que decide el arranque (ADR-0004 §8.5: una sola forma de
+    fila bloqueada, con la misma compuerta que decide el arranque (una sola forma de
     decidirlo). Sin eso, dos réplicas que vieron la compuerta cerrada reconciliarían una detrás de
     otra, y la segunda revocaría todas las sesiones de una instancia que ya sirve. Una base
     restaurada llega en `idle`, así que el estado de la fila no basta: lo que obliga son S1/S2, y

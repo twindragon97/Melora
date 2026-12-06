@@ -1,4 +1,4 @@
-"""Qué artista usa una pista nueva (M10 S23; ADR-0025 §3; D-206).
+"""Qué artista usa una pista nueva.
 
 Id exacto primero, nunca el nombre. Con el id de YouTube Music se reutiliza el
 artista de `artist_provider_ref`; sin id, o con un id que aún no conocemos, el
@@ -84,7 +84,7 @@ async def resolve_artist_for_insert(
     # Se bloquea solo en las ramas que devuelven un artista que YA existía (este `known` y `winner`):
     # una fila recién insertada en esta transacción no puede estar fusionada. El bloqueo sigue al
     # `merged_into_id` y devuelve el artista vivo, y dura hasta el fin de la transacción del llamante,
-    # que es donde escribe (S10b).
+    # que es donde escribe.
     known = await _artist_of_channel(connection, youtube_music_id)
     if known is not None:
         return await lock_live_artist_id(connection, known)
@@ -134,13 +134,13 @@ async def record_youtube_music_ref_if_absent(
 
     Devuelve si se escribió. No escribe, y no es un error, cuando la pista no
     existe, cuando su artista ya tiene referencia de YouTube Music, o cuando el
-    canal es de otro artista (no hay fusión de artistas hasta M24; se cuenta en
+    canal es de otro artista (se cuenta en
     el log sin ids). Corre en la transacción del llamador y encola la consulta
     de MusicBrainz sólo si insertó.
 
-    Salvaguarda tras decidir la coincidencia (no es identidad por nombre, D-206):
+    Salvaguarda tras decidir la coincidencia (no es identidad por nombre):
     el crédito del canal debe normalizar igual que el nombre del artista
-    principal. Un artista anterior a S23 puede llevar un nombre unido
+    principal. Un artista creado antes de esta regla puede llevar un nombre unido
     («A & B») y asignarle el canal de A sería permanente.
     """
     row = (
@@ -160,11 +160,11 @@ async def record_ref_for_artist(
 ) -> RefOutcome:
     """Escribe `(artist_id, youtube_music, channel_id)` y encola MusicBrainz, o dice por qué no.
 
-    Compartida por la coincidencia confirmada y el relleno (S24).
+    Compartida por la coincidencia confirmada y el relleno.
 
     Bloquea aquí y no en el llamador porque el `artist_id` llega de fuera, de una lectura
     anterior (el relleno lo lee en otra transacción): así se protegen todos los llamadores
-    y la referencia se cuelga del artista vivo, no del absorbido (S10b). Debe ir en la
+    y la referencia se cuelga del artista vivo, no del absorbido. Debe ir en la
     transacción de la escritura.
     """
     artist_id = await lock_live_artist_id(connection, artist_id)
@@ -218,7 +218,7 @@ async def _insert_artist(
     return artist_id
 
 
-# D-205: un canal externo ES el artista A si su id de YTM está
+# Un canal externo ES el artista A si su id de YTM está
 # mapeado a A, o si su búsqueda en MusicBrainz resuelta da un MBID mapeado a A.
 # `external_id` de un MBID se guarda como el texto canónico del uuid.
 _RESOLVE_CHANNELS_SQL = text(
@@ -256,8 +256,8 @@ async def resolve_catalog_artists(
         return {}
     result = await connection.execute(_RESOLVE_CHANNELS_SQL, {"browse_ids": list(browse_ids)})
     artist_of_channel = {row.browse_id: row.artist_id for row in result}
-    # El id sale al cliente: con el agujero de `docs/improvements.md` §52 una
-    # referencia creada sobre un artista ya fusionado haría abrir una página 404.
+    # El id sale al cliente: una referencia creada sobre un artista ya
+    # fusionado haría abrir una página 404, así que se resuelve al artista vivo.
     live_of = await resolve_live_artist_ids(connection, list(set(artist_of_channel.values())))
     return {channel: live_of[artist] for channel, artist in artist_of_channel.items()}
 
@@ -291,7 +291,7 @@ async def browse_ids_of_artists(
     sólo si el artista no tiene ninguna, un canal resuelto por MusicBrainz.
     Con varios candidatos del mismo nivel gana el visto antes (`first_seen_at`;
     en MusicBrainz, `checked_at`, que puede ser nulo y entonces va el último) y,
-    a igualdad, el id de canal menor (M10 v2 §8.5): la elección es estable
+    a igualdad, el id de canal menor: la elección es estable
     aunque lleguen canales nuevos.
     """
     if not artist_ids:
@@ -328,7 +328,7 @@ async def resolve_live_artist_id(connection: AsyncConnection, artist_id: uuid.UU
     (0074) vaya a comprimirlas a un salto: el techo de saltos y la detección de
     ciclo protegen de un dato corrupto, y un bucle aquí colgaría la petición.
     Un id sin fusionar, o que no existe, se devuelve tal cual. No bloquea: es
-    para lecturas (los escritores usarán el resolvedor que bloquea, S10b).
+    para lecturas (los escritores usan `lock_live_artist_id`, que bloquea).
     Un ciclo o una cadena que no termina lanza `DatabaseUnavailableError`.
     """
     current = artist_id
@@ -363,8 +363,8 @@ async def resolve_live_artist_ids(
     se comprueba al empezar la vuelta, así que una cadena que termina justo en la
     última vuelta cae al `raise` con el resultado ya calculado. Techo efectivo:
     19 saltos en la singular y 18 en el lote. Se deja así a propósito (el tope sólo
-    se alcanza con datos corruptos y el de pistas tiene la misma semántica);
-    ver `docs/improvements.md` §53. El contrato firme es que una cadena
+    se alcanza con datos corruptos y el de pistas tiene la misma semántica).
+    El contrato firme es que una cadena
     claramente más larga que el techo lanza `DatabaseUnavailableError`.
     """
     current = {artist_id: artist_id for artist_id in artist_ids}

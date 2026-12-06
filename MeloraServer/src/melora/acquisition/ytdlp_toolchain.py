@@ -1,5 +1,4 @@
-"""Núcleo de decisión y ficheros del actualizador de yt-dlp (ADR-0010 §4.2
-punto 3, D-160).
+"""Núcleo de decisión y ficheros del actualizador de yt-dlp.
 
 Solo decide y toca el sistema de ficheros local: nada de red, subprocesos ni
 planificación. Quien instala (pip), prueba y programa es otra pieza.
@@ -22,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
-#: Binario fijado en la imagen del worker (ADR-0010 §4.2 punto 1).
+#: Binario fijado en la imagen del worker.
 IMAGE_BINARY_PATH = Path("/opt/toolchain/ytdlp/bin/yt-dlp")
 
 #: Raíz de los entornos instalados por el actualizador.
@@ -132,7 +131,7 @@ def valid_current_dir(root: Path) -> Path | None:
 
     El volumen `toolchain` es escribible: quien pueda escribir ahí podría
     apuntar `current` a una ruta absoluta o a una versión inventada y ganar un
-    binario que se ejecuta en cada descarga (L-1 de la auditoría). Se acepta
+    binario que se ejecuta en cada descarga. Se acepta
     solo si, ya resuelto con `realpath`, es hijo directo de la raíz resuelta,
     su nombre es una versión, tiene `.ready` y `bin/yt-dlp` no sale de él."""
     link = root / CURRENT_LINK_NAME

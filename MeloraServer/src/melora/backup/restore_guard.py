@@ -1,4 +1,4 @@
-"""Comprobar que `api` y `worker` estan parados antes de restaurar (M25 P3-3, ADR-0044 P3).
+"""Comprobar que `api` y `worker` estan parados antes de restaurar.
 
 `pg_restore --clean` sobre una base con la aplicacion conectada la deja a mitad de camino bajo los pies de
 quien escribe. La exigencia de «servicios parados» era una frase; aqui es una consulta.

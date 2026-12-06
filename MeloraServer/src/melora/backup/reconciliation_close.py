@@ -1,8 +1,8 @@
-"""Paso 8 de la reconciliacion: el cierre (ADR-0004 §8.4 paso 8, ADR-0044 §6.3, M25 P4-9).
+"""Paso 8 de la reconciliacion: el cierre.
 
 La reproduccion del espejo y la asercion del contador viven en `platform/security_journal/reconcile.py`
 (`replay_journal_into_mirror`), que es el unico sitio que puede nombrar esas tablas. Aqui va lo que viene despues, en
-el orden que fija el ADR: la compuerta no puede quedar abierta antes de que todo lo demas este hecho.
+este orden: la compuerta no puede quedar abierta antes de que todo lo demas este hecho.
 
 1. auditoria de la reconciliacion (actor `system`, solo recuentos),
 2. `idle` con `last_reconciled_at`,

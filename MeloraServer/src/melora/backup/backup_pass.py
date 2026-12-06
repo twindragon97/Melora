@@ -1,4 +1,4 @@
-"""Una pasada de copia bajo la clave 15 (ADR-0044 decision 1; m25-backup.md).
+"""Una pasada de copia bajo la clave 15.
 
 La nocturna y el boton «Back up now» llaman a esta misma funcion. El resultado distingue las tres
 salidas para que quien la pide no confunda «no se hizo porque ya habia una» con «se hizo» ni con «fallo».

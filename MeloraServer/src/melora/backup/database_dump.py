@@ -1,4 +1,4 @@
-"""Volcado de la base de datos dentro de una instantanea coherente (M25 P2b-3, ADR-0044 §4).
+"""Volcado de la base de datos dentro de una instantanea coherente.
 
 Una sola transaccion `REPEATABLE READ` del rol de solo lectura exporta la instantanea, los cuatro lectores
 (espejo, version de esquema, versiones de claves) leen en ELLA, y `pg_dump --snapshot` corre mientras sigue
@@ -103,7 +103,7 @@ MANIFEST_INSTANT_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 DEFAULT_PG_DUMP_TIMEOUT_SECONDS = 3600.0
 VERSION_PROBE_TIMEOUT_SECONDS = 30.0
 
-#: D-389 y D-390: la estructura se conserva, las filas no (`m25-backup.md`, «Que NO lleva el volcado»).
+#: La estructura se conserva, las filas no.
 EXCLUDED_TABLE_DATA = (
     "public.session",
     "public.refresh_token",
@@ -239,13 +239,13 @@ async def create_database_backup(
     flush_journal: Callable[[Settings, Keyring], Awaitable[FlushOutcome]] | None = None,
     export_journal_file: Callable[..., JournalExport] | None = None,
 ) -> DatabaseBackupResult:
-    """Vaciar diario -> volcado -> copia de ficheros -> exportar diario -> manifiesto (m25-backup.md).
+    """Vaciar diario -> volcado -> copia de ficheros -> exportar diario -> manifiesto.
 
     El manifiesto es lo ultimo que se escribe. El vaciado va ANTES del volcado para que este lleve el espejo ya
     marcado; si falla, la copia falla sin crear ningun `.partial` (fail closed: una copia que omite entradas del
     diario de seguridad es peor que no tenerla). Si la copia de ficheros o la exportacion fallan, el directorio
     se queda en `.partial`. No se finge atomicidad: entre vaciado y exportacion pueden anexarse lineas, asi que
-    `database.journal_generation` y `journal_export.last_generation` pueden diferir (lo reconcilia P4).
+    `database.journal_generation` y `journal_export.last_generation` pueden diferir.
     `media_root`, `artwork_root`, `copy_files`, `flush_journal` y `export_journal_file` existen para probar.
     """
     # Diferidos solo estos dos: traen configuracion y rutas del despliegue, no hay ciclo que romper.
@@ -410,7 +410,7 @@ def build_journal_export_block(exported: JournalExport) -> dict[str, Any]:
 
 
 def with_journal_key_version(dumped: DumpedDatabase, exported: JournalExport) -> DumpedDatabase:
-    """Anade la version con que se firmo el MAC a `key_versions_required` (ADR-0004 §6.1, regla 6).
+    """Anade la version con que se firmo el MAC a `key_versions_required`.
 
     El conjunto es ordenado y sin repetidos: el lector del manifiesto rechaza lo contrario.
     """
@@ -422,7 +422,7 @@ def find_missing_available_assets(storage_refs: Iterable[str], copied_media_dir:
     """Los `storage_ref` de la base cuyo fichero NO esta en la copia. Es informacion, no un fallo.
 
     Un `storage_ref` que no resuelve dentro de `copied_media_dir` (absoluto, con `..`, con `\\`, vacio) cuenta
-    como que falta y no se mira: `resolve_storage_path` conserva las comprobaciones de las auditorias M17,
+    como que falta y no se mira: `resolve_storage_path` conserva las comprobaciones de seguridad sobre rutas,
     incluida la final sobre la ruta resuelta, que es la que cubre Windows.
     """
     missing = []
@@ -434,7 +434,7 @@ def find_missing_available_assets(storage_refs: Iterable[str], copied_media_dir:
 
 
 def build_files_block(copied: CopiedFiles, missing_available_assets: Iterable[str] = ()) -> dict[str, Any]:
-    """Bloque `files` del manifiesto (`m25-backup.md`): los tres conjuntos siempre presentes, aunque vacios.
+    """Bloque `files` del manifiesto: los tres conjuntos siempre presentes, aunque vacios.
 
     `missing_available_assets` sale de comparar la base con la copia; no es `vanished` (ficheros que se vieron
     desaparecer al abrirlos): es mas fuerte y pilla tambien los que ya no estaban al empezar.

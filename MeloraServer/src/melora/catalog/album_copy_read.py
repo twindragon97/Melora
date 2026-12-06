@@ -1,8 +1,8 @@
-"""Lectura de la copia de un álbum externo en el catálogo (D-257, `saved-album-import.md` §3.2).
+"""Lectura de la copia de un álbum externo en el catálogo.
 
 Sólo lectura y sin red. `upstream_missing_since` **no sale de aquí como fecha**: el
 llamador sólo recibe `is_missing_upstream`, porque la fecha revelaría cuándo alguien
-abrió el álbum [A3].
+abrió el álbum.
 """
 
 from __future__ import annotations

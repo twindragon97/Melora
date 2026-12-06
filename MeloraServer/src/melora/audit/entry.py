@@ -232,8 +232,8 @@ class MatchChoice(StrEnum):
     #: «Ninguna de éstas»: no se afirmó nada, que es lo que el usuario dijo.
     DISMISSED = "dismissed"
     #: Nadie eligió: el resolvedor llegó a banda Alta y lo asoció solo. Es el
-    #: camino más frecuente -- 28 de cada 30 pistas -- y hasta el hallazgo F1
-    #: escribía en la pool global **sin dejar ninguna entrada**.
+    #: camino más frecuente -- 28 de cada 30 pistas -- y escribe en la pool
+    #: global, así que **no puede quedar sin entrada**.
     AUTOMATIC = "automatic"
 
 
