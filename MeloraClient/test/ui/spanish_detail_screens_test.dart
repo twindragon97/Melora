@@ -1,4 +1,4 @@
-// M30 idioma, tramo 4: Álbum, Artista y Lista (ADR-0045).
+// M30 idioma, tramo 4: Álbum, Artista y Lista.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

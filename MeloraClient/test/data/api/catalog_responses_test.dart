@@ -465,7 +465,7 @@ void main() {
 
 /// La fila suelta de `_fullRowJson()`, con el campo `audio` que esa
 /// fila no trae (es anterior a P7) puesto a mano **en la fila**, no en
-/// `track` -- es ahí donde lo manda el servidor (ADR-0011 §7.1).
+/// `track` -- es ahí donde lo manda el servidor.
 /// `includeKey: false` simula el servidor que ni siquiera manda la clave.
 Map<String, dynamic> _itemJsonWithAudio(
   Object? audio, {

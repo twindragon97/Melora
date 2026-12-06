@@ -69,7 +69,7 @@ void main() {
     return container;
   }
 
-  // M19 C9c-b (R14-B1): las claves consultadas se reemplazan.
+  // M19 C9c-b: las claves consultadas se reemplazan.
   test('una clave consultada que vuelve null pierde su fila', () async {
     final FakeExternalPageRepository pages = FakeExternalPageRepository();
     final ProviderContainer container = containerWith(pages);
@@ -196,7 +196,7 @@ void main() {
     },
   );
 
-  // M19 C9c-b (R14-B2): una excepción también drena la cola.
+  // M19 C9c-b: una excepción también drena la cola.
   test('tras una excepción se ejecuta la consulta encolada', () async {
     final FlutterExceptionHandler? previousHandler = FlutterError.onError;
     final List<FlutterErrorDetails> reported = <FlutterErrorDetails>[];

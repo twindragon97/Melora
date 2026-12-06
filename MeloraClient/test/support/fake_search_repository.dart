@@ -1,4 +1,4 @@
-// Doble de transporte para pruebas de `SearchController` (M7): implementa
+// Doble de transporte para pruebas de `SearchController`: implementa
 // `SearchRepository` sin red. Cada llamada queda registrada y la respuesta la
 // decide el handler de la prueba, que puede dejarla pendiente en un
 // `Completer` para ordenar las respuestas a su gusto.

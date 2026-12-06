@@ -158,7 +158,7 @@ void main() {
   });
 }
 
-// M15 (ADR-0028 §6): `queue_position`, `queue_wait` y `paused_by_you` son
+// M15: `queue_position`, `queue_wait` y `paused_by_you` son
 // aditivos y nulables; lo que falta o viene null no rompe.
 void _queueFieldTests() {
   test('sin los campos de cola: nulos, la fila se lee igual', () {

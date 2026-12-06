@@ -1,4 +1,4 @@
-/// C14 (D-190): los accesos de la Home de escritorio son datos reales. El
+/// C14: los accesos de la Home de escritorio son datos reales. El
 /// acceso «Liked songs» pinta el contador del resumen (un guion mientras no
 /// llega) y abre Liked; los álbumes guardados son los del servidor y abren la
 /// página real del álbum; sin guardados no hay tarjetas de álbum.
@@ -259,7 +259,7 @@ void main() {
     WidgetTester tester,
   ) async {
     // El override sale de una escritura real: uno sin lectura ni escritura
-    // detrás lo retiraría la primera lectura del servidor (D-195).
+    // detrás lo retiraría la primera lectura del servidor.
     await _pump(
       tester,
       albums: <SavedAlbumEntry>[

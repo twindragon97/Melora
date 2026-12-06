@@ -1,4 +1,4 @@
-/// El controlador de "Needs your pick" (M12) contra un repositorio falso.
+/// El controlador de "Needs your pick" contra un repositorio falso.
 ///
 /// Lo que se fija aquí son las cuatro decisiones que no se ven leyendo la
 /// pantalla: que una pista que se identifica sola **no** abre una segunda
@@ -282,7 +282,7 @@ void main() {
   test('un 409 no es un fallo que haya que reintentar', () async {
     // Alguien eligió desde otro dispositivo. La decisión está tomada, así que
     // la hoja se cierra en vez de ofrecer reintentar algo que ya pasó. Es lo
-    // único que se lo cuenta mientras no exista el canal de eventos (D-107).
+    // único que se lo cuenta mientras no exista el canal de eventos.
     final _FakeMatchingRepository repo = _FakeMatchingRepository(
       requestResult: const ResolutionRequestSuccess(
         ResolutionRequestResponse(
@@ -421,7 +421,7 @@ void main() {
   });
 
   test('sin permiso de descarga el fallo se distingue del de red', () async {
-    // `downloads.request` es retirable por usuario (ADR-0006 §1). Meterlo en el
+    // `downloads.request` es retirable por usuario. Meterlo en el
     // cubo de red haría que la pantalla ofreciera reintentar algo que nunca va
     // a funcionar.
     final _FakeMatchingRepository repo = _FakeMatchingRepository(

@@ -1,5 +1,5 @@
-// U-C1 (M20 §4.1): pegar un enlace de Spotify en Search abre la importación
-// directamente con esa URL (D-30), sin tarjeta de confirmación, y en escritorio
+// U-C1: pegar un enlace de Spotify en Search abre la importación
+// directamente con esa URL, sin tarjeta de confirmación, y en escritorio
 // la pantalla no usa la shell móvil.
 
 import 'dart:io';

@@ -1,4 +1,4 @@
-// D-258 (B1): la consulta `track-rows/lookup` no trae `upstream` y conserva
+// D-258: la consulta `track-rows/lookup` no trae `upstream` y conserva
 // `download` en las acciones. Una fila de la página marcada como retirada del
 // proveedor debe conservar la marca y no recuperar Download al ser sustituida
 // por la de la consulta; una fila sin marca se sustituye como siempre.

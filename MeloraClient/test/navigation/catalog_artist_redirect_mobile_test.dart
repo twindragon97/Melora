@@ -197,7 +197,7 @@ void main() {
     );
   });
 
-  // C10 (M24d-2): A fusionado en B. El servidor devuelve B y añade
+  // C10: A fusionado en B. El servidor devuelve B y añade
   // `redirected_from: "A"` sólo si hay redirección (la clave falta si no).
   Future<void> openArtistA(WidgetTester tester, GoRouter router) async {
     router.go(Routes.search);

@@ -115,7 +115,7 @@ ResponseBody _undecodableOk() => ResponseBody.fromString(
   },
 );
 
-/// La forma de `problem_json.problem_response` (ADR-0011 §2): `code` y los
+/// La forma de `problem_json.problem_response`: `code` y los
 /// campos extra, como `errors`, en el nivel superior.
 ResponseBody _problem(
   int status,

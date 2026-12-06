@@ -1,7 +1,7 @@
-// M19 C9b (revisión final R14): en el álbum externo, (M1) una fila a la que se
+// M19 C9b (revisión final R14): en el álbum externo, una fila a la que se
 // llega por `video_id` que sale de la foto REST sin canal fuerza la relectura
 // por `lookup` aunque el índice `externalKeys` desaparezca en esa misma
-// transición, y (M2) cuando el almacén conoce la fila manda sobre el estado
+// transición, y cuando el almacén conoce la fila manda sobre el estado
 // optimista de `externalDownloadController`.
 
 import 'dart:async';

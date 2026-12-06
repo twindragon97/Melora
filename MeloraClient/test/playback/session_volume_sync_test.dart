@@ -1,5 +1,5 @@
 /// Re-localización de la sesión (cambio de dispositivo de salida) y espera
-/// creciente entre búsquedas fallidas (ADR-0026).
+/// creciente entre búsquedas fallidas.
 library;
 
 import 'package:flutter_test/flutter_test.dart';

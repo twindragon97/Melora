@@ -1,6 +1,6 @@
 // `kMeloraClientVersion` (`lib/data/api/client_version.dart`) viaja en
 // `X-Melora-Client` y se compara contra `minimum_client_version` en el
-// handshake (ADR-0011 §1). No se lee `pubspec.yaml` en tiempo de ejecución
+// handshake. No se lee `pubspec.yaml` en tiempo de ejecución
 // para evitar una dependencia nueva solo para esto, así que esta prueba es
 // lo único que impide que las dos versiones se separen en silencio.
 

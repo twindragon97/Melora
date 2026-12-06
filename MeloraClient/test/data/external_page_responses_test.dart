@@ -1,4 +1,4 @@
-// Parseo de GET /api/v1/external/artists/{browse_id} (M7 §3.1.1); el álbum
+// Parseo de GET /api/v1/external/artists/{browse_id}; el álbum
 // vive en album_page_test.dart; aquí viven también las filas de ejemplo.
 // con una respuesta completa que mezcla fila del catálogo y fila externa.
 

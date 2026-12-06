@@ -1,4 +1,4 @@
-// Pruebas de `SearchController` (M7 §3.1, D-146): espera al teclear, una
+// Pruebas de `SearchController`: espera al teclear, una
 // respuesta vieja que nunca pisa a la nueva, chip y `external.status`.
 // El tiempo es de `fakeAsync`: ninguna prueba espera de verdad.
 

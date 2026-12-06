@@ -51,7 +51,7 @@ Map<String, dynamic> albumDetailRowJson({
 }
 
 /// Contadores que siguen a la fila, como los daba el servidor: «matching» y
-/// «queued» cuentan juntos (ADR-0011 §10.5).
+/// «queued» cuentan juntos.
 Map<String, dynamic> albumDetailSummaryJson(
   String availability, {
   int cancelledCount = 0,

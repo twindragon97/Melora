@@ -1,4 +1,4 @@
-// M30 idioma, tramo 12: arranque, conectar, entrar e invitación (ADR-0045).
+// M30 idioma, tramo 12: arranque, conectar, entrar e invitación.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

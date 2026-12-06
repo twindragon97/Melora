@@ -1,5 +1,5 @@
 // M30 idioma, tramo 17: registro de auditoría, invitaciones y detalle de
-// cuenta (ADR-0045).
+// cuenta.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

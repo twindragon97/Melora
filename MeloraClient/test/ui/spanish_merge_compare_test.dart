@@ -1,4 +1,4 @@
-// M30 idioma, tramo 15: comparar y confirmar la fusión (ADR-0045).
+// M30 idioma, tramo 15: comparar y confirmar la fusión.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

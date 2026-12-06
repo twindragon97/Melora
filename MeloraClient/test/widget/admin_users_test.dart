@@ -276,7 +276,7 @@ void main() {
         final double luis = tester.getTopLeft(find.text('Luis')).dy;
         expect(joel, lessThan(marta));
         expect(marta, lessThan(luis));
-        // Nada del mock de M0 ni de la sección de invitaciones (M24a-3).
+        // Nada del mock de M0 ni de la sección de invitaciones.
         expect(find.textContaining('melora.io'), findsNothing);
         expect(find.text(AppStrings.adminInvitations), findsNothing);
         expect(find.text(AppStrings.adminInvited), findsNothing);

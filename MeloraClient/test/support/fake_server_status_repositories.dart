@@ -18,7 +18,7 @@ class FakeLastfmCacheRepository implements LastfmCacheRepository {
       const LastfmCacheFailure();
 }
 
-/// Doble del estado de copias (M25 P8). Hace falta en CUALQUIER prueba que
+/// Doble del estado de copias. Hace falta en CUALQUIER prueba que
 /// construya la pantalla Storage: sin el, el repositorio real lanza una
 /// peticion dentro de `fake_async` y la prueba revienta en vez de fallar
 /// limpiamente, que es como se colo en la prueba de humo.

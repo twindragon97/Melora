@@ -1,4 +1,4 @@
-// Pruebas de `PlaybackController` (bloque B3b): `requestPlay` (D-09),
+// Pruebas de `PlaybackController` (bloque B3b): `requestPlay`,
 // avance de posición con planificador manual, `RepeatMode`, shuffle,
 // volumen/mute y que cambiar de pista no reinicia la cola.
 
@@ -355,7 +355,7 @@ void main() {
     });
   });
 
-  // M18 P2 (D-124): el controlador sigue siendo la única fuente que lee la
+  // M18 P2: el controlador sigue siendo la única fuente que lee la
   // interfaz, pero el número sale del motor para una pista real y del reloj
   // simulado para un mock de M0 -- nunca de las dos fuentes a la vez.
   group('motor real vs. reloj simulado (M18 P2, D-124)', () {

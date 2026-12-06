@@ -1,4 +1,4 @@
-// Privacy (D-171): "Private session" sustituye a "Keep listening history" y
+// Privacy: "Private session" sustituye a "Keep listening history" y
 // "Clear my history" desaparece. El interruptor gobierna el controlador local
 // de sesión privada (C2).
 

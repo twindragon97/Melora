@@ -1,5 +1,5 @@
 // M24b C3: pantalla «Providers» de administración (marcos 04a-04k / D04), la
-// tabla de verdad del chip (§3.4) y el subtítulo de su fila. Las filas salen de
+// tabla de verdad del chip y el subtítulo de su fila. Las filas salen de
 // `fromJson` sobre la forma exacta de `GET /admin/providers`; nada del mock debe
 // ser alcanzable. C4: el botón «Test» (marco 05/D05) y sus cinco resultados.
 

@@ -216,7 +216,7 @@ void main() {
 
     session.becomeUser(null);
     await _settle();
-    // Lo que hace `_forgetUserDeviceData` (D-301): la clave de la cuenta se va;
+    // Lo que hace `_forgetUserDeviceData`: la clave de la cuenta se va;
     // la copia del aparato se queda.
     store.records.remove('user-a');
 

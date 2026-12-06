@@ -1,4 +1,4 @@
-// M15 U3a (D-240): rotar una pista desde una lista. El orden visible no
+// M15 U3a: rotar una pista desde una lista. El orden visible no
 // cambia, asi que el feedback es el resaltado inmediato de la fila, el aviso
 // «Downloads next» y, si el servidor rechaza, el aviso de error sin resaltado.
 // Movil y escritorio.

@@ -113,7 +113,7 @@ void main() {
       expect(find.textContaining('Slowed down'), findsNothing);
       expect(adapter.requests.single.uri.queryParameters['register'], 'true');
       // El chevron de D01 está en cada fila; tocarla no navega: abre el panel
-      // D05 (M24c-4) en la misma página, que lee la ficha de la cuenta.
+      // D05 en la misma página, que lee la ficha de la cuenta.
       expect(find.text('›'), findsNWidgets(3));
       await tester.tap(find.text('Joel'));
       await tester.pumpAndSettle();

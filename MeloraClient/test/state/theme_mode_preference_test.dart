@@ -1,5 +1,5 @@
-// M30 A2a (ADR-0045): el modo de tema es una preferencia de tres valores que
-// viaja en la misma copia guardada que los interruptores (D-409).
+// M30 A2a: el modo de tema es una preferencia de tres valores que
+// viaja en la misma copia guardada que los interruptores.
 
 import 'dart:async';
 

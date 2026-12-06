@@ -1,4 +1,4 @@
-// Pruebas de `DioExternalPageRepository` (M7 §3.1.1): validación de
+// Pruebas de `DioExternalPageRepository`: validación de
 // `browse_id` sin red y traducción de 404 / 422 / `unavailable` /
 // `rate_limited`. Mismo doble de transporte que `catalog_repository_test`.
 

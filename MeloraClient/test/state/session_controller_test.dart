@@ -1,6 +1,6 @@
 // Pruebas de `SessionController` (bloque B3a): mapeo del handshake real
-// (M2, `docs/specifications/m2-handshake.md` §3.2), `detectSecurity` (D-48),
-// login correcto/incorrecto, `signOut` y gestión de sesiones activas (D-28),
+// (M2, `docs/specifications/m2-handshake.md` §3.2), `detectSecurity`,
+// login correcto/incorrecto, `signOut` y gestión de sesiones activas,
 // el panel de demostración (retirado en M5).
 //
 // `connect` habla con `HandshakeRepository`, así que todas estas pruebas le
@@ -78,7 +78,7 @@ import '../support/fake_token_store.dart';
 /// Reemplaza a `mock_users.currentUserSessions` (retirado en M4 paso 8: la
 /// lista real viene de `GET /me/sessions`, no de un mock en memoria). Misma
 /// forma -- tres dispositivos, uno `isCurrent` -- para que las pruebas de
-/// gestión de sesiones (D-28) sigan teniendo con qué trabajar.
+/// gestión de sesiones sigan teniendo con qué trabajar.
 List<SessionListItemResponse> _threeSessions() {
   final DateTime now = DateTime.utc(2026, 9, 25);
   return <SessionListItemResponse>[
@@ -393,7 +393,7 @@ class _HeldClearTokenStore extends FakeTokenStore {
   final Completer<void> _gate = Completer<void>();
   bool _isHolding = false;
 
-  /// Hasta aquí `clear()` pasa: `signIn` ya vacía el almacén (M29 P7a).
+  /// Hasta aquí `clear()` pasa: `signIn` ya vacía el almacén.
   void hold() => _isHolding = true;
 
   void release() => _gate.complete();
@@ -902,7 +902,7 @@ void main() {
     () {
       test('LoginSuccess: autentica, carga las sesiones activas y guarda el '
           'token en el estado', () async {
-        // `rememberDevice` refleja lo guardado (M29 P7b): hace falta un
+        // `rememberDevice` refleja lo guardado: hace falta un
         // almacén que guarde, no el real, que en pruebas no existe.
         container = _containerWith(
           _authRequiredHandler,
@@ -923,7 +923,7 @@ void main() {
         expect(state.rememberDevice, isTrue);
         expect(state.errorMessage, isNull);
         expect(state.activeSessions.length, _threeSessions().length);
-        // El token queda en memoria, dentro del propio estado (§6.3): esta
+        // El token queda en memoria, dentro del propio estado: esta
         // es la única prueba que puede afirmar eso sin un servidor real.
         expect(state.tokens, isNotNull);
         expect(state.tokens?.accessToken, 'test-access-token');
@@ -2602,7 +2602,7 @@ void main() {
         },
       );
 
-      // M31 P8 (ADR-0047 §9.1): la sesión multimedia del sistema también se
+      // M31 P8: la sesión multimedia del sistema también se
       // desmonta al cerrar sesión.
       group('sesión multimedia del sistema', () {
         Track trackOf(String id) => Track(
@@ -2990,7 +2990,7 @@ void main() {
     test(
       'se avisa al usuario de que "Remember this device" no se va a cumplir',
       () async {
-        // La decisión del owner (P4) era "no recordar, y decirlo". El código
+        // La decisión del owner era "no recordar, y decirlo". El código
         // lo hacía y **nada lo comprobaba**: `FakeTokenStore.storageUnavailable`
         // no se ponía a `true` en ninguna prueba. Un requisito que el owner
         // decidió expresamente, sin una sola comprobación.

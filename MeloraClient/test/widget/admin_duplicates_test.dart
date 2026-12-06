@@ -337,7 +337,7 @@ void main() {
       expect(find.text('3 POSSIBLE DUPLICATES'), findsOneWidget);
       expect(find.text('Merge history'), findsOneWidget);
       expect(find.text('Tracks'), findsOneWidget);
-      // Artists ya está activa (M24d-2); su lista no se pide hasta abrirla.
+      // Artists ya está activa; su lista no se pide hasta abrirla.
       expect(find.text('Artists'), findsOneWidget);
       expect(find.text('Coming soon'), findsNothing);
     });

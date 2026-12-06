@@ -1,5 +1,5 @@
 // M24c-4 C5a: ficha de una cuenta en la cola de admin (repositorio, estado y
-// fusión de carátulas). Cuerpos con la forma que emite el servidor (§4.2).
+// fusión de carátulas). Cuerpos con la forma que emite el servidor.
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

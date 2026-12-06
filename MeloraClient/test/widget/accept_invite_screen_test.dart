@@ -1,7 +1,7 @@
 // M24a-3 C3: entrada «Accept invite» en el login, paso de pegar el código y
 // formulario del marco 04, en las dos shells. Habla con el
 // `DioInvitationsRepository` real contra un adaptador que responde con la
-// forma que emite el contrato (ADR-0039 §2), así que `fromJson` también corre.
+// forma que emite el contrato, así que `fromJson` también corre.
 
 import 'dart:convert';
 import 'dart:typed_data';

@@ -23,7 +23,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 import '../support/fake_lastfm_repository.dart';
 import '../support/fake_signed_in_session.dart';
 
-/// Cuerpo de `GET /api/v1/me/integrations/lastfm` (§2.1), tal como lo emite el
+/// Cuerpo de `GET /api/v1/me/integrations/lastfm`, tal como lo emite el
 /// servidor.
 Map<String, dynamic> _body({
   String state = 'linked',
@@ -247,7 +247,7 @@ void main() {
 
         await h.startRetry();
 
-        // Sin avanzar el reloj: la respuesta del control es inmediata (R1).
+        // Sin avanzar el reloj: la respuesta del control es inmediata.
         expect(find.text(AppStrings.lastFmRetrying), findsOneWidget);
         expect(find.text(AppStrings.lastFmRetry), findsNothing);
         expect(h.repository.calls, contains('retryScrobbles'));

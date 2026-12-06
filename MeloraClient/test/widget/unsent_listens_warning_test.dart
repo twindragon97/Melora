@@ -1,4 +1,4 @@
-// M29 P12b (D-301): antes de borrar las escuchas sin enviar, Sign out, Sign out
+// M29 P12b: antes de borrar las escuchas sin enviar, Sign out, Sign out
 // everywhere y Change server avisan. Con 0 pendientes actúan como siempre.
 library;
 

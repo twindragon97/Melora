@@ -1,5 +1,5 @@
 // M30 idioma, tramo 18: invitaciones pendientes, crear invitación y principio
-// de la cola de descargas del servidor (ADR-0045).
+// de la cola de descargas del servidor.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

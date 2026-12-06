@@ -1,4 +1,4 @@
-/// "Cancel download" del menú de pista, cableado de verdad (M13).
+/// "Cancel download" del menú de pista, cableado de verdad.
 ///
 /// El defecto medido por el owner: pulsación larga en la fila -> hoja ->
 /// "Cancel download" mostraba «Download request cancelled» y la fila seguía

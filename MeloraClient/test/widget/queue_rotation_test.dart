@@ -1,4 +1,4 @@
-// M15 C2 (D-227): tocar una fila en cola rota su lote. En las listas el
+// M15 C2: tocar una fila en cola rota su lote. En las listas el
 // repositorio recibe `rotateBulkItem(bulk, pista)`; en Downloads, `rotateJob`.
 // Sin optimismo: la respuesta sube el suelo del almacen, y un doble toque es
 // una sola peticion. Todo contra el repositorio falso: el servidor todavia no

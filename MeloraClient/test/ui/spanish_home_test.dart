@@ -1,4 +1,4 @@
-// M30 A2b-traducción: la tabla española de Home (ADR-0045). La clave es el
+// M30 A2b-traducción: la tabla española de Home. La clave es el
 // inglés; sin entrada, se ve el inglés y nunca un hueco.
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,4 +1,4 @@
-/// El botón Download de una pista, cableado de verdad (M13).
+/// El botón Download de una pista, cableado de verdad.
 ///
 /// El hallazgo que esta prueba cierra: `TrackAction.download` enseñaba
 /// «Requested · título» con solo el `requestDownload` simulado de M0 (retirado)

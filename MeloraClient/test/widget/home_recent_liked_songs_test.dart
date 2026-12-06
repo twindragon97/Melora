@@ -1,4 +1,4 @@
-// M10 C15 (D-196): Liked Songs en «Recently played» de Home y en el «Open» de
+// M10 C15: Liked Songs en «Recently played» de Home y en el «Open» de
 // la cola. Las dos shells. Se comprueba el **widget** de destino, no la cadena
 // de la ruta (lección de M8): una ruta que no existe o que lleva a otra
 // pantalla no puede pasar por buena.

@@ -342,7 +342,7 @@ void main() {
         );
         final LoginResult result = await _login(_repositoryWith(adapter));
 
-        // `expires_in` cae a 0 (no lanza), y `isWellFormed` exige > 0 (B6):
+        // `expires_in` cae a 0 (no lanza), y `isWellFormed` exige > 0:
         // una sesión sin TTL interpretable no es un login válido, aunque el
         // resto de campos sí lo sean.
         expect(result, isA<LoginServerError>());

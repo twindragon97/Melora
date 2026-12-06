@@ -1,5 +1,5 @@
 // M30 tramo 2: la tabla española de la estructura compartida (disponibilidad,
-// acciones, primitivas, navegación). La clave es el inglés (ADR-0045).
+// acciones, primitivas, navegación). La clave es el inglés.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';

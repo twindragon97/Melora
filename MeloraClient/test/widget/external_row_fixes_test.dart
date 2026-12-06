@@ -43,7 +43,7 @@ Finder _inRow(String title, Finder matching) => find.descendant(
 );
 
 /// Sesión con el permiso de descargar: sin él la fila externa no ofrece
-/// Download (B2).
+/// Download.
 class _CanDownloadSession extends SessionController {
   @override
   SessionState build() => const SessionState.initial().copyWith(

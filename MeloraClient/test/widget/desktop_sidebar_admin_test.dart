@@ -1,4 +1,4 @@
-// M24c-1a C1c (D-346): sección «Administration» de la barra lateral de
+// M24c-1a C1c: sección «Administration» de la barra lateral de
 // escritorio. Se decide por `permissions[]`, no por el rol: el usuario de las
 // pruebas es siempre `Role.owner` y lo único que cambia es el conjunto.
 library;

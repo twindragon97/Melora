@@ -1,4 +1,4 @@
-/// Identidad de la sesión de audio (ADR-0026): sólo una identidad distinta
+/// Identidad de la sesión de audio: sólo una identidad distinta
 /// cuenta como cambio de sesión; una dirección de objeto nueva para la misma
 /// sesión, no.
 library;

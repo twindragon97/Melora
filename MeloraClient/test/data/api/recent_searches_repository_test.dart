@@ -1,4 +1,4 @@
-// Pruebas del modelo y `DioRecentSearchesRepository` (M7 §3.1.2): parseo
+// Pruebas del modelo y `DioRecentSearchesRepository`: parseo
 // desconfiado y ruta/verbo de cada método. Mismo doble de transporte que
 // `external_page_repository_test`.
 

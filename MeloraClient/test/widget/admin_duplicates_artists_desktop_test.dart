@@ -1,6 +1,6 @@
 // M24d-2 C8-1: el segmento Artists de «Duplicates» en escritorio (maqueta D02h).
 // Las filas salen de `fromJson` sobre la forma exacta que emite el servidor,
-// `track_count` incluido (D-378).
+// `track_count` incluido.
 
 import 'dart:async';
 

@@ -1,4 +1,4 @@
-// U-C1 (M20 §1.1): la regla con la que el cliente detecta un enlace de
+// U-C1: la regla con la que el cliente detecta un enlace de
 // Spotify. Es la misma que aplica el servidor; el cliente sólo detecta.
 
 import 'package:flutter_test/flutter_test.dart';

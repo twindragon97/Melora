@@ -32,7 +32,7 @@ import 'package:melora_client/state/real_audio_playback_provider.dart';
 import 'package:melora_client/state/session_controller.dart';
 
 /// Motor falso mínimo: registra `load`/`seek`/`play` en orden, y deja que el
-/// test dispare un final de pista con [completeTrack] (D-126). Ni `pause` ni
+/// test dispare un final de pista con [completeTrack]. Ni `pause` ni
 /// `dispose` hacen falta aquí más allá de registrar la llamada -- esta
 /// prueba nunca los ejercita a propósito.
 class _FakeAudioEngine implements AudioEngine {
@@ -233,7 +233,7 @@ void main() {
     engine.position = significantPlaybackProgress;
     scheduler.elapse();
 
-    // Y también sonó el mínimo de reloj exigido (D-139): el final que
+    // Y también sonó el mínimo de reloj exigido: el final que
     // viene a continuación es legítimo, no un fallo.
     clock.advance(minimumRealPlaybackDuration);
     engine.completeTrack();

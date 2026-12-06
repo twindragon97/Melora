@@ -1,6 +1,6 @@
 // M30 B5: el corazón de «me gusta» de la barra de escritorio es un ICONO sobre
 // superficie, no marca: usa `pinkLight`, que sí se oscurece en claro, igual que
-// los del móvil y el de `TrackTableRow` (B3).
+// los del móvil y el de `TrackTableRow`.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

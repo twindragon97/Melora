@@ -1,4 +1,4 @@
-// M30 A2a (ADR-0045): el ámbito raíz fija la paleta activa y, sobre todo, un
+// M30 A2a: el ámbito raíz fija la paleta activa y, sobre todo, un
 // cambio de modo REPINTA lo que ya estaba en pantalla, incluido un subárbol
 // construido con `const` que ningún `InheritedWidget` avisaría.
 

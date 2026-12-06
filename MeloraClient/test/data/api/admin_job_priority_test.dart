@@ -1,5 +1,5 @@
 // M24c-7 C7a: «Download next» / «Remove priority» en el repositorio y el flag
-// `download_next_available` de la ficha (§7.3). Los cuerpos tienen la forma que
+// `download_next_available` de la ficha. Los cuerpos tienen la forma que
 // emite el servidor y la ficha pasa por `fromJson` y por el parser del evento.
 import 'dart:convert';
 

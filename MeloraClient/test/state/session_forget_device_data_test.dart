@@ -1,4 +1,4 @@
-// M29 P12a (D-301): cerrar sesión y cambiar de servidor, por acción del usuario,
+// M29 P12a: cerrar sesión y cambiar de servidor, por acción del usuario,
 // borran del aparato la cola de escuchas y las preferencias de vista del usuario
 // actual. Una sesión terminada por el servidor no borra nada.
 

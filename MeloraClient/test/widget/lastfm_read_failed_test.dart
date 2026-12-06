@@ -1,4 +1,4 @@
-// CF-1 (M22 §9.7): el aviso «Couldn't load scrobbling status · Try again» de la
+// CF-1: el aviso «Couldn't load scrobbling status · Try again» de la
 // tarjeta. «Try again» responde al instante y no se pulsa dos veces, avisa si
 // falla cualquiera de §2.1 y §2.2, relee las dos, y una lectura buena de §2.1
 // (también «Retry anyway») lo quita. §2.1 sale de `parseLastFmStatus` con la
@@ -54,7 +54,7 @@ const LastFmResult<LastFmStatus> _statusDown = LastFmFailure<LastFmStatus>(
 const LastFmResult<List<RecentScrobbleResponse>> _recentDown =
     LastFmFailure<List<RecentScrobbleResponse>>(LastFmErrorCode.network);
 
-// El repositorio entrega un 404 de §2.2 como lista vacía (§2.7).
+// El repositorio entrega un 404 de §2.2 como lista vacía.
 const LastFmResult<List<RecentScrobbleResponse>> _recentNotFound =
     LastFmSuccess<List<RecentScrobbleResponse>>(<RecentScrobbleResponse>[]);
 

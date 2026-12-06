@@ -1,4 +1,4 @@
-// HA-1 (M29 P0): el arnés es de verdad lo que dice ser -- controlador,
+// HA-1: el arnés es de verdad lo que dice ser -- controlador,
 // interceptor y repositorio reales -- y un mismo usuario no pierde nada:
 // login, petición con Bearer, `401 auth.token_expired` que refresca y
 // reintenta, y cierre de sesión.

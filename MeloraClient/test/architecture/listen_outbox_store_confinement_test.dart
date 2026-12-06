@@ -1,4 +1,4 @@
-// El almacén de la cola de escuchas es un trozo del almacén seguro (ADR-0017):
+// El almacén de la cola de escuchas es un trozo del almacén seguro:
 // solo `lib/state/listen_outbox.dart` puede pedirlo. Si otro fichero de `lib/`
 // lo obtuviera, tendría un camino al almacén nativo que no pasa por
 // `token_store.dart` con su API restringida.

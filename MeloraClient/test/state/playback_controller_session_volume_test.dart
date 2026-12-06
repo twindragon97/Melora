@@ -1,4 +1,4 @@
-/// Windows (ADR-0026): el volumen y el silencio de la app son los de la sesión
+/// Windows: el volumen y el silencio de la app son los de la sesión
 /// de audio del sistema (la fila del mezclador), con el reproductor fijo al
 /// 100 %, y el cambio hecho en el mezclador llega al deslizador. Las pruebas
 /// usan un doble de [SessionVolume]; el efecto real sobre el mezclador de

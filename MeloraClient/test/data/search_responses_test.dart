@@ -1,4 +1,4 @@
-// Parseo de `GET /api/v1/search` (M7 §3.1) con una respuesta completa.
+// Parseo de `GET /api/v1/search` con una respuesta completa.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/data/api/catalog_responses.dart';

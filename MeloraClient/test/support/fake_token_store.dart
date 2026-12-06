@@ -21,7 +21,7 @@ class FakeTokenStore implements TokenStore {
   bool get hasRefreshToken => _refreshToken != null;
   SessionResumeInfo? get resumeInfo => _resumeInfo;
 
-  /// Fallos selectivos (M29 P7a): a diferencia de [storageUnavailable], solo
+  /// Fallos selectivos: a diferencia de [storageUnavailable], solo
   /// afectan a una de las dos escrituras.
   bool failRefreshTokenWrites = false;
   bool failResumeInfoWrites = false;

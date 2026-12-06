@@ -297,7 +297,7 @@ void main() {
         expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
         expect(h.announcements, contains(AppStrings.lastFmLovedSyncFailed));
 
-        // Un segundo intento limpia la marca al instante (R1).
+        // Un segundo intento limpia la marca al instante.
         final Completer<LastFmResult<LastFmStatus>> pending =
             Completer<LastFmResult<LastFmStatus>>();
         h.repository.onSyncLovedNow = () => pending.future;

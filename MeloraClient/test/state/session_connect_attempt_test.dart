@@ -1,6 +1,6 @@
 // M29 P8a (`docs/specifications/m29-session-hardening.md` §3.4, RS-2, RS-5):
 // `_runConnect` con contador de intentos. Un `connect` superado por otro o por
-// `changeServer` no escribe ni la dirección ni el estado (H2).
+// `changeServer` no escribe ni la dirección ni el estado.
 
 import 'dart:async';
 

@@ -124,7 +124,7 @@ Future<ProviderContainer> _pumpPending(
 }) async {
   final ProviderContainer container = _container(
     _artwork(ServerArtworkState.pending, hash: hash),
-    // Una `pending` pide los bytes (§3.6); aqui la peticion queda en vuelo.
+    // Una `pending` pide los bytes; aqui la peticion queda en vuelo.
     _FakeLoader(() => Completer<ArtworkLoadResult>().future),
   );
   await tester.pumpWidget(

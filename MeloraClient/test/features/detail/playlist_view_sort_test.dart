@@ -1,7 +1,7 @@
-// M9 C10 (D-176): orden de vista local dentro de una playlist. Fija que ordenar
+// M9 C10: orden de vista local dentro de una playlist. Fija que ordenar
 // cambia lo que se ve, no llama al repositorio, no toca el orden guardado (el
 // editor y `moveItem` siguen con los índices guardados), se puede invertir y
-// que los duplicados (D-175) conservan sus dos filas.
+// que los duplicados conservan sus dos filas.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

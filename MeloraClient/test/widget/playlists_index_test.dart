@@ -1,5 +1,5 @@
 // M9 C7: el índice móvil de playlists, el contador del hub y «Your playlists»
-// de Home sobre `PlaylistsController`. Los órdenes son locales (D-176): cambiar
+// de Home sobre `PlaylistsController`. Los órdenes son locales: cambiar
 // de chip no vuelve a pedir nada al servidor.
 
 import 'package:flutter/material.dart';

@@ -1,5 +1,5 @@
 // M30 idioma, tramo 20: pantalla de almacenamiento y bloque de copias de
-// seguridad de la administración (ADR-0045).
+// seguridad de la administración.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

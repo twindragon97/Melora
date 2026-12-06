@@ -1,7 +1,7 @@
 // M10, arreglo de revisión: la relectura de Liked Songs.
 //
 // Fija: un fallo a partir de la segunda página no tira lo que ya había
-// cargado, y la cabecera se relee sola (M19).
+// cargado, y la cabecera se relee sola.
 
 import 'dart:async';
 

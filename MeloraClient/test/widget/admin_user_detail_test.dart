@@ -878,7 +878,7 @@ void main() {
         await tester.tap(find.byKey(const ValueKey<String>('reset-done')));
         await tester.pumpAndSettle();
         expect(find.text(link), findsNothing);
-        // La ficha se refrescó tras emitir (E2).
+        // La ficha se refrescó tras emitir.
         expect(h.adapter.count('GET', _detailPath), greaterThan(1));
       });
 

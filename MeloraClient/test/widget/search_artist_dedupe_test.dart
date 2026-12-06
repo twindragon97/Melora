@@ -1,4 +1,4 @@
-// M10 v2 C4 (§8.3): el servidor deduplica dentro de las dos listas de artistas
+// M10 v2 C4: el servidor deduplica dentro de las dos listas de artistas
 // y marca la fila externa con `catalog_artist_id`. El cliente lo parsea sin
 // romperse, no repite al artista aunque el servidor lo mande en las dos, y
 // cada fila abre su destino: externa -> página viva, local -> ruta del

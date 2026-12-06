@@ -1,4 +1,4 @@
-// M8 C12 (D-171): candado sobre el avatar mientras la sesión privada está
+// M8 C12: candado sobre el avatar mientras la sesión privada está
 // activa, en el avatar de Home (móvil) y en el de la barra de título
 // (escritorio). Desaparece al desactivar.
 

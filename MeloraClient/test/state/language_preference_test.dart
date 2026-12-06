@@ -1,5 +1,5 @@
-// M30 A2b-idioma (ADR-0045): el idioma forzado es una preferencia de tres
-// valores que viaja en la misma copia guardada que el modo de tema (D-409).
+// M30 A2b-idioma: el idioma forzado es una preferencia de tres
+// valores que viaja en la misma copia guardada que el modo de tema.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

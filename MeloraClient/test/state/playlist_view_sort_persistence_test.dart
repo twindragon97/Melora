@@ -1,4 +1,4 @@
-// M9 C12 (D-184): el orden de vista de las playlists se recuerda en el
+// M9 C12: el orden de vista de las playlists se recuerda en el
 // dispositivo, por usuario. Con un doble del almacén: cambiar guarda, un
 // controlador nuevo arranca con lo guardado, el usuario B no ve lo de A, lo
 // corrupto vale el defecto y un fallo de almacén no rompe nada.

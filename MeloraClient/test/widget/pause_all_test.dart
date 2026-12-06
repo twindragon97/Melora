@@ -1,4 +1,4 @@
-// M15 C3 (D-229): «Pause all / Resume all» en Downloads, en escritorio y en
+// M15 C3: «Pause all / Resume all» en Downloads, en escritorio y en
 // movil. La etiqueta sale de `paused_by_you` del servidor, sin optimismo: solo
 // cambia con la respuesta. Contra el repositorio falso: el servidor todavia no
 // tiene estos endpoints.

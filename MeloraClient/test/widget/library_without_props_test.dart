@@ -1,4 +1,4 @@
-// M8 C8: la biblioteca sin atrezo (D-165, D-166). Contadores en 0 y vacíos del
+// M8 C8: la biblioteca sin atrezo. Contadores en 0 y vacíos del
 // diseño porque `LibraryState` ya no tiene semilla; History lleva a su
 // pantalla real (C6 móvil, C7 escritorio) y Catalogue se retira (C13, D-189).
 

@@ -23,7 +23,7 @@ class _CodeKey {
 }
 
 /// Claves que se quedan en inglés a propósito y por eso no tienen entrada.
-/// Los títulos de los mixes son nombres de marca (D-416); «English» es el
+/// Los títulos de los mixes son nombres de marca; «English» es el
 /// nombre del idioma en su propio idioma, como «Español».
 const Set<String> _intentionallyEnglish = <String>{
   'Daily Mix {slot}',

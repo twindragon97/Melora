@@ -1,4 +1,4 @@
-// Doble de transporte para pruebas de `ServerCatalogController` (M6):
+// Doble de transporte para pruebas de `ServerCatalogController`:
 // implementa `CatalogRepository` sin tocar la red, así que estas pruebas
 // nunca dependen de que haya un servidor levantado. Mismo patrón que
 // `FakeAuthRepository`.

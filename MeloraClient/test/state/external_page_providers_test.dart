@@ -1,4 +1,4 @@
-// Proveedores de las páginas externas (M7 §3.1.1): piden al repositorio con
+// Proveedores de las páginas externas: piden al repositorio con
 // el `browse_id` de la familia y la URL del servidor de la sesión.
 
 import 'dart:async';

@@ -3,7 +3,7 @@
 ///
 /// M6 extrajo a `artist_sections.dart` y `detail_meta.dart` las piezas que el
 /// catálogo real comparte con estas, para que las dos rutas no puedan
-/// pintarse distinto (§6.2). Un refactor de una pantalla que el owner aprobó
+/// pintarse distinto. Un refactor de una pantalla que el owner aprobó
 /// 1:1 necesita una prueba que lo sujete, y **estas pantallas no tenían
 /// ninguna**: `mobile_screens_smoke_test.dart` no las cubre y la prueba de
 /// rutas solo comprueba que se construyen sin lanzar. Lo que aquí se fija es

@@ -1,5 +1,5 @@
 // M30 idioma, tramo 11: editar perfil, sesiones, apariencia, avisos,
-// privacidad y ayuda (ADR-0045).
+// privacidad y ayuda.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

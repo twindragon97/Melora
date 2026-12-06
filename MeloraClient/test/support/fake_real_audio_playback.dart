@@ -32,7 +32,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
 
   /// Callback que `PlaybackController.build()` registró con
   /// [setOnTrackEnded]. El test lo dispara con [completeTrack] para simular
-  /// que el motor de verdad terminó la pista (D-126).
+  /// que el motor de verdad terminó la pista.
   void Function()? _onTrackEnded;
 
   @override
@@ -106,7 +106,7 @@ class FakeRealAudioPlayback implements RealAudioPlayback {
   /// Se pone a `true` cuando [play] por fin termina de "cargar" (tras
   /// [playGate], si la hay) -- el punto en el que el motor real ya emitió su
   /// `play()` -- y a `false` con [pause]/[stop]. Sirve para que una prueba de
-  /// la ventana de la prioridad 1 (M18) distinga "la pausa de verdad calló el
+  /// la ventana de la prioridad 1 distinga "la pausa de verdad calló el
   /// motor" de "la pausa llegó antes de que hubiera nada que callar, y el
   /// motor se puso a sonar igual cuando la carga terminó".
   bool isAudiblyPlaying = false;

@@ -1,4 +1,4 @@
-// Doble de `ExternalPageRepository` (M7 §3.1.1) sin red: registra las
+// Doble de `ExternalPageRepository` sin red: registra las
 // llamadas y devuelve lo que la prueba le dé. Sirve a los proveedores y,
 // después, a las pantallas de C10 mientras no exista el servidor (S21/S22).
 

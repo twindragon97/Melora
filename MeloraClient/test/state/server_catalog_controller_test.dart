@@ -316,7 +316,7 @@ void main() {
     );
   });
 
-  // C10 (M24d-2): `/artist/A` con A fusionado en B. El servidor devuelve B y
+  // C10: `/artist/A` con A fusionado en B. El servidor devuelve B y
   // añade `redirected_from: "A"` sólo cuando hay redirección (la clave falta
   // si no), así que las respuestas se construyen con `fromJson` y esa forma.
   group('artista fusionado: redirected_from', () {

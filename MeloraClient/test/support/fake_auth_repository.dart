@@ -1,5 +1,5 @@
 // Doble de transporte para pruebas de `SessionController` y de cualquier
-// pantalla que necesite sesión iniciada (M3): implementa `AuthRepository`
+// pantalla que necesite sesión iniciada: implementa `AuthRepository`
 // sin tocar la red, así que estas pruebas nunca dependen de que haya un
 // servidor levantado.
 

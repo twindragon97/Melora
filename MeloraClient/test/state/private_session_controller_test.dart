@@ -1,4 +1,4 @@
-// Sesión privada local (M8 §2.5, D-170, D-172, D-173).
+// Sesión privada local.
 //
 // Reloj inyectado: nada espera 6 h de verdad.
 

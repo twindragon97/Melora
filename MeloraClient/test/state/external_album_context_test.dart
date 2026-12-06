@@ -1,4 +1,4 @@
-// M10 v2 C7 (D-215): el contexto `external_album` en el dominio, el outbox y
+// M10 v2 C7: el contexto `external_album` en el dominio, el outbox y
 // recently-played. Los nombres de campo del cuerpo (`context.id`,
 // `context.title`) siguen el diseño §8.2; el servidor (S7) los confirma.
 

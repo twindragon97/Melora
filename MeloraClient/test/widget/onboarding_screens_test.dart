@@ -1,5 +1,5 @@
 // Pruebas de `ConnectScreen` y `LoginScreen` (bloque B6a): las fases de
-// conexión alcanzables por un handshake real (M2), la seguridad de la
+// conexión alcanzables por un handshake real, la seguridad de la
 // conexión (`D-48`), el botón "Scan QR code" deshabilitado y el flujo de
 // login (validación, error de credenciales, éxito).
 //
@@ -371,7 +371,7 @@ void main() {
         container.read(sessionControllerProvider).phase,
         ConnectionPhase.authenticated,
       );
-      // El token queda en memoria, en el estado -- nunca en disco (§6.3).
+      // El token queda en memoria, en el estado -- nunca en disco.
       expect(
         container.read(sessionControllerProvider).tokens?.accessToken,
         'test-access-token',

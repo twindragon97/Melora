@@ -1,4 +1,4 @@
-// M30 idioma, tramo 14: shell de escritorio y listas de duplicados (ADR-0045).
+// M30 idioma, tramo 14: shell de escritorio y listas de duplicados.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

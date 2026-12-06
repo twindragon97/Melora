@@ -1,5 +1,5 @@
 // M8 C3: el acumulador mide tiempo sonado de verdad y emite una escucha una
-// sola vez, en el instante en que la reproducción cualifica (D-167, D-174),
+// sola vez, en el instante en que la reproducción cualifica,
 // salvo reproducciones marcadas privadas.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';

@@ -641,7 +641,7 @@ void main() {
         expect(h.repository.calls, isNot(contains('unlink')));
         expect(text(AppStrings.lastFmDisconnectConfirmTitle), findsOneWidget);
         // Lectura correcta sin `scrobbling`: el texto de D-66, exacto y sin
-        // frase añadida (M22 §9.4).
+        // frase añadida.
         expect(
           find.text(AppStrings.lastFmDisconnectConfirmBody),
           findsOneWidget,

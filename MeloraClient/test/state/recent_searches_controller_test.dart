@@ -1,4 +1,4 @@
-// Pruebas de `RecentSearchesController` (M7 §3.1.2, D-148): carga al abrir
+// Pruebas de `RecentSearchesController`: carga al abrir
 // sesion, `record` con su regla local, optimismo de `remove`/`clear` y vaciado
 // al cerrar sesion.
 

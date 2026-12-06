@@ -1,5 +1,5 @@
 // M30 idioma, tramo 19: pausas, avisos y acciones de la cola de descargas del
-// servidor (ADR-0045).
+// servidor.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';

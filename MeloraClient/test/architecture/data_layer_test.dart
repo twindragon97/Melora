@@ -1,5 +1,5 @@
 // `lib/data/` no depende de `lib/state/`, `lib/features/` ni `lib/ui/`: la
-// dependencia va de arriba abajo. R4-5 (M27): `artwork_tickets.dart` importaba
+// dependencia va de arriba abajo. R4-5: `artwork_tickets.dart` importaba
 // `state/artwork_store.dart` y nada lo vigilaba.
 
 import 'dart:io';

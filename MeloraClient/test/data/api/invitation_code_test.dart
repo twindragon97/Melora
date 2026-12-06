@@ -1,5 +1,5 @@
 /// M24a-3 C3: normalización del código de invitación y extracción desde el
-/// enlace entero (ADR-0039 §2, D-333).
+/// enlace entero.
 library;
 
 import 'package:flutter_test/flutter_test.dart';

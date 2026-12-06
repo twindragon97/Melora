@@ -1,5 +1,5 @@
 // M23c C7: «Go to radio» en la página de artista y en la de álbum. Sólo
-// catálogo (D-323): el álbum `ytm:` en vivo no lo ofrece, y el artista externo
+// catálogo: el álbum `ytm:` en vivo no lo ofrece, y el artista externo
 // no llega a esta pantalla (se redirige a su página viva).
 
 import 'package:flutter/material.dart';

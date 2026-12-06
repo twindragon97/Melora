@@ -1,4 +1,4 @@
-/// Pruebas de `RealAudioPlayback` (M17 P7, ADR-0018): el camino feliz, el
+/// Pruebas de `RealAudioPlayback`: el camino feliz, el
 /// reintento por estancamiento, y que un segundo estancamiento seguido avisa
 /// en vez de reintentar sin fin. Sin `just_audio` de por medio -- `AudioEngine`
 /// existe justamente para poder sustituirlo por un doble en pruebas unitarias
@@ -15,7 +15,7 @@ import 'package:melora_client/playback/real_audio_playback.dart';
 
 /// Motor falso: registra cada llamada en orden (`load:<url>`, `seek:<ms>`,
 /// `play`, `pause`) para poder comprobar no solo que se llamó, sino el orden
-/// -- en particular que todo `load` va seguido de un `seek` (ADR-0018 §6).
+/// -- en particular que todo `load` va seguido de un `seek`.
 class _FakeAudioEngine implements AudioEngine {
   final List<double> volumes = <double>[];
 
@@ -64,7 +64,7 @@ class _FakeAudioEngine implements AudioEngine {
 
   /// Callback que `RealAudioPlayback` registró con [setOnTrackEnded]. El
   /// test lo dispara llamando [completeTrack] para simular que el motor
-  /// llegó a `ProcessingState.completed` (D-126).
+  /// llegó a `ProcessingState.completed`.
   void Function()? _onTrackEnded;
 
   @override
@@ -243,7 +243,7 @@ class _ManualScheduler {
   }
 }
 
-/// Reloj manual para el guard de [minimumRealPlaybackDuration] (D-139): en
+/// Reloj manual para el guard de [minimumRealPlaybackDuration]: en
 /// vez de `DateTime.now()`, el test decide cuánto tiempo real "pasó" entre
 /// que se emite `play()` y que el motor señala el final, con [advance].
 class _ManualClock {
@@ -872,8 +872,8 @@ void main() {
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
 
       // La pista llevaba 10s cuando el usuario busca el minuto 2 (120s),
-      // pero el ticket ya caducó (ADR-0008 §5.2): el `seek` del motor no
-      // lanza (ADR-0018 §6), simplemente no llega a mover la posición real
+      // pero el ticket ya caducó: el `seek` del motor no
+      // lanza, simplemente no llega a mover la posición real
       // -- se queda en los 10s de antes del seek.
       engine.position = const Duration(seconds: 10);
       await playback.seek(const Duration(seconds: 120));
@@ -1315,7 +1315,7 @@ void main() {
         int trackEndedCalls = 0;
         playback.setOnTrackEnded(() => trackEndedCalls++);
 
-        // Sonó al menos el mínimo exigido (D-139): es un final legítimo.
+        // Sonó al menos el mínimo exigido: es un final legítimo.
         clock.advance(minimumRealPlaybackDuration);
         engine.completeTrack();
 
@@ -1333,7 +1333,7 @@ void main() {
         // El motor señala el final antes de que corra ningún tick del
         // vigía -- la posición se queda congelada en 0, como documenta
         // `just_audio` (`playing` se queda en `true` tras el final). Sonó lo
-        // suficiente según el reloj (D-139), así que es un final legítimo,
+        // suficiente según el reloj, así que es un final legítimo,
         // no el guard de reproducción nula.
         clock.advance(minimumRealPlaybackDuration);
         engine.completeTrack();

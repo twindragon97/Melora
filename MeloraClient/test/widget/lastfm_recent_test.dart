@@ -41,7 +41,7 @@ Map<String, dynamic> _statusBody(String state) => <String, dynamic>{
   },
 };
 
-/// Cuerpo de `GET …/scrobbles/recent` (§2.2), con `row` de `TrackListItem`.
+/// Cuerpo de `GET …/scrobbles/recent`, con `row` de `TrackListItem`.
 Map<String, dynamic> _recentBody(int count) => <String, dynamic>{
   'items': <dynamic>[
     for (int i = 0; i < count; i++)

@@ -1,4 +1,4 @@
-// M30 A2b-idioma (ADR-0045): el ámbito raíz fija el idioma activo, sigue al del
+// M30 A2b-idioma: el ámbito raíz fija el idioma activo, sigue al del
 // sistema, admite uno forzado y, sobre todo, un cambio REPINTA lo ya construido,
 // incluido un subárbol `const` que ningún `InheritedWidget` avisaría.
 

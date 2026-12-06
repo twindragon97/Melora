@@ -3,7 +3,7 @@
 // contra el catálogo simulado, que nunca conoce una pista real del
 // servidor -- también estaba en `DesktopPlaybackBar` y
 // `DesktopNowPlayingPanel`. Ahora los dos usan `playback.track` primero, con
-// el catálogo simulado solo como respaldo (D-122).
+// el catálogo simulado solo como respaldo.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

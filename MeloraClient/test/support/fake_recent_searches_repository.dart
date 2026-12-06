@@ -1,4 +1,4 @@
-// Doble de `RecentSearchesRepository` (M7 §3.1.2) sin red. Guarda una lista en
+// Doble de `RecentSearchesRepository` sin red. Guarda una lista en
 // memoria con la semántica del servidor (más reciente primero, tope 10, sube
 // la repetida) y registra las llamadas. `failNext` hace fallar la siguiente
 // operación; `gate` (si se pone) la deja pendiente hasta completarlo.

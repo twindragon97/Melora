@@ -24,7 +24,7 @@ import '../support/fake_lastfm_repository.dart';
 import '../support/fake_signed_in_session.dart';
 import '../support/search_screen_fixtures.dart';
 
-/// Cuerpo de `GET /lastfm` (§2.1). Con `undelivered: null` el servidor no
+/// Cuerpo de `GET /lastfm`. Con `undelivered: null` el servidor no
 /// manda `scrobbling` (`null`).
 Map<String, dynamic> _statusBody({int? undelivered}) => <String, dynamic>{
   'state': 'linked',

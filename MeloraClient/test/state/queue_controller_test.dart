@@ -193,7 +193,7 @@ void main() {
       expect(other.read(queueControllerProvider).trackIds, first);
     });
 
-    // Escenario del owner (M10): Liked Songs, pulsar una pista, aleatorio,
+    // Escenario del owner: Liked Songs, pulsar una pista, aleatorio,
     // sonar unas cuantas, quitar el aleatorio. Como Spotify, "Next up" es lo
     // que sigue a la actual en el orden original, sin dar la vuelta.
     test('desactivarlo tras sonar varias deja Next up con lo que sigue a la '

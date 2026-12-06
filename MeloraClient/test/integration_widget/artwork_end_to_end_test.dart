@@ -357,7 +357,7 @@ void main() {
 
   testWidgets('1. escalera: iniciales, BlurHash, brillo a 300 ms y portada '
       'con fundido', (WidgetTester tester) async {
-    // Con el canal abierto una `pending` espera el evento (§3.6).
+    // Con el canal abierto una `pending` espera el evento.
     final _Harness h = await _mount(
       tester,
       child: _cover(_idA),

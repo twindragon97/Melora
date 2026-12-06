@@ -1,5 +1,5 @@
 // M30 idioma, tramo 21: ajustes del servidor y botón «Test» de la
-// administración (ADR-0045).
+// administración.
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/state/admin_providers_provider.dart';

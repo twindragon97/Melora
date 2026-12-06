@@ -1,4 +1,4 @@
-/// Pruebas de `DioMediaTicketsRepository` (M17 P7, ADR-0011 §7.2): un lote
+/// Pruebas de `DioMediaTicketsRepository`: un lote
 /// con `unavailable` y sin tickets, un `403`, un fallo de red y un cuerpo
 /// inválido. Mismo patrón que `matching_repository_test.dart`: un
 /// `HttpClientAdapter` falso, sin servidor real de por medio.

@@ -1,5 +1,5 @@
-// M20 CF6 (M2): al elegir versión en una fila de Descargas, sólo la fila con
-// job (M12) pide la descarga; la del expediente de importación (sin job) deja
+// M20 CF6: al elegir versión en una fila de Descargas, sólo la fila con
+// job pide la descarga; la del expediente de importación (sin job) deja
 // que la resuelva el servidor.
 
 import 'package:flutter/material.dart';

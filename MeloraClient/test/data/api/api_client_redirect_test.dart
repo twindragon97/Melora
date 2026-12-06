@@ -1,6 +1,6 @@
 // B6 (revisión de seguridad de M2): `createMeloraDio` no fijaba
 // `followRedirects`/`maxRedirects`, así que quedaban en el default de
-// `dio` -- seguir hasta 5 saltos. `SessionController.detectSecurity` (D-48)
+// `dio` -- seguir hasta 5 saltos. `SessionController.detectSecurity`
 // solo evalúa la URL que escribió el usuario, así que un servidor que
 // respondiera un 3xx a HTTPS con un `Location` en HTTP, o hacia otro host,
 // hacía que la petición real viajara ahí mientras la interfaz seguía

@@ -1,4 +1,4 @@
-// W-C2 (M20 §5): pantalla de importación de una playlist, con repositorio
+// W-C2: pantalla de importación de una playlist, con repositorio
 // falso. Cada estado, los errores de §1.4/§1.8, «Continue in background» sin
 // cancelar, móvil y escritorio, y movimiento reducido.
 
