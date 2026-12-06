@@ -69,7 +69,8 @@ jobs:
   compose-e2e:
     name: Prueba e2e del compose de la release
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Dos `docker build` en frío, sin caché del runner, antes de las pruebas.
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -89,13 +90,14 @@ jobs:
 
       - name: Instalar el proyecto y sus dependencias de desarrollo
         working-directory: MeloraServer
-        run: uv sync --frozen --group dev
+        run: uv sync --locked --group dev
 
       - name: Prueba e2e del compose
         working-directory: MeloraServer
         env:
           MELORA_E2E: "1"
-        run: uv run pytest tests/e2e/test_release_compose.py -q -p no:cacheprovider
+        # `--tb=short` no imprime los argumentos de las funciones: la contraseña generada del Owner no sale al log.
+        run: uv run --frozen pytest tests/e2e/test_release_compose.py -q -p no:cacheprovider --tb=short
 
   # Las imágenes se publican sólo cuando los tres clientes han construido y el compose ha pasado su prueba.
   images:

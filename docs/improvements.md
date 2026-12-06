@@ -7481,3 +7481,9 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   `Semantics(liveRegion: true)` y ninguna prueba lo comprueba, así que quitarlo no tiraría nada. La auditoría (PASS)
   nota además que el aviso se calcula al arrancar y puede quedar desfasado hasta reiniciar `api`; es lo decidido en
   D-454 y la tarjeta lo dice.
+- O. (Auditoría de P20/P21, PASS, F1 baja.) `ghcr.io/astral-sh/uv:0.12` y `python:3.12-slim` van por etiqueta, no por
+  digest, en el Dockerfile y en el job `compose-e2e`; el riesgo mayor es el del Dockerfile, porque lo publica `images`
+  con `packages: write`. Arreglo: fijar `@sha256:` en los sitios a la vez.
+- P. (Medido al arreglar F2 de esa auditoría.) `uv.lock` decía `melora-server` 0.1.0 con `pyproject.toml` en 0.24.0;
+  corregido. Como `compose-e2e` hace ahora `uv sync --locked`, **subir la versión en `pyproject.toml` sin `uv lock`
+  tumba la publicación**: el paso de versión de cada release tiene que incluir el lock.

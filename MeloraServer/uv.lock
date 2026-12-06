@@ -703,7 +703,7 @@ wheels = [
 
 [[package]]
 name = "melora-server"
-version = "0.1.0"
+version = "0.24.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
