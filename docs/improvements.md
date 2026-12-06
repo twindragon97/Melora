@@ -7441,3 +7441,15 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   `frames.ag_await is None` como hace su hermana de `test_events_close_frames.py`. Si las tramas no llegaran a quedar
   pendientes, pasaría como un corte simple. Ya era así antes de `>= 1`. Además, el comentario del `>= 1` sólo está en
   la hermana.
+- F. **A está hecho** (D-449 `f3d9b096`, D-450 `24fa1418`): los dos postgres llevan CHOWN, DAC_OVERRIDE, FOWNER, SETGID
+  y SETUID. La auditoría midió que el proceso final queda con `CapEff/CapPrm = 0` y `NoNewPrivs = 1`. `CapBnd` conserva
+  las cinco, porque la imagen oficial baja con `gosu` y no vacía el conjunto acotado; no es explotable con
+  `NoNewPrivs`.
+- G. (Auditoría de D-449, informativo.) Los secretos `dbsecret-*` son `root 0444`. El aislamiento entre servicios va
+  por **qué volumen monta cada contenedor**, no por uid: dentro de `api`, cualquier uid lee las contraseñas que `api`
+  monta. P19 debe decirlo.
+- H. (Revisión y auditoría, bajos.) La prueba de capacidades no mira `userns_mode`, `uts`, `cgroup`, `devices` ni un
+  montaje de `docker.sock`. Tampoco exige que los cierres de `setpriv` vayan antes de `--`, ni ve un segundo
+  `exec gosu`/`exec "$@"` en otra rama (el de la línea 27 es el camino sin root, legítimo). En el envoltorio del
+  publicado, el `kill $pending` de `stop_temporary_server` da EPERM sin CAP_KILL y `|| true` se lo traga: sólo en
+  TERM/INT durante la alineación, y `pg_ctl stop` sí funciona.
