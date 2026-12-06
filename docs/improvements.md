@@ -7468,5 +7468,11 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   compose publicado repiten el `ENV` de la imagen sin prueba que los ate. «dueno» sin eñe en el docstring de
   `test_dockerfile_container_defaults.py`. La auditoría (PASS) pide para P19: confiar en un proxy sólo es seguro si el
   puerto de api no se publica fuera del anfitrión, y decir dónde montar el fichero de `MELORA_SECRET_KEY_FILE`.
+- M. (Revisión de P19a, `953043d5`: BLOCK por datos falsos del documento, corregidos en P19a2.) Dos restos de
+  código, bajos: `MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS` no tiene mínimo (`config.py:708-711`, `parse_float_env`
+  sin `minimum`): 0 o un negativo se aceptan y el bucle del latido, que es también el tic de la purga de auditoría,
+  gira sin pausa. Y la prueba `test_parameters_doc_covers_config.py` sólo exige que el nombre aparezca: no mira el
+  compose ni `env.example`, ni comprueba la fila, el defecto o la columna «Lee»; no habría visto ningún error de los
+  que encontró la revisión.
 - K. (Auditoría, informativo.) Con `MELORA_API_HOST=0.0.0.0` en la imagen, un `docker run --network host` suelto
   escucharía en todas las interfaces del anfitrión, y las métricas también si se fija su puerto.
