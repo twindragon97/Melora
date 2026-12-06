@@ -29,6 +29,7 @@ from melora.interfaces.http.routes.admin_backup import (
     display_name,
 )
 from melora.lastfm.purge_pending_marker import PURGE_PENDING_MARKER_NAME
+from melora.platform.storage_access import set_backup_volume_warning
 from tests.unit.test_backup_retention import _make_backup, _stamp
 
 PATH = "/api/v1/admin/status/backup"
@@ -146,7 +147,37 @@ async def test_el_cuerpo_con_una_copia_buena_real_en_disco(
         "nightly_enabled": False,
         "nightly_run_hour": NIGHTLY_HOUR,
         "nightly_timezone": "UTC",
+        "volume_warning": None,
     }
+
+
+@pytest.fixture
+def clean_volume_warning():
+    set_backup_volume_warning(None)
+    yield
+    set_backup_volume_warning(None)
+
+
+async def test_volume_warning_lleva_el_mensaje_del_arranque(
+    tmp_path: Path, directories: tuple[Path, Path], clean_volume_warning: None
+) -> None:
+    mark_directory, _ = directories
+    set_backup_volume_warning("No se puede escribir en /backups (Permission denied).")
+
+    body = (await _get(_app(_reader(tmp_path, mark_directory)))).json()
+
+    assert body["volume_warning"] == "No se puede escribir en /backups (Permission denied)."
+
+
+async def test_volume_warning_es_null_sin_aviso(
+    tmp_path: Path, directories: tuple[Path, Path], clean_volume_warning: None
+) -> None:
+    mark_directory, _ = directories
+
+    body = (await _get(_app(_reader(tmp_path, mark_directory)))).json()
+
+    assert "volume_warning" in body
+    assert body["volume_warning"] is None
 
 
 @pytest.mark.parametrize("enabled", [True, False])

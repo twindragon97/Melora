@@ -70,6 +70,7 @@ from melora.platform.config import Settings
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.safe_read import path_presence
 from melora.platform.security_journal.startup import read_mirror_state
+from melora.platform.storage_access import backup_volume_warning
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,9 @@ def build_backup_status_reader(
         body["nightly_enabled"] = settings.nightly_backup_enabled
         body["nightly_run_hour"] = NIGHTLY_HOUR
         body["nightly_timezone"] = _timezone_name(settings.backup_timezone)
+        # Resultado de la comprobacion de escritura hecha al arrancar `api`: repetirla en cada peticion crearia y
+        # borraria un fichero en el volumen de copias en cada sondeo de la pantalla.
+        body["volume_warning"] = backup_volume_warning()
         return body
 
     return read_status
