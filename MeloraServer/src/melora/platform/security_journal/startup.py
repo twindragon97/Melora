@@ -67,8 +67,8 @@ FLUSH_INTERVAL_SECONDS = 60.0
 #: DECISION ACEPTADA, estado sin salida: si se pierde el checkpoint y el diario ya tiene mas de este tope de
 #: lineas, la ventana (0, cola] lo supera, nunca se escribe un checkpoint y `FlushOutcome.checkpoint_attests_tail`
 #: queda en `False`, de modo que TODAS las copias de seguridad se niegan. Se acepta porque 50 000 eventos de
-#: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario. Las ordenes de recuperacion NO sirven para este caso: tanto
-#: `journal rebuild-from-db` (`rebuild.require_journal_is_lost`) como `journal import-from-backup`
+#: seguridad son anos de uso y porque la alternativa (contrastar sin tope) retendria el cerrojo del diario.
+#: Las ordenes de recuperacion NO sirven para este caso: tanto `journal rebuild-from-db` (`rebuild.require_journal_is_lost`) como `journal import-from-backup`
 #: (`journal_import.require_destination_is_empty`) exigen que el diario NO exista, y aqui el diario existe y esta
 #: entero: lo que se perdio es el checkpoint. No hay salida automatica y necesita intervencion manual.
 MAX_ATTESTED_WINDOW_LINES = 50_000
