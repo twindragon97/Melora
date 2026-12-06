@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-447 · M26: `no-new-privileges` y `cap_drop: [ALL]` en `api` y `worker`, con lo mínimo (2026-12-06, decidida)
+
+Pendiente de la auditoría de F9 (H3, improvements §30.14). Cada contenedor arranca como root sólo para ajustar
+PUID/PGID y hacer suyas las carpetas de datos, y luego baja de privilegios. El owner elige, con la opción
+recomendada, **`security_opt: [no-new-privileges:true]` + `cap_drop: [ALL]` + `cap_add` sólo con lo que el arranque
+necesita**, medido en Linux con la e2e (arranque, PUID distinto y restore). Riesgo aceptado: ZimaOS no se prueba
+aquí. Se descartaron sólo `no-new-privileges` (protege menos) y dejarlo documentado.
+
 ### D-446 · M26 P14: `MELORA_METRICS_PORT` llega a `api` en los dos composes (2026-12-06, decidida)
 
 Las métricas Prometheus (ADR-0050) leen `MELORA_METRICS_PORT`, y si está vacía no se abre ningún puerto. Hay una

@@ -72,6 +72,9 @@ services:
       target: melora-api
     image: melora-api
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     depends_on:
       postgres:
         condition: service_healthy
@@ -363,6 +366,9 @@ services:
       target: melora-worker
     image: melora-worker
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     depends_on:
       postgres:
         condition: service_healthy

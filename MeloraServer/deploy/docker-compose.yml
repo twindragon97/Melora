@@ -87,6 +87,9 @@ services:
   api:
     image: ghcr.io/twindragon97/melora-api:${MELORA_VERSION:-latest}
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     depends_on:
       postgres:
         condition: service_healthy
@@ -170,6 +173,9 @@ services:
   worker:
     image: ghcr.io/twindragon97/melora-worker:${MELORA_VERSION:-latest}
     restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     depends_on:
       postgres:
         condition: service_healthy

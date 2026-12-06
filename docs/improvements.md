@@ -7413,3 +7413,10 @@ Revisión y auditoría de `f191edc9` (P14a): PASS las dos. Los arreglos de la re
   (`melora_download_jobs`) y la hora de las copias. P19 debe decir que el puerto **no se publica fuera de la red
   interna**. `count(*) GROUP BY state` recorre `acquisition_job` entera cada 15 s: hoy es barato, y con una tabla muy
   grande pediría un índice.
+- H. (Revisión de P14d, PASS.) Las mutaciones que quitan `previous.exception()` o el `cancel()` de `stop()` sobreviven
+  (medido). Las líneas son necesarias, porque `shield` no recoge la excepción de una lectura que falla tarde, pero
+  ninguna prueba las fija. Al recuperarse el disco, la marca de éxito sigue parada **hasta un intervalo de copias**
+  (~600 s), porque `_failing` sólo se limpia al volver a leer; y el tipo real de un fallo tardío no se registra.
+  Arreglo posible: recoger la tarea terminada al principio de cada pasada. Que `stop()` no avise de una excepción
+  pendiente depende de un detalle de CPython (`cancel()` desactiva el aviso aunque la tarea ya haya terminado).
+  Comparten nombre `TimeoutError` el plazo y el del pool de SQLAlchemy: en el log no se distinguen.

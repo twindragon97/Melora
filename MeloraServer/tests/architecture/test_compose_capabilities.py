@@ -1,0 +1,55 @@
+"""`api` y `worker` arrancan sin privilegios nuevos y con las capacidades justas, en los dos composes.
+
+La imagen arranca como root para ajustar PUID/PGID y el propietario de los volúmenes, y luego
+baja de privilegios con `setpriv`. Cada capacidad de la lista se midió quitándola y viendo
+fallar el arranque:
+
+- CHOWN: reasignar el propietario de los volúmenes de datos.
+- DAC_OVERRIDE: recorrer carpetas que ya pertenecen a otro usuario (el llavero es 0700).
+- SETUID y SETGID: `setresuid` y `setresgid` al bajar de privilegios.
+- SETPCAP: vaciar el conjunto de capacidades acotadas antes del `exec`.
+
+Ampliar la lista exige medirlo y cambiar esta prueba a propósito.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+
+from tests.architecture._source_tree import SRC_ROOT
+
+_SERVER_ROOT = SRC_ROOT.parents[1]
+_COMPOSES = {
+    "desarrollo": _SERVER_ROOT / "docker-compose.yml",
+    "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
+}
+_HARDENED_SERVICES = ("api", "worker")
+_EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
+
+
+def _service(compose_path: Path, name: str) -> dict[str, Any]:
+    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+    return document["services"][name]
+
+
+@pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
+@pytest.mark.parametrize("service_name", _HARDENED_SERVICES)
+def test_service_drops_all_capabilities_and_forbids_new_privileges(
+    compose_name: str, service_name: str
+) -> None:
+    service = _service(_COMPOSES[compose_name], service_name)
+    assert "no-new-privileges:true" in service.get("security_opt", [])
+    assert service.get("cap_drop") == ["ALL"]
+
+
+@pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
+@pytest.mark.parametrize("service_name", _HARDENED_SERVICES)
+def test_service_adds_only_the_measured_capabilities(
+    compose_name: str, service_name: str
+) -> None:
+    service = _service(_COMPOSES[compose_name], service_name)
+    assert sorted(service.get("cap_add", [])) == _EXPECTED_CAP_ADD
