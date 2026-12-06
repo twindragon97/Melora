@@ -48,11 +48,15 @@ def first_sse_event(stack, token: str) -> tuple[str, str]:
     )
     event_type = ""
     deadline = time.monotonic() + SSE_FIRST_EVENT_TIMEOUT_SECONDS
+    # El plazo del socket vale por lectura, no en total: con latidos del servidor cada pocos segundos el
+    # bucle puede pasar del plazo como mucho una lectura. Un timeout de socket lanza, así que no se queda colgado.
     with closing(urllib.request.urlopen(request, timeout=SSE_FIRST_EVENT_TIMEOUT_SECONDS)) as response:
         assert response.status == 200
         assert response.headers.get_content_type() == "text/event-stream"
         while time.monotonic() < deadline:
-            line = response.readline().decode("utf-8").rstrip("\r\n")
+            raw_line = response.readline()
+            assert raw_line != b"", "el servidor cerró el flujo SSE antes de entregar ningún evento"
+            line = raw_line.decode("utf-8").rstrip("\r\n")
             if line.startswith("event:"):
                 event_type = line.partition(":")[2].strip()
             elif line.startswith("data:") and event_type:
@@ -66,9 +70,13 @@ def test_clean_start_is_healthy_and_login_works(compose_stack):
 
     assert login_token(compose_stack)
 
-    status, token = owner_login(compose_stack, compose_stack.owner_username, "contraseña-incorrecta-e2e")
-    assert status in (400, 401, 403), f"una contraseña incorrecta dio {status}"
-    assert token is None
+    status, body = http_json(
+        f"{compose_stack.base_url}/api/v1/auth/login", method="POST",
+        body={"username": compose_stack.owner_username, "password": "contraseña-incorrecta-e2e"},
+    )
+    assert status == 401, f"una contraseña incorrecta dio {status}"
+    assert (body or {}).get("code") == "auth.invalid_credentials", "el rechazo no lleva el código esperado"
+    assert "access_token" not in (body or {})
 
 
 def test_authenticated_reads_work_without_internet(compose_stack):
@@ -99,7 +107,8 @@ def test_restart_keeps_health_login_and_user_data(compose_stack):
     assert status == 201, f"crear la playlist dio {status}"
     assert PLAYLIST_NAME in playlist_names(compose_stack, token)
 
-    compose_stack.compose("restart")
+    # `down` sin `-v` elimina los contenedores y conserva los volúmenes; `up` los recrea, como una actualización.
+    compose_stack.compose("down")
     compose_stack.up()
 
     with urllib.request.urlopen(f"{compose_stack.base_url}/healthz", timeout=10) as response:
