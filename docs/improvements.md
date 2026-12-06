@@ -7359,6 +7359,16 @@ Abierto (bajo):
 - G. (Revisión de P13b.) Cada corte por plazo del stream SSE deja además un ERROR de Uvicorn, «ASGI callable returned
   without completing response.»: esperado; P19 debe decirlo. La prueba de la constante del plazo importa
   `fastapi.sse._PING_INTERVAL`, privado: si FastAPI lo renombra, el `ImportError` tumba la recogida del fichero.
+- H. (Revisión y auditoría de `441fe3ca`+`ed70f100`, PASS las dos.) Abierto y de riesgo bajo:
+  (1) Con el plazo ya saltado, cualquier `anyio.BrokenResourceError` o `ClosedResourceError` dentro del grupo se
+  trata como corte, venga de donde venga, aunque el grupo no traiga el plazo. `src/` no usa anyio fuera de
+  `events.py` (medido), así que sólo podría taparse un fallo de una dependencia que coincidiera con el desmontaje.
+  Cuando llegan sueltos, en cambio, se relanzan.
+  (2) Ninguna prueba cubre un grupo que traiga el corte y un fallo ajeno a la vez: la mutación `if False` en el
+  aviso de esa rama sobrevive.
+  (3) La prueba del corte con tramas pendientes no comprueba, como sí hace `test_events_close_frames.py`, que el
+  generador esté aparcado antes del corte; con una máquina muy lenta podría salir verde sin pasar por ese camino.
+  Estable medido: 12/12 en serie y 18/18 con 6 a la vez.
 - E. Con `ws="none"`, cada intento de upgrade escribe en `uvicorn.error` «Unsupported upgrade request.» y «No
   supported WebSocket library detected. Please use pip install…»: sin IP, pero el segundo invita a instalar algo que
   ya está y no cambiaría nada. P19 debe decir que es esperado. Ninguna parte de Melora usa WebSockets; el día que se

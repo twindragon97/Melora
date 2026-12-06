@@ -147,7 +147,8 @@ class _DeadlinedStreamRoute(APIRoute):
                         _log_write_deadline(scope)
                     raise foreign from None
             elif not _is_deadline_cut(exc, deadline_error):
-                # Un fallo suelto del desmontaje sustituye al plazo, que ya había saltado.
+                # Un fallo ajeno tras el plazo se relanza tal cual; el corte se avisa igualmente
+                # porque ya ocurrió.
                 _log_write_deadline(scope)
                 raise
             _log_write_deadline(scope)
