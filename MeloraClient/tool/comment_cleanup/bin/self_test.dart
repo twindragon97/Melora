@@ -129,6 +129,20 @@ const _cases = <_Case>[
     identical: true,
   ),
   _Case(
+    'bloque de una linea delante del ignore frente a ignore en linea propia',
+    'void f() {\n  print(1);\n  /* c */ // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1);\n  // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'bloque de varias lineas delante del ignore frente a linea en blanco',
+    'void f() {\n  print(1);\n  /* c\n  */ // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1);\n\n  // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
     'interpolaciones contiguas no son tokens sinteticos',
     "String f(int a, int b) => '\$a\$b'; // uno\n",
     "String f(int a, int b) => '\$a\$b'; // dos\n",
