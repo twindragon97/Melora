@@ -7,6 +7,7 @@ presente en el entorno del proceso siempre gana sobre el fichero.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import re
@@ -507,6 +508,9 @@ class Settings:
     # APAGADO por omision en codigo: las pruebas construyen la app sin pasar por el compose y la primera
     # vuelta del bucle hace una copia si no hay ninguna. Es `docker-compose.yml` quien lo enciende.
     nightly_backup_enabled: bool = False
+    # Vacío: no se confía en ninguna cabecera `X-Forwarded-*` (comportamiento sin proxy).
+    # Cada elemento es una IP o un CIDR ya validado y en forma canónica.
+    trusted_proxies: tuple[str, ...] = ()
 
     @property
     def is_development(self) -> bool:
@@ -713,7 +717,37 @@ def load_settings() -> Settings:
             _optional(BACKUP_TIMEZONE_ENV, _DEFAULT_BACKUP_TIMEZONE)
         ),
         nightly_backup_enabled=_flag(NIGHTLY_BACKUP_ENABLED_ENV, default=False),
+        trusted_proxies=parse_trusted_proxies(_optional(TRUSTED_PROXIES_ENV, "")),
     )
+
+
+TRUSTED_PROXIES_ENV = f"{_ENV_PREFIX}TRUSTED_PROXIES"
+
+
+def parse_trusted_proxies(raw: str) -> tuple[str, ...]:
+    """Lista separada por comas de IP o CIDR a formas canónicas, o `ConfigurationError`.
+
+    Vacío significa «ningún proxy de confianza». Se valida aquí y no en Uvicorn porque este
+    trata en silencio un elemento mal escrito como un literal que nunca coincide. El comodín
+    `*` se rechaza: confiaría en cualquier origen y dejaría falsificar la IP del cliente.
+    Los CIDR con bits de host (`10.0.0.1/8`) se rechazan por probable errata.
+    """
+    if not raw.strip():
+        return ()
+    entries: list[str] = []
+    for item in raw.split(","):
+        text = item.strip()
+        try:
+            parsed = ipaddress.ip_network(text, strict=True) if "/" in text else ipaddress.ip_address(text)
+        except ValueError:
+            raise ConfigurationError(
+                f"{TRUSTED_PROXIES_ENV}: {text!r} no es una IP ni un CIDR válido "
+                "(lista separada por comas, p. ej. 172.18.0.0/16,::1)."
+            ) from None
+        canonical = str(parsed)
+        if canonical not in entries:
+            entries.append(canonical)
+    return tuple(entries)
 
 
 @dataclass(frozen=True, slots=True)

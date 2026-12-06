@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-443 · M26 P10: `MELORA_TRUSTED_PROXIES` llega a `api` en los dos composes (2026-12-06, decidida)
+
+P10 (ADR-0049) añade la variable opcional `MELORA_TRUSTED_PROXIES`. La prueba de arquitectura AT-9 exige que todo
+ajuste que lee el proceso lo pase el compose. El owner autoriza, con la opción recomendada, añadir
+`MELORA_TRUSTED_PROXIES: ${MELORA_TRUSTED_PROXIES:-}` al servicio `api` de `MeloraServer/docker-compose.yml` **y** de
+`MeloraServer/deploy/docker-compose.yml`. Vacía (el defecto) se comporta como hasta ahora. Se descartaron sólo el de
+desarrollo (en despliegue no se podría activar) y ninguno (roja abierta y variable inalcanzable en Docker).
+
 ### D-442 · M26: también el `restore` del compose publicado monta `keyring` con escritura (2026-12-05, decidida)
 
 Al aplicar D-441 apareció un segundo servicio `restore`, en `MeloraServer/deploy/docker-compose.yml`, que es el

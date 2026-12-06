@@ -1,0 +1,141 @@
+"""`MELORA_TRUSTED_PROXIES`: lectura de la variable y efecto real sobre `scope["client"]`.
+
+El efecto se mide con el `ProxyHeadersMiddleware` de Uvicorn construido por `uvicorn.Config`
+con los mismos argumentos que usa el entrypoint, no con una copia de su lógica.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+import uvicorn
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+from melora.entrypoints.api_entrypoint import _proxy_header_options
+from melora.platform.config import parse_trusted_proxies
+from melora.platform.errors import ConfigurationError
+
+ORIGIN = ("172.18.0.2", 50000)
+
+
+async def _inner_app(scope: Any, receive: Any, send: Any) -> None:
+    scope["seen"] = True
+
+
+def _build(raw: str) -> Any:
+    config = uvicorn.Config(_inner_app, **_proxy_header_options(parse_trusted_proxies(raw)))
+    config.load()
+    return config.loaded_app
+
+
+def _call(app: Any, headers: list[tuple[bytes, bytes]], client: tuple[str, int] | None = ORIGIN) -> dict[str, Any]:
+    scope: dict[str, Any] = {"type": "http", "scheme": "http", "client": client, "headers": headers}
+    asyncio.run(app(scope, None, None))
+    return scope
+
+
+def _xff(value: str) -> list[tuple[bytes, bytes]]:
+    return [(b"x-forwarded-for", value.encode("latin1"))]
+
+
+def test_sin_variable_se_ignoran_las_cabeceras_aunque_el_origen_sea_loopback() -> None:
+    app = _build("")
+
+    assert not isinstance(app, ProxyHeadersMiddleware)
+    scope = _call(app, _xff("203.0.113.9") + [(b"x-forwarded-proto", b"https")], client=("127.0.0.1", 1))
+    assert scope["client"] == ("127.0.0.1", 1)
+    assert scope["scheme"] == "http"
+
+
+def test_origen_fuera_de_la_lista_se_ignoran_las_cabeceras() -> None:
+    scope = _call(_build("10.0.0.0/8"), _xff("203.0.113.9") + [(b"x-forwarded-proto", b"https")])
+
+    assert scope["client"] == ORIGIN
+    assert scope["scheme"] == "http"
+
+
+def test_origen_de_confianza_el_cliente_es_la_ip_real_y_el_esquema_se_respeta() -> None:
+    scope = _call(_build("172.18.0.0/16"), _xff("203.0.113.9") + [(b"x-forwarded-proto", b"https")])
+
+    assert scope["client"][0] == "203.0.113.9"
+    assert scope["scheme"] == "https"
+
+
+def test_cadena_con_ip_inventada_a_la_izquierda_gana_la_mas_a_la_derecha_no_confiable() -> None:
+    # El cliente envió `1.1.1.1`; el proxy añadió la IP que vio de verdad.
+    scope = _call(_build("172.18.0.0/16"), _xff("1.1.1.1, 203.0.113.9"))
+
+    assert scope["client"][0] == "203.0.113.9"
+
+
+def test_varios_saltos_de_confianza_se_saltan_hasta_el_primero_que_no_lo_es() -> None:
+    scope = _call(_build("172.18.0.0/16,10.1.1.1"), _xff("1.1.1.1, 203.0.113.9, 10.1.1.1, 172.18.0.7"))
+
+    assert scope["client"][0] == "203.0.113.9"
+
+
+def test_varias_cabeceras_xff_se_tratan_como_una_sola_cadena() -> None:
+    headers = _xff("1.1.1.1") + _xff("203.0.113.9")
+
+    assert _call(_build("172.18.0.0/16"), headers)["client"][0] == "203.0.113.9"
+
+
+def test_ipv6_en_la_cadena_y_en_la_lista() -> None:
+    scope = _call(_build("172.18.0.0/16,fd00::/8"), _xff("2001:db8::5, fd00::7"))
+
+    assert scope["client"][0] == "2001:db8::5"
+
+
+def test_ipv6_con_corchetes_y_puerto() -> None:
+    scope = _call(_build("172.18.0.0/16"), _xff("[2001:db8::5]:4433"))
+
+    assert scope["client"] == ("2001:db8::5", 4433)
+
+
+def test_origen_ipv6_de_confianza() -> None:
+    scope = _call(_build("fd00::/8"), _xff("203.0.113.9"), client=("fd00::2", 1))
+
+    assert scope["client"][0] == "203.0.113.9"
+
+
+@pytest.mark.parametrize("garbage", ["", " , ,", "\x00\xff", "a" * 5000])
+def test_basura_en_la_cabecera_no_rompe_y_no_deja_el_cliente_vacio(garbage: str) -> None:
+    scope = _call(_build("172.18.0.0/16"), _xff(garbage))
+
+    assert scope["seen"] is True
+    assert scope["client"][0]
+
+
+def test_basura_a_la_izquierda_no_se_elige_si_hay_una_ip_a_su_derecha() -> None:
+    scope = _call(_build("172.18.0.0/16"), _xff("not-an-ip, 203.0.113.9"))
+
+    assert scope["client"][0] == "203.0.113.9"
+
+
+def test_esquema_invalido_se_ignora() -> None:
+    scope = _call(_build("172.18.0.0/16"), [(b"x-forwarded-proto", b"gopher")])
+
+    assert scope["scheme"] == "http"
+
+
+def test_sin_cliente_en_el_scope_no_rompe() -> None:
+    scope = _call(_build("172.18.0.0/16"), _xff("203.0.113.9"), client=None)
+
+    assert scope["client"] is None
+
+
+def test_lista_se_normaliza_y_deduplica() -> None:
+    assert parse_trusted_proxies(" 10.0.0.1 , 10.0.0.1,fd00:0::/8 ") == ("10.0.0.1", "fd00::/8")
+
+
+def test_vacio_o_blancos_significa_sin_proxies() -> None:
+    assert parse_trusted_proxies("") == ()
+    assert parse_trusted_proxies("   ") == ()
+
+
+@pytest.mark.parametrize("bad", ["*", "nginx", "10.0.0.1/8", "10.0.0.0/33", "10.0.0.1,", "10.0.0.1,,::1"])
+def test_valor_invalido_hace_fallar_el_arranque_con_mensaje_claro(bad: str) -> None:
+    with pytest.raises(ConfigurationError, match="MELORA_TRUSTED_PROXIES"):
+        parse_trusted_proxies(bad)

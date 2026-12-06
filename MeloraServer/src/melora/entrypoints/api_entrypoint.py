@@ -222,18 +222,12 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         port=serving_settings.api_port,
         log_level=serving_settings.log_level.lower(),
         log_config=_access_log_config_without_tickets(),
-        # `proxy_headers` es `True` por defecto en Uvicorn: con eso, su
-        # `ProxyHeadersMiddleware` reescribe `scope["client"]` a partir de
-        # `X-Forwarded-For` cuando el origen encaja con `forwarded_allow_ips`
-        # (por defecto, loopback). `rate_limit.py` documenta como decisión
-        # deliberada que el límite de peticiones no lee esa cabecera; sin
-        # este `False` explícito, esa decisión la sostenía un valor por
-        # defecto de una dependencia, no el código (revisión de seguridad de
-        # M2, A3: demostrado reescribiendo `scope["client"]` con
-        # `FORWARDED_ALLOW_IPS='*'`, una variable de entorno, sin tocar
-        # código de Melora). La confianza en un proxy inverso se decide en
-        # M26, con configuración explícita del despliegue, no antes.
-        proxy_headers=False,
+        # Uvicorn activa `proxy_headers` por defecto y toma la lista de confianza de la variable
+        # `FORWARDED_ALLOW_IPS` del entorno (por defecto, loopback), así que se fija siempre de
+        # forma explícita: sin `MELORA_TRUSTED_PROXIES` no se lee ninguna cabecera `X-Forwarded-*`.
+        # Con ella, sólo se respetan si el origen inmediato está en la lista, y el cliente es la
+        # IP más a la derecha de la cadena que no sea de confianza.
+        **_proxy_header_options(serving_settings.trusted_proxies),
         # Quita la cabecera `Server: uvicorn` de toda respuesta (revisión de
         # seguridad de M2, A6): no aporta nada a un cliente legítimo y sí le
         # regala a un atacante el software y la familia de versión del
@@ -251,6 +245,13 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     except KeyboardInterrupt:
         pass
     return _exit_code(server)
+
+
+def _proxy_header_options(trusted_proxies: tuple[str, ...]) -> dict[str, Any]:
+    """Argumentos de `uvicorn.Config` para las cabeceras de proxy inverso."""
+    if not trusted_proxies:
+        return {"proxy_headers": False}
+    return {"proxy_headers": True, "forwarded_allow_ips": ",".join(trusted_proxies)}
 
 
 def _storage_is_accessible() -> bool:
