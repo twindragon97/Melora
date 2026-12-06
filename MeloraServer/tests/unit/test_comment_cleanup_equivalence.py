@@ -114,6 +114,28 @@ def test_moved_directive_is_different(base: str, moved: str) -> None:
     assert reason is not None and reason.startswith("directivas")
 
 
+@pytest.mark.parametrize(
+    ("base", "work"),
+    [
+        # type: ignore de fichero: pasar de debajo a encima del docstring del módulo.
+        ('"""Doc."""\n# type: ignore\nx = 1\n', '# type: ignore\n"""Doc."""\nx = 1\n'),
+        # Lo mismo al borrar el docstring: el type: ignore pasaría a valer para todo el fichero.
+        ('"""Doc."""\n# type: ignore\nx = 1\n', "# type: ignore\nx = 1\n"),
+        # Directiva en la misma línea que un docstring, o junto a código de esa línea.
+        ('def f():\n    """d"""; x = 1  # noqa\n', 'def f():\n    # noqa\n    """d"""; x = 1\n'),
+        ('x = 1\n# noqa\ndef f(): """d"""; y = 2\n', 'x = 1\ndef f(): """d"""; y = 2  # noqa\n'),
+        ('def f():\n    """d"""  # noqa: E501\n    x = 1\n', 'def f():\n    """d"""\n    # noqa: E501\n    x = 1\n'),
+        # La última línea de una cadena de varias líneas también es código.
+        ('x = """a\nb"""  # noqa\ny = 2\n', 'x = """a\nb"""\n# noqa\ny = 2\n'),
+        # Directiva tras código en su línea o en línea propia.
+        ("a = 1  # noqa\nb = 2\n", "a = 1\n# noqa\nb = 2\n"),
+    ],
+)
+def test_directive_position_relative_to_docstrings_and_code_is_different(base: str, work: str) -> None:
+    reason = checker.compare_sources(base, work)
+    assert reason is not None and reason.startswith("directivas")
+
+
 def test_directive_survives_deleted_comments_and_docstrings() -> None:
     base = '"""Doc."""\n# nota\nimport x  # noqa: F401\n\n\ndef f():\n    """Otra."""\n    # nota\n    return 1  # noqa\n'
     work = "import x  # noqa: F401\n\n\ndef f():\n    return 1  # noqa\n"

@@ -21,10 +21,11 @@ import sys
 import tokenize
 from pathlib import Path
 
+_TYPE_IGNORE_PATTERN = re.compile(r"\btype:\s*ignore(?:\[[^\]]*\])?")
 _DIRECTIVE_PATTERNS = (
     re.compile(r"\bnoqa\b(?:\s*:\s*[A-Za-z0-9_]+(?:(?:\s*,\s*[A-Za-z0-9_]+)|(?:\s+[A-Za-z]+[0-9]+))*)?", re.IGNORECASE),
     re.compile(r"\bpyre-(?:ignore|fixme)\b(?:\[[^\]]*\])?"),
-    re.compile(r"\btype:\s*ignore(?:\[[^\]]*\])?"),
+    _TYPE_IGNORE_PATTERN,
     re.compile(r"\bpragma\b[^#]*"),
     re.compile(r"\b(?:pylint|fmt|isort|pyright|mypy)\s*:[^#]*"),
     re.compile(r"\bnosec\b[^#]*"),
@@ -49,22 +50,45 @@ def _parse(source: str) -> ast.Module:
     return ast.parse(source, type_comments=True)
 
 
-def _docstring_lines(tree: ast.AST) -> set[int]:
-    lines: set[int] = set()
+def _character_column(lines: list[str], line_number: int, byte_offset: int) -> int:
+    """El AST da columnas en bytes UTF-8 y tokenize en caracteres."""
+    return len(lines[line_number - 1].encode("utf-8")[:byte_offset].decode("utf-8", errors="ignore"))
+
+
+def _docstring_spans(source_lines: list[str], tree: ast.AST) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """Posición (línea, columna) de inicio y fin de cada docstring, para excluir sólo sus tokens."""
+    spans = []
     for node in ast.walk(tree):
         if isinstance(node, _DOCSTRING_NODES) and ast.get_docstring(node, clean=False) is not None:
             statement = node.body[0]
-            lines.update(range(statement.lineno, statement.end_lineno + 1))
-    return lines
+            spans.append((
+                (statement.lineno, _character_column(source_lines, statement.lineno, statement.col_offset)),
+                (statement.end_lineno, _character_column(source_lines, statement.end_lineno, statement.end_col_offset)),
+            ))
+    return spans
 
 
-def _directives(source: str, tree: ast.AST) -> list[tuple[str, int, bool]]:
-    """Directivas con su posición: (texto, tokens de código previos, va tras código en su línea).
+def _first_statement_line(tree: ast.Module) -> int | None:
+    """Línea de la primera sentencia del módulo, docstring incluido (decoradores incluidos)."""
+    if not tree.body:
+        return None
+    first = tree.body[0]
+    decorators = getattr(first, "decorator_list", [])
+    return min([first.lineno, *(decorator.lineno for decorator in decorators)])
 
-    Los docstrings no cuentan como código porque la limpieza puede borrarlos.
+
+def _directives(source: str, tree: ast.Module) -> list[tuple[str, int, bool, bool, bool]]:
+    """Directivas con su posición.
+
+    Cada una es (texto, tokens de código previos, va tras código en su línea, va en la línea donde
+    acaba un docstring, es un `type: ignore` anterior a la primera sentencia del módulo, docstring
+    incluido, que lo hace valer para el fichero). Los docstrings no cuentan como código porque la
+    limpieza puede borrarlos.
     """
-    found: list[tuple[str, int, bool]] = []
-    skipped_lines = _docstring_lines(tree)
+    found: list[tuple[str, int, bool, bool, bool]] = []
+    source_lines = source.split("\n")
+    docstring_spans = _docstring_spans(source_lines, tree)
+    first_statement_line = _first_statement_line(tree)
     non_code = {
         tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.INDENT,
         tokenize.DEDENT, tokenize.ENCODING, tokenize.ENDMARKER,
@@ -74,22 +98,27 @@ def _directives(source: str, tree: ast.AST) -> list[tuple[str, int, bool]]:
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         line_number = token.start[0]
         if token.type != tokenize.COMMENT:
-            if token.type not in non_code and line_number not in skipped_lines:
+            is_docstring = any(start <= token.start and token.end <= end for start, end in docstring_spans)
+            if token.type not in non_code and not is_docstring:
                 code_tokens += 1
-                code_lines.add(line_number)
+                code_lines.update(range(token.start[0], token.end[0] + 1))
             continue
         text = token.string
-        after_code = line_number in code_lines
+        before_first_statement = first_statement_line is None or line_number < first_statement_line
+        after_docstring = any(end[0] == line_number for _, end in docstring_spans)
+        position = (code_tokens, line_number in code_lines, after_docstring)
         if line_number == 1 and text.startswith("#!"):
-            found.append((text.rstrip(), code_tokens, after_code))
+            found.append((text.rstrip(), *position, False))
             continue
         if line_number <= 2:
             coding = _CODING_PATTERN.search(text)
             if coding:
-                found.append((re.sub(r"\s+", " ", coding.group(0)), code_tokens, after_code))
+                found.append((re.sub(r"\s+", " ", coding.group(0)), *position, False))
         for pattern in _DIRECTIVE_PATTERNS:
             for match in pattern.finditer(text):
-                found.append((re.sub(r"\s+", " ", match.group(0)).strip(), code_tokens, after_code))
+                directive = re.sub(r"\s+", " ", match.group(0)).strip()
+                is_file_wide = before_first_statement and pattern is _TYPE_IGNORE_PATTERN
+                found.append((directive, *position, is_file_wide))
     return found
 
 
