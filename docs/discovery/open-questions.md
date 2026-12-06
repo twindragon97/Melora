@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-445 · M26 P10: tope de tamaño en `MELORA_TRUSTED_PROXIES` (2026-12-06, decidida)
+
+La auditoría de P10b mostró que, aun rechazando `0.0.0.0/0` y `::/0`, rangos como `0.0.0.0/1,128.0.0.0/1` confían en
+casi todo internet. El owner elige, con la opción recomendada, **rechazar al arrancar las redes más amplias que /8 en
+IPv4 y /16 en IPv6**, con mensaje claro; una IP pública concreta (/32) sigue valiendo. Se descartaron sólo redes
+privadas (dejaría fuera un proxy con IP pública) y sólo avisarlo en la documentación.
+
+### D-444 · M26 P10: el log de acceso recorta la IP del cliente (2026-12-06, decidida)
+
+El log de acceso de Uvicorn escribe la IP de cada petición en la salida de `api`, que Docker guarda en disco; con
+`MELORA_TRUSTED_PROXIES` sería la IP real de cada usuario. En base no se guarda ninguna. El owner elige, con la opción
+recomendada, que **el log de acceso guarde sólo la red (/24 en IPv4, /48 en IPv6)**, nunca la IP completa; el límite
+por IP sigue usando la IP real, sólo en memoria. Con prueba que lo fije. Se descartaron quitar la IP del log (no se
+podría comprobar el proxy) y dejarla documentada.
+
 ### D-443 · M26 P10: `MELORA_TRUSTED_PROXIES` llega a `api` en los dos composes (2026-12-06, decidida)
 
 P10 (ADR-0049) añade la variable opcional `MELORA_TRUSTED_PROXIES`. La prueba de arquitectura AT-9 exige que todo

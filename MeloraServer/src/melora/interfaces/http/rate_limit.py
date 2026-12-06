@@ -26,8 +26,9 @@ Si el proxy de confianza reenvía la cabecera del cliente sin añadir la suya,
 quien controle el último elemento elige su propio cubo y esquiva el límite:
 el proxy debe añadir siempre la IP que ve.
 
-La IP no se persiste: ni se escribe en base ni en registros; vive solo en las
-claves de `_windows`, en memoria del proceso.
+La IP completa no se persiste: en base no se guarda y vive solo en las claves de
+`_windows`, en memoria del proceso. El log de acceso de Uvicorn lleva solo la red
+del cliente (/24 en IPv4, /48 en IPv6), nunca la IP entera.
 
 Ventana fija, no deslizante: más simple de razonar y de implementar, y el
 error que comete en el borde de la ventana (permitir una ráfaga doble justo

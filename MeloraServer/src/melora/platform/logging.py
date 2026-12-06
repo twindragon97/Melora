@@ -8,6 +8,7 @@ contraseña.
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import re
 import sys
@@ -95,6 +96,36 @@ def redact_external_page_path(path: str) -> str:
     return _EXTERNAL_PAGE_PATH.sub(rf"\1{_REDACTED}", path)
 
 
+_NOT_AN_IP = "?"
+_IPV4_PREFIX_LENGTH = 24
+_IPV6_PREFIX_LENGTH = 48
+
+
+def _client_network(client: str) -> str:
+    """Reduce el cliente `host:puerto` de Uvicorn a su red, sin la IP ni el puerto.
+
+    Uvicorn lo da como `"%s:%d" % client`, así que una IPv6 sale sin corchetes (`::1:5000`) y
+    solo el último `:` separa el puerto. Detrás de un proxy el host puede no ser una IP (texto
+    reenviado tal cual): se sustituye por un marcador fijo en vez de escribirlo.
+    """
+    if not client:
+        return client
+    host, _separator, port = client.rpartition(":")
+    if not port.isascii() or not port.isdecimal():
+        return _NOT_AN_IP
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return _NOT_AN_IP
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    # Por entero y con la clase explícita: una IPv6 con zona (`fe80::1%eth0`) no admite `/prefijo`
+    # en texto, y `ip_network` tomaría `::1` como IPv4 si se le da el entero sin más.
+    if isinstance(address, ipaddress.IPv4Address):
+        return str(ipaddress.IPv4Network((int(address), _IPV4_PREFIX_LENGTH), strict=False))
+    return str(ipaddress.IPv6Network((int(address), _IPV6_PREFIX_LENGTH), strict=False))
+
+
 class MediaTicketRedactionFilter(logging.Filter):
     """Tapa la query entera de la línea de petición del log de acceso.
 
@@ -112,6 +143,9 @@ class MediaTicketRedactionFilter(logging.Filter):
     El registro de Uvicorn lleva `(cliente, método, ruta, versión, estado)` en
     `args`; la ruta es el tercero. Se sustituye ahí, no en el mensaje ya
     formateado, para que ningún formateador posterior vea el valor.
+
+    El cliente (el primero) se reduce a su red, /24 en IPv4 y /48 en IPv6, y sin puerto:
+    la IP completa no llega al registro.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -121,6 +155,7 @@ class MediaTicketRedactionFilter(logging.Filter):
             path = redact_external_page_path(path)
             if separator:
                 path = f"{path}?{_REDACTED}"
-            if path != args[2]:
-                record.args = (*args[:2], path, *args[3:])
+            client = _client_network(args[0]) if isinstance(args[0], str) else args[0]
+            if path != args[2] or client != args[0]:
+                record.args = (client, args[1], path, *args[3:])
         return True

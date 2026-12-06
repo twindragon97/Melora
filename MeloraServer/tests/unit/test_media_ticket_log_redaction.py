@@ -82,7 +82,7 @@ def _redacted_message(request_path: str) -> str:
 def test_toda_la_query_se_sustituye_y_la_ruta_se_conserva() -> None:
     message = _redacted_message("/api/v1/search?q=x")
 
-    assert message == '127.0.0.1:5000 - "GET /api/v1/search?<redactado> HTTP/1.1" 200'
+    assert message == '127.0.0.0/24 - "GET /api/v1/search?<redactado> HTTP/1.1" 200'
 
 
 def test_el_nombre_del_parametro_codificado_no_esquiva_el_filtro() -> None:
@@ -109,7 +109,7 @@ def test_varias_claves_y_parametros_ajenos_quedan_tapados() -> None:
 def test_el_identificador_de_una_pagina_externa_se_tapa_con_y_sin_query() -> None:
     for prefix in ("/api/v1/external/artists/", "/api/v1/albums/ytm:", "/api/v1/albums/ytm%3A"):
         assert _redacted_message(f"{prefix}MPREb_secreto") == (
-            f'127.0.0.1:5000 - "GET {prefix}<redactado> HTTP/1.1" 200'
+            f'127.0.0.0/24 - "GET {prefix}<redactado> HTTP/1.1" 200'
         )
         with_query = _redacted_message(f"{prefix}UCsecreto?x=privado")
         assert "secreto" not in with_query
@@ -131,13 +131,13 @@ def test_rutas_parecidas_no_se_tocan() -> None:
         "/api/v1/external/albums",
         "/api/v1/albums/ytmx",
     ):
-        assert _redacted_message(path) == f'127.0.0.1:5000 - "GET {path} HTTP/1.1" 200'
+        assert _redacted_message(path) == f'127.0.0.0/24 - "GET {path} HTTP/1.1" 200'
 
 
 def test_una_ruta_sin_query_no_cambia() -> None:
     message = _redacted_message("/api/v1/server")
 
-    assert message == '127.0.0.1:5000 - "GET /api/v1/server HTTP/1.1" 200'
+    assert message == '127.0.0.0/24 - "GET /api/v1/server HTTP/1.1" 200'
 
 
 def test_la_ruta_de_una_pagina_externa_se_tapa_con_la_funcion_publica() -> None:

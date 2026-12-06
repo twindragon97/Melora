@@ -743,7 +743,7 @@ M26 P10 y P11 cierran la revisión que §4 y la tabla de riesgos dejaban para M2
 - **Qué cambió.** La variable `MELORA_TRUSTED_PROXIES` (IP o CIDR, validada al arrancar) activa el
   `ProxyHeadersMiddleware` de Uvicorn solo para esos orígenes, y el middleware reescribe `scope["client"]` con la IP
   más a la derecha que no sea de confianza. Sin la variable no se lee ninguna `X-Forwarded-*` (`proxy_headers=False`)
-  y el comportamiento es el de antes. `RateLimitMiddleware` y las claves de cliente de `register` y `redeem` no leen
+  y el comportamiento es el de antes. `RateLimitMiddleware` y las rutas que usan `client_rate_limit_key` no leen
   la cabecera: reciben la IP real porque `scope["client"]` ya viene reescrito. Detrás del túnel con la variable bien
   puesta, el límite por IP deja de ser global; sin ella, el riesgo «el límite por IP es global» sigue como estaba.
 - **Exenciones de N2.** Siguen siendo correctas con IP real: se eximen del cupo de 5/h solo los códigos canjeables
@@ -752,5 +752,6 @@ M26 P10 y P11 cierran la revisión que §4 y la tabla de riesgos dejaban para M2
   confianza reenvía `X-Forwarded-For` sin añadir la IP que ve, quien controle el último elemento elige su cubo y
   esquiva los cupos por IP; también un elemento que no es IP se entrega tal cual y cuenta como cubo propio, sin
   excepción.
-- **Ninguna IP se persiste.** El limitador y los cupos de `register` y `redeem` guardan la clave solo en memoria del
-  proceso; no se escribe en base ni en registros.
+- **Ninguna IP completa se persiste (D-444).** El limitador y los cupos de las rutas que usan `client_rate_limit_key`
+  guardan la clave solo en memoria del proceso; no se guarda en base. El log de acceso de Uvicorn sí registra al
+  cliente, pero solo su red (/24 en IPv4, /48 en IPv6, sin puerto); un valor que no sea IP se escribe como `?`.
