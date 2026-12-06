@@ -2,7 +2,7 @@
 
 Dos consumidores:
 - `entrypoints/api_entrypoint.py` llama a `apply_migrations()` en la fase de
-  preparación (ADR-0010 §3.3.1, paso 1), como rol `melora_owner`.
+  preparación, como rol `melora_owner`.
 - `migrations/env.py` llama a `grant_alembic_version_read()` justo después de
   aplicar las revisiones, dentro de la misma transacción con el advisory
   lock tomado.
@@ -55,8 +55,7 @@ async def downgrade_to(revision: str) -> None:
 
     Sin consumidor en producción: `melora api` solo migra hacia `head`
     (`apply_migrations`). Existe para que `downgrade()` de cada migración se
-    ejecute de verdad en algún sitio (revisión de código de M3, A7 punto 4:
-    antes ningún `downgrade()`, ni siquiera el de `0001`, corría nunca), y
+    ejecute de verdad en algún sitio, y
     porque revertir una migración en producción es una operación real que
     alguna vez hará falta invocar a mano.
     """
@@ -68,7 +67,7 @@ def validate_role_name(role: str) -> str:
     """Valida un nombre de rol de PostgreSQL antes de interpolarlo en un `GRANT`.
 
     Compartida por `grant_alembic_version_read` y por cada migración que
-    concede sus propios permisos (M3 en adelante, `migrations/versions/`):
+    concede sus propios permisos (`migrations/versions/`):
     el nombre sale de la configuración del proceso y acaba dentro de SQL
     ejecutado como `melora_owner`, el único rol que puede alterar tablas y
     disparadores. Un identificador con comillas o punto y coma ejecutaría
@@ -87,8 +86,8 @@ async def grant_alembic_version_read(connection: AsyncConnection, settings: Sett
     """Concede a `melora_app` y `melora_worker` lectura de `alembic_version`.
 
     No es una tabla de datos de dominio: es metadato de esquema. El worker
-    debe poder leerla con su propio rol para el chequeo de arranque de
-    ADR-0010 §3.3.2 sin usar nunca credenciales de `melora_owner`, y sin que
+    debe poder leerla con su propio rol para el chequeo de arranque
+    sin usar nunca credenciales de `melora_owner`, y sin que
     `api` en servicio necesite privilegios de propietario. `GRANT` es
     idempotente: repetirlo no cambia nada.
     """

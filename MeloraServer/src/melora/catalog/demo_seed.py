@@ -1,18 +1,17 @@
-"""`melora seed --demo-catalog` / `--reset-demo-catalog` (M6 §7 paso 6, m6-catalog.md §5).
+"""`melora seed --demo-catalog` / `--reset-demo-catalog`.
 
 Contiene **todo** el contenido y la lógica de la semilla; `entrypoints/cli.py`
 solo parsea argumentos, aplica la guarda de entorno en tiempo de ejecución
-(M6 §5.1 guarda 1) e imprime el resumen que devuelven las funciones de aquí.
+e imprime el resumen que devuelven las funciones de aquí.
 
 Corre como `melora_owner` (`Settings.owner_database_url`), no como
 `melora_app`: `melora_app` solo tiene `SELECT` sobre las tablas de catálogo
-(ADR-0004 §7.1, migración `0006_catalog`), y en M6 el único escritor de
-catálogo es esta semilla.
+(migración `0006_catalog`).
 
 ### Por qué el marcado y los `INSERT` viven en la misma transacción
 
 Si un fallo a mitad de la siembra pudiera dejar filas de catálogo ya
-insertadas **sin** su fila correspondiente en `demo_catalog_row`, la guarda 2
+insertadas **sin** su fila correspondiente en `demo_catalog_row`, la guarda de contenido
 (`_NON_DEMO_CATALOG_ROW_EXISTS_SQL`, más abajo) las clasificaría como
 catálogo real en el siguiente intento -- no puede distinguir "esto es
 catálogo real" de "esto es demo a medio marcar" -- y `melora seed
@@ -40,7 +39,7 @@ from melora.platform.errors import MeloraError
 
 
 class DemoSeedNotAllowedError(MeloraError):
-    """Guarda de entorno (M6 §5.1 guarda 1) aplicada en la propia escritura.
+    """Guarda de entorno aplicada en la propia escritura.
 
     La CLI ya se niega antes (`entrypoints/cli.py:_seed`), pero esa guarda
     protege el comando; esta protege la escritura, que es la parte que no se
@@ -52,16 +51,15 @@ class DemoSeedNotAllowedError(MeloraError):
 class ResetWouldTouchForeignRowsError(MeloraError):
     """El reset arrastraría por cascada filas que la semilla no creó.
 
-    Lo encontró la auditoría de seguridad de M6, y contradice lo que yo había
-    escrito ("retira exactamente el lote y nada más"). Es verdad para las filas
-    de `artist`/`album`/`track`, que se borran por su marca; **es falso para
-    las relaciones**, que caen por `ON DELETE CASCADE`:
+    "Retira exactamente el lote y nada más" es verdad para las filas de
+    `artist`/`album`/`track`, que se borran por su marca; **es falso para las
+    relaciones**, que caen por `ON DELETE CASCADE`:
 
     - una pista real colocada en un álbum de demostración pierde su fila de
       `album_track`;
     - un artista real acreditado en una pista de demostración pierde su fila de
       `track_artist`;
-    - desde M13, un `audio_asset` real enlazado a una pista de demostración
+    - un `audio_asset` real enlazado a una pista de demostración
       pierde su `track_asset` y se queda huérfano, con su fichero en disco y
       sin nada que lo referencie.
 
@@ -75,7 +73,7 @@ class ResetWouldTouchForeignRowsError(MeloraError):
 
 
 class NonDemoCatalogRowsExistError(MeloraError):
-    """Guarda de contenido (M6 §5.1 guarda 2): hay catálogo real sin marcar.
+    """Guarda de contenido: hay catálogo real sin marcar.
 
     Los datos demo nunca se mezclan con un catálogo real: si aparece
     cualquier fila de `artist`/`album`/`track` que no tenga su
@@ -91,18 +89,16 @@ BATCH_ID = "m6-demo-catalog-v1"
 
 # Instante fijo de `created_at` para **todas** las filas del lote, sembradas o
 # no: dos ejecuciones tienen que producir volcados byte-idénticos, y `now()`
-# lo impediría. Se elige el día en que el owner cerró el alcance de M6
-# (`docs/specifications/m6-catalog.md`, "Fecha: 2026-09-28 · Estado:
-# ALCANCE CONFIRMADO") -- es arbitrario como cualquier otro instante fijo
-# habría sido, pero documentado y estable, que es lo único que exige la
-# propiedad determinista.
+# lo impediría. El día elegido es arbitrario, como cualquier otro instante
+# fijo habría sido, pero estable, que es lo único que exige la propiedad
+# determinista.
 _SEEDED_AT = datetime(2026, 9, 28, tzinfo=timezone.utc)
 
 
 # --- Identidades fijas -------------------------------------------------------
 #
 # Escritas literalmente, nunca con `uuid4()`: son parte del contrato
-# determinista de la semilla (m6-catalog.md §5.2). Generadas una vez con
+# determinista de la semilla. Generadas una vez con
 # `uuid5` sobre nombres legibles para que no colisionen por accidente entre
 # sí ni con datos reales, y copiadas aquí como texto -- la semilla no vuelve
 # a calcularlas en cada ejecución.
@@ -172,7 +168,7 @@ TRACK_NEON_INTERLUDE = UUID("388d8132-8099-586b-b724-834719cc7eaa")
 TRACK_AFTERGLOW_FRAGMENT_2 = UUID("7fc0d66c-8e3b-5c44-a1b2-f5bc9e23324b")
 TRACK_QUIET_STATIC = UUID("ccc78b10-899a-55d1-aaca-71851d3f524b")
 
-# Los tres hechos de contenido que m6-catalog.md §5.3 pide "a propósito",
+# Los tres hechos de contenido que la semilla incluye "a propósito",
 # nombrados para que las pruebas los puedan verificar por identidad en vez de
 # por posición dentro de una lista:
 # - `TRACK_HALCYON_DRIFT` aparece en `ALBUM_GLASS_ORBIT` (el original) y en
@@ -249,7 +245,7 @@ _ARTISTS: tuple[_DemoArtist, ...] = (
     _DemoArtist(ARTIST_MIDNIGHT_FERRIS, "Midnight Ferris"),
 )
 
-# 7 álbumes (m6-catalog.md §5.3): 4 con `release_type='album'`, 1
+# 7 álbumes: 4 con `release_type='album'`, 1
 # `compilation` (agrupados como "5 álbumes" en el reparto del owner, que
 # habla en el sentido genérico de "publicación de formato largo" y no del
 # valor exacto de la columna), 1 `single`, 1 `ep`.
@@ -284,7 +280,7 @@ _ALBUMS: tuple[_DemoAlbum, ...] = (
     ),
 )
 
-# 45 pistas (m6-catalog.md §5.3). `TRACK_HALCYON_DRIFT` es la única que
+# 45 pistas. `TRACK_HALCYON_DRIFT` es la única que
 # aparece en dos álbumes (ver `_ALBUM_TRACKS`); su `artist_id` aquí es el que
 # alimenta `track.primary_artist_id`, y no cambia por aparecer en el
 # recopilatorio.
@@ -372,7 +368,7 @@ _TRACKS: tuple[_DemoTrack, ...] = (
 
 # 46 posiciones álbum-pista: 45 pistas únicas + una posición extra porque
 # `TRACK_HALCYON_DRIFT` ocupa una en `ALBUM_GLASS_ORBIT` (el original) y otra
-# en `ALBUM_COLLECTED` (el recopilatorio) -- la relación N:M de ADR-0001 §2
+# en `ALBUM_COLLECTED` (el recopilatorio) -- la relación N:M entre álbum y pista
 # ejercitada de verdad, no solo declarada en el esquema.
 _ALBUM_TRACKS: tuple[_DemoAlbumTrack, ...] = (
     # Glass Orbit
@@ -431,8 +427,8 @@ _ALBUM_TRACKS: tuple[_DemoAlbumTrack, ...] = (
 )
 
 # Un `primary` por cada una de las 45 pistas, más el `featured` de
-# `TRACK_SALT_LANTERN_TITLE` -- el único caso de M6 que ejercita
-# `track_artist.role` fuera de `primary` (m6-catalog.md §5.3).
+# `TRACK_SALT_LANTERN_TITLE` -- el único caso de la semilla que ejercita
+# `track_artist.role` fuera de `primary`.
 _TRACK_ARTISTS: tuple[_DemoTrackArtist, ...] = tuple(
     _DemoTrackArtist(track.id, track.artist_id, "primary", 1) for track in _TRACKS
 ) + (
@@ -604,8 +600,7 @@ def _album_params(album: _DemoAlbum) -> dict[str, object]:
 def _track_params(track: _DemoTrack) -> dict[str, object]:
     # `variant_key` se calcula llamando a `catalog.variant.variant_key`, no
     # se escribe a mano: es la única forma de que la clave publicada
-    # coincida siempre con la fórmula congelada de ADR-0001 §3 (m6-catalog.md
-    # §5.2).
+    # coincida siempre con la fórmula congelada de la clave de variante.
     descriptor = VariantDescriptor(
         version_type=track.version_type,
         explicitness=track.explicitness,
@@ -688,7 +683,7 @@ class ResetSummary:
 
 
 async def seed_demo_catalog(settings: Settings) -> SeedSummary:
-    """Siembra el catálogo de demostración fijo (m6-catalog.md §5).
+    """Siembra el catálogo de demostración fijo.
 
     **Comprueba `settings.is_development` aquí también**, no solo en
     `entrypoints/cli.py:_seed`. No es una segunda fuente de verdad: la fuente
@@ -712,7 +707,7 @@ async def seed_demo_catalog(settings: Settings) -> SeedSummary:
 
     Deliberadamente **sin** ningún `audio_asset` ni `track_asset`: un asset
     de mentira apuntando a un fichero que no existe sería una mentira en la
-    pool de medios compartida (m6-catalog.md §5.3). Toda pista sembrada sale
+    pool de medios compartida. Toda pista sembrada sale
     `metadata_only` porque `catalog/availability.py` no encuentra ningún
     asset que mirar, no porque el código lo fuerce.
     """
@@ -791,7 +786,7 @@ async def reset_demo_catalog(settings: Settings) -> ResetSummary:
 
     Los ids a borrar se leen de `demo_catalog_row`, no de las constantes de
     este módulo: es la marca, y no el contenido actual del fichero, la que
-    define qué es "el lote" (m6-catalog.md §5.1 guarda 3).
+    define qué es "el lote".
 
     **No dice ya "y nada más" sin comprobarlo.** Esa frase era falsa para las
     relaciones -- ver `ResetWouldTouchForeignRowsError` -- y la comprobación

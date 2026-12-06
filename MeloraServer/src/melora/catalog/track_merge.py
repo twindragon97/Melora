@@ -1,4 +1,4 @@
-"""Ejecutar el merge de dos pistas (M24d S7a, spec m24d-merge §2.3, §3.2 y §4.5).
+"""Ejecutar el merge de dos pistas.
 
 Una transaccion y una conexion, en este orden: (1) la ruta genera el `merge_id` y bloquea las dos filas de
 `track` en orden de id con `lock_timeout`; (2) escribe la auditoria `catalog.track.merged` con ese `merge_id`, que
@@ -44,7 +44,7 @@ _MERGE_SQL = text(
 
 _LOCK_NOT_AVAILABLE = "55P03"
 #: Un interbloqueo es, para el admin, lo mismo que un `lock_timeout`: esta ocupado, reintenta. PostgreSQL aborta
-#: una de las dos transacciones; el orden `app_user` -> `track` de esta ruta es opuesto al de los escritores de S5.
+#: una de las dos transacciones; el orden `app_user` -> `track` de esta ruta es opuesto al de otros escritores.
 _DEADLOCK_DETECTED = "40P01"
 _MISSING_AUDIT = "P0M20"
 _INVALID_ARGUMENTS = "P0M21"
@@ -72,7 +72,7 @@ class MergeStaleError(Exception):
 
 
 class MergeBusyError(Exception):
-    """`lock_timeout` o interbloqueo al bloquear las filas. Lleva solo el `SQLSTATE` (H8: nunca el mensaje)."""
+    """`lock_timeout` o interbloqueo al bloquear las filas. Lleva solo el `SQLSTATE` (nunca el mensaje)."""
 
     def __init__(self, sqlstate: str | None = None) -> None:
         super().__init__()

@@ -1,6 +1,6 @@
-"""La transacción que da de alta (o reutiliza) la pista de un resultado externo (M7 S17b).
+"""La transacción que da de alta (o reutiliza) la pista de un resultado externo.
 
-ADR-0020 §4.2 punto 2: una transacción, después de leer al proveedor y **sin
+Una transacción, después de leer al proveedor y **sin
 ninguna E/S de red dentro**. Orden: tope diario, R0 (el `video_id` ya tiene
 grabación), artista, pista, `track_artist`, `track_recording` y auditoría de
 alta. Si otra petición ganó la inserción de `track_recording`, el alta se
@@ -223,9 +223,9 @@ async def materialize_planned_on(
 async def materialize_planned_in_background(
     connection: AsyncConnection, plan: MaterializationPlan
 ) -> MaterializationResult:
-    """Da de alta (o reutiliza) la pista de un candidato de mix, sin usuario (M23b S9c).
+    """Da de alta (o reutiliza) la pista de un candidato de mix, sin usuario.
 
-    ADR-0036 punto 15: el alta la firma un actor de sistema, no el usuario, y no
+    El alta la firma un actor de sistema, no el usuario, y no
     pasa por el tope diario de búsquedas (ese tope es de clics de usuario; con
     `actor_user_id` NULL estas filas tampoco cuentan para el de nadie). Mismas
     precondiciones que `materialize_planned_on`: transacción del llamante, sin
@@ -254,7 +254,7 @@ async def materialize_planned_in_background(
 async def materialize_planned_for_loved(
     connection: AsyncConnection, plan: MaterializationPlan
 ) -> MaterializationResult:
-    """Alta (o reutiliza) la pista de un loved de Last.fm: actor de sistema y sin tope (D-316 Q2)."""
+    """Alta (o reutiliza) la pista de un loved de Last.fm: actor de sistema y sin tope."""
 
     async def audit_created(track_id: uuid.UUID) -> None:
         await record_loved_sync_created(connection, track_id=track_id, video_id=plan.video_id)

@@ -1,9 +1,9 @@
-"""Candidatos a pista o artista duplicado, para la administración del catálogo (M24d S6a, spec m24d-merge §2.1 y §5.3).
+"""Candidatos a pista o artista duplicado, para la administración del catálogo.
 
-Es dato de catálogo: ninguna consulta toca estado de usuario (D-363.4). Una página cuesta tres consultas
+Es dato de catálogo: ninguna consulta toca estado de usuario. Una página cuesta tres consultas
 (los pares, el total y los resúmenes de todas sus pistas juntas), no una por pista.
 
-`has_audio` es §4.3 (un `track_asset` principal con el `audio_asset` disponible), el mismo predicado que
+`has_audio` es un `track_asset` principal con el `audio_asset` disponible, el mismo predicado que
 la función del merge (0071). No se reutiliza `load_track_availability`, porque cuenta cualquier asset
 disponible aunque no sea el principal. `is_downloading` es el de la cola de administración
 (`acquisition.admin_queue`): un job en `downloading` o `validating`.
@@ -22,7 +22,7 @@ from melora.acquisition.admin_queue import _RUNNING_STATES_SQL
 from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError
 
-#: El corte de §5.3: el `tolerated_s` de la banda de duración del matching, en milisegundos.
+#: El corte de duración de los candidatos: el `tolerated_s` de la banda de duración del matching, en milisegundos.
 TOLERATED_DELTA_MS = DurationThresholds().tolerated_s * 1000
 
 MAX_PAGE_SIZE = 50
@@ -48,7 +48,7 @@ _PAGE_HEAD = (
 )
 _PAGE_TAIL = "ORDER BY a.id, b.id LIMIT :limit"
 
-#: §4.3, el mismo predicado que 0071 (paso 11a). Lo reutiliza la vista previa del merge, que no puede
+#: El mismo predicado que 0071 (paso 11a). Lo reutiliza la vista previa del merge, que no puede
 #: discrepar del merge. Espera una tabla `track` con alias `t`.
 HAS_AUDIO_SQL = (
     "EXISTS (SELECT 1 FROM track_asset ta JOIN audio_asset aa ON aa.id = ta.asset_id "
@@ -97,7 +97,7 @@ class DuplicatePage:
 
 @dataclass(frozen=True, slots=True)
 class ArtistSummary:
-    """Nombre y recuento de pistas vivas (§2.1, D-378; la carátula la pone la ruta). Nada de seguidores ni oyentes: serían estado de usuario."""
+    """Nombre y recuento de pistas vivas (la carátula la pone la ruta). Nada de seguidores ni oyentes: serían estado de usuario."""
 
     id: UUID
     name: str
@@ -132,7 +132,7 @@ class ArtistDuplicatePage:
     total: int
 
 
-# §5.3 para artistas. Las dos fuentes se unen y se agregan por par ANTES de filtrar, ordenar y cortar: así un par
+# Candidatos de artistas. Las dos fuentes se unen y se agregan por par ANTES de filtrar, ordenar y cortar: así un par
 # que cumple las dos es una sola fila con las dos señales, y el cursor keyset no puede repetirlo ni saltárselo.
 #
 # `artist_mbid` junta los MBID que conocemos de un artista, vengan de la referencia (`musicbrainz`) o de un canal

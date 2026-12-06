@@ -1,4 +1,4 @@
-"""Vista previa del merge de dos pistas o de dos artistas (M24d S6c, spec m24d-merge §2.2, §4.3, §4.5 y §5.3).
+"""Vista previa del merge de dos pistas o de dos artistas.
 
 Es lo que alimenta la pantalla de comparar. Dato de catálogo: ninguna consulta toca estado de usuario.
 
@@ -34,7 +34,7 @@ from melora.catalog.duplicate_candidates import (
 from melora.matching.settings import DurationThresholds
 from melora.platform.errors import DatabaseUnavailableError
 
-#: El umbral de aviso de §5.3: el `exact_s` de la banda de duración del matching, en milisegundos.
+#: El umbral de aviso de duración: el `exact_s` de la banda de duración del matching, en milisegundos.
 WARNING_DELTA_MS = DurationThresholds().exact_s * 1000
 
 #: Los estados de job de la absorbida con los que el merge marca `download_cancelled` (0071, paso 11).
@@ -109,7 +109,7 @@ def _audio_outcome(absorbed: TrackDetail, survivor: TrackDetail) -> str:
 
 
 def _suggested_survivor(absorbed: TrackDetail, survivor: TrackDetail) -> UUID:
-    """§5.3 (Q4, D-365): la que tiene audio; si empatan, la más antigua."""
+    """La que tiene audio; si empatan, la más antigua."""
     if absorbed.has_audio != survivor.has_audio:
         return (absorbed if absorbed.has_audio else survivor).id
     older = min((absorbed, survivor), key=lambda track: (track.created_at, track.id.bytes))
@@ -127,8 +127,8 @@ def _warnings(absorbed: TrackDetail, survivor: TrackDetail) -> list[str]:
 
 @dataclass(frozen=True, slots=True)
 class ArtistDetail:
-    """Lo que la pantalla de comparar enseña de un artista (spec §2.2): identidad y recuentos de **catálogo**
-    (D-363.4), nunca likes, seguidores ni escuchas."""
+    """Lo que la pantalla de comparar enseña de un artista: identidad y recuentos de **catálogo**,
+    nunca likes, seguidores ni escuchas."""
 
     id: UUID
     name: str
@@ -152,7 +152,7 @@ class ArtistMergePreview:
 
 
 def _suggested_artist_survivor(absorbed: ArtistDetail, survivor: ArtistDetail) -> UUID:
-    """§5.3, en este orden: (1) la que tiene enlaces (MBID o canal de YouTube Music), (2) la de más
+    """En este orden: (1) la que tiene enlaces (MBID o canal de YouTube Music), (2) la de más
     pistas, (3) la más antigua. El `id` desempata solo para que el resultado sea determinista."""
     best = min(
         (absorbed, survivor),

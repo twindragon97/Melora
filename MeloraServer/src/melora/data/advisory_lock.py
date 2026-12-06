@@ -1,35 +1,33 @@
 """Advisory locks de la fase de preparación de `melora api`, y de la admisión.
 
-Ver `docs/specifications/advisory-lock-keys.md`: forma de dos enteros
-(`pg_advisory_xact_lock(classid, objid)`), siempre transaccional,
-`lock_timeout` obligatorio. Cuatro claves viven aquí (más la 7, por usuario, abajo), cada una con su
+Forma de dos enteros (`pg_advisory_xact_lock(classid, objid)`), transaccional
+salvo las claves de sesión que se indican, `lock_timeout` obligatorio. Cuatro claves viven aquí (más la 7, por usuario, abajo), cada una con su
 envoltorio público con nombre -- la mecánica (`_acquire_advisory_xact_lock`)
 es privada a propósito, para que tomar un advisory lock con una clave que no
-esté en el registro central sea imposible sin añadir primero una función
-aquí:
+esté registrada aquí sea imposible sin añadir primero una función:
 
 - **Clave 1** (migraciones): solo `data/migrate.py`, a través de
   `migrations/env.py`.
-- **Clave 2** (exclusión de procesos `api`, ADR-0006 §7): solo
+- **Clave 2** (exclusión de procesos `api`): solo
   `identity/bootstrap.py`, para que N procesos `api` no compitan al decidir
   si crean el Owner.
-- **Clave 6** (un solo instalador de yt-dlp entre réplicas del worker,
-  ADR-0010 §4.2 punto 3): la única de **sesión** y no transaccional, porque
+- **Clave 6** (un solo instalador de yt-dlp entre réplicas del worker):
+  de **sesión** y no transaccional, porque
   la pasada dura minutos (pip, PyPI) y no puede sostener una transacción.
   Es no bloqueante: quien no la obtiene se salta la pasada. Si el proceso
   muere, PostgreSQL la libera al cerrarse la conexión.
 - **Clave 9** (un solo drenador de descargas masivas): también de **sesión**,
   por la misma razón (un turno dura minutos); misma regla de invalidar la
   conexión si soltarla falla.
-- **Clave 5** (cuota de solicitudes activas por usuario, ADR-0005 §5.7/§5.10):
+- **Clave 5** (cuota de solicitudes activas por usuario):
   `acquisition/store.py`, que deriva el `objid` a partir del `user_id` --
   ver su docstring -- porque esta clave serializa *por usuario*, no para
   toda la instancia como las claves 1 y 2.
-- **Clave 7** (altas de playlist por usuario, tope de playlists, M9):
+- **Clave 7** (altas de playlist por usuario, tope de playlists):
   `library/playlist_store.py`, mismo `objid` derivado que la clave 5.
-- **Clave 11** (altas de álbum importado por usuario, tope diario, D-257):
+- **Clave 11** (altas de álbum importado por usuario, tope diario):
   `library/external_album_save.py`, mismo `objid` derivado.
-- **Clave 14** (radios `on_demand` por usuario, tope de 10, M23c R-sA3):
+- **Clave 14** (radios `on_demand` por usuario, tope de 10):
   `personalization/radio_request.py`, mismo `objid` derivado.
 """
 
@@ -163,10 +161,8 @@ async def acquire_migrations_lock(connection: AsyncConnection, lock_timeout_ms: 
 async def acquire_owner_bootstrap_lock(connection: AsyncConnection, lock_timeout_ms: int) -> None:
     """Toma el advisory lock de exclusión de procesos `api` (clave 2).
 
-    Reutiliza el mismo `lock_timeout_ms` que las migraciones (el registro
-    central solo fija una recomendación genérica de 5 s para todo advisory
-    lock, regla 4): M3 no introduce una variable de configuración propia
-    para esta clave.
+    Reutiliza el mismo `lock_timeout_ms` que las migraciones: no introduce
+    una variable de configuración propia para esta clave.
     """
     await _acquire_advisory_xact_lock(
         connection,
@@ -288,8 +284,8 @@ async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool
     """Intenta tomar la clave 6 (de sesión, no bloqueante) y la suelta al salir.
 
     Entrega `True` si esta réplica es la única instaladora, `False` si otra ya
-    lo es. Registrado en `docs/specifications/advisory-lock-keys.md` con la
-    justificación de la excepción a la regla 2 (lock de sesión). Una conexión
+    lo es. Es un lock de sesión y no transaccional, porque la pasada dura
+    minutos. Una conexión
     dedicada sostiene el lock durante toda la pasada; si soltarlo falla, la
     conexión se invalida para que no vuelva al pool con el lock puesto.
     """
@@ -363,7 +359,7 @@ async def try_acquire_musicbrainz_consumer_lock(connection: AsyncConnection) -> 
 @asynccontextmanager
 async def try_hold_bulk_drainer_lock(engine: AsyncEngine) -> AsyncIterator[AsyncConnection | None]:
     """Clave 9, **de sesión** y no bloqueante: un solo drenador de descargas
-    masivas por turno (m14 §3.4). Entrega la conexión dedicada que la sostiene,
+    masivas por turno. Entrega la conexión dedicada que la sostiene,
     o `None` si otro drenador la tiene (quien no la obtiene se salta el turno).
 
     De sesión y no transaccional porque un turno dura minutos (dos llamadas al
@@ -395,7 +391,7 @@ async def try_hold_playlist_import_runner_lock(
     engine: AsyncEngine,
 ) -> AsyncIterator[AsyncConnection | None]:
     """Clave 12, **de sesión** y no bloqueante: un solo runner de importaciones de
-    playlist por turno (M20 [DM-3]). Misma mecánica y mismas razones que la clave 9
+    playlist por turno. Misma mecánica y mismas razones que la clave 9
     (`try_hold_bulk_drainer_lock`): el turno sostiene la clave mientras llama al
     proveedor, así que no puede ser una transacción; la conexión va en `AUTOCOMMIT`
     y se invalida si soltarla falla. Entrega la conexión o `None` si otro runner la tiene.
@@ -419,7 +415,7 @@ async def try_hold_loved_sync_runner_lock(
     engine: AsyncEngine,
 ) -> AsyncIterator[AsyncConnection | None]:
     """Clave 13, **de sesión** y no bloqueante: un solo runner de la sincronización de
-    loved de Last.fm por turno (M22b DM-8). Misma mecánica y mismas razones que la clave 12
+    loved de Last.fm por turno. Misma mecánica y mismas razones que la clave 12
     (`try_hold_playlist_import_runner_lock`): el turno la sostiene mientras llama al
     proveedor, así que no puede ser una transacción; la conexión va en `AUTOCOMMIT` y se
     invalida si soltarla falla. Entrega la conexión o `None` si otro runner la tiene.
@@ -441,7 +437,7 @@ async def try_hold_loved_sync_runner_lock(
 @asynccontextmanager
 async def try_hold_backup_pass_lock(engine: AsyncEngine) -> AsyncIterator[AsyncConnection | None]:
     """Clave 15, **de sesión** y no bloqueante: una sola pasada de copia a la vez
-    (ADR-0044 decisión 1). La nocturna y el botón «Back up now» la comparten: son la
+    La nocturna y el botón «Back up now» la comparten: son la
     misma pasada y dos a la vez competirían por el diario (un solo escritor), por el
     destino y por el disco. Misma mecánica que la clave 9: la pasada sostiene E/S de
     disco de principio a fin, así que no puede ser una transacción; la conexión va en

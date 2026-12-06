@@ -1,4 +1,4 @@
-"""Recuentos de la biblioteca de la instancia para `GET /api/v1/server/stats` (M24b S1).
+"""Recuentos de la biblioteca de la instancia para `GET /api/v1/server/stats`.
 
 Solo cuentan pistas **con audio** (un `audio_asset` en estado `available`), no las filas de catálogo que
 deja la búsqueda: así la cifra no delata qué se ha buscado. Son agregados de instancia, sin usuario.

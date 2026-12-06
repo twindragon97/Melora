@@ -1,4 +1,4 @@
-"""Deshacer un merge de pistas o de artistas (M24d S7b, spec m24d-merge §2.7, §3.2 y §4.5).
+"""Deshacer un merge de pistas o de artistas.
 
 Misma forma que `track_merge` (y `artist_merge`): una transaccion y una conexion; (1) `lock_timeout` y permiso; (2) se lee el merge
 (si no existe, `404` antes de auditar); (3) se escribe la auditoria `catalog.<kind>.merge_undone` —la accion sale
@@ -7,13 +7,13 @@ merge_id`, que `catalog_undo_merge` exige; (4) se llama a la funcion, que bloque
 falla se deshace todo.
 
 Aqui viven tambien los dos predicados de bloqueo (`later_merge`, `audio_changed`) como SQL sobre `catalog_merge`
-(alias `m`): los usa el registro (S8) para decidir `can_undo` y esta ruta para decir **que** merge bloquea. Son la
+(alias `m`): los usa el registro para decidir `can_undo` y esta ruta para decir **que** merge bloquea. Son la
 transcripcion literal de los de 0072 y no pueden discrepar de ellos: si el registro ofreciera «Undo» donde la
 funcion responde `P0M01`/`P0M02`, el admin pulsaria un boton que falla. Ninguno lee `catalog_merge_moved_row`
 (`melora_app` no tiene privilegio sobre esa tabla).
 
 Los `SQLSTATE` de dominio (`P0M01`/`P0M02`/`P0M03`) se traducen aqui; el resto (`P0M10`, `P0M21`, `P0M23`,
-`P0M20`, `55P03`, `40P01`) los traduce `track_merge._translate`, la misma tabla de §3.2. Nunca se registra ni se
+`P0M20`, `55P03`, `40P01`) los traduce `track_merge._translate`, la misma tabla. Nunca se registra ni se
 devuelve el mensaje de PostgreSQL.
 """
 
@@ -57,7 +57,7 @@ LATER_MERGE_CONDITION_SQL = (
 )
 LATER_MERGE_SQL = f"EXISTS (SELECT 1 FROM catalog_merge later WHERE {LATER_MERGE_CONDITION_SQL})"
 
-#: §4.3: algun asset que el merge dejo en la superviviente ya no tiene fila `track_asset` con ella.
+#: Algun asset que el merge dejo en la superviviente ya no tiene fila `track_asset` con ella.
 AUDIO_CHANGED_SQL = (
     "EXISTS (SELECT 1 FROM unnest(m.audio_asset_ids) AS a(asset_id) "
     "        WHERE NOT EXISTS (SELECT 1 FROM track_asset ta "

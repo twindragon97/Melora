@@ -1,4 +1,4 @@
-"""`VariantDescriptor` y `variant_key` (ADR-0001 §3, M6 §7 paso 3).
+"""`VariantDescriptor` y `variant_key`.
 
 `variant_key` es parte **pública** del contrato de API y la
 clave de convergencia de las descargas: dos
@@ -18,7 +18,7 @@ from melora.catalog.normalization import normalize_v1
 
 _FIELD_SEPARATOR = "|"
 
-# ADR-0001 §3: `remaster_year = None` no puede desaparecer del hash sin más
+# `remaster_year = None` no puede desaparecer del hash sin más
 # -- eso cambiaría el número de campos y podría colisionar con una variante
 # distinta que sí trajera un año en otra posición del payload. Se renderiza
 # como cadena vacía, nunca como el literal `"None"` ni `"null"`: son igual de
@@ -31,11 +31,11 @@ _NO_REMASTER_YEAR = ""
 
 @dataclass(frozen=True, slots=True)
 class VariantDescriptor:
-    """La variante de una grabación, tal y como la fija ADR-0001 §3.
+    """La variante de una grabación, tal y como la fija `variant_key`.
 
     `is_official_audio` viaja en el descriptor -- se persiste junto a la
     pista y viaja en el contrato -- pero **no** participa en `variant_key`:
-    ADR-0001 §3 lo llama explícitamente "preferencia, no identidad": la misma
+    Es "preferencia, no identidad": la misma
     `Track` puede tener primero un asset no oficial y más tarde uno oficial
     sin que su variante cambie.
     """
@@ -50,14 +50,14 @@ class VariantDescriptor:
 def variant_key(descriptor: VariantDescriptor) -> str:
     """`sha1(version_type + "|" + normalize(version_label) + "|" + explicitness + "|" + remaster_year)`.
 
-    Fórmula literal de ADR-0001 §3. `normalize` es **`normalize_v1`**, no
+    `normalize` es **`normalize_v1`**, no
     `normalize_title`, y la diferencia es lo único importante de esta función:
-    `normalize_title` apunta a la versión vigente del normalizador y **va a
-    cambiar** en M11 (extracción de variante, separación de `feat.`, léxico
-    negativo, `NORMALIZER_VERSION = 2`). Si esta clave siguiera a esa función,
+    `normalize_title` apunta a la versión vigente del normalizador y **puede
+    cambiar** (extracción de variante, separación de `feat.`, léxico
+    negativo, una nueva `NORMALIZER_VERSION`). Si esta clave siguiera a esa función,
     ese día cambiarían todas las claves ya emitidas para las etiquetas
     afectadas: la misma grabación tendría dos identidades de variante, dos
-    jobs que no convergen, y ninguna prueba de M11 tendría motivo para mirar
+    jobs que no convergen, y ninguna prueba tendría motivo para mirar
     aquí. Apuntar a la versión congelada convierte esa garantía en estructura
     en vez de en un comentario.
 

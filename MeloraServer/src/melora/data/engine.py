@@ -41,20 +41,20 @@ def create_app_engine(settings: Settings) -> AsyncEngine:
     un fallo de serialización en vez de rotar, y un reintento honesto acabaría
     en error. Heredarlo de la configuración del servidor dejaba esa corrección
     a merced de un `default_transaction_isolation` en `postgresql.conf` que
-    nadie de este proyecto controla. Señalado en la auditoría de M4.
+    nadie de este proyecto controla.
     """
     return create_async_engine(
         settings.app_database_url,
         pool_pre_ping=True,
         isolation_level="READ COMMITTED",
         # Los parametros de las sentencias del api son datos personales y
-        # SQLAlchemy los pega al `str()` de cualquier fallo (CR-F1 de M5b).
+        # SQLAlchemy los pega al `str()` de cualquier fallo.
         hide_parameters=True,
     )
 
 
 def create_worker_engine(settings: Settings) -> AsyncEngine:
-    """Crea el motor del worker (rol `melora_worker`, ADR-0004 §7.1).
+    """Crea el motor del worker (rol `melora_worker`).
 
     Sin pool (`NullPool`): el worker usa la base de datos una vez por intervalo
     de mantenimiento, y una conexión de pool ociosa durante una hora es una

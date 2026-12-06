@@ -1,4 +1,4 @@
-"""Las tres consultas de navegación de catálogo (M6 §7 paso 3, m6-catalog.md §4).
+"""Las tres consultas de navegación de catálogo.
 
 Async SQLAlchemy 2 sobre el motor de `melora_app`, mismo estilo que
 `identity/permission_store.py`: una clase `CatalogStore` que recibe un
@@ -31,9 +31,9 @@ from melora.catalog.availability import (
 )
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
-#: ADR-0011 §3: límite por defecto y máximo de cualquier paginación por
-#: cursor. Se aplica aquí, en el dominio, y no solo en el borde HTTP (que
-#: todavía no existe en M6): un consumidor interno futuro -- la semilla, un
+#: Límite por defecto y máximo de cualquier paginación por
+#: cursor. Se aplica aquí, en el dominio, y no solo en el borde HTTP:
+#: un consumidor interno -- la semilla, un
 #: script de mantenimiento -- tiene la misma garantía que un cliente HTTP.
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
@@ -71,7 +71,7 @@ class UnknownAlbumError(MeloraError):
 
 
 def _clamp_limit(limit: int) -> int:
-    """Aplica el tope de ADR-0011 §3 en el dominio, no solo en el borde HTTP.
+    """Aplica el tope de paginación en el dominio, no solo en el borde HTTP.
 
     Un `limit` por encima de `MAX_LIMIT` se recorta, no se rechaza: es un
     pedido de más que el propio dominio sabe corregir sin ambigüedad, y
@@ -241,7 +241,7 @@ _SELECT_ALBUMS_BY_ARTIST_SQL = text(
 )
 
 # Guardar un álbum (`PUT /me/library/albums`) reutiliza esta misma condición de
-# existencia vía `load_albums_with_primary_artist` (M10 Q4): si este `SELECT`
+# existencia vía `load_albums_with_primary_artist`: si este `SELECT`
 # gana un filtro, ese también.
 #
 # Se une con `artist` para traer el **nombre** del artista principal, no solo
@@ -307,8 +307,8 @@ async def load_albums_with_primary_artist(
 ) -> dict[UUID, AlbumWithPrimaryArtist]:
     """Los álbumes que existen entre `album_ids`, por id.
 
-    Es también la comprobación de existencia de `PUT /me/library/albums`
-    (M10 §2.2.3, Q4): guardar un álbum exige exactamente lo que exige abrir su
+    Es también la comprobación de existencia de `PUT /me/library/albums`:
+    guardar un álbum exige exactamente lo que exige abrir su
     página (`_SELECT_ALBUM_SQL`), que hoy es solo que exista. Si
     `GET /albums/{id}` gana un filtro de visibilidad, este cambio debe llegar
     aquí también, o se podrá guardar lo que ya no se puede ver.
@@ -463,7 +463,7 @@ class CatalogStore:
 
         **No** da una vista consistente de las cuatro consultas, y conviene no
         creerlo: el motor está fijado a `READ COMMITTED` a propósito
-        (`data/engine.py`, M4), donde **cada sentencia toma su propia
+        (`data/engine.py`), donde **cada sentencia toma su propia
         instantánea**. Un asset que cambie de estado a mitad de esta lectura
         puede por tanto verse en una consulta y no en la anterior. Es aceptable
         aquí -- es una proyección de solo lectura, y la peor consecuencia es un

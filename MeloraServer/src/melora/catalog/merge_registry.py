@@ -1,4 +1,4 @@
-"""El registro de merges de pistas y de artistas, para «Merge history» (M24d S8, spec m24d-merge §2.4).
+"""El registro de merges de pistas y de artistas, para «Merge history».
 
 Todo sale de `catalog_merge` y de las filas de catalogo, **nunca** de `catalog_merge_moved_row` (`melora_app` no
 tiene privilegio sobre ella). `can_undo` y `undo_blocked_by` reusan los predicados SQL de `merge_undo`, los mismos

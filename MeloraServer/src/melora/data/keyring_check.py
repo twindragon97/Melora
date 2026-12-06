@@ -1,8 +1,8 @@
 """Comprueba que la clave maestra cargada es la misma con la que se escribió.
 
-Hallazgo SEC-F4 de la auditoría de M5b, explicado en la migración `0010` y en
-`platform/keyring.py::check_value`: el fallo cerrado de D-91 cubre la clave que
-**falta**, no la clave que es **otra**.
+El fallo cerrado ante una clave ausente cubre la clave que **falta**, no la
+clave que es **otra** (ver la migración `0010`
+y `platform/keyring.py::check_value`).
 
 Este módulo es la mitad que habla con la base de datos. El cálculo del valor es
 puro y vive en `platform/keyring.py`, que no toca PostgreSQL a propósito (por eso
@@ -76,14 +76,14 @@ async def verify_or_record_check_value(database_url: str, keyring: Keyring) -> N
 
 #: Todo lo que depende de una versión de la clave maestra. Un backup restaurado sin
 #: llavero y sin tombstones generaría una clave nueva en silencio y dejaría
-#: indescifrables las `sk` y los tokens de Last.fm (ADR-0033 punto 3, D-91): por eso
-#: las dos tablas de M21 entran aquí. Añadir otra tabla cifrada = añadir su `SELECT`.
+#: indescifrables las `sk` y los tokens de Last.fm: por eso
+#: las dos tablas de Last.fm entran aquí. Añadir otra tabla cifrada = añadir su `SELECT`.
 _VERSIONS_IN_USE_SQL = text(
     "SELECT digest_key_version FROM user_tombstone "
     "UNION SELECT session_key_key_version FROM lastfm_link "
     "UNION SELECT token_key_version FROM lastfm_link_pending WHERE token_key_version IS NOT NULL "
-    # M24a (0055, 0056): los digests del sujeto dependen de `k_tombstone`; sin esto un llavero
-    # perdido con digests ya guardados generaria una clave nueva y equivocada (L-B).
+    # Migraciones 0055 y 0056: los digests del sujeto dependen de `k_tombstone`; sin esto un llavero
+    # perdido con digests ya guardados generaria una clave nueva y equivocada.
     "UNION SELECT digest_key_version FROM app_user WHERE digest_key_version IS NOT NULL "
     f"UNION {JOURNAL_KEY_VERSIONS_IN_USE_SQL}"
 )

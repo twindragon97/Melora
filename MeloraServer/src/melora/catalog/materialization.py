@@ -1,11 +1,11 @@
-"""De los datos de un vídeo a lo que se va a dar de alta (M7 S17, primera mitad; ADR-0020 §1.1).
+"""De los datos de un vídeo a lo que se va a dar de alta.
 
-`plan_materialization` es **pura**: valida D-153, la duración y los topes de
+`plan_materialization` es **pura**: valida que sea un vídeo oficial reproducible, la duración y los topes de
 texto y produce todo lo que la transacción de alta necesita. No toca la base de
 datos. La identidad del artista se resuelve aparte (`artist_identity`).
 
 Rechazar antes que inventar: sin título, sin autor o sin duración no hay pista
-(ADR-0001: duración desconocida no es cero; `duration_ms_canonical` es NOT NULL).
+(duración desconocida no es cero; `duration_ms_canonical` es NOT NULL).
 """
 
 from __future__ import annotations
@@ -34,8 +34,8 @@ MAX_TEXT_LENGTH = 500
 MAX_DURATION_SECONDS = 24 * 60 * 60
 
 _PLAYABLE_STATUS = "OK"
-# M11 aún no extrae la variante del título: hasta entonces toda
-# pista materializada es la versión original sin etiqueta.
+# No se extrae la variante del título: toda pista materializada es la
+# versión original sin etiqueta.
 _DEFAULT_VERSION_TYPE = "original"
 _UNKNOWN_EXPLICITNESS = "unknown"
 
@@ -111,7 +111,7 @@ class MaterializationPlan:
     normalizer_version: int
     #: Canal de YouTube Music del artista, solo si es de fiar (ver `plan_materialization`).
     youtube_music_artist_id: str | None = None
-    #: Imágenes del vídeo tal y como las dio el proveedor; la carátula de la pista (S-bf1).
+    #: Imágenes del vídeo tal y como las dio el proveedor; la carátula de la pista.
     images: tuple[ImageRef, ...] = ()
     #: Lo rellena `prepare_materialization_plan` tras registrar la fuente; el plan puro lo deja vacío.
     track_artwork_id: uuid.UUID | None = None
@@ -149,8 +149,8 @@ def plan_materialization(details: SongDetails) -> MaterializationPlan:
         artist_name=artist_name,
         artist_name_normalized=normalize_name(artist_name),
         normalizer_version=NORMALIZER_VERSION,
-        # Solo en ATV el `channelId` del vídeo es el artista (medido 8/8; en OMV 0/3,
-        # ADR-0025 §2): en cualquier otro tipo es otro canal y no se usa.
+        # Solo en ATV el `channelId` del vídeo es el artista (medido 8/8; en OMV 0/3):
+        # en cualquier otro tipo es otro canal y no se usa.
         youtube_music_artist_id=(
             details.channel_id if details.video_type == OFFICIAL_AUDIO_VIDEO_TYPE else None
         ),
