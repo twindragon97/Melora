@@ -38,6 +38,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Request
 from fastapi.routing import APIRoute
 from fastapi.sse import EventSourceResponse, ServerSentEvent
+from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
 
 from melora.identity.permission_store import PermissionStore, UnknownUserError
@@ -134,10 +135,14 @@ class _DeadlinedStreamRoute(APIRoute):
             if deadline_error is None:
                 raise
             if isinstance(exc, BaseExceptionGroup):
-                _, foreign = exc.split(lambda inner: inner is deadline_error)
+                _, foreign = exc.split(lambda inner: _is_deadline_cut(inner, deadline_error))
                 if foreign is not None:
+                    # El corte se avisa aunque venga acompañado de un fallo ajeno; `from None`
+                    # evita repetir en la traza el grupo entero, plazo incluido.
+                    if foreign is not exc:
+                        _log_write_deadline(scope)
                     raise foreign from None
-            elif exc is not deadline_error:
+            elif not _is_deadline_cut(exc, deadline_error):
                 raise
             _log_write_deadline(scope)
         finally:
@@ -150,6 +155,17 @@ class _DeadlinedStreamRoute(APIRoute):
                     logger.warning(
                         "No se pudo cerrar el generador de tramas del stream SSE", exc_info=True
                     )
+
+
+def _is_deadline_cut(error: BaseException, deadline_error: TimeoutError) -> bool:
+    """Si `error` es el plazo, o el `ClientDisconnect` en que Starlette convierte cualquier
+    `OSError` de la escritura (ASGI 2.4+) y que lleva el plazo como causa o contexto."""
+    if error is deadline_error:
+        return True
+    return isinstance(error, ClientDisconnect) and deadline_error in (
+        error.__cause__,
+        error.__context__,
+    )
 
 
 def _log_write_deadline(scope: Scope) -> None:

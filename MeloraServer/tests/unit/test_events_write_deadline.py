@@ -10,12 +10,13 @@ from collections.abc import AsyncIterator
 
 import pytest
 from fastapi.sse import _PING_INTERVAL
+from starlette.requests import ClientDisconnect
 
 from melora.interfaces.http.routes import events as events_module
 from melora.realtime.hub import HubRegistry
 from melora.realtime.stream_registry import StreamRegistry, StreamTicket
 
-from tests.unit.test_events_route import FakeLiveness, FakeReader, _app, _until
+from tests.unit.test_events_route import USER, FakeLiveness, FakeReader, _app, _until
 
 TIMEOUT = 5.0
 SHORT_DEADLINE = 0.2
@@ -141,9 +142,47 @@ async def test_el_corte_por_plazo_deja_un_aviso_sin_ip_ni_token(
     assert len(warnings) == 1
     message = warnings[0].getMessage()
     assert re.search(r"Stream SSE cortado: .*plazo", message)
-    assert "user_id=" in message
+    assert f"user_id={USER}" in message
     assert "127.0.0.1" not in message
     assert "token" not in message.lower()
+
+
+async def test_con_asgi_2_4_el_plazo_llega_como_client_disconnect_y_se_avisa(
+    hub_registry: HubRegistry,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(events_module, "SSE_WRITE_DEADLINE_SECONDS", SHORT_DEADLINE)
+    scope = {**SCOPE, "asgi": {"version": "3.0", "spec_version": "2.4"}}
+    app = _app(hub_registry, FakeLiveness(), expires_in=600.0, registry=StreamRegistry())
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "http.response.body":
+            await asyncio.Event().wait()
+
+    with caplog.at_level(logging.WARNING, logger=events_module.logger.name):
+        await asyncio.wait_for(app(scope, _never_disconnects, send), TIMEOUT)
+
+    warnings = [r for r in caplog.records if r.name == events_module.logger.name]
+    assert len(warnings) == 1
+    assert re.search(r"Stream SSE cortado: .*plazo", warnings[0].getMessage())
+
+
+async def test_con_asgi_2_4_un_client_disconnect_ajeno_al_plazo_no_se_traga(
+    hub_registry: HubRegistry,
+) -> None:
+    scope = {**SCOPE, "asgi": {"version": "3.0", "spec_version": "2.4"}}
+    app = _app(hub_registry, FakeLiveness(), expires_in=600.0, registry=StreamRegistry())
+
+    async def send(message: dict[str, object]) -> None:
+        if message["type"] == "http.response.body":
+            raise OSError("conexión rota")
+
+    with pytest.raises(BaseExceptionGroup) as raised:
+        await asyncio.wait_for(app(scope, _never_disconnects, send), TIMEOUT)
+
+    matching, _ = raised.value.split(ClientDisconnect)
+    assert matching is not None
 
 
 async def test_un_fallo_de_close_frames_no_tapa_la_excepcion_original(

@@ -7345,6 +7345,11 @@ Abierto (bajo):
   incrustan IPv4 (`::ffff:0:0/96`, `::/96`, `64:ff9b::/96`) pasaban el tope /16 y confiaban en todo IPv4 si el proxy
   es de doble pila. Ahora toda red IPv6 que solape con esos tramos se juzga por su prefijo IPv4 equivalente (y por
   eso `::/16` también se rechaza). `2002::/16` (6to4) queda anotado: la dirección 6to4 la tiene el cliente.
+  Revisión de `92f660c5` (PASS): tampoco cubre `64:ff9b:1::/48` (NAT64 local, medido: se acepta) ni el tramo SIIT
+  `::ffff:0:0:0/96` (inferido); riesgo bajo, porque un IPv4 por doble pila llega como `::ffff:a.b.c.d`, que sí está
+  cubierto. Ninguna prueba fija `::/104` (límite), `::/120` ni `::1/128` aceptados (hoy pasan, medido), y la de
+  aceptación no comprueba la forma canónica. Para `::/16` el mensaje dice «incrusta IPv4» cuando en realidad lo
+  contiene.
 - G. (Revisión de P13b.) Cada corte por plazo del stream SSE deja además un ERROR de Uvicorn, «ASGI callable returned
   without completing response.»: esperado; P19 debe decirlo. La prueba de la constante del plazo importa
   `fastapi.sse._PING_INTERVAL`, privado: si FastAPI lo renombra, el `ImportError` tumba la recogida del fichero.
