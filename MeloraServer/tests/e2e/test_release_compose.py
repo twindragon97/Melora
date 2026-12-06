@@ -75,8 +75,11 @@ def test_clean_start_is_healthy_and_login_works(compose_stack):
         body={"username": compose_stack.owner_username, "password": "contraseña-incorrecta-e2e"},
     )
     assert status == 401, f"una contraseña incorrecta dio {status}"
-    assert (body or {}).get("code") == "auth.invalid_credentials", "el rechazo no lleva el código esperado"
-    assert "access_token" not in (body or {}), "el rechazo devolvió un token"
+    # Booleanos fuera del assert: la introspección de pytest volcaría el cuerpo, y con él un token si lo hubiera.
+    expected_code = (body or {}).get("code") == "auth.invalid_credentials"
+    leaked_token = "access_token" in (body or {})
+    assert expected_code, "el rechazo no lleva el código esperado"
+    assert not leaked_token, "el rechazo devolvió un token"
 
 
 def test_authenticated_reads_work_without_internet(compose_stack):
