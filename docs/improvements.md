@@ -7350,6 +7350,12 @@ Abierto (bajo):
   cubierto. Ninguna prueba fija `::/104` (límite), `::/120` ni `::1/128` aceptados (hoy pasan, medido), y la de
   aceptación no comprueba la forma canónica. Para `::/16` el mensaje dice «incrusta IPv4» cuando en realidad lo
   contiene.
+  Auditoría de `92f660c5`+`7687a533` (PASS). H1, de severidad baja: `2002::/16` (6to4) y `2001::/32` (Teredo) se
+  aceptan, medido. Ninguna de las dos supera el tope /16, pero cualquier host IPv4 puede conseguir dirección en
+  ellas, así que vistas en IPv4 equivalen a /0. Explotarlo exige llegar al API por IPv6 nativo con relés que
+  funcionen, y 6to4 está desaprobado (RFC 7526); que sea explotable es inferido. Remedio posible: rechazar
+  cualquier red que solape con esos tramos. También medido: Uvicorn sólo compara una dirección con redes de su
+  misma familia (`::ffff:8.8.8.8 in 8.0.0.0/8` da False), así que una entrada IPv4 no deja colar mapeadas.
 - G. (Revisión de P13b.) Cada corte por plazo del stream SSE deja además un ERROR de Uvicorn, «ASGI callable returned
   without completing response.»: esperado; P19 debe decirlo. La prueba de la constante del plazo importa
   `fastapi.sse._PING_INTERVAL`, privado: si FastAPI lo renombra, el `ImportError` tumba la recogida del fichero.
