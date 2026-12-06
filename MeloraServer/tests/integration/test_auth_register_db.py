@@ -1,8 +1,8 @@
 """Registro por invitacion por la app HTTP real contra `melora_ci`.
 
 Cubre lo que los unitarios no ven: el `INSERT INTO app_user` con el rol `melora_app` (columnas NOT NULL y
-disparadores definer de 0033/0035), el consumo de la invitacion, el contador de intentos fallidos y la auditoria en la misma
-transaccion. Reutiliza el entorno de `test_me_password_end_to_end.py`.
+disparadores definer de 0033/0035), el consumo de la invitacion, el contador de intentos fallidos y la
+auditoria en la misma transaccion. Reutiliza el entorno de `test_me_password_end_to_end.py`.
 """
 
 from __future__ import annotations

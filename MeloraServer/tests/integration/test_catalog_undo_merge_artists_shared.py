@@ -3,8 +3,8 @@
 Cada manejador tiene su ida y vuelta (merge real, undo real, el estado vuelve al de antes). Pero una ida y vuelta
 se queda verde aunque la rama pierda su guarda, porque entre el merge y el undo nadie cambia nada (ver
 `test_catalog_undo_merge_artists_followed.py`). Por eso, para #2 (caratula), #3 (pista), #4 (album), #6 (credito
-movido) y #7 (referencia) hay ademas el caso con un cambio posterior al merge, que es el que ve ponerse rojo la guarda. El #5 tiene la prueba de la pista
-borrada, que ve la guarda `EXISTS` del reinsertado.
+movido) y #7 (referencia) hay ademas el caso con un cambio posterior al merge, que es el que ve ponerse
+rojo la guarda. El #5 tiene la prueba de la pista borrada, que ve la guarda `EXISTS` del reinsertado.
 """
 
 from __future__ import annotations
