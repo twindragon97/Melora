@@ -4699,6 +4699,13 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-454 · M26: el aviso de carpeta de copias sin escritura se muestra en Administración (2026-12-06, decidida)
+
+La revisión de P19 encontró que `api` guarda con `set_backup_volume_warning()` el aviso de que `/backups` no admite
+escritura, pero nada lo lee: sólo queda en el log y las copias fallan sin que el Owner lo vea. El owner elige, con la
+opción recomendada, **exponerlo en el estado de copias que ya consulta Administración y pintarlo en el cliente como
+aviso persistente**, en M26. Se descartó sólo documentarlo.
+
 ### D-453 · M26: el compose de desarrollo fija PUID/PGID 999 (2026-12-06, decidida)
 
 P18a puso `PUID=1000` en la imagen; el compose de desarrollo (el del stack del owner) no fijaba PUID, así que al
