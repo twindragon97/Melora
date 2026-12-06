@@ -73,11 +73,15 @@ def _describe_failure(path: Path, action: str, cause: OSError) -> str:
         )
     else:
         owner_text = f"propietario {status.st_uid}:{status.st_gid}, modo {status.st_mode & 0o7777:04o}"
-        fix = (
-            f"Opción 1, en el compose: PUID={status.st_uid} PGID={status.st_gid}. "
-            f"Opción 2, en el anfitrión: chown {effective_uid}:{effective_gid} "
-            f"<carpeta del anfitrión montada en {path}>"
-        )
+        chown_fix = f"chown {effective_uid}:{effective_gid} <carpeta del anfitrión montada en {path}>"
+        # El entrypoint rechaza PUID/PGID 0, así que con un dueño root sólo sirve el chown.
+        if status.st_uid == 0 or status.st_gid == 0:
+            fix = f"Arreglo, en el anfitrión: {chown_fix}"
+        else:
+            fix = (
+                f"Opción 1, en el compose: PUID={status.st_uid} PGID={status.st_gid}. "
+                f"Opción 2, en el anfitrión: {chown_fix}"
+            )
     return (
         f"No se puede {action} {path} ({cause.strerror or type(cause).__name__}). "
         f"La carpeta: {owner_text}. Usuario efectivo del proceso: {effective_uid}:{effective_gid}. "

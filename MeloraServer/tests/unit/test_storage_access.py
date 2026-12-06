@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,14 +55,40 @@ def test_missing_directory_says_it_does_not_exist(tmp_path, simulated_ids):
 
 
 def test_not_writable_names_path_owner_and_both_fixes(tmp_path, monkeypatch, simulated_ids):
-    _deny_creating_files(monkeypatch)
-    with pytest.raises(StorageAccessError, match="PUID=") as info:
-        check_writable_dir(tmp_path)
-    message = str(info.value)
+    message = _fail_writing_with_owner(tmp_path, monkeypatch, 1234, 5678)
+    assert "PUID=1234" in message
     assert str(tmp_path) in message
     assert "PGID=" in message
     assert "chown 1000:1001 <carpeta del anfitrión montada en" in message
     assert "modo" in message
+
+
+def _fail_writing_with_owner(tmp_path, monkeypatch, uid: int, gid: int) -> str:
+    _deny_creating_files(monkeypatch)
+    fake_status = SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=0o40755)
+    real_stat = os.stat
+
+    def stat_with_fake_owner(path, *args, **kwargs):
+        return fake_status if path == tmp_path else real_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(storage_access.os, "stat", stat_with_fake_owner)
+    with pytest.raises(StorageAccessError, match="escribir en") as info:
+        check_writable_dir(tmp_path)
+    return str(info.value)
+
+
+@pytest.mark.parametrize("owner", [(0, 0), (0, 1001), (1000, 0)])
+def test_root_owned_folder_does_not_suggest_puid_zero(tmp_path, monkeypatch, simulated_ids, owner):
+    message = _fail_writing_with_owner(tmp_path, monkeypatch, *owner)
+    assert "PUID=" not in message
+    assert "PGID=" not in message
+    assert "Opción" not in message
+    assert "Arreglo, en el anfitrión: chown 1000:1001 <carpeta del anfitrión montada en" in message
+
+
+def test_non_root_owned_folder_keeps_both_options(tmp_path, monkeypatch, simulated_ids):
+    message = _fail_writing_with_owner(tmp_path, monkeypatch, 1234, 5678)
+    assert "Opción 1, en el compose: PUID=1234 PGID=5678. Opción 2, en el anfitrión: chown 1000:1001 " in message
 
 
 def test_readable_but_not_writable(tmp_path, monkeypatch):
