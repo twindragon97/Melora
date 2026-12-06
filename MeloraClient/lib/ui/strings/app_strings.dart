@@ -3184,6 +3184,12 @@ abstract final class AppStrings {
   static String get restoreNoticeUnverifiable => AppCatalog.of(
     'A restore notice exists but could not be read. Check the server.',
   );
+  static String get backupVolumeWarningTitle => AppCatalog.of(
+    "Backups can't be saved: the backups folder isn't writable.",
+  );
+  static String get backupVolumeWarningRestart => AppCatalog.of(
+    'After fixing it, restart the server so this warning goes away.',
+  );
   static String get backupNowLabel => AppCatalog.of('Back up now');
   static String get backupNowStarting => AppCatalog.of('Starting…');
   static String get backupRefusedBusyTitle =>

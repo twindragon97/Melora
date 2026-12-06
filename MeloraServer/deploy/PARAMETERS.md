@@ -74,8 +74,8 @@ contenedores afectados.
 Se pueden cambiar sin riesgo (recrear los contenedores basta): `MELORA_VERSION`, las rutas de carpetas del anfitrión
 (moviendo antes los datos), puerto publicado, proxy, copias y todo el ajuste fino. `PUID`/`PGID` también, salvo que
 las pistas o las copias estén en una carpeta del anfitrión: el contenedor no le cambia el dueño. Si son las pistas y
-no puede escribir, el worker no arranca; si son las copias, `api` arranca, deja la advertencia en su log y las
-copias fallan (apartado 12).
+no puede escribir, el worker no arranca; si son las copias, `api` arranca, deja la advertencia en su log y en la
+pantalla de copias de Administración, y las copias fallan (apartado 12).
 
 ## 5. Red y proxy
 
@@ -443,7 +443,7 @@ donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de Zi
    anfitrión montada en `/data/media` o `/backups` (apartado 12): si la carpeta es de otro usuario (por ejemplo la de
    un usuario concreto de ZimaOS) y `PUID`/`PGID` no coinciden con su dueño, con las pistas el `worker` se niega a
    arrancar («No se puede leer ...» o «No se puede escribir en ...», apartado 17); con las copias `api` arranca, deja
-   el aviso en su log y las copias fallan. Con acceso por SSH, `id -u <usuario>` e `id -g <usuario>` dan los
+   el aviso en su log y en la pantalla de copias de Administración, y las copias fallan. Con acceso por SSH, `id -u <usuario>` e `id -g <usuario>` dan los
    valores; también se ven con `ls -ln <carpeta>`. Si la carpeta es de root (`0:0`, lo habitual si la creó Docker o
    en muchos NAS), `PUID=0` no se admite: usa `chown` sobre la carpeta (apartado 17).
 6. **Primer arranque.** Arranca la app y mira el registro de `api`. La primera vez genera la clave maestra y lo
@@ -476,9 +476,11 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
   - Causa: la carpeta del anfitrión pertenece a otro usuario que el del proceso. Ninguno de los dos contenedores
     cambia el propietario de una carpeta del anfitrión.
   - Arreglo: la «Opción 1» (poner `PUID` y `PGID` con los números que da el propio mensaje) o la «Opción 2»
-    (`chown`). **Si la «Opción 1» propone `0:0`** (carpeta de root, lo habitual en un NAS o cuando Docker creó la
-    ruta), no se admite: usa la Opción 2. Aplica una de las dos y recrea los servicios. Para `/backups` el aviso no
-    impide arrancar `api` (queda en su log), pero las copias fallarán.
+    (`chown`). Aplica una de las dos y recrea los servicios. Si la carpeta es de root (lo habitual en un NAS o
+    cuando Docker creó la ruta), el mensaje sólo ofrece `Arreglo, en el anfitrión: chown <uid>:<gid> ...`, porque
+    `PUID`/`PGID` 0 no se admiten. Para `/backups` el aviso no impide arrancar `api`: queda en su log y en la
+    pantalla de copias de Administración, y las copias fallarán. El aviso no desaparece hasta reiniciar `api`
+    después de arreglar la carpeta.
 - `No se puede leer /data/media (<motivo>). La carpeta: no existe. ... Crea la carpeta del anfitrión montada en /data/media ...`
   - Causa: `MELORA_MEDIA_HOST_PATH` (o `MELORA_BACKUP_HOST_PATH`) apunta a una ruta que no existe. Ojo: con la sintaxis
     corta de `volumes:` Docker crea la ruta que falta en el anfitrión, como root, así que lo que verás normalmente

@@ -308,6 +308,44 @@ void main() {
     });
   });
 
+  group('volume_warning', () {
+    const String message =
+        'No se puede escribir en /backups (Permission denied). La carpeta: '
+        'propietario 0:0, modo 0755. Usuario efectivo del proceso: 1000:1000. '
+        'Opción 1, en el compose: PUID=... PGID=... Opción 2, en el '
+        'anfitrión: chown 1000:1000 <carpeta del anfitrión montada en '
+        '/backups>';
+
+    BackupStatus withWarning(Map<String, dynamic> extra) =>
+        parse(<String, dynamic>{...serverBody(), ...extra});
+
+    test('presente: el mensaje tal cual', () {
+      expect(
+        withWarning(<String, dynamic>{'volume_warning': message}).volumeWarning,
+        message,
+      );
+    });
+
+    test('null: sin aviso', () {
+      expect(
+        withWarning(<String, dynamic>{'volume_warning': null}).volumeWarning,
+        isNull,
+      );
+    });
+
+    test('ausente (servidor anterior): sin aviso', () {
+      expect(parse(serverBody()).volumeWarning, isNull);
+    });
+
+    test('de otro tipo: sin aviso y el resto del estado sigue', () {
+      final BackupStatus status = withWarning(<String, dynamic>{
+        'volume_warning': 42,
+      });
+      expect(status.volumeWarning, isNull);
+      expect(status.retainedCount, 3);
+    });
+  });
+
   group('restore_notice', () {
     BackupStatus withNotice(Object? notice) => parse(<String, dynamic>{
       ...serverBody(),

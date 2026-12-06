@@ -332,6 +332,10 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        if (status.volumeWarning != null) ...<Widget>[
+          _VolumeWarningCard(message: status.volumeWarning!),
+          const SizedBox(height: 8),
+        ],
         _RestoreNoticeSlot(
           notice: isDismissedNoticeStillAnnounced
               ? const RestoreNoticeNone()
@@ -373,6 +377,43 @@ class _BackupStatusBodyState extends ConsumerState<_BackupStatusBody> {
           const SizedBox(height: 8),
           _NotCountedNotice(status: status),
         ],
+      ],
+    );
+  }
+}
+
+/// La carpeta de copias no admite escritura: marca persistente (icono y texto)
+/// con el mensaje del servidor, seleccionable porque lleva el comando de
+/// arreglo. No tiene botón: solo desaparece al reiniciar el servidor.
+class _VolumeWarningCard extends StatelessWidget {
+  const _VolumeWarningCard({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return _Card(
+      children: <Widget>[
+        Semantics(
+          container: true,
+          liveRegion: true,
+          child: _Notice(
+            title: AppStrings.backupVolumeWarningTitle,
+            detail: null,
+            icon: Icons.warning_amber_rounded,
+            iconColor: AppColors.warningLight,
+          ),
+        ),
+        const SizedBox(height: 6),
+        SelectableText(
+          message,
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          AppStrings.backupVolumeWarningRestart,
+          style: AppTypography.caption.copyWith(color: AppColors.textMuted),
+        ),
       ],
     );
   }

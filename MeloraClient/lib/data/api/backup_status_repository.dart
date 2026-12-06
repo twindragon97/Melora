@@ -240,6 +240,7 @@ class BackupStatus {
     required this.nightlyTimezone,
     this.manualPass,
     this.restoreNotice = const RestoreNoticeNone(),
+    this.volumeWarning,
   });
 
   final BackupHealthState state;
@@ -269,6 +270,11 @@ class BackupStatus {
   final ManualPassMemory? manualPass;
 
   final RestoreNotice restoreNotice;
+
+  /// Mensaje del servidor cuando la carpeta de copias no admite escritura;
+  /// `null` si no hay aviso, si el servidor es anterior al campo o si no es
+  /// texto. El servidor lo fija al arrancar: sigue hasta reiniciarlo.
+  final String? volumeWarning;
 
   /// `null` si el cuerpo no tiene la forma del contrato.
   static BackupStatus? fromJson(Object? json) {
@@ -314,6 +320,7 @@ class BackupStatus {
     final Object? enabled = json['nightly_enabled'];
     final Object? hour = json['nightly_run_hour'];
     final Object? zone = json['nightly_timezone'];
+    final Object? volumeWarning = json['volume_warning'];
     return BackupStatus(
       state: BackupHealthState.fromLiteral(state),
       rawState: state,
@@ -333,6 +340,9 @@ class BackupStatus {
         json['last_manual_result_in_memory'],
       ),
       restoreNotice: RestoreNotice.fromJson(json['restore_notice']),
+      volumeWarning: volumeWarning is String && volumeWarning.isNotEmpty
+          ? volumeWarning
+          : null,
     );
   }
 

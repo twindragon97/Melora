@@ -1916,6 +1916,10 @@ const Map<String, String> spanishTable = <String, String>{
       'El aviso no se descartó. Algo salió mal.', // M
   'A restore notice exists but could not be read. Check the server.':
       'Existe un aviso de restauración pero no se pudo leer. Revisa el servidor.', // M
+  "Backups can't be saved: the backups folder isn't writable.":
+      'Las copias no se pueden guardar: la carpeta de copias no admite escritura.', // M
+  'After fixing it, restart the server so this warning goes away.':
+      'Tras arreglarlo, reinicia el servidor para que el aviso desaparezca.', // M
   'Back up now': 'Hacer copia ahora', // M
   'Another backup is running': 'Hay otra copia en curso', // M
   'Only one backup can run at a time. Try again when it finishes.':
