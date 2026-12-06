@@ -15,13 +15,22 @@ puede contestar con un estado distinto de 200. Aplica los límites del
 proceso; `503` + `Retry-After: 10`). Es una dependencia con `yield`: el sitio
 se libera al terminar la respuesta, también si el generador no llegó a correr, y
 **sólo entonces**: un stream que el gobernador ya cerró o desplazó sigue siendo
-una conexión abierta mientras el cliente no lea (R13-M2), así que el fin del
-stream gobernado no libera nada.
+una conexión abierta mientras el cliente no lea, así que el fin del stream
+gobernado no libera nada.
+
+### Plazo de escritura
+
+Si una escritura al cliente se bloquea más de `SSE_WRITE_DEADLINE_SECONDS`, la
+respuesta se da por terminada: se libera el sitio del registro, la suscripción al
+hub y las tareas. El socket TCP no se aborta desde ASGI: Uvicorn lo cierra cuando
+el búfer se vacía o el otro extremo cae. Para cortarlo en el transporte hace
+falta un proxy inverso con plazo de envío hacia el cliente.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Callable
 from asyncio import Event
 from datetime import datetime, timezone
@@ -68,12 +77,18 @@ from melora.realtime.stream_registry import (
 )
 
 
-# Plazo de cada escritura hacia el cliente. Dos latidos (15 s): una escritura sana
-# vuelve al instante, y un cliente que no lee llena el búfer del socket y se queda
-# aquí, reteniendo conexión, sitio en el registro y suscripción al hub.
+logger = logging.getLogger(__name__)
+
+# Plazo de cada escritura hacia el cliente: dos latidos de 15 s, es decir 30 s. Una
+# escritura sana vuelve al instante; sólo salta si la escritura se bloquea (búferes
+# llenos porque el cliente no lee), no por un cliente ocioso que recibe pings. Libera
+# el sitio del registro, la suscripción al hub y las tareas; el socket lo cierra
+# Uvicorn cuando el búfer se vacía o el otro extremo cae. Cortarlo en el transporte
+# exige un proxy inverso con plazo de envío hacia el cliente.
 SSE_WRITE_DEADLINE_SECONDS = 30.0
 
 _CLOSE_FRAMES_SCOPE_KEY = "melora.close_event_frames"
+_STREAM_USER_SCOPE_KEY = "melora.event_stream_user_id"
 
 _ROW_FRAME_TYPES = frozenset({DOWNLOADS_SNAPSHOT, DOWNLOADS_CHANGED})
 _DOWNLOAD_ONLY_FRAME_TYPES = frozenset({DOWNLOADS_CHANGED, DOWNLOAD_PROGRESS})
@@ -101,25 +116,48 @@ class _DeadlinedStreamRoute(APIRoute):
     baja la suscripción."""
 
     async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
-        write_timed_out = False
+        deadline_error: TimeoutError | None = None
 
         async def send_with_deadline(message: Message) -> None:
-            nonlocal write_timed_out
+            nonlocal deadline_error
             try:
                 await asyncio.wait_for(send(message), SSE_WRITE_DEADLINE_SECONDS)
-            except TimeoutError:
-                write_timed_out = True
+            except TimeoutError as exc:
+                deadline_error = exc
                 raise
 
         try:
             await super().handle(scope, receive, send_with_deadline)
-        except Exception:
-            if not write_timed_out:
+        except Exception as exc:
+            # Sólo se traga el propio plazo; cualquier otro fallo del desmontaje sigue su camino.
+            # El grupo de tareas de Starlette puede envolver el plazo en un `ExceptionGroup`.
+            if deadline_error is None:
                 raise
+            if isinstance(exc, BaseExceptionGroup):
+                _, foreign = exc.split(lambda inner: inner is deadline_error)
+                if foreign is not None:
+                    raise foreign from None
+            elif exc is not deadline_error:
+                raise
+            _log_write_deadline(scope)
         finally:
             close_frames = scope.get(_CLOSE_FRAMES_SCOPE_KEY)
             if close_frames is not None:
-                await close_frames()
+                try:
+                    await close_frames()
+                except Exception:
+                    # No debe tapar la excepción original que el `finally` está dejando pasar.
+                    logger.warning(
+                        "No se pudo cerrar el generador de tramas del stream SSE", exc_info=True
+                    )
+
+
+def _log_write_deadline(scope: Scope) -> None:
+    logger.warning(
+        "Stream SSE cortado: la escritura al cliente superó el plazo de %.0f s (user_id=%s)",
+        SSE_WRITE_DEADLINE_SECONDS,
+        scope.get(_STREAM_USER_SCOPE_KEY, "desconocido"),
+    )
 
 
 def _without_downloads(frame: StreamFrame) -> StreamFrame | None:
@@ -251,6 +289,7 @@ def build_events_router(
             min_ttl_for_snapshot_seconds=min_ttl_for_snapshot_seconds,
         )
         request.scope[_CLOSE_FRAMES_SCOPE_KEY] = frames.aclose
+        request.scope[_STREAM_USER_SCOPE_KEY] = str(session.user_id)
         async for frame in frames:
             if not can_see_downloads:
                 frame = _without_downloads(frame)

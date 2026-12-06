@@ -7341,5 +7341,15 @@ Abierto (bajo):
   rechaza el prefijo 0.
 - **[CERRADO 2026-12-06, P10b]** B. Faltaba la prueba del camino activado; ahora quitar `trusted_proxies` de
   `load_settings()` o de `run()` pone una prueba en rojo.
+- D. (Revisión y auditoría de D-445 y `ws="none"`, PASS las dos.) Las redes IPv6 que incrustan IPv4
+  (`::ffff:0:0/96`, `::/96`, `64:ff9b::/96`) pasan el tope /16 y confían en todo IPv4 si el proxy es de doble pila.
+  Arreglo previsto: juzgarlas por su prefijo IPv4 equivalente (`prefixlen - 96 >= 8`). `2002::/16` (6to4) queda
+  anotado: la dirección 6to4 la tiene el cliente, no la escribe nadie.
+- E. Con `ws="none"`, cada intento de upgrade escribe en `uvicorn.error` «Unsupported upgrade request.» y «No
+  supported WebSocket library detected. Please use pip install…»: sin IP, pero el segundo invita a instalar algo que
+  ya está y no cambiaría nada. P19 debe decir que es esperado. Ninguna parte de Melora usa WebSockets; el día que se
+  añada uno, hay que quitar `ws="none"` (las auditorías de capacidad y sesión ya lo tratan como violación).
+- F. Ningún tope por prefijo impide sumar muchas /8 o /16 a propósito; aceptado (las listas de las CDN se acercarían
+  a cualquier tope por suma). La red ULA entera (`fd00::/8`) queda rechazada; ningún documento la usaba.
 - C. Se aceptan IPv6 con zona (`fe80::1%eth0`), que no coinciden con nada. `pyproject` admite `uvicorn>=0.32,<1.0`:
   las 24 pruebas contra el middleware real son las que vigilan que la semántica no cambie al actualizar.
