@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-449 · M26: `postgres` se endurece con lo mínimo medido (2026-12-06, decidida)
+
+La auditoría de D-447/D-448 (improvements §123 A) señaló que `postgres` seguía con las capacidades por defecto de
+Docker y sin `no-new-privileges`, en los dos composes. El owner elige, con la opción recomendada,
+**`no-new-privileges` + `cap_drop: [ALL]` + sólo las capacidades que se midan necesarias quitándolas una a una**,
+comprobado con las e2e de arranque y de secretos de base. Se descartaron poner sólo `no-new-privileges` y dejarlo como
+está.
+
 ### D-448 · M26: el servicio `restore` se endurece igual que `api` (2026-12-06, decidida)
 
 Tras aplicar D-447 (`8d863266`), con las capacidades medidas `CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID`, el

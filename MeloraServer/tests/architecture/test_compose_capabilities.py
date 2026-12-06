@@ -9,6 +9,9 @@ fallar el arranque:
 - SETUID y SETGID: `setresuid` y `setresgid` al bajar de privilegios.
 - SETPCAP: vaciar el conjunto de capacidades acotadas antes del `exec`.
 
+Tambien se comprueba que `security_opt` no admite nada mas, que no hay `privileged` ni espacios de
+nombres del anfitrion, y que el `exec setpriv` del entrypoint conserva sus tres cierres.
+
 Ampliar la lista exige medirlo y cambiar esta prueba a propósito.
 """
 
@@ -27,6 +30,8 @@ _COMPOSES = {
     "desarrollo": _SERVER_ROOT / "docker-compose.yml",
     "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
 }
+_ENTRYPOINT = _SERVER_ROOT / "docker" / "melora-entrypoint.sh"
+_REQUIRED_SETPRIV_ARGUMENTS = ("--no-new-privs", "--inh-caps=-all", "--bounding-set=-all")
 _HARDENED_SERVICES = ("api", "worker", "restore")
 _EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
 
@@ -42,8 +47,11 @@ def test_service_drops_all_capabilities_and_forbids_new_privileges(
     compose_name: str, service_name: str
 ) -> None:
     service = _service(_COMPOSES[compose_name], service_name)
-    assert "no-new-privileges:true" in service.get("security_opt", [])
+    assert service.get("security_opt") == ["no-new-privileges:true"]
     assert service.get("cap_drop") == ["ALL"]
+    assert not service.get("privileged", False)
+    for host_namespace in ("pid", "ipc", "network_mode"):
+        assert service.get(host_namespace) != "host", host_namespace
 
 
 @pytest.mark.parametrize("compose_name", sorted(_COMPOSES))
@@ -53,3 +61,13 @@ def test_service_adds_only_the_measured_capabilities(
 ) -> None:
     service = _service(_COMPOSES[compose_name], service_name)
     assert sorted(service.get("cap_add", [])) == _EXPECTED_CAP_ADD
+
+
+def test_entrypoint_drops_privileges_for_good_before_exec() -> None:
+    """El compose no basta: el `exec setpriv` final es lo que cierra de verdad los privilegios."""
+    script = _ENTRYPOINT.read_text(encoding="utf-8").replace("\\\n", " ")
+    exec_lines = [line for line in script.splitlines() if line.lstrip().startswith("exec setpriv")]
+    assert len(exec_lines) == 1
+    arguments = exec_lines[0].split()
+    for required in _REQUIRED_SETPRIV_ARGUMENTS:
+        assert required in arguments, required
