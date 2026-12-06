@@ -1,4 +1,4 @@
-"""`426 client.too_old` (ADR-0011 §5): puerta de versión mínima de cliente.
+"""`426 client.too_old`: puerta de versión mínima de cliente.
 
 En M2 no existe ninguna ruta real distinta del handshake y el liveness, así
 que la puerta se ejercita contra una ruta montada **solo en este módulo de

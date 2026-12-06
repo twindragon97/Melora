@@ -268,7 +268,7 @@ async def test_0045_grants_por_columna_y_por_tabla(test_db_env: Settings) -> Non
             assert not await table(worker, "lastfm_love_sent", "UPDATE")
             assert await table(app, "lastfm_love_sent", "SELECT")
             assert await table(app, "lastfm_love_sent", "DELETE")
-            # Desde la 0048 (M22b) la API inserta `lastfm_love_sent` (columna a columna para UPDATE).
+            # Desde la 0048 la API inserta `lastfm_love_sent` (columna a columna para UPDATE).
             assert await table(app, "lastfm_love_sent", "INSERT")
             assert not await table(app, "lastfm_love_sent", "UPDATE")
             for role in (app, worker):
@@ -277,7 +277,7 @@ async def test_0045_grants_por_columna_y_por_tabla(test_db_env: Settings) -> Non
                 assert not await table(role, "lastfm_instance_state", "INSERT")
                 assert not await table(role, "lastfm_instance_state", "DELETE")
 
-            # Escuchas y likes los lee el worker desde 0046 (M23a); aquí sólo que no escribe.
+            # Escuchas y likes los lee el worker desde 0046; aquí sólo que no escribe.
             for name in ("listen", "track_like"):
                 assert not await table(worker, name, "INSERT"), name
     finally:

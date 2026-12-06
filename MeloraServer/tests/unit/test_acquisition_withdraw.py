@@ -1,4 +1,4 @@
-"""`AcquisitionService.withdraw_request` (D-35, ADR-0005 §7), sin base real.
+"""`AcquisitionService.withdraw_request`, sin base real.
 
 Estas pruebas son de **orquestación**: sustituyen cada función de
 `acquisition/store.py` por un doble que devuelve lo que el caso necesita, y
@@ -66,7 +66,7 @@ def _service() -> AcquisitionService:
 
 @pytest.fixture(autouse=True)
 def _no_database_side_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    """La clave 5 y el cierre de items del lote (M14) corren siempre antes que
+    """La clave 5 y el cierre de items del lote corren siempre antes que
     la lógica que prueban estos casos; contra la conexión centinela no hacen nada.
     """
     monkeypatch.setattr(store, "lock_active_request_quota", AsyncMock())
@@ -221,7 +221,7 @@ async def test_sin_nadie_y_validating_no_toca_el_job_deliberadamente(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """La regla 3 es explícita: `validating` no se aborta. Los bytes ya están
-    y el asset beneficia a toda la pool (D-03); el job termina en
+    y el asset beneficia a toda la pool; el job termina en
     `available` por su cuenta, sin que este método intervenga.
     """
     locked = store.LockedJob(id=_job_id(), state=JobState.VALIDATING)

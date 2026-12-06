@@ -1,4 +1,4 @@
-"""AT-7 (M5 §5.3): la ruta que **declara** un permiso lo **exige** de verdad.
+"""AT-7: la ruta que **declara** un permiso lo **exige** de verdad.
 
 AT-4 comprueba que toda ruta declara algo. AT-6 comprueba que toda ruta no
 pública depende de `require_session`. Ninguna de las dos mira si lo declarado

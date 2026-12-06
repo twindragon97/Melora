@@ -1,4 +1,4 @@
-"""Planificador de `tombstones_overridden` (M25 P9): el lector que ya existe tiene que ver lo que se escribe.
+"""Planificador de `tombstones_overridden`: el lector que ya existe tiene que ver lo que se escribe.
 
 Estas pruebas escriben la linea del override **directamente en el fichero** del diario, y resulta que eso es el
 diseño correcto: la mitad que la anexaba por el espejo se retiro el 2026-11-25 al medir que no puede funcionar con

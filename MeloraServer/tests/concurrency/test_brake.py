@@ -3,7 +3,7 @@
 Topologías B (4 procesos × 1 slot) y A (1 proceso × 4 slots), fixture `topology`. Cada caso corre `REPETITIONS` veces con los valores del
 freno a segundos de `BRAKE_CONFIGURATION` (base 2, bot 3, máximo 8, 3 limpias, olvido grande).
 
-G-c1b (más abajo): el olvido (D-236), `MLR02` bajo carga y la racha de `unavailable`.
+G-c1b (más abajo): el olvido, `MLR02` bajo carga y la racha de `unavailable`.
 
 Los casos se apoyan en `next_attempt_at` para **apartar** jobs (`hold_jobs`) y soltarlos justo
 cuando hace falta, en vez de depender de qué job reclama primero cada proceso. El reloj que
@@ -63,7 +63,7 @@ def test_i17_base_brake_starts_nothing_before_brake_until_and_absorbs_in_flight_
 
     Cuatro intentos en vuelo a la vez (puerta común): dos fallan con `rate_limited` (0,1 s
     y 0,6 s) y dos acaban bien (1,2 s). Ocho jobs más esperan apartados y se sueltan en
-    cuanto hay freno. La señal que llega con el freno puesto (D-235) se absorbe: ni sube
+    cuanto hay freno. La señal que llega con el freno puesto se absorbe: ni sube
     el nivel, ni añade un job a la lista, ni mueve `brake_until`.
     """
     run = scheduler_repetition
@@ -276,7 +276,7 @@ def test_i17_repeated_job_only_brakes_at_base_level_without_escalating(
 
 
 # ---------------------------------------------------------------------------
-# G-c1b: olvido (D-236), MLR02 bajo carga y racha de `unavailable`
+# G-c1b: olvido, MLR02 bajo carga y racha de `unavailable`
 # ---------------------------------------------------------------------------
 
 NOT_FOUND = "not_found"

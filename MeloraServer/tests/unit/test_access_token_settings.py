@@ -1,4 +1,4 @@
-"""`platform/config.py:load_access_token_settings` (M3 §3.2): validación de `int`.
+"""`platform/config.py:load_access_token_settings`: validación de `int`.
 
 Revisión de código de M3, A4: antes era `int(os.environ[...])` crudo.
 `MELORA_ACCESS_TOKEN_TTL_SECONDS=abc` reventaba con un `ValueError` pelado

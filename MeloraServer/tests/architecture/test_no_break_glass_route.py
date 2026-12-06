@@ -1,4 +1,4 @@
-"""El *break-glass* del Owner (D-101) no tiene ruta HTTP, ni siquiera deshabilitada.
+"""El *break-glass* del Owner no tiene ruta HTTP, ni siquiera deshabilitada.
 
 ADR-0011 §413: el contrato no debe ni insinuarlo. Un procedimiento que solo
 puede ejecutar quien tiene el host deja de serlo el día que alguien lo expone

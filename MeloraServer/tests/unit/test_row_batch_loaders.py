@@ -1,4 +1,4 @@
-"""Los dos cargadores por lote de M14 S7a filtran por usuario en el SQL (D-83).
+"""Los dos cargadores por lote de M14 S7a filtran por usuario en el SQL.
 
 Sin base de datos: una conexión falsa captura la consulta y sus parámetros. La
 prueba contra Postgres real (otro usuario, mismo track) es de S7-IT.

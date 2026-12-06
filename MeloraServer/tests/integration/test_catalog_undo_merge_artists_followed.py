@@ -1,4 +1,4 @@
-"""S11b-2t (M24d-2): la rama `followed_artist` del undo de artistas (0074), con merge y undo REALES.
+"""S11b-2t: la rama `followed_artist` del undo de artistas (0074), con merge y undo REALES.
 
 Una ida y vuelta sola se queda verde aunque la rama pierda su guarda (`AND followed_at = (subconsulta)`), porque
 entre el merge y el deshacer nadie cambia nada. Por eso hay dos familias:

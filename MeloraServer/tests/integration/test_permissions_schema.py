@@ -1,4 +1,4 @@
-"""Migración `0005_permissions` contra PostgreSQL real (M5 §2).
+"""Migración `0005_permissions` contra PostgreSQL real.
 
 Lo que no se puede fingir con un motor falso: la cascada al borrar un usuario,
 los permisos de los roles de base de datos y el valor por defecto de
@@ -202,7 +202,7 @@ async def test_melora_app_no_puede_escribir_concesiones(
 async def test_melora_worker_no_puede_ni_leer_las_concesiones(
     test_db_env: Settings,
 ) -> None:
-    """El proceso que descarga música no tiene nada que hacer aquí (ADR-0004 §7.1)."""
+    """El proceso que descarga música no tiene nada que hacer aquí."""
     engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:

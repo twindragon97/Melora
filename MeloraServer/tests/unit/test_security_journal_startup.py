@@ -152,7 +152,7 @@ def test_s4_se_niega_si_el_instance_id_es_otro(tmp_path: Path) -> None:
 
 
 def test_el_fichero_por_delante_del_espejo_no_es_s4_lo_detecta_la_compuerta_como_s2(tmp_path: Path) -> None:
-    """Base restaurada de una copia anterior: es S2 (ADR-0010 §3.3.3), no S4. La verificacion NO lo rechaza;
+    """Base restaurada de una copia anterior: es S2, no S4. La verificacion NO lo rechaza;
     la compuerta (`restore_gate`, `mirror_generation < journal_last_generation`) lo ve y dispara la reconciliacion."""
     journal = tmp_path / "journal.jsonl"
     _write_journal(journal, INSTANCE)  # termina en la generacion 1
@@ -314,7 +314,7 @@ def test_s4_tolera_fichero_ausente_si_nunca_se_anexo_nada(tmp_path: Path) -> Non
     verify_journal_against_mirror(_state(generation=1, max_journaled=None), tmp_path / "journal.jsonl")
 
 
-# --- Rango (G, cola] contra el espejo (M25, ADR-0044 §7.8) ------------------------------------------------------
+# --- Rango (G, cola] contra el espejo ------------------------------------------------------
 
 _DIGEST_OF_ATTACKER = b"\xab" * 32
 

@@ -8,7 +8,7 @@ confirmaciones y salidas las cubre `tests/unit/test_restore_historical_command.p
 
 Escenario: dos cuentas con un `user_deleted` vigente en el diario, A (elegida) y B (no elegida). A ademas tiene un
 `user_enabled` POSTERIOR al contador de la base: es lo que el paso 4B reaplicaria como `active` si la orden no
-hubiera anexado su `user_disabled` (D-93). Lo que se afirma esta en `_assert_*` de abajo.
+hubiera anexado su `user_disabled`. Lo que se afirma esta en `_assert_*` de abajo.
 """
 
 from __future__ import annotations

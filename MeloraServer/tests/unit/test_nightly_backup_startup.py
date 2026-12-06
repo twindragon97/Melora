@@ -1,4 +1,4 @@
-"""Enganche de la copia nocturna al `lifespan` de `api` (M25 P7): sin base, solo `tmp_path` y dobles."""
+"""Enganche de la copia nocturna al `lifespan` de `api`: sin base, solo `tmp_path` y dobles."""
 
 from __future__ import annotations
 

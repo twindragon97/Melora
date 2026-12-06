@@ -1,4 +1,4 @@
-"""M24a-2 S5: las operaciones de cuenta emiten sus avisos `pg_notify` (ADR-0039 §7), dentro de la transacción.
+"""M24a-2 S5: las operaciones de cuenta emiten sus avisos `pg_notify`, dentro de la transacción.
 
 Conexión falsa que anota cada sentencia y los límites de la transacción. No hay base de datos: se comprueba que
 el aviso se ejecuta entre BEGIN y COMMIT, antes del `stage` del diario, con la carga correcta y sin datos

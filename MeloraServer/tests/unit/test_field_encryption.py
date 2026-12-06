@@ -1,4 +1,4 @@
-"""U-E: cifrado AEAD de campos (ADR-0033 §2)."""
+"""U-E: cifrado AEAD de campos."""
 
 from __future__ import annotations
 

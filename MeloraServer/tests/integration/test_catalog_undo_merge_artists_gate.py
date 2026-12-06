@@ -1,4 +1,4 @@
-"""S11b-1t (M24d-2): el preambulo del undo de artistas (0074) con la funcion REAL.
+"""S11b-1t: el preambulo del undo de artistas (0074) con la funcion REAL.
 
 1. El `FOR UPDATE` del undo sobre `artist` hace esperar al ayudante `lock_live_artist_id` (S10b): sin el, un
    `UPDATE` pelado toma `FOR NO KEY UPDATE`, que no choca con `FOR KEY SHARE`, y la proteccion es nula.

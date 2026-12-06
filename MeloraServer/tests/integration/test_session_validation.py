@@ -1,4 +1,4 @@
-"""`require_session` (M4 §3.2): los seis rechazos, y la deuda 1 de M3.
+"""`require_session`: los seis rechazos, y la deuda 1 de M3.
 
 Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), igual que
 `test_login.py`. Las filas de `app_user`/`session` se insertan directamente
@@ -248,7 +248,7 @@ async def test_a_session_past_its_overall_expiry_is_session_revoked(
 ) -> None:
     """`session.expires_at` ya pasado, aunque el access token siga sin caducar
     y `revoked_at` sea `NULL`: la sesión entera, no solo el token corto, es
-    lo que decide (M4 §2.1).
+    lo que decide.
     """
     app = _build_app(test_db_env)
     _, _, access_token = await _insert_user_and_session(
@@ -297,7 +297,7 @@ async def test_disabling_the_account_after_issuing_the_session_ends_it(
 
 
 # ---------------------------------------------------------------------------
-# `last_seen_at` con estrangulamiento (§3.4).
+# `last_seen_at` con estrangulamiento.
 # ---------------------------------------------------------------------------
 
 

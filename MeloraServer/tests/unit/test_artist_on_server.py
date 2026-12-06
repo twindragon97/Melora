@@ -52,6 +52,6 @@ def test_la_condicion_de_pistas_excluye_fundidas_y_exige_artista_visible_y_princ
     assert "t.merged_into_id IS NULL" in condition
     assert "t.primary_artist_id = ANY(:artist_ids)" in condition
     assert "vta.artist_id" in condition  # artist_visible_sql('a')
-    assert "acquisition_job" in condition  # solicitud propia viva (D-150)
+    assert "acquisition_job" in condition  # solicitud propia viva
     assert "album_track" in condition  # fila en alguna página de álbum
     assert "vta.artist_id" in module._ALBUMS_SQL.text  # artista visible también en álbumes

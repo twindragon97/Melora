@@ -1,4 +1,4 @@
-"""Parseo tolerante de `X-Melora-Client` (ADR-0011 §1)."""
+"""Parseo tolerante de `X-Melora-Client`."""
 
 from __future__ import annotations
 

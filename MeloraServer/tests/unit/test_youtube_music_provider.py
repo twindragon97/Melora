@@ -1203,7 +1203,7 @@ async def test_get_song_details_channel_id_mal_formado_es_none(channel_id: Any) 
 
 
 async def test_get_song_details_omv_traduce_sin_filtrar_y_expone_el_tipo() -> None:
-    # En OMV el canal es otro (ADR-0025): el adaptador no juzga, expone
+    # En OMV el canal es otro: el adaptador no juzga, expone
     # `video_type` para que quien lo use aplique el filtro ATV.
     client = _FakeClient(
         song_result=_song_payload(
@@ -1396,7 +1396,7 @@ async def test_search_albums_descarta_las_filas_con_browse_id_que_no_pasa_el_pat
     assert [album.browse_id for album in albums] == ["MPREb_ok1"]
 
 
-# --- get_first_artist_credit (M10 R1) ---------------------------------------
+# --- get_first_artist_credit ---------------------------------------
 
 
 class _WatchClient:

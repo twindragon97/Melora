@@ -1,4 +1,4 @@
-"""Pruebas de la copia sincrónica de ficheros de una copia de seguridad (M25 P2c)."""
+"""Pruebas de la copia sincrónica de ficheros de una copia de seguridad."""
 
 from __future__ import annotations
 
@@ -197,7 +197,7 @@ def test_stop_flag_after_first_file_copies_exactly_one(
     assert len(_relative_files(volumes[2])) == 1
 
 
-# --- Enlazado desde la copia anterior (M25 P7) ---
+# --- Enlazado desde la copia anterior ---
 
 
 @pytest.fixture

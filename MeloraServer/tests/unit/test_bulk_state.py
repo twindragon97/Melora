@@ -1,4 +1,4 @@
-"""`derive_bulk_state` (ADR-0005 §16.10): un caso por estado y por precedencia."""
+"""`derive_bulk_state`: un caso por estado y por precedencia."""
 
 from __future__ import annotations
 

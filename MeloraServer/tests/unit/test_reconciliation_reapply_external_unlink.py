@@ -1,4 +1,4 @@
-"""Paso 4b, operacion `external_account_unlinked` (M25 P6): la reaplicacion ELIMINA la credencial que la copia trajo.
+"""Paso 4b, operacion `external_account_unlinked`: la reaplicacion ELIMINA la credencial que la copia trajo.
 
 Unitaria, con una conexion falsa que registra el SQL: la prueba contra la base real vive en `tests/integration`.
 """

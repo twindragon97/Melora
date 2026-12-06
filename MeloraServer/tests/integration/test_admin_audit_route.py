@@ -327,7 +327,7 @@ async def test_limit_por_encima_del_maximo_se_recorta_y_por_debajo_de_1_se_recha
     assert len(capped.json()["items"]) == MAX_LIMIT
     assert capped.json()["next_cursor"] is not None
     assert zero.status_code == 422
-    # 50 por defecto (ADR-0011 §3).
+    # 50 por defecto.
     assert len(default.json()["items"]) == 50
 
 

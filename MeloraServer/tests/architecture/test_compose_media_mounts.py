@@ -1,4 +1,4 @@
-"""El audio es de solo lectura para `api`; las carátulas tienen su propio volumen (D-253).
+"""El audio es de solo lectura para `api`; las carátulas tienen su propio volumen.
 
 `api` escribe las carátulas en `/data/artwork`, un volumen `artwork` aparte. Montar
 `media` en lectura y escritura rompería la separación de ADR-0010; anidar el volumen

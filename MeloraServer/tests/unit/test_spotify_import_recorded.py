@@ -1,4 +1,4 @@
-"""Proveedor de importación de Spotify contra las GRABACIONES REALES de F0 (M20). Sin red.
+"""Proveedor de importación de Spotify contra las GRABACIONES REALES de F0. Sin red.
 
 Los ficheros de `tests/fixtures/spotify/` son el `__NEXT_DATA__` del embed y la respuesta JSON de
 `pathfinder`, ya saneados (sin token). El doble de transporte envuelve el embed en un HTML mínimo y

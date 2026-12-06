@@ -1,4 +1,4 @@
-"""M15 S6-IT: rotación de la cola por HTTP contra PostgreSQL real (ADR-0028 §5.1 y §6).
+"""M15 S6-IT: rotación de la cola por HTTP contra PostgreSQL real.
 
 El SQL de `queue_rotation.py` (`unnest(CAST(... AS uuid[]), ...)`, el
 `NOT IN :matching_reasons` expansivo) no se había ejecutado nunca contra una

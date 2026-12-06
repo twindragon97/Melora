@@ -1,4 +1,4 @@
-"""Base de enlaces de invitación (M24a-3, ADR-0039 §4, B5)."""
+"""Base de enlaces de invitación."""
 
 from __future__ import annotations
 

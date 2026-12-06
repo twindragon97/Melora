@@ -1,4 +1,4 @@
-"""La cuota de solicitudes activas, leída del entorno (ADR-0005 §5.7, D-57).
+"""La cuota de solicitudes activas, leída del entorno.
 
 **La prueba que importa más es la ausencia.** El ADR es explícito: "no hay
 ningún valor rígido en código". Si alguien, al calibrar otro ajuste, añadiera
@@ -67,7 +67,7 @@ def test_una_cuota_de_cero_se_rechaza(monkeypatch: pytest.MonkeyPatch) -> None:
         load_acquisition_settings()
 
 
-# --- acquisition.preferred_source_format (ADR-0008 §4.4) --------------------
+# --- acquisition.preferred_source_format --------------------
 
 
 @pytest.fixture(autouse=True)

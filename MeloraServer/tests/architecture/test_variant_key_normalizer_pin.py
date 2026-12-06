@@ -1,7 +1,7 @@
 """AT-8: `variant_key` solo puede usar la normalización **congelada**.
 
 `variant_key` es la clave de convergencia de las descargas y parte pública del
-contrato (ADR-0001 §3, ADR-0011 §8): **no puede cambiar nunca** para la misma
+contrato: **no puede cambiar nunca** para la misma
 variante. `normalize_title` y `normalize_name`, en cambio, apuntan a la versión
 vigente del normalizador y **van a cambiar** en M11 (extracción de variante,
 separación de `feat.`, léxico negativo, `NORMALIZER_VERSION = 2`).

@@ -1,4 +1,4 @@
-"""Ayuda de pruebas: la forma de una carátula virtual pendiente (D-252, M27 §2.2).
+"""Ayuda de pruebas: la forma de una carátula virtual pendiente.
 
 Una fila sin cadena de carátula ya no sale con `"artwork": null`: sale con un
 id virtual v8, `state: pending` y sin url ni BlurHash. Las pruebas que sólo

@@ -228,7 +228,7 @@ async def test_version_es_la_del_estado_de_descargas(test_db_env: Settings) -> N
     assert catalog_body["version"] == state.json()["version"]
 
 
-# --- 10. Claves de las filas (§2.4c) -------------------------------------------
+# --- 10. Claves de las filas -------------------------------------------
 
 
 async def test_la_fila_de_copia_lleva_todas_las_claves_de_la_de_catalogo(

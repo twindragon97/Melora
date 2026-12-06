@@ -1,4 +1,4 @@
-"""Ajuste del tope de ítems por playlist y derivación de la clave 7 (M9)."""
+"""Ajuste del tope de ítems por playlist y derivación de la clave 7."""
 
 from __future__ import annotations
 

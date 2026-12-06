@@ -146,7 +146,7 @@ def test_entries_are_ordered_by_generation_and_other_kinds_are_skipped() -> None
         _line(11, "tombstones_overridden", {"digests": []}),
     ]
     plan = plan_security_reapply(journal, 0)
-    # `credential_changed` ya no se ignora: se reaplica marcando al sujeto (M25 P6).
+    # `credential_changed` ya no se ignora: se reaplica marcando al sujeto.
     assert plan == [SetAccountStatus(_ref(CAROL), "active", 9), MarkCredentialMustChange(_ref(ALICE), 10)]
 
 

@@ -1,7 +1,7 @@
 """M15 IT-F1: tres arreglos de la revisión final contra PostgreSQL real.
 
 - F2: el drenador relee la pausa propia bajo la clave 5 al admitir.
-- F3: cancelar un job suelto cancela también los diferidos de la misma pista (D-237).
+- F3: cancelar un job suelto cancela también los diferidos de la misma pista.
 - F4: D-239, un `paused` sólo se reactiva con una petición suelta.
 """
 

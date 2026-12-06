@@ -1,5 +1,5 @@
 """`acquisition/worker.py`: backoff, disposición de fallos/leases, progreso
-acotado y la máquina de estados de `AcquisitionWorker` (ADR-0005 §8, §9, §11).
+acotado y la máquina de estados de `AcquisitionWorker`.
 
 Sin red y sin base de datos real: las funciones puras (a-d) se prueban sin
 ningún doble; la máquina de estados (e) sustituye `AudioSource` por un doble

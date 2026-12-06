@@ -1,4 +1,4 @@
-"""Los perfiles que se pueden pedir son los que se pueden servir (D-120, ADR-0011 §7.2)."""
+"""Los perfiles que se pueden pedir son los que se pueden servir."""
 
 from __future__ import annotations
 

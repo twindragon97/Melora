@@ -188,7 +188,7 @@ async def test_failed_job_with_available_track_does_not_count(env: _Env, client:
     owner = await _account(env, "owner")
     requester = await _account(env, "listener")
     seeder = _Seeder(env)
-    # Reintentable y con solicitante vivo, pero la pista ya suena: no cuenta (M24c-6 §6.3.1).
+    # Reintentable y con solicitante vivo, pero la pista ya suena: no cuenta.
     await seeder.job("failed", [(requester, "active")], failure_class="transient", has_available_asset=True)
     # Control sin asset: cuenta en las dos cifras.
     await seeder.job("failed", [(requester, "active")], failure_class="transient")

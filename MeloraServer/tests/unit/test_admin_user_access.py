@@ -275,7 +275,7 @@ async def test_promoting_a_listener_revokes_nothing(owner: _Harness) -> None:
 async def test_withdrawing_invitations_manage_revokes_pending_invitations(
     owner: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Hoy sólo `downloads.request` es retirable (D-35); la regla de A4 cubre ya el día que se amplíe el conjunto.
+    # Hoy sólo `downloads.request` es retirable; la regla de A4 cubre ya el día que se amplíe el conjunto.
     monkeypatch.setattr(module, "check_permission_changes", lambda *_: _ALLOWED)
     owner.engine.pending = [_pending("listener")]
     owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.INVITATIONS_MANAGE}
@@ -347,7 +347,7 @@ async def test_withdrawing_a_permission_that_is_not_users_manage_keeps_issued_re
 async def test_losing_users_manage_revokes_the_resets_the_user_issued(
     owner: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Hoy sólo `downloads.request` es retirable (D-35); la regla cubre ya el día que se amplíe el conjunto.
+    # Hoy sólo `downloads.request` es retirable; la regla cubre ya el día que se amplíe el conjunto.
     monkeypatch.setattr(module, "check_permission_changes", lambda *_: _ALLOWED)
     owner.engine.resets = [_ONE_RESET]
     owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.USERS_MANAGE}

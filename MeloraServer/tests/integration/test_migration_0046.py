@@ -21,7 +21,7 @@ _WORKER_COLUMNS = {
     ("track_like", "SELECT"): {"user_id", "track_id"},
     ("followed_artist", "SELECT"): {"user_id", "artist_id"},
     ("followed_external_artist", "SELECT"): {"user_id", "name"},
-    # `merged_into_id` la añade la 0073 (M24d-2): el worker tiene que poder leer la redirección del
+    # `merged_into_id` la añade la 0073: el worker tiene que poder leer la redirección del
     # artista para resolver el artista vivo antes de crear pistas o referencias.
     ("artist", "SELECT"): {"id", "name_normalized", "merged_into_id"},
 }

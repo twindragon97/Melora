@@ -73,7 +73,7 @@ def test_el_apostrofo_se_borra_y_el_guion_separa() -> None:
     assert lax("Hip-Hop") == "hip hop"
 
 
-# --- El parser de etiquetas (§2.6) -------------------------------------------
+# --- El parser de etiquetas -------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_el_apostrofo_se_borra_y_el_guion_separa() -> None:
     ["Song (Live)", "Song [Live]", "Song - Live", "Song (Live at Wembley)"],
 )
 def test_las_tres_sintaxis_de_etiqueta_se_reconocen_igual(titulo: str) -> None:
-    """La fragilidad principal del baseline (§10.2).
+    """La fragilidad principal del baseline.
 
     Allí la regla mira «la cola sobrante», así que «Song (Live)» y
     «Song - Live» se tratan distinto: una de las dos formas no deja cola.
@@ -146,7 +146,7 @@ def test_el_invitado_sale_del_titulo_y_no_contamina_el_nucleo(titulo: str) -> No
     assert parsed.featured == ("beyonce",)
 
 
-# --- Artistas (§2.5, §2.2) ---------------------------------------------------
+# --- Artistas ---------------------------------------------------
 
 
 def test_los_invitados_se_parten_siempre_y_no_solo_en_la_ruta_de_album() -> None:
@@ -180,7 +180,7 @@ def test_el_conjunto_acepta_cadena_y_lista_porque_el_proveedor_da_las_dos() -> N
     assert artist_set("Daft Punk") == artist_set(["Daft Punk"])
 
 
-# --- La regla de equivalencia (§2.3) -----------------------------------------
+# --- La regla de equivalencia -----------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -201,7 +201,7 @@ def test_el_conjunto_acepta_cadena_y_lista_porque_el_proveedor_da_las_dos() -> N
 def test_la_regla_de_equivalencia_conserva_la_semantica_del_baseline(
     origen: str, candidato: str, casan: bool, caso: str
 ) -> None:
-    """Se conserva **tal cual**: es el filtro duro de título (§5.3) y D-60 dice
+    """Se conserva **tal cual**: es el filtro duro de título y D-60 dice
     no cambiar el comportamiento base sin datos. Lo que Melora añade va al score.
     """
     assert names_equivalent(origen, candidato) is casan, caso

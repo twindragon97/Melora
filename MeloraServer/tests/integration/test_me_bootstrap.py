@@ -1,10 +1,10 @@
-"""`GET /api/v1/me/bootstrap` contra PostgreSQL real (M5 §4).
+"""`GET /api/v1/me/bootstrap` contra PostgreSQL real.
 
 **La prueba que demuestra M5 entero es la segunda**: un Listener creado de
 verdad, que inicia sesión de verdad, recibe exactamente los siete permisos de
 su paquete y ninguno de administración. Hasta ahora la app suponía que
 cualquiera que entrase era Owner; esto es lo que lo sustituye, y con un solo
-usuario en la instancia no habría forma de comprobarlo (§11, P1).
+usuario en la instancia no habría forma de comprobarlo.
 
 Se recorre el camino completo -- crear la cuenta con el mismo comando que
 usará el operador, iniciar sesión por HTTP, y pedir el bootstrap con el token
@@ -269,6 +269,6 @@ async def test_la_fecha_de_alta_es_la_de_la_cuenta_que_pregunta(
         respuesta = await client.get(_BOOTSTRAP_PATH, headers=_cabecera(token))
 
     creada = respuesta.json()["user"]["created_at"]
-    # RFC 3339 en UTC (ADR-0011 §1), y de hoy: la cuenta se acaba de crear.
+    # RFC 3339 en UTC, y de hoy: la cuenta se acaba de crear.
     assert creada.endswith("Z")
     assert creada.startswith(datetime.now(timezone.utc).strftime("%Y-%m-%d"))

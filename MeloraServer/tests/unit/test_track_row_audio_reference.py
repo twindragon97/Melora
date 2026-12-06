@@ -1,4 +1,4 @@
-"""`audio` en la fila de pista (M17 P2, ADR-0011 §7.1, D-126), sin base de datos."""
+"""`audio` en la fila de pista, sin base de datos."""
 
 from __future__ import annotations
 

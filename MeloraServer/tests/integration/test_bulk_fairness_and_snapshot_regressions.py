@@ -193,7 +193,7 @@ async def test_f6b_el_usuario_servido_rota_entre_turnos_sin_repetir_hasta_dar_la
     assert len(set(served)) == len(users), served
 
 
-# --- 2. Interbloqueo (F4) ----------------------------------------------------
+# --- 2. Interbloqueo ----------------------------------------------------
 
 
 class _Gate:
@@ -293,7 +293,7 @@ async def test_r1a_m1_dos_listas_cruzadas_se_interbloquean_y_ambas_terminan_crea
     assert [row["n"] for row in per_job] == [2, 2], per_job
 
 
-# --- 3. Foto de la playlist (F4) ---------------------------------------------
+# --- 3. Foto de la playlist ---------------------------------------------
 
 
 async def test_r1a_m2_previsualizar_una_playlist_funciona_en_transaccion_de_solo_lectura(
@@ -391,7 +391,7 @@ async def test_la_playlist_de_otro_usuario_no_existe_para_crear_ni_previsualizar
     assert batches == []
 
 
-# --- 4. Arrays de Liked (F5) -------------------------------------------------
+# --- 4. Arrays de Liked -------------------------------------------------
 
 
 async def test_r1c_m3_liked_con_dos_mil_pistas_el_resumen_cubre_toda_la_lista(

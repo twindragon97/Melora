@@ -47,7 +47,7 @@ _APP_READABLE_TABLES = tuple(
 #: En M6 no alcanzaba ninguna, y el motivo era simple: no tenía nada que hacer
 #: con el catálogo. M13 le da trabajo, así que el límite se mueve -- pero sólo
 #: hasta aquí. ADR-0004 §7.1 le prohíbe **las tablas privadas**, y estas tres
-#: son compartidas (D-03), así que el criterio del ADR se respeta.
+#: son compartidas, así que el criterio del ADR se respeta.
 #:
 #: - `track`: la duración canónica, para comprobar que el audio obtenido
 #:   corresponde a la pista (ADR-0005 §8, última fila).
@@ -339,7 +339,7 @@ async def test_melora_app_puede_leer_el_catalogo_y_los_medios(
 
 async def test_melora_app_no_puede_escribir_catalogo(test_db_env: Settings) -> None:
     """M6 §2.4: `melora_app` sirve, no reescribe catálogo. Desde `0022`
-    (ADR-0020 §1.2) puede **insertar** (materializar una pista) pero no
+    puede **insertar** (materializar una pista) pero no
     actualizar; el `INSERT` ya no es la operación prohibida.
     """
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
@@ -453,7 +453,7 @@ async def test_melora_worker_no_lee_el_resto_de_columnas_de_album(
 
 #: Lo que el worker escribe desde la 0047 (ADR-0036 punto 15): el generador de mixes corre en el
 #: worker y materializa pistas desde allí, con actor de sistema. Todas son tablas compartidas
-#: del catálogo; ninguna es privada (ADR-0004 §7.1).
+#: del catálogo; ninguna es privada.
 _WORKER_NEW_WRITES = (
     ("artist", "INSERT"),
     ("track", "INSERT"),

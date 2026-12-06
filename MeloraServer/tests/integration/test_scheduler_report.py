@@ -9,7 +9,7 @@ Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S2-IT2, ADR
 2. I19: el slot viejo de un worker cuyo job se volvio a reclamar no gasta el informe
    del intento nuevo;
 3. el freno: nivel base, absorcion, escalada con jobs distintos, job repetido, techo,
-   recuperacion con limpias y olvido (D-236) que cuenta desde el fin del freno;
+   recuperacion con limpias y olvido que cuenta desde el fin del freno;
 4. la racha de `unavailable` (solo solicitantes `active`/`paused`, un `not_found`
    anterior no cuenta, un `clean` la vacia);
 5. el latido `melora_renew_lease`.

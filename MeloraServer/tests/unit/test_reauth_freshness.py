@@ -1,4 +1,4 @@
-"""`reauth_is_fresh` (ADR-0006 §8): `now() - reauth_at <= 5 min`, y nada más.
+"""`reauth_is_fresh`: `now() - reauth_at <= 5 min`, y nada más.
 
 Es la única función que decide la frescura; las pruebas de integración la
 ejercitan a través de la ruta, estas fijan sus bordes sin base de datos.

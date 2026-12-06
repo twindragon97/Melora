@@ -155,7 +155,7 @@ async def test_running_exige_reclamacion(test_db_env: Settings):
 async def test_ni_app_ni_worker_escriben_y_los_dos_leen(test_db_env: Settings):
     """Los dos roles de servicio leen la fila y **ninguno** la escribe: solo el propietario reconcilia.
 
-    El `SELECT` del worker lo concede la 0084, y lo necesita para evaluar S3 (ADR-0010 §3.3.2): sin
+    El `SELECT` del worker lo concede la 0084, y lo necesita para evaluar S3: sin
     leer `restore_reconciliation` no puede saber que hay una reconciliacion pendiente y no debe drenar.
     Antes de la 0084 esta prueba afirmaba que el worker no tenia **ningun** privilegio; se afina en vez
     de relajarse, porque lo que importa no es que no lea, sino que no escriba.

@@ -1,4 +1,4 @@
-"""Las filas de lista llevan el progreso del job propio `downloading` (M14, D-224).
+"""Las filas de lista llevan el progreso del job propio `downloading`.
 
 Un job `downloading` con bytes sembrados: quien lo pidió ve `download_progress`
 en el álbum y en su playlist; otro usuario, con las mismas pistas, ve `null`

@@ -100,7 +100,7 @@ def test_parse_metadata_sin_streams():
 
 def test_parse_metadata_bit_rate_na_no_se_inventa_un_numero():
     """El caso real medido: ffprobe da `"N/A"` cuando no sabe el bitrate.
-    Convertirlo en 0 sería un dato falso (D-37); se rechaza en su lugar.
+    Convertirlo en 0 sería un dato falso; se rechaza en su lugar.
     """
     payload = json.dumps(
         {

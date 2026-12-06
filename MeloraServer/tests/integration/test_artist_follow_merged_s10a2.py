@@ -1,4 +1,4 @@
-"""S10a-2 (M24d-2): `PUT`/`DELETE /me/library/artists` con el id de un artista fusionado."""
+"""S10a-2: `PUT`/`DELETE /me/library/artists` con el id de un artista fusionado."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 
 Cubre las piezas de dominio que no necesitan una base real: la forma del
 token (`"<session_id sin guiones>.<secreto>"`), su hash y el prefijo que usa
-el límite de peticiones por sesión (§7.2). La rotación en sí (§4.2-§4.4)
+el límite de peticiones por sesión. La rotación en sí
 necesita PostgreSQL de verdad -- la atomicidad es justo lo que no se puede
 fingir con un motor falso -- y se prueba en
 `tests/integration/test_refresh.py`.
@@ -57,7 +57,7 @@ def test_hash_refresh_token_es_sha256_de_la_cadena_completa() -> None:
 
 def test_hash_refresh_token_distingue_prefijo_de_secreto() -> None:
     """Manipular el prefijo cambia el hash: el prefijo no es la credencial,
-    solo la clave de conteo del límite de peticiones (§4.1).
+    solo la clave de conteo del límite de peticiones.
     """
     session_id = uuid.uuid4()
     other_session_id = uuid.uuid4()

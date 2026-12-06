@@ -1,4 +1,4 @@
-"""Paso 3 de la reconciliacion (ADR-0004 §8.4): devolver los tombstones del diario a `user_tombstone`.
+"""Paso 3 de la reconciliacion: devolver los tombstones del diario a `user_tombstone`.
 
 `melora_ci` es compartida: cada prueba trabaja dentro de una transaccion del dueno que se deshace siempre.
 """

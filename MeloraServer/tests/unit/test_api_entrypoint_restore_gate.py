@@ -1,4 +1,4 @@
-"""El cableado de la compuerta de restauracion en el arranque de `api` (M25 P4).
+"""El cableado de la compuerta de restauracion en el arranque de `api`.
 
 `_require_open_restore_gate` decide si `api` sirve. Se parchean la evaluacion de la compuerta y
 `run_reconciliation`; no se abre ninguna base.

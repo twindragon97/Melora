@@ -1,4 +1,4 @@
-"""S12-2t (M24d-2): deshacer un merge de ARTISTA a traves de la ruta `POST /admin/catalog/merges/{id}/undo`.
+"""S12-2t: deshacer un merge de ARTISTA a traves de la ruta `POST /admin/catalog/merges/{id}/undo`.
 
 `MergeUndo` era de pistas en duro y desde S12-2 acepta artistas. Las pruebas de las rutas de fusion eran todas de
 pistas. Aqui se crea un merge de artista real (auditoria + `catalog_merge_artists` con el rol de la app).

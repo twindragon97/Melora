@@ -1,4 +1,4 @@
-"""S11a-3 (M24d-2): los pasos de tablas compartidas de `catalog_merge_artists` (0074) contra `melora_ci`.
+"""S11a-3: los pasos de tablas compartidas de `catalog_merge_artists` (0074) contra `melora_ci`.
 
 `track.primary_artist_id`, `album.primary_artist_id`, `track_artist` (PK `(track_id, artist_id, role)`) y
 `artist_provider_ref`. Todas compartidas: sus filas de diario llevan `user_id` NULL.

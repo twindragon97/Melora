@@ -1,5 +1,5 @@
 """Integración de la cadena completa de M13: pedir, reclamar, descargar,
-publicar; supervivencia a reinicio (ADR-0005 §9); cancelación en vuelo.
+publicar; supervivencia a reinicio; cancelación en vuelo.
 
 **Qué mide esto.** El cableado real entre `AcquisitionService`,
 `AcquisitionWorker` y `publish_audio` contra `melora_ci`: las transiciones de
@@ -18,7 +18,7 @@ irrelevante (va inyectado), pero el `sha256` y el tamaño en bytes se calculan
 de verdad sobre ese fichero, así que las aserciones sobre ellos son reales.
 
 **La primera prueba nació en rojo y ya pasa en verde.** `store.create_job_if_absent`
-creaba el job en `requested` (ADR-0005 §2) mientras `AcquisitionWorker` solo
+creaba el job en `requested` mientras `AcquisitionWorker` solo
 reclama `queued` (`CLAIMABLE_STATES = {queued}`); nada en `src/` movía un job
 recién creado de `requested` a `queued`, así que `test_cadena_completa_...`
 -- que llama a `ensure_playable` de verdad y después a `run_once()` de
@@ -277,7 +277,7 @@ async def _insert_queued_job(
         ),
         {"id": job_id, "track_id": track_id, "variant_key": variant_key},
     )
-    # Desde S3a la reclamación es `melora_claim_jobs` (ADR-0028 §2.3): sólo
+    # Desde S3a la reclamación es `melora_claim_jobs`: sólo
     # reclama jobs con un solicitante `active`, y a ese solicitante le cobra.
     user_id = uuid.uuid4()
     await connection.execute(
@@ -335,10 +335,10 @@ async def test_cadena_completa_pedir_reclamar_descargar_publicar(
     ningún `UPDATE` manual de estado entre medias.
 
     **Nació roja y hoy pasa en verde.** Cuando se escribió, `ensure_playable`
-    dejaba el job en `requested` (ADR-0005 §2) y `AcquisitionWorker.run_once()`
+    dejaba el job en `requested` y `AcquisitionWorker.run_once()`
     solo reclama `queued` (`CLAIMABLE_STATES`); nada en `src/` movía un job
     recién creado de `requested` a `queued` -- el hueco de "pick de fuente"
-    (E4) -- así que `assert claimed_something is True` fallaba. Esa caída fue
+    -- así que `assert claimed_something is True` fallaba. Esa caída fue
     la que destapó que la cadena estaba partida entre la admisión y el
     worker. Ahora el job nace en `queued` (m13-download.md §2.2), la
     transición existe y la prueba pasa de punta a punta. Mutación que esto
@@ -764,7 +764,7 @@ async def test_reintento_explicito_tras_fallo_usa_un_job_nuevo_con_su_propio_ord
             )
             assert filas_tras_fallo[0]["state"] == "failed"
 
-            # --- "Try again": mismo job, `attempts` vuelve a 0 (ADR-0005 §8),
+            # --- "Try again": mismo job, `attempts` vuelve a 0,
             # pero `job_attempt` conserva la fila del intento fallido.
             ensured_retry = await service.ensure_playable(
                 track_id=track_id,
@@ -1027,7 +1027,7 @@ async def test_cierre_con_attempt_no_que_ya_no_es_el_abierto_no_toca_el_job(
 
 
 # ---------------------------------------------------------------------------
-# 5) M2 -- las tres rutas de reencolado dejan el progreso limpio (D-37).
+# 5) M2 -- las tres rutas de reencolado dejan el progreso limpio.
 # ---------------------------------------------------------------------------
 
 
@@ -1114,7 +1114,7 @@ async def test_las_dos_rutas_de_reencolado_limpian_el_progreso(
         await owner_engine.dispose()
 
     # Las dos sentencias son del worker y escriben `phase`, que `melora_app`
-    # no puede tocar desde 0035 (D3-A2): se ejecutan con el rol que las usa.
+    # no puede tocar desde 0035: se ejecutan con el rol que las usa.
     worker_engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
     try:
         async with worker_engine.begin() as connection:

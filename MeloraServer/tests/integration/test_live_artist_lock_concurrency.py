@@ -1,4 +1,4 @@
-"""S10b (M24d-2): el bloqueo de `lock_live_artist_id` se ejerce de verdad, con dos conexiones.
+"""S10b: el bloqueo de `lock_live_artist_id` se ejerce de verdad, con dos conexiones.
 
 La conexion A (propietario) retiene `FOR UPDATE` sobre el artista, que es lo que hara el merge de artistas (S11a,
 aun no existe). La conexion B (rol del worker) llama al ayudante. La espera es en un solo sentido (A retiene y no

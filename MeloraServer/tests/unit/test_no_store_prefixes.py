@@ -1,4 +1,4 @@
-"""M24c-1a R2 (B1): `no-store` por prefijo en toda respuesta, error incluido.
+"""M24c-1a R2: `no-store` por prefijo en toda respuesta, error incluido.
 
 Una app minima con el middleware y los manejadores reales; las rutas lanzan cada error.
 Bajo `/api/v1/admin/downloads/` todo es `no-store`; fuera, `private` como siempre.

@@ -1,4 +1,4 @@
-"""`melora journal import-from-backup` (M25 P9): despacho, guardas, bandera, terminal, auditoria y mensaje.
+"""`melora journal import-from-backup`: despacho, guardas, bandera, terminal, auditoria y mensaje.
 
 El motor (`security_journal/journal_import.py`) esta probado aparte; aqui se prueba la consola. Andamio tomado de
 `test_journal_rebuild_command.py`: `typed` parchea `builtins.input` y lanza `EOFError` al agotarse.
@@ -340,7 +340,7 @@ def test_sin_la_bandera_explica_no_hace_nada_y_sale_0(
     _assert_nothing_done(seams, prompts)
 
 
-# --- El terminal (D-404) ---
+# --- El terminal ---
 
 
 def test_sin_terminal_se_rechaza_con_2_y_no_se_pregunta(
@@ -953,7 +953,7 @@ def test_sin_perdida_los_avisos_de_salida_3_no_hablan_de_apartado(
     assert "APARTADO" not in capsys.readouterr().err
 
 
-# --- N antes de la declaracion (D-403) ---
+# --- N antes de la declaracion ---
 
 
 def test_con_el_punto_de_control_por_delante_se_ensena_n_antes_de_la_primera_pregunta_y_se_reconoce(

@@ -66,7 +66,7 @@ _STDERR_FORMATO_NO_DISPONIBLE = (
 )
 
 # Tabla de ADR-0005 §8, fila `Forbidden`: anti-bot persistente, no el 403
-# pasajero. El remedio es revisar credenciales de instancia (D-29, M24b).
+# pasajero. El remedio es revisar credenciales de instancia.
 _STDERR_ANTIBOT_PERSISTENTE = (
     "ERROR: [youtube] {}: Sign in to confirm you're not a bot. Use "
     "--cookies-from-browser or --cookies for the authentication info."
@@ -218,7 +218,7 @@ def test_un_patron_desconocido_es_upstream_changed_y_no_transient() -> None:
 
 
 def test_clasifica_403_anti_bot_como_rate_limited_y_no_upstream_changed() -> None:
-    """El caso que más importa (§4.5.1): un 403 anti-bot es pasajero --
+    """El caso que más importa: un 403 anti-bot es pasajero --
     reintentando sin cambiar nada, la descarga bajó. `upstream_changed` lo
     dejaría muerto para siempre y levantaría una alarma de salud falsa."""
     assert _classify_stderr(_STDERR_403_ANTIBOT).failure_class is FailureClass.RATE_LIMITED
@@ -255,7 +255,7 @@ def test_clasifica_formato_no_disponible_como_not_found() -> None:
 
 def test_clasifica_antibot_persistente_como_forbidden() -> None:
     """Tabla de ADR-0005 §8: anti-bot persistente es terminal y pide revisar
-    credenciales de instancia (D-29), no reintentar."""
+    credenciales de instancia, no reintentar."""
     assert _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE).failure_class is FailureClass.FORBIDDEN
 
 
@@ -738,7 +738,7 @@ async def test_probe_y_acquire_pasan_env_explicito_sin_variables_melora(
         assert leaked == [], f"{label}: variables MELORA_* filtradas al subproceso: {leaked}"
 
 
-# --- acquisition.preferred_source_format (ADR-0008 §4.4, D-70) --------------
+# --- acquisition.preferred_source_format --------------
 
 
 def test_el_valor_de_fabrica_del_adaptador_es_aac() -> None:
@@ -1100,7 +1100,7 @@ def test_valor_desconocido_avisa_una_sola_vez_por_proceso(
     assert caplog.text.count("valor no reconocido") == 1
 
 
-# --- _classify_stderr: la señal al freno (ADR-0028 §4.1) y el anclaje a `ERROR:` ---
+# --- _classify_stderr: la señal al freno y el anclaje a `ERROR:` ---
 
 _TEXTOS_DE_LA_TABLA = [
     ("HTTP Error 429: Too Many Requests", FailureClass.RATE_LIMITED, SchedulerOutcome.RATE_LIMITED),

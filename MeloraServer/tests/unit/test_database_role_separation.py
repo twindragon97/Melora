@@ -1,4 +1,4 @@
-"""Cada proceso solo recibe la contraseña del rol que le toca (ADR-0004 §7.1).
+"""Cada proceso solo recibe la contraseña del rol que le toca.
 
 El worker no debe poder conectarse como `melora_owner` ni aunque alguien se
 equivoque al escribir el compose: si no tiene la contraseña, no hay DSN que

@@ -1,4 +1,4 @@
-"""`RequestBodyLimitMiddleware`: 413 antes de que la aplicación lea el cuerpo (H3)."""
+"""`RequestBodyLimitMiddleware`: 413 antes de que la aplicación lea el cuerpo."""
 
 from __future__ import annotations
 

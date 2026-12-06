@@ -1,4 +1,4 @@
-"""Orden de bloqueo N5 del diario de seguridad, ejercitado con codigo de produccion (M24a-1a).
+"""Orden de bloqueo N5 del diario de seguridad, ejercitado con codigo de produccion.
 
 ADR-0039 §6 / spec `docs/specifications/m24a-users.md` §1.7: `stage` toma `FOR UPDATE` sobre la unica fila de
 `security_journal_state`, asi que debe ser el ULTIMO candado de cualquier transaccion de seguridad. Si una

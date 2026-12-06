@@ -1,4 +1,4 @@
-"""`purge_lastfm_user_data`: la UNICA definicion del orden de desvincular Last.fm (M25 P6).
+"""`purge_lastfm_user_data`: la UNICA definicion del orden de desvincular Last.fm.
 
 Esta es la unica prueba que conoce el orden. Las de `LastFmLinkStore.unlink` y de la reaplicacion comprueban que
 LLAMAN a esta funcion; si alguien reordena la secuencia, cambia aqui y en los dos caminos a la vez, y ninguna otra

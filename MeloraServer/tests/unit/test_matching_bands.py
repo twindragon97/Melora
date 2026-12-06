@@ -5,7 +5,7 @@ tenían prueba** -- «no se ha verificado el artista» y «no es el audio oficia
 --, y las dos existen porque una auditoría obligó a escribirlas (CR-1 y S1). Las
 otras tres se podían borrar del código y la batería seguía verde.
 
-Se descubrió retirando la del álbum a propósito (D-111): no falló ni una prueba.
+Se descubrió retirando la del álbum a propósito: no falló ni una prueba.
 
 La forma importa. Cada caso deja **todo lo demás en coincidencia exacta** y
 estropea una sola señal, porque una degradación que se comprueba con un

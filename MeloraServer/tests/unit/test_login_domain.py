@@ -2,7 +2,7 @@
 
 Cubre las piezas de dominio que no necesitan una base real: normalización de
 `device_name`/`platform`, el token opaco, y `FailedLoginTracker` /
-`progressive_delay_seconds` -- el corazón de R5 (§3.4) y de la tabla de
+`progressive_delay_seconds` -- el corazón de R5 y de la tabla de
 retardo de §3.5.
 """
 
@@ -212,7 +212,7 @@ class _VerifyCountingHasher:
 
 
 async def test_R3_verifies_against_a_decoy_hash_when_the_user_does_not_exist() -> None:
-    """R3 (§3.4): sin fila que comparar, se hashea igual contra una referencia.
+    """R3: sin fila que comparar, se hashea igual contra una referencia.
 
     Con `_FakeEngine` nunca hay fila -- todo intento de login "existe" es
     imposible -- así que si `LoginService` alguna vez decidiera por la

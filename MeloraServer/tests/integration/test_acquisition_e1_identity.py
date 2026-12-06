@@ -1,4 +1,4 @@
-"""E1 (ADR-0005 §3): identidad confirmada y vigente, antes de admitir nada.
+"""E1: identidad confirmada y vigente, antes de admitir nada.
 
 `AcquisitionService.ensure_playable` resuelve la identidad en dos pasos, en
 este orden (`service.py`, comentario junto a `resolve_live_track_id`):
@@ -138,7 +138,7 @@ async def _insert_track(
 
 
 async def _confirm_identity(connection: AsyncConnection, track_id: uuid.UUID) -> None:
-    """Confirma la identidad de `track_id` (ADR-0001 §5.1): una fila en
+    """Confirma la identidad de `track_id`: una fila en
     `track_recording`, no un `match_candidate` sin resolver.
     """
     await connection.execute(

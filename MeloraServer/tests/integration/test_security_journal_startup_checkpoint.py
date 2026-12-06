@@ -1,4 +1,4 @@
-"""El checkpoint firmado frente a la cola del fichero, en el arranque de `api` y de punta a punta (M25 P5).
+"""El checkpoint firmado frente a la cola del fichero, en el arranque de `api` y de punta a punta.
 
 Las pruebas unitarias de `startup.py` y de `checkpoint.py` fijan cada pieza. Aqui el camino completo: fichero de
 diario real en disco, checkpoint escrito con `write_checkpoint` y la base de pruebas de verdad, conducido por

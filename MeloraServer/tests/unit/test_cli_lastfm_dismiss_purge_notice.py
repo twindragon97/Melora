@@ -1,4 +1,4 @@
-"""`melora lastfm dismiss-purge-notice`: retira el aviso sin tocar datos y deja rastro (D-398)."""
+"""`melora lastfm dismiss-purge-notice`: retira el aviso sin tocar datos y deja rastro."""
 
 from __future__ import annotations
 

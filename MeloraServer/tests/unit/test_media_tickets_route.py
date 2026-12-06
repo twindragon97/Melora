@@ -1,4 +1,4 @@
-"""`POST /api/v1/media/tickets` (M17 P2), sin base real.
+"""`POST /api/v1/media/tickets`, sin base real.
 
 `PlayableAssets` se sustituye por un doble; el llavero es uno de verdad, para
 verificar el ticket devuelto con `verify_media_ticket` y no con una copia de su

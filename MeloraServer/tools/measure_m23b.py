@@ -98,7 +98,7 @@ def title_markers(title: str) -> frozenset[str]:
 
 
 def looks_unwanted_for_deep_cuts(title: str) -> bool:
-    """«Parece directo, remaster o similar» (§3.5): cualquier marcador salvo `feat`."""
+    """«Parece directo, remaster o similar»: cualquier marcador salvo `feat`."""
     return bool(title_markers(title) - {"feat"})
 
 
@@ -692,7 +692,7 @@ ADJACENT_TOP_TRACKS = 10
 
 
 def adjacent_candidates(snapshot: Snapshot, floor: float = ADJACENT_MATCH_FLOOR) -> list[str]:
-    """Artistas similares de las semillas con match >= suelo que el usuario no conoce, de mayor a menor match (§3.4)."""
+    """Artistas similares de las semillas con match >= suelo que el usuario no conoce, de mayor a menor match."""
     best: dict[str, float] = {}
     for similars in snapshot.similar.values():
         for key, match in similars.items():
@@ -702,7 +702,7 @@ def adjacent_candidates(snapshot: Snapshot, floor: float = ADJACENT_MATCH_FLOOR)
 
 
 async def pick_adjacent_unheard(deps: Deps, wanted: int) -> list[tuple[str, str]]:
-    """El material de Discovery (§3.4): de artistas adyacentes no conocidos, hasta 2 de sus 10 primeras de
+    """El material de Discovery: de artistas adyacentes no conocidos, hasta 2 de sus 10 primeras de
     artist.getTopTracks que el usuario no tenga. No usa track.getSimilar."""
     from melora.catalog.normalization import normalize_name, normalize_title
 

@@ -1,4 +1,4 @@
-"""H3 (ADR-0005 §7.4): la carrera cancelar / volver-a-pedir.
+"""H3: la carrera cancelar / volver-a-pedir.
 
 Cita literal del ADR: *"la inserción de un solicitante toma el bloqueo de la
 fila del job. No hay estado intermedio observable donde una petición se
@@ -111,7 +111,7 @@ async def _insert_artist(connection: AsyncConnection) -> uuid.UUID:
 async def _insert_track(
     connection: AsyncConnection, artist_id: uuid.UUID, *, variant_key: str
 ) -> uuid.UUID:
-    """Identidad confirmada (E1): sin `track_recording`, `ensure_playable`
+    """Identidad confirmada: sin `track_recording`, `ensure_playable`
     de B rechazaría la petición antes de llegar a la carrera que aquí
     importa. Mismo patrón que `test_acquisition_convergence.py`.
     """

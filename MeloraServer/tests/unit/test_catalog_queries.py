@@ -2,7 +2,7 @@
 
 El recorrido de paginación contra datos reales y las dos consultas de
 detalle viven en `tests/integration/test_catalog_queries.py`; aquí solo el
-tope de `limit` (ADR-0011 §3) y la decodificación de cursor, que son
+tope de `limit` y la decodificación de cursor, que son
 puramente de dominio.
 """
 

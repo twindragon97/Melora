@@ -1,9 +1,9 @@
-"""M24d S7c (§4.5): el worker no publica el audio de un job que el merge canceló.
+"""M24d S7c: el worker no publica el audio de un job que el merge canceló.
 
 El punto de control no bloqueado posterior a `acquire` se neutraliza (devuelve
 siempre `False`) para reproducir la carrera: la bandera llega *después* de esa
 lectura. Lo que queda en pie es la guarda bajo bloqueo justo antes de publicar.
-`validating` SÍ publica (D-367).
+`validating` SÍ publica.
 """
 
 from __future__ import annotations

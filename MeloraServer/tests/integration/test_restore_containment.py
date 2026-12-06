@@ -1,4 +1,4 @@
-"""Paso 4, fase A de la reconciliacion (ADR-0004 §8.4, D-89, D-385): contencion por digest.
+"""Paso 4, fase A de la reconciliacion: contencion por digest.
 
 `melora_ci` es compartida: cada prueba trabaja dentro de una transaccion del dueno que se deshace siempre.
 Como la base puede tener otras filas, los recuentos se comparan contra lo que habia antes de sembrar.

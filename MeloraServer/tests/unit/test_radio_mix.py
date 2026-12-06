@@ -128,7 +128,7 @@ def test_a_radio_still_filling_but_expired_is_the_previous_one_not_the_held_one(
     assert radio_seed_state(progress, NOW) == (None, "stuck")
 
 
-# --- material (§4.4) ----------------------------------------------------------------------------
+# --- material ----------------------------------------------------------------------------
 
 
 def _material_world():
@@ -177,7 +177,7 @@ def test_known_tracks_fill_the_seed_after_the_unknown_ones_run_out():
     assert material == (("ac", "t2"), ("ac", "t1"))
 
 
-# --- encaje con el planificador (§4.1, §4.4, §4.6, §4.7) -----------------------------------------
+# --- encaje con el planificador -----------------------------------------
 
 
 def _plan_world():

@@ -168,7 +168,7 @@ def test_one_query_for_n_rows_with_alias_resolved_in_sql() -> None:
     assert "merged_into_id" in sql
 
 
-# --- id virtual (D-252) -------------------------------------------------------
+# --- id virtual -------------------------------------------------------
 
 
 def test_an_empty_chain_mints_virtual_ids_from_primary_keys_and_registers_interest() -> None:

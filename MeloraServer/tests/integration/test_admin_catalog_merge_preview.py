@@ -121,7 +121,7 @@ async def test_audio_outcome_take_absorbed_matches_the_real_merge(
     admin = await _account(env, "owner")
     artist_id = await seeded.artist()
     absorbed = await seeded.track(artist_id, primary_audio=True)
-    # Un audio disponible pero no principal no es «tener audio» (§4.3): es el caso que separa las dos definiciones.
+    # Un audio disponible pero no principal no es «tener audio»: es el caso que separa las dos definiciones.
     survivor = await seeded.track(artist_id, secondary_audio=True)
 
     preview, merged = await _preview_then_merge(env, client, admin, absorbed, survivor)

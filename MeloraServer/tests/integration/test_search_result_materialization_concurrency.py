@@ -171,7 +171,7 @@ async def test_dos_materializaciones_concurrentes_del_mismo_video_dejan_una_pist
 async def test_sin_el_indice_unico_la_prueba_de_carrera_se_pone_roja(
     test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Sensibilidad (ADR-0020 §4.2): la misma carrera, sin el indice, viola invariantes.
+    """Sensibilidad: la misma carrera, sin el indice, viola invariantes.
 
     Opcional a proposito: borra `ux_track_recording_video` de `melora_ci` y lo
     recrea en `finally`. Si el proceso muere entre ambos pasos, ninguna migracion

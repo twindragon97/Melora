@@ -1,4 +1,4 @@
-"""`identity/permissions.py`: catálogo, paquetes y reglas de objetivo (M5 §3).
+"""`identity/permissions.py`: catálogo, paquetes y reglas de objetivo.
 
 Dominio puro, sin base de datos: la resolución de permisos y las reglas de
 `canActOn` no necesitan PostgreSQL para ser correctas, y probarlas aquí las
@@ -159,7 +159,7 @@ def test_resolver_no_modifica_el_paquete_compartido() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Reglas de objetivo (ADR-0006 §2). Una prueba por fila de la tabla.
+# Reglas de objetivo. Una prueba por fila de la tabla.
 # ---------------------------------------------------------------------------
 
 

@@ -33,7 +33,7 @@ def test_pair_key_es_bajo_dos_puntos_alto() -> None:
 
 
 def test_el_resumen_de_artista_lleva_el_recuento_de_pistas_y_nada_de_usuario() -> None:
-    # La carátula la pone la ruta; el recuento es de catálogo (D-378), sin seguidores ni oyentes (D-363.4).
+    # La carátula la pone la ruta; el recuento es de catálogo, sin seguidores ni oyentes (D-363.4).
     assert [f for f in ArtistSummary.__slots__] == ["id", "name", "track_count"]
 
 

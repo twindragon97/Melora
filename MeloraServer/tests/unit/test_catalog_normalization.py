@@ -1,4 +1,4 @@
-"""`catalog/normalization.py`: paso 1 + paso 5 de ADR-0001 §4 (M6 §2.2).
+"""`catalog/normalization.py`: paso 1 + paso 5 de ADR-0001 §4.
 
 Solo se prueba lo que M6 implementa: NFKC, minúsculas, colapso de espacios,
 comillas y guiones unificados. Nada de extracción de variante, `feat.`,

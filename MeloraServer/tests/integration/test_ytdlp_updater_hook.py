@@ -1,4 +1,4 @@
-"""El enganche del actualizador de yt-dlp contra PostgreSQL real (ADR-0010 §4.2).
+"""El enganche del actualizador de yt-dlp contra PostgreSQL real.
 
 El lock de clase 6 es de **sesión**: solo una base real demuestra que lo que un
 engine sostiene lo ve otro como ocupado, y que se suelta al salir, también

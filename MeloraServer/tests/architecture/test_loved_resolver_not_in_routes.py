@@ -88,7 +88,7 @@ def test_ninguna_ruta_maneja_el_runner_de_loved() -> None:
     assert not offenders, f"las rutas no pueden manejar el runner de loved (A29): {offenders}"
 
 
-# Lista blanca explícita (R71). Rutas relativas a `src/melora`, con `/`.
+# Lista blanca explícita. Rutas relativas a `src/melora`, con `/`.
 _RESOLVER_ALLOWED = frozenset(
     {
         "lastfm/loved_sync_runner.py",

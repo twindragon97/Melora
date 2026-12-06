@@ -1,4 +1,4 @@
-"""Clasificación cerrada de las tablas de `public` frente al volcado de la copia de seguridad (M25, D-389, D-390).
+"""Clasificación cerrada de las tablas de `public` frente al volcado de la copia de seguridad.
 
 `EXCLUDED_TABLE_DATA` es una lista NEGRA y el rol `melora_backup` lee todas las
 tablas, así que una tabla futura con material de sesión entraría en el volcado con
@@ -35,7 +35,7 @@ DATA_NOT_IN_DUMP = frozenset(
     }
 )
 
-# Sus filas SÍ entran. `lastfm_link` incluida: su `session_key_ciphertext` es una credencial duradera (D-390).
+# Sus filas SÍ entran. `lastfm_link` incluida: su `session_key_ciphertext` es una credencial duradera.
 DATA_IN_DUMP = frozenset(
     {
         "acquisition_job",

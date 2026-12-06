@@ -51,7 +51,7 @@ async def app_connection(test_db_env: Settings):
 
 @pytest.fixture
 async def owner_connection(test_db_env: Settings):
-    """La conexion con la que la reconciliacion corre en produccion (ADR-0004 §8.4)."""
+    """La conexion con la que la reconciliacion corre en produccion."""
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     async with engine.connect() as conn:
         assert (await conn.execute(text("SELECT current_database()"))).scalar_one() == test_db_env.db_name

@@ -1,6 +1,6 @@
-"""Paso 4b, operacion `credential_changed` (M25 P6): quien cambio la contrasena DESPUES de la copia queda `must_change`.
+"""Paso 4b, operacion `credential_changed`: quien cambio la contrasena DESPUES de la copia queda `must_change`.
 
-La copia trae el hash antiguo y el diario no lleva el hash (D-88): lo unico seguro es marcar al sujeto.
+La copia trae el hash antiguo y el diario no lleva el hash: lo unico seguro es marcar al sujeto.
 Unitaria, con una conexion falsa que lleva el `credential_state` de cada usuario.
 """
 

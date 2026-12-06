@@ -1,4 +1,4 @@
-"""M22b I-S7c (D-319): elegir un pick de loved por HTTP da el like al instante, sin turno del runner.
+"""M22b I-S7c: elegir un pick de loved por HTTP da el like al instante, sin turno del runner.
 
 `create_app` real con la ruta `POST /api/v1/resolutions/{id}/choice`. Sólo se sustituyen los bordes de red
 (la materialización de la pista) con los dobles de `test_playlist_import_choice_smoke`. Los ítems, señales

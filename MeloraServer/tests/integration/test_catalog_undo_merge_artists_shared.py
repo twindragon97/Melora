@@ -1,4 +1,4 @@
-"""S11b-3t (M24d-2): los siete manejadores compartidos del undo de artistas (0074) con la funcion REAL.
+"""S11b-3t: los siete manejadores compartidos del undo de artistas (0074) con la funcion REAL.
 
 Cada manejador tiene su ida y vuelta (merge real, undo real, el estado vuelve al de antes). Pero una ida y vuelta
 se queda verde aunque la rama pierda su guarda, porque entre el merge y el undo nadie cambia nada (medido en

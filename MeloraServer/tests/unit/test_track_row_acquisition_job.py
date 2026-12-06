@@ -62,7 +62,7 @@ def test_queued_de_job_propio_es_true_y_queued_de_lote_diferido_es_false() -> No
 
 
 def test_el_job_de_otro_usuario_no_cuenta() -> None:
-    # Sin solicitud propia el llamador pasa `has_own_active_job=False` (D-83).
+    # Sin solicitud propia el llamador pasa `has_own_active_job=False`.
     availability = derive_row_availability(_inputs())
 
     assert _row(availability, has_own_active_job=False)["acquisition_job"] is False

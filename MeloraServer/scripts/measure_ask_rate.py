@@ -2,7 +2,7 @@
 
 La pregunta del owner, y no estaba contestada: *"si le doy a descargar una
 playlist esta ventana se abrirá 30-40 veces"*. La respuesta honesta era «no lo
-sé», porque los umbrales son hipótesis sin calibrar (D-60) y nadie había
+sé», porque los umbrales son hipótesis sin calibrar y nadie había
 contado.
 
 Esto cuenta. Resuelve una playlist de 30 canciones contra YouTube Music real y

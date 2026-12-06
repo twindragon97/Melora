@@ -164,7 +164,7 @@ async def _index_is_unique(settings: Settings, index_name: str) -> bool | None:
 
 async def test_0020_falla_listando_los_video_id_repetidos(test_db_env: Settings) -> None:
     """Con dos grabaciones del mismo `video_id` el upgrade falla y el error
-    lista el `video_id`, los dos `track_id` y sus títulos (ADR-0020 §4.2.1)."""
+    lista el `video_id`, los dos `track_id` y sus títulos."""
     await apply_migrations()
     await downgrade_to("0019_recent_search")
     artist_id = uuid.uuid4()
@@ -621,7 +621,7 @@ async def test_0024_playlist_checks_posicion_diferida_y_delete_de_app_desde_0065
                 await connection.execute(
                     text(insert_playlist), {"id": playlist_id, "u": user_id, "n": "p", "d": None}
                 )
-                # La misma pista dos veces en la misma playlist cabe (D-175).
+                # La misma pista dos veces en la misma playlist cabe.
                 for position in (0, 1):
                     await connection.execute(
                         text(insert_item),
@@ -1033,7 +1033,7 @@ async def test_0027_tablas_de_guardados_pk_fk_indices_grant_sin_update_y_downgra
                 await _as_app(test_db_env, f"DELETE FROM {table} WHERE user_id = :u", {"u": user_id})
                 await _as_app(test_db_env, insert, params)
 
-            # Borrar al usuario arrastra sus guardados (D-24).
+            # Borrar al usuario arrastra sus guardados.
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
                 for table in _SAVE_TABLES_0027:
@@ -1260,9 +1260,9 @@ async def test_0029_externos_en_biblioteca_tablas_checks_grants_y_downgrade(
 
             # Hasta la 0039 la app no tenia INSERT en album/album_track (guardar un album
             # externo no escribia el catalogo); la 0040 lo concede para el importador
-            # (D-257) y lo cubre test_0040_*.
+            # y lo cubre test_0040_*.
 
-            # Borrar al usuario arrastra sus guardados (D-24).
+            # Borrar al usuario arrastra sus guardados.
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
                 for table in _EXTERNAL_TABLES_0029:
@@ -1740,7 +1740,7 @@ async def test_0032_descargas_masivas_tablas_checks_unicos_parciales_grants_y_do
                 {"b": bulk_id},
             )
 
-            # Borrar el usuario arrastra lotes e items (D-24).
+            # Borrar el usuario arrastra lotes e items.
             async with engine.begin() as connection:
                 await connection.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": user_id})
                 for table in ("bulk_download_item", "bulk_download_request"):

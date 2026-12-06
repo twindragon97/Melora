@@ -1,4 +1,4 @@
-"""`GET`/`HEAD /api/v1/media/audio/{asset_id}` (M17 P3), sin base real.
+"""`GET`/`HEAD /api/v1/media/audio/{asset_id}`, sin base real.
 
 El lector de `audio_asset` y la comprobación de sesión viva son dobles; el
 llavero, el ticket, el fichero y la ruta HTTP son de verdad. La integración
@@ -243,7 +243,7 @@ async def test_la_sesion_cerrada_corta_la_reproduccion(tmp_path: Path) -> None:
 
 
 async def test_el_ticket_se_valida_antes_de_resolver_el_rango(tmp_path: Path) -> None:
-    """Un `Range` bien formado no puede saltarse la autorización (ADR-0006 §9.6)."""
+    """Un `Range` bien formado no puede saltarse la autorización."""
     harness = _harness(tmp_path)
 
     response = await _request(

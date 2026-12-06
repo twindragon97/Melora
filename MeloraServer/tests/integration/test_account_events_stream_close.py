@@ -278,7 +278,7 @@ async def test_permissions_change_closes_streams_and_the_same_token_reconnects(e
 
         # `/events` solo exige sesion: `downloads.request` es el unico permiso revocable y quien lo pierde
         # conserva el tiempo real (sin datos de descargas). La sesion sigue valida y el MISMO token
-        # reconecta sin devolver el permiso (ADR-0009 §7).
+        # reconecta sin devolver el permiso.
         assert (await client.get("/api/v1/me/bootstrap", headers=target.headers)).status_code == 200
         again = _Stream(apps.app_b, target, "target@B-reconnect")
         async with _streams(again):  # `open` exige `hello`

@@ -1,8 +1,8 @@
-"""M15 S7-IT1: la pausa propia por HTTP contra PostgreSQL real (ADR-0028 §1, §2.5, §6).
+"""M15 S7-IT1: la pausa propia por HTTP contra PostgreSQL real.
 
 Cubre «Pause all» / «Resume all»: solicitudes `active` <-> `paused`, `paused_at`,
 `version`, idempotencia sin escritura, la fila idéntica de D-233, la solicitud
-nueva durante la pausa (D-234), el drenador que no toca a un pausado y el
+nueva durante la pausa, el drenador que no toca a un pausado y el
 despertar al reanudar, y el limitador compartido con `rotate`.
 
 S7-IT2 añade en este mismo fichero rotar, cancelar y la rama `failed`; los
@@ -439,7 +439,7 @@ async def test_la_peticion_31_en_un_minuto_da_429_mezclando_pausa_reanudar_y_rot
 
 
 # --- S7-IT2 ---------------------------------------------------------------------------
-# Rotar y cancelar «Paused by you» (D-233, D3-A-H.1) y la rama `failed` (D-238), contra
+# Rotar y cancelar «Paused by you» (D-233, D3-A-H.1) y la rama `failed`, contra
 # PostgreSQL real. El SQL de D-238 (S7b3) sólo se había probado con dobles.
 
 
@@ -529,7 +529,7 @@ async def test_try_again_de_un_pausado_crea_job_nuevo_y_cierra_su_solicitud(
         assert len(new_jobs) == 1, states_b
         assert new_jobs[0] != str(pair.job), states_b
         assert (await _job_row(test_db_env, uuid.UUID(new_jobs[0])))["state"] == "queued"
-        # Adjuntarse al job nuevo no levanta la pausa del usuario (D-234).
+        # Adjuntarse al job nuevo no levanta la pausa del usuario.
         assert await _paused_at(test_db_env, pair.user_b) == paused_at
         row_b = _row_for(await _rows(app, pair.headers_b), pair.track)
         assert row_b["row_state"] == "queued", row_b

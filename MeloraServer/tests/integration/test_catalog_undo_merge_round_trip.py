@@ -7,7 +7,7 @@ futura de ellas entra sola. NO cubre una tabla nueva que nadie anada a esa lista
 Quedan FUERA de la foto, porque antes y despues no pueden ser iguales, y se comprueban aparte en la misma prueba:
 
 - Las descargas (`acquisition_job`, `job_requester`, `bulk_download_item`): la fusion las cancela y el undo no las
-  relanza (§4.2). Siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
+  relanza. Siguen `cancelled` y el undo termino (`undone_at`, diario a cero).
 - Las dos colas de Last.fm (`lastfm_love_queue`, `lastfm_love_sent`), por D-368: las filas que el merge BORRO (la forma
   `deleted`, el duplicado) no se reponen, porque la de B ya cubre ese tema y ninguna condicion sobre `lastfm_link`
   distingue un desvinculado de una re-autorizacion. Las movidas (`updated`) si vuelven. Tras el undo: lo de antes menos
@@ -133,7 +133,7 @@ async def _seed_everything(settings: Settings, actor, users):
     await _bind(settings, b, shared_asset, False)  # choca por asset_id
     await _recording(settings, a)
     await _recording(settings, b)
-    # Descarga viva de A: la fusion la cancela y el undo no la relanza (§4.2), asi que va fuera de la foto.
+    # Descarga viva de A: la fusion la cancela y el undo no la relanza, asi que va fuera de la foto.
     job = await _job(settings, a, "queued")
     requester = await _requester(settings, job, u1, "active")
     item = await _item(settings, await _bulk(settings, u1), 1, a, "active", job_id=job)
@@ -170,7 +170,7 @@ async def test_merge_then_undo_leaves_every_table_exactly_as_it_was(
     assert await _undone_at(test_db_env, merge_id) is not None
     assert await _journal_rows(test_db_env, merge_id) == 0
 
-    # Last.fm, aparte de la foto (D-368): la fila de u2 sobre A (la `deleted`, choque con la suya sobre B) NO vuelve; la
+    # Last.fm, aparte de la foto: la fila de u2 sobre A (la `deleted`, choque con la suya sobre B) NO vuelve; la
     # de u1 (movida, `updated`) si, y la de u2 sobre B sigue como estaba.
     lastfm_after = await _lastfm_rows(test_db_env, tracks)
     for table in _LASTFM_TABLES:

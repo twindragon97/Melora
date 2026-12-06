@@ -57,7 +57,7 @@ def _closed_instance(tmp_path: Path):
 
 @pytest.fixture
 async def engines(test_db_env: Settings):
-    """(reconciliation, owner): el reclamo corre como `melora_owner` (ADR-0004 §8.4); el segundo motor siembra y restaura.
+    """(reconciliation, owner): el reclamo corre como `melora_owner`; el segundo motor siembra y restaura.
 
     Los dos son de propietario pero van separados a proposito: el primero es el que recibe el codigo de
     produccion, y las pruebas lo llaman `app` por historia.

@@ -1,4 +1,4 @@
-"""Migración 0057 (M24a-1a F4, B3): `melora_app` no inserta en `security_journal_state` ni baja el contador.
+"""Migración 0057: `melora_app` no inserta en `security_journal_state` ni baja el contador.
 
 Usa el rol real de la API (`app_database_url`). Cada intento que modifica se hace dentro de una transacción que se
 deshace, para no dejar el contador movido a otras pruebas. Deja la base en `head` al terminar.

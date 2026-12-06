@@ -1,4 +1,4 @@
-"""Migracion 0085 (M25 P4): `restore_reconciliation.state` emite `NOTIFY restore_reconciliation_state` con el estado.
+"""Migracion 0085: `restore_reconciliation.state` emite `NOTIFY restore_reconciliation_state` con el estado.
 
 El `LISTEN` es real, en una conexion asyncpg aparte (como la prueba de la 0066). La carga es solo el estado nuevo: sin
 datos personales. Deja la base en `head` y la fila en `idle` al terminar.

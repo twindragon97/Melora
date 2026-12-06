@@ -1,4 +1,4 @@
-"""T1 (D-257): `write_album_import` contra `melora_ci`, ejecutado como `melora_app`.
+"""T1: `write_album_import` contra `melora_ci`, ejecutado como `melora_app`.
 
 Sin red: el `AlbumDetail` se construye a mano. Lo que ejercita es el SQL real, los
 SAVEPOINT y los privilegios de la migración 0040 (INSERT sin DELETE, UPDATE por columna).

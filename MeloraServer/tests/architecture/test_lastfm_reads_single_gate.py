@@ -1,4 +1,4 @@
-"""A-L2 (M23a §5.1): las lecturas de Last.fm sólo salen del módulo de señales, y siempre dentro de un permiso del pacer.
+"""A-L2: las lecturas de Last.fm sólo salen del módulo de señales, y siempre dentro de un permiso del pacer.
 
 Se lee el texto con `ast`, no se importa (mismo método que `test_lastfm_confinement.py`).
 """

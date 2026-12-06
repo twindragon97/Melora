@@ -1,4 +1,4 @@
-"""U-S1 (M28 §6): `pick_tiles` y la sentencia de teselas de playlist."""
+"""U-S1: `pick_tiles` y la sentencia de teselas de playlist."""
 
 from __future__ import annotations
 

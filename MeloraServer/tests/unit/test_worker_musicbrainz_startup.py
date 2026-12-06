@@ -1,4 +1,4 @@
-"""Orden de arranque del worker respecto al contacto de MusicBrainz (M10 P2b)."""
+"""Orden de arranque del worker respecto al contacto de MusicBrainz."""
 
 from __future__ import annotations
 

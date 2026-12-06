@@ -2,7 +2,7 @@
 
 `tests/unit/test_owner_break_glass_journal.py` lo cubre con dobles; aqui se comprueba con la base de verdad y
 con el rol que usa en produccion (`owner_database_url`, el mismo de `cli.py`): la fila espejo, `journal_initialized`
-antes de ella si el contador era 0 (H4), el vaciado al fichero con `journaled_at` marcado y el relleno del digest
+antes de ella si el contador era 0, el vaciado al fichero con `journaled_at` marcado y el relleno del digest
 de un Owner anterior a 0055.
 
 El contador del diario no baja nunca (0057), asi que las expectativas son relativas a `base`, el valor con que

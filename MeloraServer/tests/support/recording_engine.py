@@ -1,4 +1,4 @@
-"""Doble del motor para las ordenes que dejan el estado pendiente de la restauracion (M25 P9). Sin base.
+"""Doble del motor para las ordenes que dejan el estado pendiente de la restauracion. Sin base.
 
 Un solo cuerpo para las pruebas de reconstruccion y de importacion: modela la semantica del `UPDATE` real, y si
 cambia hay que cambiarla aqui y en ningun otro sitio."""

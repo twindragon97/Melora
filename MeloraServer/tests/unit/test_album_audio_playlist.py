@@ -1,4 +1,4 @@
-"""`audioPlaylistId` del álbum y sus grabaciones de audio (ADR-0021 §1). Sin red."""
+"""`audioPlaylistId` del álbum y sus grabaciones de audio. Sin red."""
 
 from __future__ import annotations
 

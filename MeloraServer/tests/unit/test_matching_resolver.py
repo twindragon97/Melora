@@ -51,7 +51,7 @@ class _FakeProvider:
     ) -> None:
         self._tracks = tracks
         # Qué devuelve cada estante. Sin esto el doble no podía ejercitar la
-        # fusión de etapas (§4.3), porque todo salía de la misma lista -- y por
+        # fusión de etapas, porque todo salía de la misma lista -- y por
         # eso la prueba que decía comprobarla no comprobaba nada (CR-8).
         self._by_kind = by_kind or {}
         self._albums = albums
@@ -185,7 +185,7 @@ async def test_el_fallo_no_arrastra_el_mensaje_del_proveedor() -> None:
 
 
 async def test_una_duda_razonable_se_pregunta_en_vez_de_decidirse() -> None:
-    """Duración desconocida: score alto, pero nunca Alta (§13.1)."""
+    """Duración desconocida: score alto, pero nunca Alta."""
     proveedor = _FakeProvider(tracks=(_track(duration_s=None),))
 
     resultado = await resolve(_target(), proveedor)
@@ -239,7 +239,7 @@ async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa()
 
     §13.2 pide no dar por buena una elección si hay un segundo candidato a menos
     de cinco puntos **con etiqueta sustantiva distinta**. Esa situación no se da
-    hoy: el filtro duro de título (§5.3) ya rechaza cualquier candidato cuyas
+    hoy: el filtro duro de título ya rechaza cualquier candidato cuyas
     etiquetas sustantivas no coincidan con las del objetivo, así que todos los
     supervivientes llegan con las mismas.
 
@@ -264,7 +264,7 @@ async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa()
         )
 
 
-# --- Lo que un log no puede llevar (M11-4) ----------------------------------
+# --- Lo que un log no puede llevar ----------------------------------
 
 
 @pytest.mark.parametrize(
@@ -323,7 +323,7 @@ async def test_el_expediente_guarda_el_tipo_del_fallo_y_no_su_mensaje() -> None:
     assert mensaje not in repr(resultado)
 
 
-# --- Fusión de etapas (§4.3) -------------------------------------------------
+# --- Fusión de etapas -------------------------------------------------
 
 
 async def test_gana_el_mejor_de_la_lista_y_no_el_primero() -> None:
@@ -361,7 +361,7 @@ async def test_el_desempate_es_determinista_y_no_el_orden_del_buscador() -> None
     assert primero.chosen.candidate.video_id == segundo.chosen.candidate.video_id
 
 
-# --- Los descartados se conservan (§13.3.3, §5.2) ----------------------------
+# --- Los descartados se conservan ----------------------------
 
 
 async def test_lo_descartado_se_guarda_con_su_motivo_y_no_se_tira() -> None:
@@ -395,7 +395,7 @@ async def test_el_lexico_negativo_es_condicional_y_no_destroza_un_instrumental()
     assert resultado.state is ResolutionState.RESOLVED_AUTO
 
 
-# --- La etapa E, endurecida (D-108) ------------------------------------------
+# --- La etapa E, endurecida ------------------------------------------
 
 
 async def test_la_etapa_E_rechaza_un_album_homonimo_de_otro_artista() -> None:
@@ -526,7 +526,7 @@ async def test_la_etapa_E_rechaza_un_album_del_que_no_sabe_el_artista() -> None:
     assert "get_album" not in proveedor.calls
 
 
-# --- El modo baseline (§13) --------------------------------------------------
+# --- El modo baseline --------------------------------------------------
 
 
 async def test_el_modo_baseline_apaga_los_anadidos_para_poder_comparar() -> None:
@@ -549,7 +549,7 @@ async def test_el_modo_baseline_apaga_los_anadidos_para_poder_comparar() -> None
 
 
 async def test_una_duracion_desconocida_contribuye_cero_y_no_una_puntuacion_media() -> None:
-    """§13.1 corrige aquí al baseline, que da 5 puntos cuando el dato falta (§6.1).
+    """§13.1 corrige aquí al baseline, que da 5 puntos cuando el dato falta.
 
     Parece un matiz y no lo es: con 5 puntos, un candidato sin duración compite
     casi igual que uno que la tiene y encaja. La degradación de banda lo salva
@@ -597,14 +597,14 @@ def test_un_tipo_de_fallo_fuera_de_un_fallo_no_se_puede_construir() -> None:
         )
 
 
-# --- Las etapas de búsqueda (§3.2, §4.3) ------------------------------------
+# --- Las etapas de búsqueda ------------------------------------
 
 
 async def test_se_consultan_las_dos_estanterias_y_se_fusionan() -> None:
     """**CR-3**: esto estaba escrito en el docstring antes de ser verdad.
 
     El baseline para en la etapa A y **nunca mira B**, con la consecuencia que él
-    mismo documenta (§3.2): puede ganar un candidato peor que uno que existía y
+    mismo documenta: puede ganar un candidato peor que uno que existía y
     no se llegó a ver. `_gather` hacía exactamente eso -- `if not seen` -- y sus
     dos llamadas eran el mismo estante con distinto límite.
 
@@ -692,7 +692,7 @@ async def test_el_mismo_video_degrada_igual_por_cualquier_estante() -> None:
 
     Sin configurar nada y sin comprometer nada: bastaba con que YouTube Music lo
     pusiera arriba, que es lo normal para cualquier tema con videoclip. Y la
-    pool de audio es compartida (D-03).
+    pool de audio es compartida.
 
     Medido antes de la corrección:
 
@@ -719,7 +719,7 @@ async def test_el_mismo_video_degrada_igual_por_cualquier_estante() -> None:
 async def test_un_videoclip_oficial_tampoco_es_el_audio_oficial() -> None:
     """No solo las subidas de terceros: el videoclip del propio artista es otra
     grabación -- suele llevar intro, outro o diálogo -- y la pool guarda **una**
-    por identidad canónica (ADR-0001). Si se asocia solo, todos los usuarios del
+    por identidad canónica. Si se asocia solo, todos los usuarios del
     servidor se quedan con la versión del vídeo.
     """
     proveedor = _FakeProvider(
@@ -788,7 +788,7 @@ async def test_la_fusion_vuelve_a_pasar_los_filtros_duros() -> None:
     La fila del estante `top` no trae duración, así que pasa el filtro de §13.1
     **por vacuidad**. Cuando el estante de canciones trae los 600 s reales, el
     candidato tiene que caer: es otra grabación, y la pool de audio es
-    compartida (D-03).
+    compartida.
     """
     pobre = _track(duration_s=None)
     larga = _track(duration_s=600)
@@ -861,7 +861,7 @@ async def test_la_fusion_no_reescribe_lo_que_la_primera_aparicion_ya_dijo() -> N
 async def test_un_no_disponible_declarado_despues_si_cuenta() -> None:
     """La excepción de la regla anterior, y es segura en un solo sentido.
 
-    `available=None` significa «el proveedor no se pronunció» (D-108), así que un
+    `available=None` significa «el proveedor no se pronunció», así que un
     `False` explícito de otro estante no está corrigiendo un valor: está
     rellenando una ausencia. Y solo puede descartar candidatos, nunca colar uno.
     """

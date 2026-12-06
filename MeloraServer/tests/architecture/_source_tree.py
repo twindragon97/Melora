@@ -1,6 +1,6 @@
 """Utilidades compartidas de análisis estático para las pruebas de arquitectura.
 
-Las pruebas AT-1..AT-3 (ADR-0010 §1.5) se apoyan en `ast`, nunca en
+Las pruebas AT-1..AT-3 se apoyan en `ast`, nunca en
 importar el código: importar un módulo que rompiera el confinamiento
 ejecutaría exactamente el `import fastapi` que la prueba debe detectar
 antes de que ocurra.

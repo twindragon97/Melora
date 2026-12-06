@@ -561,7 +561,7 @@ SCAN_LIMIT_DRAIN_JOBS_PER_USER = 12
 def test_x3_per_user_cap_also_holds_on_the_aged_pass(
     scheduler_repetition: SchedulerRepetition, repetition: int
 ) -> None:
-    """X3: el tope por usuario excluye también a las cabezas envejecidas (ADR-0028 §3).
+    """X3: el tope por usuario excluye también a las cabezas envejecidas.
 
     El usuario 0 tiene todos sus jobs envejecidos (`first_eligible_at` por encima de
     `max_queue_wait_s`) y el 1 jobs recientes con `V_u` muy alto. Las envejecidas van antes
@@ -738,7 +738,7 @@ def test_a_queue_larger_than_a_scan_limit_of_one_is_still_drained_exactly_once(
 
 
 # ---------------------------------------------------------------------------
-# I1 e I2 (ADR-0005 §15)
+# I1 e I2
 # ---------------------------------------------------------------------------
 
 I1_USERS = 4
@@ -871,7 +871,7 @@ def test_i2_no_job_is_claimed_twice_over_a_long_queue(
 
 
 # ---------------------------------------------------------------------------
-# lock_timeout y claves 5 y 10 (ADR-0028 §8)
+# lock_timeout y claves 5 y 10
 # ---------------------------------------------------------------------------
 
 

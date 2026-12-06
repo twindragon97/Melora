@@ -1,4 +1,4 @@
-"""Reglas de objetivo ampliadas de M24a-2 S1 (ADR-0039 §8) y tabla `actions`.
+"""Reglas de objetivo ampliadas de M24a-2 S1 y tabla `actions`.
 
 Dominio puro. Una prueba negativa por regla, con su código estable exacto.
 """

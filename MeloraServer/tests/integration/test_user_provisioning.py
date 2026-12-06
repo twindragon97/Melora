@@ -1,4 +1,4 @@
-"""`melora create-user` contra PostgreSQL real (M5 §11, P1).
+"""`melora create-user` contra PostgreSQL real.
 
 La prueba que justifica el comando entero es la primera: una cuenta creada
 así **puede iniciar sesión**. Sin eso, el comando produciría filas bonitas y
@@ -156,7 +156,7 @@ async def test_un_nombre_de_usuario_repetido_se_rechaza_con_un_motivo(
 
 
 async def test_no_se_puede_crear_un_segundo_owner(test_db_env: Settings) -> None:
-    """El Owner nace en el arranque y hay como mucho uno (ADR-0006 §7).
+    """El Owner nace en el arranque y hay como mucho uno.
 
     Se rechaza **antes** de tocar la base: el índice único parcial lo pararía
     igual, pero con un error de integridad que no explica nada a quien

@@ -72,7 +72,7 @@ def _other_user_has_head_under_the_cap(attempts: list[dict], user: str, instant:
     Todos los jobs se siembran elegibles a la vez y cada uno hace un único intento, así
     que «tiene cabeza» equivale a «le queda un `started_at` posterior»; y está bajo el
     tope si sus intentos en vuelo en ese instante (sin contar los que arrancan en él)
-    son menos que el tope. Ésta es la condición de la relajación (ADR-0005 §5.10): el
+    son menos que el tope. Ésta es la condición de la relajación: el
     tope sólo cede si NINGUNA cabeza está bajo tope.
     """
     other_users = {_user_of(attempt) for attempt in attempts} - {user}
@@ -129,7 +129,7 @@ def test_i4_no_user_exceeds_the_per_user_cap_while_another_user_has_a_head(
     `[started_at, ended_at)` de `job_attempt` los intentos en vuelo de cada usuario en
     cada arranque.
 
-    La relajación (ADR-0005 §5.10) NO es un fallo: el tope cede cuando ninguna cabeza
+    La relajación NO es un fallo: el tope cede cuando ninguna cabeza
     está bajo tope (los dos usuarios en su tope, o el otro sin cabeza), porque si no los
     slots quedarían ociosos. Por eso la afirmación es «un usuario sólo supera el tope si
     ningún otro usuario con cabeza estaba bajo tope». Y se afirma explícitamente que la

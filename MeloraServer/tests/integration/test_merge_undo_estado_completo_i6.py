@@ -1,4 +1,4 @@
-"""I6-2 (M24d-2): fusionar y deshacer deja el estado del catalogo y de los usuarios IDENTICO, foto completa.
+"""I6-2: fusionar y deshacer deja el estado del catalogo y de los usuarios IDENTICO, foto completa.
 
 Hay ida y vuelta tabla por tabla (`test_catalog_undo_merge_artists_*`), pero ninguna foto del estado entero.
 Aqui: un mundo rico, tres fotos de las mismas filas.

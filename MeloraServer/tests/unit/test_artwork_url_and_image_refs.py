@@ -1,4 +1,4 @@
-"""S1a (M27): normalizador de URL v1 y `ImageRef` en los traductores de álbum y artista."""
+"""S1a: normalizador de URL v1 y `ImageRef` en los traductores de álbum y artista."""
 
 from __future__ import annotations
 

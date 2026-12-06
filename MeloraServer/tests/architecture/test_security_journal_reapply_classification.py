@@ -26,7 +26,7 @@ KIND_CLASSIFICATION = {
     "owner_transferred": REAPPLIED,
     "credential_changed": REAPPLIED,  # D-88 impide restaurar el hash: se marca al sujeto `must_change`
     "tombstones_overridden": IGNORED,
-    "external_account_unlinked": REAPPLIED,  # fail safe (ADR-0012): se vuelve a eliminar la credencial restaurada
+    "external_account_unlinked": REAPPLIED,  # fail safe: se vuelve a eliminar la credencial restaurada
 }
 
 

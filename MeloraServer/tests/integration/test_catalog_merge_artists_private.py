@@ -1,4 +1,4 @@
-"""S11a-2 (M24d-2): el paso de `followed_artist` de `catalog_merge_artists` (0074) contra `melora_ci`.
+"""S11a-2: el paso de `followed_artist` de `catalog_merge_artists` (0074) contra `melora_ci`.
 
 La regla es la de `track_like` (9d de 0071): si el usuario sigue a A y a B, queda una fila en B con el
 `followed_at` mas antiguo y el diario guarda lo necesario para que el undo reponga las dos cosas.

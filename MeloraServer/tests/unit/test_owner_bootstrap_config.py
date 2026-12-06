@@ -1,4 +1,4 @@
-"""`identity/bootstrap.py`: lectura y validación de `MELORA_OWNER_*` (M3 §4.3).
+"""`identity/bootstrap.py`: lectura y validación de `MELORA_OWNER_*`.
 
 Sin base de datos: solo el tramo de configuración del bootstrap, igual que
 `test_password_hashing.py` prueba el módulo de Argon2id sin HTTP.
@@ -72,7 +72,7 @@ def test_carga_y_recorta_las_tres_variables_validas(monkeypatch: pytest.MonkeyPa
 
     assert config.username == "test_user"
     assert config.email == "owner@example.test"
-    # La contraseña nunca se recorta (M3 §3.1): el espacio forma parte de ella.
+    # La contraseña nunca se recorta: el espacio forma parte de ella.
     assert config.password == f"  {_VALID_PASSWORD}  "
 
 

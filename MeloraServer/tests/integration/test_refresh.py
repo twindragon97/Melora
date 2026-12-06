@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/refresh` (M4 §4 y §7.2): rotación, gracia y reutilización.
+"""`POST /api/v1/auth/refresh`: rotación, gracia y reutilización.
 
 Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), mismo
 estilo que `test_login.py` y `test_session_validation.py`. Las filas de
@@ -307,8 +307,8 @@ async def test_normal_rotation_marks_old_rotated_with_replaced_by_and_keeps_a_si
 async def test_concurrent_refreshes_of_the_same_token_do_not_revoke_the_session(
     test_db_env: Settings,
 ) -> None:
-    """La ganadora rota por el camino directo (§4.2); la perdedora entra por
-    la gracia (§4.3), no por la reutilización (§4.4). Las dos deben acabar
+    """La ganadora rota por el camino directo; la perdedora entra por
+    la gracia, no por la reutilización. Las dos deben acabar
     con `200` y un par usable, y la sesión debe seguir viva.
 
     Dos clientes HTTP independientes (no una sola conexión secuencial) para
@@ -701,7 +701,7 @@ async def test_malformed_body_is_a_validation_error(test_db_env: Settings) -> No
 
 
 # ---------------------------------------------------------------------------
-# Límite de peticiones (§7.2): 60/min. Se prueba el contador por sesión, que
+# Límite de peticiones: 60/min. Se prueba el contador por sesión, que
 # es el que fija ADR-0011 §6; el de por IP lo cubre `RateLimitMiddleware`,
 # ya probado en `tests/unit/test_rate_limit.py` y `test_login.py`.
 # ---------------------------------------------------------------------------
@@ -712,7 +712,7 @@ async def test_session_rate_limit_blocks_the_request_past_the_limit(
 ) -> None:
     """61 presentaciones del mismo prefijo de sesión en el mismo minuto: la
     61 debe bloquearse con `429`, sin necesidad de que el token sea válido
-    -- el límite se aplica antes de tocar la base de datos (§7.2).
+    -- el límite se aplica antes de tocar la base de datos.
     """
     from melora.interfaces.http import refresh_session_rate_limit as limiter_module
 
@@ -735,7 +735,7 @@ async def test_session_rate_limit_blocks_the_request_past_the_limit(
 
 
 # ---------------------------------------------------------------------------
-# Base de datos no disponible (§7.2): `503`, nunca un veredicto de credencial.
+# Base de datos no disponible: `503`, nunca un veredicto de credencial.
 # ---------------------------------------------------------------------------
 
 

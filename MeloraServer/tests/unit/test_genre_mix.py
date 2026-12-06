@@ -96,7 +96,7 @@ def test_the_title_uses_the_heaviest_visible_variant():
     assert candidate.tag_keys == ("post-hardcore", "post hardcore")
 
 
-# --- material (§4.3) ----------------------------------------------------------------------------
+# --- material ----------------------------------------------------------------------------
 
 
 def test_the_material_is_half_known_from_the_seeds_with_the_tag_and_half_tag_top_tracks():
@@ -138,7 +138,7 @@ def test_track_overlap_is_the_common_fraction_of_the_shorter_mix():
     assert track_overlap(first, []) == 0.0
 
 
-# --- la tanda (§4.1, §4.6, §4.7) ----------------------------------------------------------------
+# --- la tanda ----------------------------------------------------------------
 
 
 def _genre_world(genres: int):
@@ -225,7 +225,7 @@ def test_no_artist_tags_means_no_genre_mix():
     assert _genre_mixes(_plan(profile, {}, {})) == []
 
 
-# --- demanda de Last.fm (§4.3, ADR-0038 §2) -----------------------------------------------------
+# --- demanda de Last.fm -----------------------------------------------------
 
 
 def test_wanted_tags_asks_for_the_genre_tags_even_without_needs_fill():

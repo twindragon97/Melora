@@ -1,4 +1,4 @@
-"""M24a-1b S3: `process_avatar_sync` con imagenes hostiles generadas en la prueba (B8)."""
+"""M24a-1b S3: `process_avatar_sync` con imagenes hostiles generadas en la prueba."""
 
 from __future__ import annotations
 

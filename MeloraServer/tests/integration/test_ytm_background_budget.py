@@ -32,7 +32,7 @@ _RESTORE = (
     "refilled_at = now() - interval '1 minute', loved_tokens = 5, loved_refilled_at = now(), "
     "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL WHERE id = 1"
 )
-# Estas pruebas miden el cubo común: el subcubo de loved (M22b) se vacía y sin sellos para que `mix` no lo toque.
+# Estas pruebas miden el cubo común: el subcubo de loved se vacía y sin sellos para que `mix` no lo toque.
 _SET_ROW = (
     "UPDATE ytm_background_budget SET tokens = :tokens, loved_tokens = 0, loved_refilled_at = now(), "
     "loved_incremental_demand_until = NULL, loved_bulk_demand_until = NULL, "

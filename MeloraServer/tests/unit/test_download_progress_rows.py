@@ -1,4 +1,4 @@
-"""`download_progress` en las filas de lista y el escritor de progreso (M14, D-224)."""
+"""`download_progress` en las filas de lista y el escritor de progreso."""
 
 from __future__ import annotations
 

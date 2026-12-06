@@ -1,4 +1,4 @@
-"""M15 S7b3: solicitud `paused` sobre un job `failed` (D-238) y cancelar «Paused by you» (D3-A-H.1).
+"""M15 S7b3: solicitud `paused` sobre un job `failed` y cancelar «Paused by you» (D3-A-H.1).
 
 Sin base real. Que `attach_requester` deje la solicitud en `active` lo hace el
 SQL (`DO UPDATE SET state = 'active'`); aquí se fija que el camino de «Try
@@ -53,7 +53,7 @@ def _failed_snapshot() -> OwnDownloadSnapshot:
     )
 
 
-# --- Prioridad 1 (D-238): Failed visible ---------------------------------------
+# --- Prioridad 1: Failed visible ---------------------------------------
 
 
 @pytest.mark.parametrize("job_state", [s for s in JobState if s not in _VISIBLE_PAUSED_STATES])

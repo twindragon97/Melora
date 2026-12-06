@@ -161,7 +161,7 @@ async def test_an_os_error_is_not_reported_as_a_dead_session() -> None:
         await _liveness(None, ConnectionRefusedError()).require_alive(_CLAIMS)
 
 
-# --- playback.use (D-121) ---------------------------------------------------
+# --- playback.use ---------------------------------------------------
 
 _REJECTED = MediaTicketRejected(SESSION_NOT_ALIVE)
 

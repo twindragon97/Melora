@@ -3,7 +3,7 @@
 1. La página externa de álbum cambia un videoclip (OMV) por su audio (ATV) y, si ese
    audio ya está en el catálogo, la fila sale como del catálogo (el defecto del owner:
    «Thunderstruck» salía externa por traer el `video_id` del videoclip).
-2. El clic de descarga sobre un OMV da 422 `video_not_audio` sin escribir nada (D-162).
+2. El clic de descarga sobre un OMV da 422 `video_not_audio` sin escribir nada.
 """
 
 from __future__ import annotations

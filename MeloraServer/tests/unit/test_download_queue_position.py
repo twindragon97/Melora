@@ -232,7 +232,7 @@ def test_una_fila_pausada_ocupa_el_mismo_sitio_sea_cual_sea_el_estado_real_del_j
 
 
 
-# --- 3. `bulk_id` (M15 F9, ADR-0028 §5.1) ------------------------------------
+# --- 3. `bulk_id` ------------------------------------
 
 
 def test_un_diferido_lleva_su_bulk_id_en_el_cuerpo() -> None:

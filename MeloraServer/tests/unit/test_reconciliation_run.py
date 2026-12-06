@@ -1,4 +1,4 @@
-"""El orquestador de la reconciliacion (M25 P4): orden, fallo marcado, ficha de exclusion y latido.
+"""El orquestador de la reconciliacion: orden, fallo marcado, ficha de exclusion y latido.
 
 Los nueve pasos se sustituyen por dobles que anotan la llamada: lo que se prueba es el ORDEN y el manejo del fallo,
 no cada paso (que tiene sus propias pruebas).

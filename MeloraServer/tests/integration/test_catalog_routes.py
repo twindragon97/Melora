@@ -6,7 +6,7 @@ cuenta real, login por HTTP, y la ruta bajo prueba con el token recibido. Las
 filas de catálogo se insertan a mano con el rol `melora_owner` (como
 `test_catalog_queries.py` y `test_catalog_availability.py`), porque la
 semilla de M6 §5 no es parte de este paso y `melora_app` solo tiene `SELECT`
-sobre estas tablas (M6 §2.4).
+sobre estas tablas.
 """
 
 from __future__ import annotations
@@ -194,7 +194,7 @@ async def _insert_visible_artist(connection: AsyncConnection, name: str) -> uuid
 async def _insert_available_asset_for(
     connection: AsyncConnection, track_id: uuid.UUID, *, duration_ms_measured: int = 200000
 ) -> None:
-    """Un `audio_asset` `available` enlazado a `track_id` (M6 §2.3).
+    """Un `audio_asset` `available` enlazado a `track_id`.
 
     `duration_ms_measured` es distinto por defecto del `duration_ms_canonical`
     de `_insert_track` solo cuando el llamador lo pide explícitamente: D-126
@@ -399,7 +399,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert respuesta.status_code == 200
     cuerpo = respuesta.json()
 
-    # Vista única (§2.3): la cabecera va anidada bajo `album`.
+    # Vista única: la cabecera va anidada bajo `album`.
     assert cuerpo["source"] == "catalog"
     assert cuerpo["album"]["canonical_ref"] == str(album_id)
     assert "browse_id" not in cuerpo
@@ -443,7 +443,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
         "audio",
     }
     # `audio` está siempre presente y vale `null` cuando no hay asset
-    # reproducible (ADR-0011 §7.1). Esta prueba es la del álbum **sin** audio,
+    # reproducible. Esta prueba es la del álbum **sin** audio,
     # así que es justo aquí donde se afirma el caso nulo: la clave no se omite,
     # porque un cliente que distingue "falta la clave" de "vale null" acaba
     # dependiendo del estado de descarga para saber si puede reproducir.
@@ -462,7 +462,7 @@ async def test_album_sin_audio_trae_la_forma_exacta_de_trackListItem(
     assert item["pick_ref"] is None
     assert item["failure"] is None
     # M13: la cuenta de prueba es `Role.LISTENER`, que trae `downloads.request`
-    # de serie (D-05), y la fila está `not_available` -- la única acción que
+    # de serie, y la fila está `not_available` -- la única acción que
     # `_ACTIONS_BY_AVAILABILITY` ofrece ahí es `download`. Antes de M13 esto
     # afirmaba `== []` porque `SERVED_ACTIONS` estaba vacío; con el segundo
     # candado también abierto, el resultado correcto es que aparezca.
@@ -649,7 +649,7 @@ async def test_album_carga_el_estado_del_solicitante_una_sola_vez_por_pagina(
     assert calls == [[first, second]]
 
 
-# --- Cabecera de álbum y artista: guardado/seguido y acción (M10 §2.2.5) -----
+# --- Cabecera de álbum y artista: guardado/seguido y acción -----
 
 
 async def _ejecutar(settings: Settings, sql: str, params: dict[str, object]) -> None:
@@ -801,7 +801,7 @@ async def test_album_desconocido_da_404_problem_json(test_db_env: Settings) -> N
     assert respuesta.headers["content-type"].startswith("application/problem+json")
 
 
-# --- Nada que huela a atribución ni a matching (ADR-0011 §8) ----------------
+# --- Nada que huela a atribución ni a matching ----------------
 
 
 async def test_ninguna_respuesta_de_catalogo_menciona_atribucion_ni_matching(
@@ -830,7 +830,7 @@ async def test_ninguna_respuesta_de_catalogo_menciona_atribucion_ni_matching(
 async def test_una_fila_de_artista_lleva_su_referencia_de_caratula(
     test_db_env: Settings
 ) -> None:
-    """El campo existe y viaja vacío, igual que en álbum y en pista (D-98).
+    """El campo existe y viaja vacío, igual que en álbum y en pista.
 
     Faltaba solo en la fila de artista, y esa asimetría es la que hace que un
     cliente escriba dos rutas de lectura para el mismo concepto y que una de
@@ -853,7 +853,7 @@ async def test_una_fila_de_artista_lleva_su_referencia_de_caratula(
 async def test_el_resumen_es_exactamente_la_agregacion_de_las_filas(
     test_db_env: Settings, con_asset_disponible: bool
 ) -> None:
-    """`download_summary` no puede discrepar de `items[]` (ADR-0011 §10.5).
+    """`download_summary` no puede discrepar de `items[]`.
 
     El resumen se define como la agregación de `track_list_item.availability`
     **tal como la ve ese usuario**, y de ahí sale la garantía de privacidad de

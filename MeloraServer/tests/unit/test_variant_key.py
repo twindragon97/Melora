@@ -1,7 +1,7 @@
-"""`catalog/variant.py`: vectores fijos de `variant_key` (ADR-0001 §3).
+"""`catalog/variant.py`: vectores fijos de `variant_key`.
 
 `variant_key` es la clave de convergencia de las descargas y parte pública
-del contrato (ADR-0011 §8): **no puede cambiar nunca** para la misma
+del contrato: **no puede cambiar nunca** para la misma
 variante. Estos vectores están calculados a mano, fuera del módulo bajo
 prueba (`hashlib.sha1` directo sobre el payload literal de la fórmula de
 ADR-0001 §3), para que la prueba detecte una regresión del algoritmo y no
@@ -123,7 +123,7 @@ def test_remaster_year_ausente_frente_a_presente_no_colisiona() -> None:
 
 def test_casefold_y_no_lower_esta_congelado_en_la_clave() -> None:
     """La eñe alemana distingue `casefold` de `lower`, y la decisión está
-    dentro de un valor que no puede cambiar nunca (ADR-0001 §3).
+    dentro de un valor que no puede cambiar nunca.
 
     `lower("Straße")` deja `"straße"`; `casefold` da `"strasse"`. Con
     `casefold`, las dos grafías del mismo título convergen en la misma

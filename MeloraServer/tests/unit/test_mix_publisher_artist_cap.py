@@ -1,4 +1,4 @@
-"""Tope por artista al crecer un mix por el final (M23b): función pura de `mix_publisher_store`."""
+"""Tope por artista al crecer un mix por el final: función pura de `mix_publisher_store`."""
 
 from __future__ import annotations
 

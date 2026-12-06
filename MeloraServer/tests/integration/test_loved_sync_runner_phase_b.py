@@ -8,7 +8,7 @@ Cada escenario es una llamada a `run_phase_b`.
 A14 (`resolve_queued(cap=0)` sin `system_actor` no materializa) ya lo cubre
 `test_loved_system_materialize.py::test_sin_modo_sistema_el_tope_cero_impide_el_alta`; no se repite aqui.
 
-Que el sello de demanda caduca (R122) se prueba a nivel de store en `test_ytm_budget_classes.py`
+Que el sello de demanda caduca se prueba a nivel de store en `test_ytm_budget_classes.py`
 (`test_mix_spends_the_sub_bucket_once_the_bulk_stamp_has_expired` y
 `test_mix_is_granted_once_the_incremental_stamp_has_expired`); tampoco se repite aqui.
 """

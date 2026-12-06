@@ -187,7 +187,7 @@ async def test_r0_without_permit_pending_row_is_untouched_and_with_permit_goes_o
     assert len(rig.methods("track.scrobble")) == 1  # no se duplica
 
 
-# --- love (P1) ---------------------------------------------------------------------------------------
+# --- love ---------------------------------------------------------------------------------------
 
 
 async def test_love_goes_out_only_with_permit(test_db_env, owner_engine, users, keyring, make_rig, loves):

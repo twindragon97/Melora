@@ -91,7 +91,7 @@ async def test_register_happy_path_creates_user_triggers_audit_and_session(env: 
     user_id = user["id"]
     # Comparacion exacta a proposito: una clave nueva en el objeto `user` rompe aqui, porque ese cuerpo lo
     # consume el cliente instalado. Al anadir una, se anade tambien aqui -- no se relaja la comparacion.
-    # `credential_state` (M25 P6) nace en 'ok': una cuenta recien registrada no tiene que cambiar nada.
+    # `credential_state` nace en 'ok': una cuenta recien registrada no tiene que cambiar nada.
     assert body["user"] == {
         "id": str(user_id),
         "username": username,

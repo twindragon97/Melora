@@ -527,7 +527,7 @@ async def test_la_pasada_de_álbumes_toma_la_primera_pista_con_carátula_sin_pis
 
 
 async def _as_video(owner_engine: AsyncEngine, track: uuid.UUID, video_id: str) -> None:  # noqa: F811
-    """Marca la pista como grabación de videoclip y le da una grabación (D-255)."""
+    """Marca la pista como grabación de videoclip y le da una grabación."""
     async with owner_engine.begin() as connection:
         await connection.execute(
             text("UPDATE track SET is_official_audio = false WHERE id = :track"), {"track": track}

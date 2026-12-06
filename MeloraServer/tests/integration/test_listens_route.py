@@ -46,7 +46,7 @@ async def track_id(test_db_env: Settings):
     try:
         async with engine.begin() as connection:
             track = await insertar_pista(connection)
-            # Sin audio la pista no es visible (D-150) y la ruta la rechaza.
+            # Sin audio la pista no es visible y la ruta la rechaza.
             asset = await insertar_asset(connection)
             await enlazar(
                 connection, track, asset, is_primary=True, bound_at=datetime.now(timezone.utc)

@@ -135,7 +135,7 @@ async def test_merges_cruzados_con_lock_timeout_da_busy_y_no_deja_ciclo(test_db_
     assert await _merged_into_of(test_db_env, b) is None
 
 
-# --- 3. Segunda barrera del criterio de `xmin` (H2): `pg_xact_status(...) = 'in progress'` ---------------------------
+# --- 3. Segunda barrera del criterio de `xmin`: `pg_xact_status(...) = 'in progress'` ---------------------------
 
 
 async def test_una_auditoria_ajena_confirmada_tras_el_for_update_no_vale(test_db_env: Settings, actor) -> None:

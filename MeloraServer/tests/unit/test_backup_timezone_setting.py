@@ -1,4 +1,4 @@
-"""`MELORA_BACKUP_TIMEZONE` (D-395): zona en que se interpreta la hora de la copia nocturna.
+"""`MELORA_BACKUP_TIMEZONE`: zona en que se interpreta la hora de la copia nocturna.
 
 Ausente => UTC sin ruido (el servidor del owner no tiene la variable);
 presente y mal escrita => `ConfigurationError`, para que la copia no quede

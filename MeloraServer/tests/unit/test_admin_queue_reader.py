@@ -1,4 +1,4 @@
-"""`AdminQueueReader.read` lee todo en una sola transacción consistente (M24c-1a R1, M2)."""
+"""`AdminQueueReader.read` lee todo en una sola transacción consistente."""
 
 from __future__ import annotations
 

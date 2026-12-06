@@ -98,7 +98,7 @@ class _Refs:
         }
 
     def virtual_ref(self, kind, entity_id):  # type: ignore[no-untyped-def]
-        return None  # esta instancia no acuña `V` (D-252, M2)
+        return None  # esta instancia no acuña `V`
 
     async def touch(self, artwork_ids):  # type: ignore[no-untyped-def]
         self.touched.append(list(artwork_ids))

@@ -1,4 +1,4 @@
-"""Con que rol corre cada cosa en `_require_open_restore_gate` (M25 P4, ADR-0004 §8.4).
+"""Con que rol corre cada cosa en `_require_open_restore_gate`.
 
 La reconciliacion corre como `melora_owner` y la compuerta se evalua como `melora_app`. Se comprueba por el
 rol efectivo de la conexion que recibe cada funcion, no por la fabrica que se llamo: una prueba de fabrica

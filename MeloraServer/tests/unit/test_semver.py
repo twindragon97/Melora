@@ -1,4 +1,4 @@
-"""Comparación SemVer (D-77): precedencia real, no orden de cadena.
+"""Comparación SemVer: precedencia real, no orden de cadena.
 
 `is_client_version_too_old` es lo que la puerta de versión de M2 usa en
 producción; se prueba aquí de forma aislada (sin app, sin HTTP) y de nuevo

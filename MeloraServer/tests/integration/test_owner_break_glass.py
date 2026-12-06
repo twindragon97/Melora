@@ -1,4 +1,4 @@
-"""`melora break-glass` (D-101) contra PostgreSQL real.
+"""`melora break-glass` contra PostgreSQL real.
 
 Cada requisito del encargo tiene una prueba que fallaría sin su garantía. Lo que
 se comprueba es el estado de la base (el hash, las sesiones, el rastro), no lo

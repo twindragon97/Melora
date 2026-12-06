@@ -1,4 +1,4 @@
-"""F19 (M27): las filas del catálogo de las páginas externas llevan carátula.
+"""F19: las filas del catálogo de las páginas externas llevan carátula.
 
 Álbum externo, `top_tracks` del artista externo y pistas de género comparten
 `_compose_rows`; antes sus filas del catálogo salían con `artwork` nulo.

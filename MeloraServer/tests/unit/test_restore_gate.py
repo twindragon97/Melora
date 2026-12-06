@@ -1,4 +1,4 @@
-"""Evaluación de la compuerta de restauración (ADR-0004 §8.3): S1, S2, S3 y S5."""
+"""Evaluación de la compuerta de restauración: S1, S2, S3 y S5."""
 
 from __future__ import annotations
 

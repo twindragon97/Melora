@@ -1,5 +1,5 @@
 """M19 S3-IT: una lectura empezada antes de una cancelación lleva una versión
-estrictamente menor que la respuesta de la cancelación (ADR-0027 §4).
+estrictamente menor que la respuesta de la cancelación.
 
 Es la garantía de servidor del criterio heredado de M14 («tras cancelar,
 ninguna fila se queda en Matching»): el cliente descarta toda respuesta con

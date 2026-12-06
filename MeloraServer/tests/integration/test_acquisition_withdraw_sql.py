@@ -1,4 +1,4 @@
-"""`AcquisitionService.withdraw_request` contra PostgreSQL real (D-35, ADR-0005 §7).
+"""`AcquisitionService.withdraw_request` contra PostgreSQL real.
 
 `tests/unit/test_acquisition_withdraw.py` prueba la lógica de ramas con
 dobles del store: no demuestra que el SQL de verdad -- el `UPDATE` de

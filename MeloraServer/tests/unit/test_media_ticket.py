@@ -1,4 +1,4 @@
-"""MediaTicket `res=audio` (ADR-0006 §9): emitir, verificar y cada motivo de rechazo.
+"""MediaTicket `res=audio`: emitir, verificar y cada motivo de rechazo.
 
 Sin base de datos. Cada rechazo se prueba con un ticket que **sí tiene la firma
 bien** salvo lo que se quiere aislar, para que una prueba solo pueda pasar por
@@ -195,7 +195,7 @@ def test_signatures_are_compared_in_constant_time(monkeypatch: pytest.MonkeyPatc
 
 
 def test_the_signature_does_not_cover_range_so_the_same_ticket_serves_any_range() -> None:
-    # La firma solo depende del payload (ADR-0006 §9.6): `verify` no recibe
+    # La firma solo depende del payload: `verify` no recibe
     # cabeceras de rango, y el mismo ticket vale en todas las peticiones.
     ticket = _mint()
 

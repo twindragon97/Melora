@@ -1,7 +1,7 @@
 """M14 S3-IT: `BulkDownloadService` contra PostgreSQL real (m14 §3.1, §3.3, §7).
 
 Cubre lo que las pruebas unitarias no pueden: el índice único parcial del lote
-activo (I12), la regla de origen al cancelar (I13), el asentado en línea (D-217),
+activo (I12), la regla de origen al cancelar (I13), el asentado en línea,
 la cuota, el enmascarado entre usuarios y la cancelación suelta de un job.
 """
 

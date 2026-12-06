@@ -1,4 +1,4 @@
-"""Humo de S4 contra PostgreSQL real: el SQL nuevo de `playlist_import_store` (M20).
+"""Humo de S4 contra PostgreSQL real: el SQL nuevo de `playlist_import_store`.
 
 No sustituye a T-b: sólo ejecuta una vez cada sentencia nueva con el rol `app`.
 """

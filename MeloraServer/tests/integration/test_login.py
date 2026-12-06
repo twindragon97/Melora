@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/login` (M3 §3): contrato, límites y no divulgación.
+"""`POST /api/v1/auth/login`: contrato, límites y no divulgación.
 
 Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), sin
 Uvicorn. La política de Argon2id se fuerza al mínimo duro válido
@@ -39,7 +39,7 @@ from tests.support.subject_digest import SQL_SUBJECT_DIGEST_FROM_ID_PARAM, TEST_
 # Mismos valores por defecto que `platform/config.py:load_refresh_token_settings`
 # (§4.3/§5): los `LoginService` que esta suite construye a mano, fuera de
 # `create_app()`, necesitan pasarlos explícitamente desde la corrección que
-# hizo que el login emita refresh token (M4 §7.1).
+# hizo que el login emita refresh token.
 _TEST_REFRESH_TOKEN_SETTINGS = RefreshTokenSettings(
     grace_seconds=10, remembered_ttl_days=90, session_ttl_hours=24
 )
@@ -181,10 +181,10 @@ async def test_successful_login_returns_the_documented_contract(
     }
     # Conjunto exacto a proposito: una clave nueva en `user` rompe aqui, porque este cuerpo es el contrato que
     # consume el cliente instalado. Al anadir una, se anade tambien aqui -- no se relaja la comprobacion.
-    # `credential_state` (M25 P6, D-105) informa de que hay que cambiar la contrasena; no restringe nada.
+    # `credential_state` informa de que hay que cambiar la contrasena; no restringe nada.
     assert set(body["user"].keys()) == {"id", "username", "display_name", "credential_state"}
     assert isinstance(body["refresh_token"], str) and body["refresh_token"]
-    # Sin `remember_device` en la petición (por defecto `False`): 24h (§5).
+    # Sin `remember_device` en la petición (por defecto `False`): 24h.
     assert body["refresh_expires_in"] == 24 * 3600
     assert response.headers["Cache-Control"] == "no-store"
     await app.state.login_service.aclose()
@@ -445,7 +445,7 @@ async def test_username_out_of_range_is_a_validation_error_not_a_failed_attempt(
 
 
 # ---------------------------------------------------------------------------
-# Rehash en línea (ADR-0006 §4): la única escritura del camino de
+# Rehash en línea: la única escritura del camino de
 # credenciales que no se ejercitaba (revisión de código de M3, A7 punto 1).
 # ---------------------------------------------------------------------------
 
@@ -695,7 +695,7 @@ async def test_R5_progressive_delay_applies_to_a_nonexistent_account_too(
     baseline = statistics.median(durations[:10])
     eleventh_attempt = durations[10]
 
-    # Fallo 11 -> 0,5 s de retardo (§3.5). Margen generoso: exige que el
+    # Fallo 11 -> 0,5 s de retardo. Margen generoso: exige que el
     # undécimo intento sea claramente más lento que la línea base, sin
     # depender de un umbral de milisegundos frágil en una máquina cargada.
     assert eleventh_attempt - baseline >= 0.35
@@ -791,7 +791,7 @@ async def test_R6_no_secret_leaks_into_logs_on_a_successful_login(
 
 
 # ---------------------------------------------------------------------------
-# Límites de petición (§3.5): 5/min por IP.
+# Límites de petición: 5/min por IP.
 # ---------------------------------------------------------------------------
 
 

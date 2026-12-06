@@ -568,7 +568,7 @@ async def test_elegir_dos_veces_devuelve_el_estado_real(test_db_env: Settings) -
 
     El segundo tiene que poder enseñar lo que de verdad pasó, no un error
     genérico: su pantalla está mirando algo que ya no es verdad. Mientras no
-    exista el canal de eventos (D-107, M19), esto es lo único que se lo cuenta.
+    exista el canal de eventos, esto es lo único que se lo cuenta.
     """
     track_id = await _sembrar_pista(test_db_env)
     app = create_app(catalog_provider_factory=lambda: _FakeProvider(_ambiguous_candidates()))
@@ -605,7 +605,7 @@ async def test_el_expediente_trae_banda_y_degradaciones_y_los_descartados_aparte
     """D-110 puntos 1 y 4, y la invariante 4.
 
     La banda y las degradaciones porque son lo que la pantalla enseña en vez de
-    un porcentaje (D-33). El desglose porque la decisión tiene que ser
+    un porcentaje. El desglose porque la decisión tiene que ser
     reproducible desde lo guardado. Y los descartados **en su propia lista**,
     porque la pantalla los pone tras un desplegable y mezclarlos obligaría al
     cliente a filtrar para pintar.
@@ -643,7 +643,7 @@ async def test_el_expediente_trae_banda_y_degradaciones_y_los_descartados_aparte
     assert len(expediente["discarded"]) == 1
     assert expediente["discarded"][0]["discard_reason"] == "title_mismatch"
 
-    # Y ninguna de las dos listas trae un porcentaje presentable (D-33).
+    # Y ninguna de las dos listas trae un porcentaje presentable.
     for candidato in expediente["candidates"] + expediente["discarded"]:
         assert "confidence_percent" not in candidato
         assert "percent" not in candidato
@@ -678,7 +678,7 @@ async def test_una_eleccion_manual_sobrevive_a_una_resolucion_automatica(
     Resultado medido antes del arreglo: un `matched_manual` que una persona
     revisó quedaba degradado a `matched_auto` apuntando a lo que YouTube Music
     devolviera ese día. Cualquier usuario deshacía la revisión de otro pulsando
-    descargar otra vez, en la pool **compartida** (D-03) y sin dejar rastro.
+    descargar otra vez, en la pool **compartida** y sin dejar rastro.
     """
     track_id = await _sembrar_pista(test_db_env)
     proveedor = _FakeProvider(_ambiguous_candidates())
@@ -898,7 +898,7 @@ async def test_sin_permiso_tampoco_se_lee_ni_se_elige(
 
 
 async def test_la_duracion_se_redondea_no_se_trunca(test_db_env: Settings) -> None:
-    """**CR-13.** El margen de «coincide con exactitud» son 3 segundos (§13.1),
+    """**CR-13.** El margen de «coincide con exactitud» son 3 segundos,
     así que truncar en vez de redondear se come un tercio de él y provoca
     degradaciones que el motor no merece.
 
@@ -1347,7 +1347,7 @@ async def test_caducar_no_toca_un_expediente_que_ya_no_esta_pendiente(
     ) == [{"state": "dismissed"}]
 
 
-# --- M7 S4 (2/2): la carrera del indice unico (ADR-0020 §4.1.3) -------------
+# --- M7 S4 (2/2): la carrera del indice unico -------------
 
 
 class _RacingProvider(_FakeProvider):
@@ -1509,7 +1509,7 @@ async def test_choque_de_v_con_recalculo_no_automatico_se_escribe_directo(
     assert await _audit_asserted(test_db_env) == []
 
 
-# --- M7 S5 (1/2): elegir una version ocupada (ADR-0020 §4.1.4) ---------------
+# --- M7 S5 (1/2): elegir una version ocupada ---------------
 
 _CODIGO_VERSION_OCUPADA = "version_taken_by_other_track"
 
@@ -1826,7 +1826,7 @@ async def test_con_un_ocupado_encima_lo_guardado_basta_para_recalcular_la_decisi
     guarda lo que hace falta para verlo.
 
     **Limite honesto.** Por `request` no se puede llegar a un ocupado pegado por
-    encima *con otras etiquetas sustantivas*: el filtro duro de titulo (§5.3)
+    encima *con otras etiquetas sustantivas*: el filtro duro de titulo
     lo descarta antes de puntuarlo (ver
     `test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa`). Lo
     que si se puede probar por el camino real es la mitad que importa aqui:

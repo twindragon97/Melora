@@ -1,4 +1,4 @@
-"""Toda respuesta >= 400 en `problem+json` (ADR-0011 §2), incluida la que
+"""Toda respuesta >= 400 en `problem+json`, incluida la que
 FastAPI/Starlette generan solas: 404/405 de enrutado, 422 de validación y
 500 no controlado. También la fila de la matriz de ADR-0011 §5 para una
 mayor de API que el servidor no sirve (`api.version_unsupported`).

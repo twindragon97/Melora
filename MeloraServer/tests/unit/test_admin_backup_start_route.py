@@ -1,4 +1,4 @@
-"""`POST /api/v1/admin/backups` (M25 P7): `run_backup_pass` doblado, nunca se hace una copia real."""
+"""`POST /api/v1/admin/backups`: `run_backup_pass` doblado, nunca se hace una copia real."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """Proveedor de importación de Spotify (M20 S3): U-P1..U-P5. Sin red: `httpx.MockTransport`.
 
 Los datos son SINTÉTICOS (`tests/fixtures/spotify/synthetic/`, ver su README): la forma medida
-el 2026-10-28 y la supuesta se distinguen allí. Las grabaciones reales (F0) se probarán aparte.
+el 2026-10-28 y la supuesta se distinguen allí. Las grabaciones reales se probarán aparte.
 """
 
 from __future__ import annotations

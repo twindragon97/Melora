@@ -1,4 +1,4 @@
-"""I2 (M24a-4): carreras del canje del reset de credencial contra `melora_ci`, con el servicio real.
+"""I2: carreras del canje del reset de credencial contra `melora_ci`, con el servicio real.
 
 `CredentialResetRedeemService` y `UserStatusService` reales, el motor de `melora_app` y PostgreSQL de verdad; el
 único añadido es un contador alrededor del hasher real. Misma forma que `test_invitation_register_race.py`.

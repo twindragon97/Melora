@@ -1,7 +1,7 @@
 """ADR-0004 §7: toda columna `user_id` real está en `USER_SCOPED_TABLES`.
 
 Contra un esquema real, no contra el registro leyéndose a sí mismo: una tabla
-con `user_id` que no esté declarada debe hacer fallar la build (D-86).
+con `user_id` que no esté declarada debe hacer fallar la build.
 """
 
 from __future__ import annotations
@@ -65,5 +65,5 @@ async def test_cada_tabla_exenta_tiene_fk_en_cascada_desde_su_columna_hacia_app_
 
 def test_app_user_no_esta_en_el_registro() -> None:
     # `app_user` es la tabla de identidad, no una tabla *de* un usuario: no
-    # tiene columna `user_id` y no debe declararse (M3 §5.3).
+    # tiene columna `user_id` y no debe declararse.
     assert "app_user" not in USER_SCOPED_TABLES

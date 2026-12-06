@@ -1,9 +1,9 @@
 """Los caminos nuevos de M25 P9 medidos contra la base de pruebas, sin dobles de SQL.
 
 Las pruebas unitarias de `restore_pending.py` y de `journal_import.py` usan un motor de pega que NO ejecuta el SQL, asi
-que la clausula `WHERE id = 1 AND state = 'idle'` no esta probada alli. Aqui se ejecuta de verdad (P1), se recorre la
+que la clausula `WHERE id = 1 AND state = 'idle'` no esta probada alli. Aqui se ejecuta de verdad, se recorre la
 cadena completa de la orden de importar (P2: orden -> compuerta real -> reconciliacion real) y se mide que el arranque
-real se niega ante un punto de control contradictorio y NO ante uno ausente (P3).
+real se niega ante un punto de control contradictorio y NO ante uno ausente.
 
 La base la fija `MELORA_TEST_DB_NAME`; ningun nombre de base va escrito aqui. El fixture `engines` (y con el, el reseteo
 de `restore_reconciliation` y de `audit_event`) es el de `test_reconciliation_run.py`.

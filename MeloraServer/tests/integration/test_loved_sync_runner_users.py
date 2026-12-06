@@ -1,8 +1,8 @@
 """`LovedSyncRunner` entre usuarios y entre procesos contra PostgreSQL real con el rol app (M22b I2c).
 
 El propietario siembra; stores, escritor de likes y runner corren con el motor de `melora_app`. Cubre el aislamiento
-entre dos usuarios en un mismo turno, la clave 13 con dos runners a la vez (R13), la marca `initial_completed_at`
-(R14, R55) y el usuario desvinculado (R19).
+entre dos usuarios en un mismo turno, la clave 13 con dos runners a la vez, la marca `initial_completed_at`
+y el usuario desvinculado.
 """
 
 from __future__ import annotations
@@ -236,7 +236,7 @@ async def test_un_turno_atiende_a_dos_usuarios_y_cada_uno_solo_ve_lo_suyo(h: Har
     assert h.notified.count(user_b) == 1
 
 
-# 1b. Runner -> NOTIFY real (R118) ---------------------------------------------------------------------
+# 1b. Runner -> NOTIFY real ---------------------------------------------------------------------
 
 
 async def test_el_runner_avisa_por_notify_real_solo_cuando_algo_cambia(

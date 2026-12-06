@@ -1,4 +1,4 @@
-"""El estado que deja `melora journal import-from-backup`: el diario llega mas lejos que el espejo (M25 P9).
+"""El estado que deja `melora journal import-from-backup`: el diario llega mas lejos que el espejo.
 
 La importacion escribe el fichero del diario desde la exportacion de una copia; la base (el espejo) puede ir por
 detras. Aqui se monta A MANO ese estado (fichero 1..H+2, contador H, sin marcador `restore-pending`, ficha `idle`) y

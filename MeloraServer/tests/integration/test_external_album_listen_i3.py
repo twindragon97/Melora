@@ -248,7 +248,7 @@ async def test_recently_played_de_un_usuario_no_aparece_a_otro(world: World) -> 
     assert [i["external_album"]["title"] for i in recent_b] == ["Titulo De B"]
 
 
-# --- Carátula de la tarjeta (M27 F17) ------------------------------------------
+# --- Carátula de la tarjeta ------------------------------------------
 
 
 async def _new_artwork(world: World) -> uuid.UUID:

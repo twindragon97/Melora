@@ -1,4 +1,4 @@
-"""AT-6 (M4 §3.1): toda ruta no pública depende de `require_session`.
+"""AT-6: toda ruta no pública depende de `require_session`.
 
 Igual que `test_capability_declarations.py` para AT-4: una sola prueba que
 solo comprobara la app real (con únicamente rutas públicas) no demostraría
@@ -302,7 +302,7 @@ def test_at6_acepta_la_guarda_de_ticket_solo_si_la_ruta_declara_media_ticket() -
 
 
 def test_at6_empareja_cada_guarda_de_ticket_con_su_propia_declaracion() -> None:
-    """AT-6 es un conjunto de guardas (M27 §1.8), no una identidad.
+    """AT-6 es un conjunto de guardas, no una identidad.
 
     La de carátula pasa con `ARTWORK_TICKET`; cruzar guarda y declaración, en
     cualquier sentido, o usarla sin declarar, es violación.

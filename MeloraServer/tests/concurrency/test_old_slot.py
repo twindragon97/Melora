@@ -9,7 +9,7 @@ Guion (ADR-0028 §8, I19). Un job J:
    falso no acaba y su latido no empieza (`stalled_heartbeats`);
 2. el reaper real del proceso vence la lease, cierra el intento 1 y reencola;
 3. otro slot **del mismo proceso** reclama J (intento 2) y el proveedor lo retiene;
-4. con el intento 2 abierto, el slot 1 despierta: su latido devuelve `false` y (F8) cancela
+4. con el intento 2 abierto, el slot 1 despierta: su latido devuelve `false` y cancela
    su intento sin informe ni cierre; si el informe se adelantara, recibiría `MLR02`. En los
    dos caminos no cierra ni transiciona nada (la sonda de abajo comprueba `MLR02` directo);
 5. el intento 2 sigue abierto, sin `scheduler_outcome`, y termina bien.

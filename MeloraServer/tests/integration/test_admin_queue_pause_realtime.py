@@ -1,4 +1,4 @@
-"""I5b (M24c-2): pausar y reanudar la cola por HTTP llega al Listener como `downloads.changed`.
+"""I5b: pausar y reanudar la cola por HTTP llega al Listener como `downloads.changed`.
 
 De principio a fin y por el stream real `GET /api/v1/events` contra `melora_ci`: un Listener con un job
 `queued`, un admin que hace `PUT`/`DELETE` de `/admin/downloads/queue/pause`, el trigger 0066 emite

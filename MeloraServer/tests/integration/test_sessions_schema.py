@@ -170,7 +170,7 @@ async def test_refresh_token_no_tiene_columna_user_id(test_db_env: Settings) -> 
 
 
 # ---------------------------------------------------------------------------
-# Backfill de las filas existentes antes de `0004` (§2.1).
+# Backfill de las filas existentes antes de `0004`.
 # ---------------------------------------------------------------------------
 
 
@@ -179,7 +179,7 @@ async def test_el_backfill_rellena_las_filas_existentes_con_created_at_mas_24_ho
 ) -> None:
     """Una sesión creada en el esquema de `0003` (sin `expires_at`) debe quedar,
     tras aplicar `0004`, con `expires_at = absolute_expires_at =
-    created_at + 24 horas` -- el peor caso que la especificación fija (§2.1),
+    created_at + 24 horas` -- el peor caso que la especificación fija,
     no un valor arbitrario.
     """
     # `try`/`finally` alrededor del `downgrade_to` (mismo patrón que
@@ -249,7 +249,7 @@ async def test_el_backfill_rellena_las_filas_existentes_con_created_at_mas_24_ho
 
 
 # ---------------------------------------------------------------------------
-# Invariante de esquema: como máximo un `active` por sesión (§2.2).
+# Invariante de esquema: como máximo un `active` por sesión.
 # ---------------------------------------------------------------------------
 
 
@@ -345,7 +345,7 @@ async def test_borrar_la_sesion_borra_en_cascada_sus_refresh_tokens(
 
 
 # ---------------------------------------------------------------------------
-# Permisos de rol (§2.3): la prueba de M3 se amplía a `refresh_token`.
+# Permisos de rol: la prueba de M3 se amplía a `refresh_token`.
 # ---------------------------------------------------------------------------
 
 

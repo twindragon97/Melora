@@ -290,7 +290,7 @@ async def test_el_diario_de_tombstones_no_existe_y_credential_state_llega_con_la
     test_db_env: Settings,
 ) -> None:
     """D-104: M5b dejo fuera ambos por no tener escritor. Las tablas siguen sin existir; la columna la anade la
-    0087 (M25 P6), con valor por omision `ok` para no forzar a nadie."""
+    0087, con valor por omision `ok` para no forzar a nadie."""
     url = test_db_env.owner_database_url
     for table in ("tombstone_journal_entry", "deletion_generation"):
         assert await _scalar(url, "SELECT to_regclass(:name) IS NULL", {"name": f"public.{table}"})
@@ -808,7 +808,7 @@ async def test_un_insert_on_conflict_do_update_tampoco_esquiva_las_guardas(
     assert (await _event_row(test_db_env, event_id))["reason"] != "esquivado"
 
 
-# --- DELETE: solo entradas caducadas (§13.5) ---------------------------------
+# --- DELETE: solo entradas caducadas ---------------------------------
 
 
 @pytest.mark.parametrize("role", ["owner", "app", "worker"])
@@ -879,7 +879,7 @@ async def test_una_entrada_justo_dentro_de_la_retencion_no_caduca(test_db_env: S
 async def test_acortar_la_retencion_no_hace_borrable_una_entrada_ya_escrita(
     test_db_env: Settings,
 ) -> None:
-    """La prueba que más importa (§13.5).
+    """La prueba que más importa.
 
     Retención larga, se escribe la fila con esa retención, se acorta el ajuste
     al mínimo y la fila sigue protegida: un administrador no puede usar el
@@ -956,7 +956,7 @@ async def test_alargar_la_retencion_si_alarga_la_vida_de_las_entradas_ya_escrita
     ) == 0
 
 
-# --- Privilegios (ADR-0004 §7.1) ---------------------------------------------
+# --- Privilegios ---------------------------------------------
 
 
 @pytest.mark.parametrize("role", ["app", "worker"])

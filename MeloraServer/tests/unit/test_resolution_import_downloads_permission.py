@@ -1,4 +1,4 @@
-"""M20 SF6 (H2): pedir las descargas de una importación re-comprueba `downloads.request`.
+"""M20 SF6: pedir las descargas de una importación re-comprueba `downloads.request`.
 
 Un `/track` reutiliza el expediente abierto de la importación y `resolve_queued` pide las descargas
 de ésta; quien perdió el permiso después de importar rellena las filas pero no descarga.

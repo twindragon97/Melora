@@ -1,7 +1,7 @@
 """Visibilidad de M8 (escuchas, historial y Recently played) contra PostgreSQL real.
 
-Una pista sin audio y sin solicitud viva del usuario (D-150) y un artista oculto
-(ADR-0020 §3.1.2) responden como si no existieran; el historial, en cambio, es
+Una pista sin audio y sin solicitud viva del usuario y un artista oculto
+responden como si no existieran; el historial, en cambio, es
 del usuario y no se reescribe cuando el catalogo cambia.
 """
 

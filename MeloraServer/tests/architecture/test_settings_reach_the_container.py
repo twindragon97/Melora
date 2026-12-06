@@ -59,7 +59,7 @@ _SETTINGS_MODULES = (
 #: tanto no aparecen como literal en ningún sitio.
 #:
 #: `identity/bootstrap.py::_read_secret` admite para cada variable su variante
-#: `<NOMBRE>_FILE` (ADR-0006 §7), construida con `f"{variable_name}_FILE"`. Un
+#: `<NOMBRE>_FILE`, construida con `f"{variable_name}_FILE"`. Un
 #: lector de literales no la ve, así que se declara aquí: por su nombre y una a
 #: una, nunca por patrón -- la exención por patrón fue por donde la auditoría de
 #: M4 burló AT-4.

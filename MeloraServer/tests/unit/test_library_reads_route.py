@@ -195,7 +195,7 @@ async def test_sobre_de_liked_songs_item_id_y_fecha(store: _Store) -> None:
     ]
     assert [item["row"]["position"] for item in body["items"]] == [1, 2]
     assert body["items"][0]["added_at"] == "2026-10-16T11:55:00.000000Z"
-    # El id de la fila no es el de la pista (ADR-0011 §10.1) y la identidad es la de la sesión.
+    # El id de la fila no es el de la pista y la identidad es la de la sesión.
     assert body["items"][0]["row"]["item_id"] != str(newer.track_id)
     assert store.user_ids == [_USER_ID]
 

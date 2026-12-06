@@ -148,7 +148,7 @@ async def test_exito_vincula_cifrado_borra_el_pendiente_y_avisa_linked(stack: St
     assert await stack.count("SELECT count(*) FROM lastfm_link_pending WHERE user_id = :u", u=user_id) == 0
     assert harness.changes == [(user_id, "linked")]
 
-    # Desde la 0045 (ADR-0034 §1) el worker lee la clave de sesión cifrada para poder enviar, y
+    # Desde la 0045 el worker lee la clave de sesión cifrada para poder enviar, y
     # desde la 0046 también el nombre visible, porque las lecturas `user.*` de M23a lo necesitan.
     async with harness.engine.connect() as connection:
         visible = await connection.execute(

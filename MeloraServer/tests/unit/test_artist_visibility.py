@@ -1,4 +1,4 @@
-"""`catalog/artist_visibility.py`: forma del predicado único (ADR-0020 §3.1.2).
+"""`catalog/artist_visibility.py`: forma del predicado único.
 
 Que el predicado filtre bien contra datos reales lo prueban las de integración;
 aquí se fija que la regla vive en un solo sitio y qué condiciones contiene.

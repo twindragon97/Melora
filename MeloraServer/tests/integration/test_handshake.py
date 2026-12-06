@@ -1,4 +1,4 @@
-"""`GET /api/v1/server`: contrato del handshake público (ADR-0011 §5 y §6, D-23).
+"""`GET /api/v1/server`: contrato del handshake público.
 
 Sobre la app ASGI real (`httpx.ASGITransport`), sin Uvicorn ni PostgreSQL: el
 handshake no depende de la base de datos (`platform/config.py:load_handshake_settings`).

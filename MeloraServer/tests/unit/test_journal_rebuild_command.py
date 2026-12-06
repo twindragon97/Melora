@@ -991,7 +991,7 @@ def test_con_la_bandera_un_diario_que_ya_existe_sigue_rechazando(
 def test_con_la_bandera_sin_terminal_rechaza_antes_de_la_declaracion_inversa(
     settings: Settings, seams: SimpleNamespace, validate: AsyncMock, typed: Callable[..., list[str]]
 ) -> None:
-    """La guarda de terminal (D-404) va antes de la declaracion nueva."""
+    """La guarda de terminal va antes de la declaracion nueva."""
     seams.terminal.return_value = False
     prompts = typed(INSTANCE_ID, RESTORED_PHRASE)
 

@@ -1,4 +1,4 @@
-"""D-96: una sola sesión viva por usuario y aparato (M5 §6).
+"""D-96: una sola sesión viva por usuario y aparato.
 
 El owner vio dos entradas de su mismo PC en la lista de dispositivos y pidió
 lo que hace Discord: una fila por aparato. Propuso la dirección MAC; se
@@ -168,7 +168,7 @@ async def test_sin_identificador_de_aparato_no_se_revoca_nada(
 ) -> None:
     """Un cliente antiguo -- o uno que no pudo guardar su identificador --
     sigue entrando, y acumula sesiones como antes de D-96. Es el precio de
-    que el campo sea opcional, y es obligatorio que lo sea (ADR-0011 §5).
+    que el campo sea opcional, y es obligatorio que lo sea.
     """
     cuenta = await _cuenta(test_db_env)
     app = create_app(settings=test_db_env)

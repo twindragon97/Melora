@@ -1,4 +1,4 @@
-"""S10a-4 (M24d-2): `GET /me/recently-played` resuelve el artista vivo antes de deduplicar.
+"""S10a-4: `GET /me/recently-played` resuelve el artista vivo antes de deduplicar.
 
 Las escuchas se insertan directamente con el id del absorbido en `context_artist_id`: es el
 estado que deja una fusion sobre un historial existente (una escucha nueva ya se registra viva).

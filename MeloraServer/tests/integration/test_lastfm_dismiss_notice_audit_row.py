@@ -1,4 +1,4 @@
-"""`melora lastfm dismiss-purge-notice` inserta de verdad su fila de auditoria con el rol de la APLICACION (D-399).
+"""`melora lastfm dismiss-purge-notice` inserta de verdad su fila de auditoria con el rol de la APLICACION.
 
 Las pruebas de `tests/unit/test_cli_lastfm_dismiss_purge_notice.py` usan un motor falso: demuestran que el
 comando llama a `record`, no que `melora_app` tenga permiso para insertar en `audit_event`. Aqui no hay doble:

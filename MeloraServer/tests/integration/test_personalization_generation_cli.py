@@ -228,7 +228,7 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
 async def test_show_cuenta_las_claves_del_catalogo_con_memoria_o_duracion_nula_que_siguen_en_la_tanda(
     e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:
-    """`_is_dead` nunca da por muerta una clave con `track_id` (R2): una pista rechazada que luego entró al catálogo
+    """`_is_dead` nunca da por muerta una clave con `track_id`: una pista rechazada que luego entró al catálogo
     por otro usuario sigue en la tanda y `show` la cuenta como rejected/no_match y como duración nula."""
     guard = await _seed_user(e)
     login = await _login(e, guard)

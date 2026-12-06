@@ -1,4 +1,4 @@
-"""Lector tipado y clasificador del checkpoint del diario de seguridad (M25 P5)."""
+"""Lector tipado y clasificador del checkpoint del diario de seguridad."""
 
 from __future__ import annotations
 

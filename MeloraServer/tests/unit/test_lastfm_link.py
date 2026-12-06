@@ -302,7 +302,7 @@ def _store_link(world: _World, user, name: str, status=LastFmLinkStatus.LINKED) 
     world.store.links[user] = {"username": name, "ciphertext": b"x", "version": 1, "status": status}
 
 
-# --- Estado (§1.1) -----------------------------------------------------------------------------
+# --- Estado -----------------------------------------------------------------------------
 
 
 async def test_estado_sin_credenciales_es_not_configured_con_todas_las_claves() -> None:
@@ -590,7 +590,7 @@ async def test_store_sync_now_aceptada_sella_y_adelanta_solo_loved_incremental_d
 
 
 async def test_store_sync_now_sin_fila_de_sync_se_acepta() -> None:
-    # La fila se asegura antes de leerla (R91), así que el estado leído nunca es `None`: nunca sincronizó.
+    # La fila se asegura antes de leerla, así que el estado leído nunca es `None`: nunca sincronizó.
     store, connection = _store_with("linked", (None, None))
     assert await store.request_loved_sync_now(_USER) == SyncNowResult(None)
     assert len(_writes(connection)) == 3
@@ -687,7 +687,7 @@ async def test_un_fallo_terminal_sobrevive_a_la_relectura(outcome) -> None:
     assert body["state"] == "not_linked" and body["last_failure"] == outcome.value
 
 
-# --- Iniciar (§1.2) ----------------------------------------------------------------------------
+# --- Iniciar ----------------------------------------------------------------------------
 
 
 async def test_iniciar_responde_201_con_estado_pending_y_guarda_el_token_cifrado() -> None:
@@ -1016,7 +1016,7 @@ async def test_confirmar_respeta_el_tope_por_usuario() -> None:
     assert (await _confirm(world)).status_code == 429
 
 
-# --- Cancelar y desvincular (§1.4, §1.5) -------------------------------------------------------
+# --- Cancelar y desvincular -------------------------------------------------------
 
 
 async def test_cancelar_borra_el_pendiente_y_es_idempotente() -> None:
@@ -1072,7 +1072,7 @@ async def test_ningun_registro_lleva_token_sk_secreto_ni_nombre(caplog: pytest.L
         assert secret not in caplog.text
 
 
-# --- Capacidades (§1.7) y auditoría ------------------------------------------------------------
+# --- Capacidades y auditoría ------------------------------------------------------------
 
 
 def test_capacidades_del_handshake() -> None:

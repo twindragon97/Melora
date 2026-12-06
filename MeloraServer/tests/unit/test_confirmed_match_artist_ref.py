@@ -1,4 +1,4 @@
-"""S28 (§7.12): una coincidencia confirmada apunta el canal al artista. Conexión simulada."""
+"""S28: una coincidencia confirmada apunta el canal al artista. Conexión simulada."""
 
 from __future__ import annotations
 

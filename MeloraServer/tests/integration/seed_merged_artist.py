@@ -62,7 +62,7 @@ async def insertar_pista_de(
 ) -> uuid.UUID:
     """Una pista con `primary_artist_id` y una fila `track_artist` primaria del artista dado.
 
-    Lleva un audio `available`: sin el, `artist_visible_sql` (D-150) oculta al
+    Lleva un audio `available`: sin el, `artist_visible_sql` oculta al
     artista y la ruta daria 404 aunque el resolver funcione.
     """
     track_id = uuid.uuid4()

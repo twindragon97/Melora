@@ -1,4 +1,4 @@
-"""AT-4 (ADR-0010 §1.5): toda ruta declara capacidad o está en la lista pública cerrada.
+"""AT-4: toda ruta declara capacidad o está en la lista pública cerrada.
 
 A diferencia de AT-1..AT-3, aquí sí se importa la aplicación: AT-4 recorre
 objetos `fastapi.routing.APIRoute` ya registrados en `app.routes`, no el
@@ -75,7 +75,7 @@ def test_at4_accepts_a_route_that_declares_its_capability() -> None:
     """Con `requires_permission`, la misma ruta deja de ser una violación.
 
     Desde M5 la declaración es un identificador del catálogo congelado
-    (ADR-0006 §1) y no una cadena inventada, y viene acompañada de la
+    y no una cadena inventada, y viene acompañada de la
     dependencia que lo exige: salen de la misma llamada.
     """
     router = APIRouter()

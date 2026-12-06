@@ -1,4 +1,4 @@
-"""Seleccion de fallidos (M24c-6 R13): con discrepancia en la primera lectura no se bloquea nada."""
+"""Seleccion de fallidos: con discrepancia en la primera lectura no se bloquea nada."""
 
 from __future__ import annotations
 

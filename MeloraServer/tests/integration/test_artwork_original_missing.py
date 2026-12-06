@@ -1,4 +1,4 @@
-"""R-M1 / H4 (M27 F2): una carátula `available` sin original en disco vuelve a `pending`.
+"""R-M1 / H4: una carátula `available` sin original en disco vuelve a `pending`.
 
 Contra `melora_ci`: el `UPDATE` condicional de `ServableArtworkReader.mark_original_missing`,
 su idempotencia, su carrera, y que el claim de fondo (`ArtworkFetchStore.claim_next`) pueda

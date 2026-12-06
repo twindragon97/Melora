@@ -62,7 +62,7 @@ async def test_0049_columna_y_permisos_del_worker_sobre_loved_item(test_db_env: 
                 await _usable_columns(connection, worker, "lastfm_loved_item", "SELECT")
                 == _LOVED_ITEM_WORKER_SELECT
             )
-            # Ninguna consulta del worker lee `not_before` (D-317): no se le concede.
+            # Ninguna consulta del worker lee `not_before`: no se le concede.
             assert "not_before" not in await _usable_columns(
                 connection, worker, "lastfm_loved_item", "SELECT"
             )

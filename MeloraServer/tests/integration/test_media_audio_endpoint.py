@@ -1,4 +1,4 @@
-"""`GET /api/v1/media/audio/{asset_id}` de extremo a extremo (M17 P4).
+"""`GET /api/v1/media/audio/{asset_id}` de extremo a extremo.
 
 Une las piezas que las pruebas unitarias prueban por separado: la cuenta real y
 su login, `POST /api/v1/media/tickets` (el camino real del cliente), el lector
@@ -186,7 +186,7 @@ async def test_el_seek_con_el_mismo_ticket_devuelve_los_bytes_del_nuevo_rango(
     asset_id = await _sembrar_audio(test_db_env, tmp_path)
     url = await _pedir_ticket(cliente, cabecera, asset_id)
 
-    # La firma no cubre el rango (ADR-0006 §9.6): cuatro rangos distintos, un
+    # La firma no cubre el rango: cuatro rangos distintos, un
     # mismo ticket, hacia delante, hacia atrás, con sufijo y abierto.
     pedidos = {
         "bytes=0-9": _BYTES[0:10],

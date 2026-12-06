@@ -1,4 +1,4 @@
-"""Sembrado compartido por las pruebas de integración de reproducción (M17 P4).
+"""Sembrado compartido por las pruebas de integración de reproducción.
 
 Inserta con el rol `melora_owner` porque `melora_app` solo tiene `SELECT` sobre
 medios y catálogo. Cada pista y cada asset recibe identificadores propios, así

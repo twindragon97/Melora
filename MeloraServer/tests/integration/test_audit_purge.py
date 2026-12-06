@@ -1,4 +1,4 @@
-"""La purga por retención (ADR-0006 §13.5) contra PostgreSQL real, **como
+"""La purga por retención contra PostgreSQL real, **como
 `melora_worker`**: el rol que la ejecuta y que no tiene `SELECT` sobre
 `audit_event`. Esa restricción es lo que obliga a que la purga sea una función
 `SECURITY DEFINER`, y solo ejecutándola con ese rol se prueba que funciona.

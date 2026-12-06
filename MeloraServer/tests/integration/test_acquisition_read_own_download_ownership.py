@@ -164,7 +164,7 @@ async def _insert_requester(
 async def test_usuario_sin_relacion_con_el_job_no_obtiene_su_estado(
     test_db_env: Settings,
 ) -> None:
-    """Caso 1 (D-83): B, sin ninguna relación con el job de A, pide su
+    """Caso 1: B, sin ninguna relación con el job de A, pide su
     estado -- `None`.
 
     Una mutación que cambiara el `WHERE` de `_READ_OWN_DOWNLOAD_SQL` a
@@ -215,7 +215,7 @@ async def test_usuario_sin_relacion_con_el_job_no_obtiene_su_estado(
 async def test_job_inexistente_es_indistinguible_de_job_ajeno(
     test_db_env: Settings,
 ) -> None:
-    """Caso 3 (D-83): un `job_id` que no existe en absoluto también da
+    """Caso 3: un `job_id` que no existe en absoluto también da
     `None`, igual que el caso del job ajeno de arriba -- ambas situaciones
     tienen que ser indistinguibles para quien llama, por construcción.
     """

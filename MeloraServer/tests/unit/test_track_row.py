@@ -126,7 +126,7 @@ def test_sin_solicitud_propia_y_sin_audio_es_not_available_pase_lo_que_pase_glob
     assert derive_row_availability(_NADA) is RowAvailability.NOT_AVAILABLE
 
 
-# --- Ítem propio de un lote (M14 §3.5) ---------------------------------------
+# --- Ítem propio de un lote ---------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -253,7 +253,7 @@ def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
     """`matching` no tiene fila en ADR-0011 §10.6, pero sí tiene job -- en
     fase `requested`/`resolving` -- y ese job es cancelable de verdad
     (`_UNCLAIMED_JOB_STATES`, `acquisition/service.py`). Antes esta fila no
-    anunciaba nada y el cliente ofrecía Cancel por su cuenta (D-35): un
+    anunciaba nada y el cliente ofrecía Cancel por su cuenta: un
     parpadeo entre "aparece" y "desaparece sin que nada cambiara" en el
     estado más frecuente del flujo. El resto de la tabla de `matching` sigue
     vacío a propósito, salvo `add_to_playlist` (M9 S6) y `like` (M10 S7): no dependen del audio.
@@ -544,7 +544,7 @@ def test_las_cinco_acciones_que_fallaban_abiertas_ahora_exigen_su_permiso() -> N
 
 @pytest.mark.parametrize("availability", list(RowAvailability))
 def test_add_to_playlist_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
-    """M9 S6 (§2.2.4): pertenecer a una playlist no depende del audio."""
+    """M9 S6: pertenecer a una playlist no depende del audio."""
     con_permiso = available_actions(
         availability, permissions=frozenset({Permission.PLAYLISTS_MANAGE_OWN})
     )
@@ -578,7 +578,7 @@ def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
 
 @pytest.mark.parametrize("availability", list(RowAvailability))
 def test_like_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
-    """M10 S7 (§2.2.5): dar like no depende del audio; una sola acción para los dos sentidos."""
+    """M10 S7: dar like no depende del audio; una sola acción para los dos sentidos."""
     con_permiso = available_actions(
         availability, permissions=frozenset({Permission.LIBRARY_MANAGE_OWN})
     )

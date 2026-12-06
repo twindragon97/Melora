@@ -10,12 +10,12 @@ Esta suite demuestra, en este orden, los cuatro requisitos explícitos del
 encargo:
 
 1. Cerrar sesión cierra de verdad: revoca el access token **y** el refresh
-   token de la misma familia (§6.1).
-2. La lista de sesiones no filtra nada de otro usuario (§7.4).
+   token de la misma familia.
+2. La lista de sesiones no filtra nada de otro usuario.
 3. `revoke_sessions_for_user` funciona y queda probada aunque hoy no tenga
-   llamador de producción para `account_disabled` (§6.4).
+   llamador de producción para `account_disabled`.
 4. "Cerrar esta", "cerrar las demás" y "cerrar todas" hacen exactamente lo
-   que dicen, ni más ni menos (§6.2, §7.5).
+   que dicen, ni más ni menos.
 """
 
 from __future__ import annotations
@@ -209,7 +209,7 @@ def _auth_headers(access_token: str) -> dict[str, str]:
 
 # ---------------------------------------------------------------------------
 # Requisito 1: cerrar sesión cierra de verdad -- los dos lados, access y
-# refresh (§6.1). Sin la segunda escritura, el refresh sobreviviría al
+# refresh. Sin la segunda escritura, el refresh sobreviviría al
 # logout y "cerrar sesión" sería decorativo.
 # ---------------------------------------------------------------------------
 
@@ -264,7 +264,7 @@ async def test_logout_is_idempotent_and_does_not_touch_other_sessions(
 
 
 # ---------------------------------------------------------------------------
-# Requisito 2: la lista de sesiones no filtra nada de otro usuario (§7.4).
+# Requisito 2: la lista de sesiones no filtra nada de otro usuario.
 # ---------------------------------------------------------------------------
 
 
@@ -297,7 +297,7 @@ async def test_list_sessions_never_leaks_another_users_sessions(
         "id", "device_name", "platform", "created_at", "last_seen_at",
         "remember_device", "is_current",
     }
-    # No hay ip/location/user_agent ni nada derivado (D-28).
+    # No hay ip/location/user_agent ni nada derivado.
     assert "ip" not in item and "user_agent" not in item and "location" not in item
 
 
@@ -324,7 +324,7 @@ async def test_list_sessions_excludes_revoked_and_shows_multiple_alive_sessions(
 
 
 # ---------------------------------------------------------------------------
-# Requisito 3: `revoke_sessions_for_user` (§6.4). Sin llamador de producción
+# Requisito 3: `revoke_sessions_for_user`. Sin llamador de producción
 # para `account_disabled` todavía, pero probada directamente: es la función
 # que M24a enganchará.
 # ---------------------------------------------------------------------------
@@ -409,7 +409,7 @@ async def test_revoke_sessions_for_user_never_touches_another_users_sessions(
 
 # ---------------------------------------------------------------------------
 # Requisito 4: "cerrar esta" (ya cubierto arriba), "cerrar las demás" y
-# "cerrar todas" hacen exactamente lo que dicen (§6.2, §7.5).
+# "cerrar todas" hacen exactamente lo que dicen.
 # ---------------------------------------------------------------------------
 
 
@@ -494,8 +494,8 @@ async def test_revoke_scope_rejects_an_unknown_scope(test_db_env: Settings) -> N
 
 
 # ---------------------------------------------------------------------------
-# `DELETE /me/sessions/{id}` (§7.5): una sesión concreta, sin filtrar
-# existencia de la ajena (ADR-0011 §2).
+# `DELETE /me/sessions/{id}`: una sesión concreta, sin filtrar
+# existencia de la ajena.
 # ---------------------------------------------------------------------------
 
 
@@ -640,7 +640,7 @@ async def test_session_mutation_rate_limit_blocks_past_thirty_per_minute(
 
 
 # ---------------------------------------------------------------------------
-# Base de datos no disponible (§7.3-§7.5): `503`, nunca un veredicto sobre la
+# Base de datos no disponible: `503`, nunca un veredicto sobre la
 # sesión.
 # ---------------------------------------------------------------------------
 

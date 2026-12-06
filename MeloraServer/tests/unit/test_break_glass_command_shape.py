@@ -1,4 +1,4 @@
-"""La forma del subcomando `melora break-glass` (D-101).
+"""La forma del subcomando `melora break-glass`.
 
 Lo que un parser puede garantizar sin base de datos: que la contraseña no
 viaja por la línea de comandos y que no existe un `--yes` que salte la

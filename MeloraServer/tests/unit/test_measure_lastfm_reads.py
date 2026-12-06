@@ -1,4 +1,4 @@
-"""Guion de lecturas de Last.fm (M23): no filtra secretos, sólo GET, límites y formas. Sin red."""
+"""Guion de lecturas de Last.fm: no filtra secretos, sólo GET, límites y formas. Sin red."""
 
 from __future__ import annotations
 

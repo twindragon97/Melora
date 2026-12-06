@@ -1,4 +1,4 @@
-"""`LastFmLinkStore.unlink` anexa `external_account_unlinked` al diario de seguridad (M25 P6).
+"""`LastFmLinkStore.unlink` anexa `external_account_unlinked` al diario de seguridad.
 
 Sin motor real: se sustituyen las llamadas que `unlink` hace dentro de su transaccion y se anota el orden.
 La atomicidad (rollback) la da `engine.begin()`; aqui se comprueba que un fallo de `stage` no se traga.

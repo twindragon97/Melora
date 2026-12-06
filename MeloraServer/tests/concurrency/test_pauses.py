@@ -1,7 +1,7 @@
 """Scheduler Concurrency Gate, piezas G-c2a y G-c2b: I18 (la matriz de pausas y la pausa
 concurrente R-H1), topologías B y A.
 
-Las tres pausas son independientes (ADR-0028 §1, §2.5):
+Las tres pausas son independientes:
 
 - **propia:** `user_scheduler_state.paused_at` más `job_requester.state = 'paused'`, escrita por
   `OwnPauseService` (servicio real, motor del rol de la aplicación);
@@ -116,7 +116,7 @@ def _change_pause(run: SchedulerRepetition, user_index: int, *, paused: bool) ->
 
 
 def _request_new_track(run: SchedulerRepetition, user_index: int, track_id: uuid.UUID) -> None:
-    """Una petición nueva por `AcquisitionService.ensure_playable` (D-234)."""
+    """Una petición nueva por `AcquisitionService.ensure_playable`."""
     user_id = _user_id(run, user_index)
 
     async def request() -> None:

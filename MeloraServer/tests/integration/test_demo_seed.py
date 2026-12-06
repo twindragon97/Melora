@@ -3,7 +3,7 @@
 
 Cubre las cuatro guardas y las cinco propiedades exigidas, más las garantías
 de contenido de m6-catalog.md §5.3 y el acuerdo con los endpoints de
-navegación (M6 §4). Sigue el mismo estilo que `test_catalog_schema.py` y
+navegación. Sigue el mismo estilo que `test_catalog_schema.py` y
 `test_catalog_routes.py`: inserciones directas con `melora_owner`, cliente
 HTTP real para la parte de endpoints.
 """
@@ -385,7 +385,7 @@ async def test_garantias_de_contenido(test_db_env: Settings, dev_env: Settings) 
     assert counts["track_asset"] == 0
 
 
-# --- Acuerdo con los endpoints de navegación (M6 §4) ------------------------
+# --- Acuerdo con los endpoints de navegación ------------------------
 
 
 async def test_endpoint_de_album_coincide_con_lo_que_sembro_la_semilla(

@@ -1,4 +1,4 @@
-"""`create_app` y la copia nocturna (M25 P7): la puerta decide si el `lifespan` la arranca.
+"""`create_app` y la copia nocturna: la puerta decide si el `lifespan` la arranca.
 
 El bucle real se sustituye por uno falso antes de entrar al `lifespan`: aqui se prueba el enganche, no la copia.
 """

@@ -405,7 +405,7 @@ def test_flush_sigue_anexando_una_pendiente_de_otra_clase_por_encima_de_la_cola(
 
 
 def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None:
-    """N4 (H2): dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
+    """N4: dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
     database = FakeDatabase()
     journal_file = tmp_path / "journal.jsonl"
     outcomes: list[str] = []
@@ -766,7 +766,7 @@ def test_preflight_con_fichero_existente_lo_deja_intacto(tmp_path: Path) -> None
     assert journal_file.read_bytes() == b"x\n"
 
 
-# --- La marca de «escrito» la pone la primitiva justo tras el fsync (M25 P9), no el llamante al retornar ---
+# --- La marca de «escrito» la pone la primitiva justo tras el fsync, no el llamante al retornar ---
 
 
 def _initial_line() -> str:

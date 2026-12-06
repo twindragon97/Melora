@@ -118,7 +118,7 @@ async def test_row_written_by_stage_rebuilds_its_line_byte_for_byte(test_db_env:
         await owner.dispose()
 
 
-# --- unjournaled_generations contra PostgreSQL real (M25 P6) -------------------------------------------------------
+# --- unjournaled_generations contra PostgreSQL real -------------------------------------------------------
 # La consulta usa un `bindparam` expansivo (`generation IN :generations`): ningun otro test la ejecuta de verdad
 # (las unitarias parchean la costura y las del purgado la doblan), y es una SQL del camino de una obligacion
 # contractual (Last.fm 9.3).

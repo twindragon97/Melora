@@ -1,4 +1,4 @@
-"""`GET /api/v1/admin/status/backup` (M25 P7): contra `tmp_path`, sin base (engine y cerrojo sustituidos)."""
+"""`GET /api/v1/admin/status/backup`: contra `tmp_path`, sin base (engine y cerrojo sustituidos)."""
 
 from __future__ import annotations
 

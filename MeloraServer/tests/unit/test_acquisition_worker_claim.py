@@ -2,7 +2,7 @@
 
 El motor es un doble que devuelve lo que se le pide o lanza el `DBAPIError`
 que se le pide: lo que se vigila es cómo traduce el worker la centinela, cada
-SQLSTATE y el `False` del latido (ADR-0028 §2.3, §2.5, §7).
+SQLSTATE y el `False` del latido.
 """
 
 from __future__ import annotations

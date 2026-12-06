@@ -33,7 +33,7 @@ def _profile(*seeds: Seed, known=(), familiarity=None) -> Profile:
     return Profile(seeds=seeds, known_tracks=frozenset(known), track_familiarity=familiarity or {})
 
 
-# --- selección de semillas (§4.1) ---------------------------------------------------------------
+# --- selección de semillas ---------------------------------------------------------------
 
 
 def test_seeds_are_ordered_by_weight_and_capped_at_artist_mix_max():
@@ -64,7 +64,7 @@ def test_ties_break_by_artist_key_and_an_artist_is_never_repeated():
     assert [seed.artist_key for seed in select_artist_seeds(profile, graph)] == ["m", "z"]
 
 
-# --- material (§4.2) ----------------------------------------------------------------------------
+# --- material ----------------------------------------------------------------------------
 
 
 def _material_world():
@@ -120,7 +120,7 @@ def test_the_seed_does_not_count_as_a_similar_of_itself():
     assert sum(1 for key, _ in material if key == "ac") == 10
 
 
-# --- encaje con el planificador y el publicador (§4.1, §4.6, §4.7) ------------------------------
+# --- encaje con el planificador y el publicador ------------------------------
 
 
 def _plan_world():

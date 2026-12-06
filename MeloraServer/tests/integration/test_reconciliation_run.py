@@ -1,4 +1,4 @@
-"""El orquestador de la reconciliacion de punta a punta contra `melora_ci` (M25 P4).
+"""El orquestador de la reconciliacion de punta a punta contra `melora_ci`.
 
 Un diario de pega con la cadena valida de la instancia y tantas generaciones como el contador: la reconciliacion
 completa tiene que dejar la compuerta ABIERTA al reevaluarla, que es lo unico que el arranque de `api` mira.

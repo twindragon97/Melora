@@ -1,4 +1,4 @@
-"""A-L: los hosts de Last.fm y el cálculo de `api_sig` sólo viven en `providers/lastfm_client.py` (M21 §2.4).
+"""A-L: los hosts de Last.fm y el cálculo de `api_sig` sólo viven en `providers/lastfm_client.py`.
 
 Mismo método que A-P (`test_spotify_confinement.py`): se lee el texto, no se importa.
 """
@@ -35,7 +35,7 @@ def test_nada_de_hosts_ni_firma_de_lastfm_fuera_de_su_proveedor() -> None:
 def _gateway_calls_outside_the_gate() -> list[int]:
     """Líneas de `link_service.py` donde se usa `gateway.get_token/get_session` sin pasarlo a la puerta.
 
-    A-1 (M22 §10): toda llamada de auth pasa por `_call`/`_call_lastfm`, que consultan y escriben la
+    A-1: toda llamada de auth pasa por `_call`/`_call_lastfm`, que consultan y escriben la
     puerta. Pasar la referencia como argumento es lo permitido; llamarla directa no.
     """
     tree = ast.parse((SRC_ROOT / "lastfm" / "link_service.py").read_text(encoding="utf-8"))

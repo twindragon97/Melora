@@ -1,4 +1,4 @@
-"""S1b (M27): los tres traductores de pista y `SongDetails` llevan `images`."""
+"""S1b: los tres traductores de pista y `SongDetails` llevan `images`."""
 
 from __future__ import annotations
 

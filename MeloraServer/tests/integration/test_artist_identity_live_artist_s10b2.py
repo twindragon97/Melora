@@ -1,4 +1,4 @@
-"""S10b-2c (M24d-2): `artist_identity` devuelve y escribe sobre el artista **vivo**.
+"""S10b-2c: `artist_identity` devuelve y escribe sobre el artista **vivo**.
 
 El bloqueo en si ya esta probado en `test_live_artist_lock_concurrency.py`; aqui solo se comprueba que
 `resolve_artist_for_insert` (camino `known`) y `record_ref_for_artist` pasan por el ayudante. La forma

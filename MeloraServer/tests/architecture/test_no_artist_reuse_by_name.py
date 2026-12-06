@@ -1,4 +1,4 @@
-"""AT-10: el camino de alta no reutiliza un artista por nombre (D-206, ADR-0025 §3).
+"""AT-10: el camino de alta no reutiliza un artista por nombre.
 
 Dos artistas con el mismo nombre normalizado son dos artistas. Se comprueba con
 `ast`, sin importar el código: ningún módulo de `src` nombra

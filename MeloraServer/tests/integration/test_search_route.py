@@ -5,7 +5,7 @@ el rol propietario y se busca por HTTP con el rol real de la aplicación.
 
 La búsqueda **local** sale del texto de la consulta, no del proveedor: para que
 una pista local aparezca, su título tiene que casar con `q`. El proveedor solo
-decide qué `video_id` se pintan como externos y cuáles ya son locales (D-149).
+decide qué `video_id` se pintan como externos y cuáles ya son locales.
 """
 
 from __future__ import annotations

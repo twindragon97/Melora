@@ -1,4 +1,4 @@
-"""`GET /healthz`: 200 sin cuerpo (ADR-0011 §6), sobre la app ASGI real.
+"""`GET /healthz`: 200 sin cuerpo, sobre la app ASGI real.
 
 Usa `httpx.ASGITransport` para hablar con la aplicación FastAPI en proceso,
 sin levantar un servidor Uvicorn real (ADR-0010 §1.1 C8, `.claude/rules/testing.md`).

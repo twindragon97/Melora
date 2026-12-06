@@ -160,7 +160,7 @@ def test_el_corte_de_banda_alta_tiene_un_suelo(
 
     Con el corte de banda Alta en cero, **cualquier** candidato con score 0
     seria banda Alta y se asociaria solo: una variable de entorno apagaba la
-    invariante 2. Y la pool de audio es global (D-03), asi que una asociacion
+    invariante 2. Y la pool de audio es global, asi que una asociacion
     automatica equivocada no estropea una biblioteca, estropea la de todos.
     """
     monkeypatch.setenv(MATCHING_BAND_HIGH_MIN_ENV, "0")
@@ -253,7 +253,7 @@ def test_el_margen_exacto_por_encima_del_tolerado_se_rechaza(
     exactitud». Puesto por encima de `tolerated_s`, **ningún** candidato que
     pase el filtro duro se degrada nunca por duración, así que todos quedan
     elegibles para banda Alta y asociación automática. Es el mismo pie de
-    rastrillo que M11-8, y la pool de audio es compartida (D-03).
+    rastrillo que M11-8, y la pool de audio es compartida.
     """
     monkeypatch.setenv(MATCHING_DURATION_TOLERATED_SECONDS_ENV, "15")
     monkeypatch.setenv(MATCHING_DURATION_EXACT_SECONDS_ENV, "30")
@@ -373,7 +373,7 @@ def test_la_penalizacion_por_version_no_puede_dejar_de_penalizar(
 ) -> None:
     """En positivo premia que un directo no sea el estudio que se pidió, y en
     cero borra la única señal fuerte que tumba un candidato que gana en todo lo
-    demás (§6.3).
+    demás.
     """
     monkeypatch.setenv(MATCHING_SCORE_WEIGHTS_ENV, ajuste)
 
@@ -393,7 +393,7 @@ def test_la_penalizacion_por_explicit_tampoco_puede_premiar(
 def test_unos_pesos_ajustados_se_anuncian_al_arrancar(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Mismo motivo que los avisos de `baseline_mode` (M11-8).
+    """Mismo motivo que los avisos de `baseline_mode`.
 
     Una instancia que puntúa distinto y no lo dice al arrancar es
     indistinguible de una normal una vez que el proceso corre, y ahí una

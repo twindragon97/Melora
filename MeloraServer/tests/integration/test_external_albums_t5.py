@@ -1,6 +1,6 @@
 """Albumes externos guardados (M10 T5; S19'; D-257) contra PostgreSQL real (`melora_ci`).
 
-Guardar un album nuevo crea su copia en el catalogo y un `saved_album` (D-257); quitarlo borra
+Guardar un album nuevo crea su copia en el catalogo y un `saved_album`; quitarlo borra
 el `saved_album`, nunca la copia.
 """
 
@@ -381,7 +381,7 @@ async def test_pagina_externa_sin_permiso_no_anuncia_save_album(test_db_env: Set
     assert await _count_saves(test_db_env) == 0
 
 
-# --- 5. La copia del catalogo (D-257) ----------------------------------------
+# --- 5. La copia del catalogo ----------------------------------------
 
 
 async def test_guardar_escribe_la_copia_y_quitar_la_conserva(test_db_env: Settings) -> None:

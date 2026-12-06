@@ -1,4 +1,4 @@
-"""`routes/downloads.py` (M13), sin base real.
+"""`routes/downloads.py`, sin base real.
 
 Mismo patrón que `test_acquisition_withdraw.py`: lo que se sustituye aquí es
 `AcquisitionService` entero -- un doble que devuelve lo que cada caso
@@ -263,7 +263,7 @@ async def test_job_creado_responde_201() -> None:
 
 
 async def test_job_activo_existente_propio_o_ajeno_responde_200_joined() -> None:
-    """Mismo `job_id`, sin revelar que hay otros solicitantes (D-34) -- el
+    """Mismo `job_id`, sin revelar que hay otros solicitantes -- el
     cuerpo no lleva ningún campo de atribución porque `OwnDownloadSnapshot`
     ya no lo trae (ver su docstring en `acquisition/store.py`).
     """
@@ -690,7 +690,7 @@ async def test_leer_propio_terminal_available_200() -> None:
 
 
 async def test_leer_ajeno_e_inexistente_dan_el_mismo_404() -> None:
-    """Sin oráculo (D-83): el servicio devuelve `None` para ambos y la ruta no
+    """Sin oráculo: el servicio devuelve `None` para ambos y la ruta no
     puede distinguirlos; el cuerpo y el código tienen que ser idénticos
     (salvo el `request_id`, que es por petición).
     """

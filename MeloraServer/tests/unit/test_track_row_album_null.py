@@ -1,4 +1,4 @@
-"""`track.album` es `null` cuando la pista no tiene `album_track` (ADR-0020 §1.1)."""
+"""`track.album` es `null` cuando la pista no tiene `album_track`."""
 
 from __future__ import annotations
 

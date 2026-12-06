@@ -1,4 +1,4 @@
-"""`resolve_storage_path` (ADR-0008 §5.2): nunca sirve fuera de la raíz de medios.
+"""`resolve_storage_path`: nunca sirve fuera de la raíz de medios.
 
 Prueba la función directamente, sin pasar por la ruta HTTP: así el caso de
 H3 (auditoría de seguridad M17) no depende de que un `byte_size` corrupto

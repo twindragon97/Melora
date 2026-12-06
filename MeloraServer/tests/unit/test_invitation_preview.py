@@ -1,4 +1,4 @@
-"""S4: `POST /api/v1/invitations/preview` y la regla A4 pura (M24a-3, ADR-0039 §2)."""
+"""S4: `POST /api/v1/invitations/preview` y la regla A4 pura."""
 
 from __future__ import annotations
 

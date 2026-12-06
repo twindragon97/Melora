@@ -1,6 +1,6 @@
 """Scheduler Concurrency Gate, pieza G-b: I6 (cobro), topologías B y A.
 
-I6 (ADR-0028 §8): para cada usuario, `claims_charged` = número de reclamaciones
+I6: para cada usuario, `claims_charged` = número de reclamaciones
 confirmadas (filas de `job_attempt`) de jobs que lo tenían como solicitante en la
 instantánea. En estos casos los solicitantes no cambian durante la ejecución, así que la
 instantánea es el conjunto sembrado por la fixture (cada job tiene un único solicitante,

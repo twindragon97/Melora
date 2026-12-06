@@ -431,7 +431,7 @@ async def test_nombre_repetido_no_consume_la_invitacion(audit_entries: list) -> 
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.redeem_params is None
-    # la reserva, la del canje deshecho y el intento de autorrevocación (R5), que no encuentra fila
+    # la reserva, la del canje deshecho y el intento de autorrevocación, que no encuentra fila
     assert engine.outcomes == ["commit", "rollback", "commit"]
     assert audit_entries == []
 

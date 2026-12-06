@@ -51,7 +51,7 @@ async def test_el_worker_informa_la_senal_que_trae_el_error(
     outcome: SchedulerOutcome, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """La señal sale del proveedor, no de la clase: `FORBIDDEN` es `bot_check` o
-    `neutral` según el texto (ADR-0028 §4.1). Mutación: derivarla de la clase."""
+    `neutral` según el texto. Mutación: derivarla de la clase."""
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
     engine = _RecordingEngine()

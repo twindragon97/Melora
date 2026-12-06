@@ -1,4 +1,4 @@
-"""Derivación de `track.availability` contra PostgreSQL real (ADR-0001 §7, M6 §3.1).
+"""Derivación de `track.availability` contra PostgreSQL real.
 
 Se prueba insertando `audio_asset`/`track_asset` de verdad en los tres
 estados y comprobando los tres resultados: es la comprobación explícita que

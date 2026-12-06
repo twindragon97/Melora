@@ -335,7 +335,7 @@ async def test_solo_un_fallo_transitorio_puede_llevar_tipo_de_fallo(
 
 async def test_una_pista_canonica_tiene_una_sola_grabacion(test_db_env: Settings) -> None:
     """Una segunda fila dejaría la identidad ambigua. Cambiarla es una corrección
-    administrativa explícita (M24a), no una fila nueva que conviva con la vieja.
+    administrativa explícita, no una fila nueva que conviva con la vieja.
     """
     track_id = await _a_track(test_db_env)
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
@@ -597,7 +597,7 @@ async def test_un_candidato_no_se_puede_reescribir_nunca(test_db_env: Settings) 
     assert excinfo.value.orig.sqlstate == _INSUFFICIENT_PRIVILEGE
 
 
-# --- Aislamiento por usuario (M11-7) ----------------------------------------
+# --- Aislamiento por usuario ----------------------------------------
 
 
 async def test_leer_un_expediente_exige_decir_de_quien_es(
@@ -912,7 +912,7 @@ async def test_una_conjetura_si_actualiza_otra_conjetura(
     assert filas == [{"video_id": "ddddddddddd"}]
 
 
-# --- taken_by_other_track conserva su puntuacion (ADR-0020 §4.1.2) -----------
+# --- taken_by_other_track conserva su puntuacion -----------
 
 
 async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_ella(
@@ -967,7 +967,7 @@ async def test_el_ocupado_vuelve_con_su_puntuacion_y_su_rank_y_el_de_filtro_sin_
     assert plain["rank"] is None
 
 
-# --- el choque con ux_track_recording_video (ADR-0020 §4.1.1) ----------------
+# --- el choque con ux_track_recording_video ----------------
 
 
 async def _confirm(settings: Settings, track_id: uuid.UUID, video_id: str) -> bool:

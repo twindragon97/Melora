@@ -1,4 +1,4 @@
-"""T2b (D-257): `external_album_save` contra `melora_ci`, ejecutado como `melora_app`.
+"""T2b: `external_album_save` contra `melora_ci`, ejecutado como `melora_app`.
 
 Lo que los unitarios no cubren por necesitar PostgreSQL real: el tope diario contado
 sobre `audit_event`, la fila de auditoria que de verdad se inserta, la carrera por el

@@ -1,7 +1,7 @@
 """Añade unas pocas pistas **reales** al catálogo de desarrollo, para poder
 probar M12 a mano.
 
-El problema que resuelve: la semilla de demo (M6 §5) es deliberadamente
+El problema que resuelve: la semilla de demo es deliberadamente
 ficticia -- «Nebula Choir», «Midnight Ferris» --, así que ninguna de sus 45
 pistas existe en YouTube Music y **todas** acaban en `no_candidates`. Con ese
 catálogo la hoja de «Needs your pick» no se abre nunca, y M12 no se puede

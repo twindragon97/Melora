@@ -1,4 +1,4 @@
-"""S10a-1 (M24d-2): `resolve_live_artist_id(s)` y la ruta 1 `GET /artists/{id}` contra `melora_ci`."""
+"""S10a-1: `resolve_live_artist_id(s)` y la ruta 1 `GET /artists/{id}` contra `melora_ci`."""
 
 from __future__ import annotations
 
@@ -201,7 +201,7 @@ async def test_la_redireccion_no_anade_claves_salvo_redirected_from(
 
 
 async def test_cadena_mas_larga_que_el_techo_falla_explicito(test_db_env: Settings) -> None:
-    """21 saltos: las dos formas lanzan. No se prueba el borde 18/19 (docs/improvements.md §53)."""
+    """21 saltos: las dos formas lanzan. No se prueba el borde 18/19."""
     ids = await _cadena(test_db_env, 22)
     with pytest.raises(DatabaseUnavailableError):
         await _resolver(test_db_env, lambda c: resolve_live_artist_id(c, ids[0]))

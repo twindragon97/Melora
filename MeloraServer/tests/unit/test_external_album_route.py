@@ -247,7 +247,7 @@ def _client(
 
 
 def _degraded_view(body: dict[str, object]) -> dict[str, object]:
-    """La vista única añade campos fijos (§2.3); aquí importa lo que no cambia."""
+    """La vista única añade campos fijos; aquí importa lo que no cambia."""
     return {key: body[key] for key in ("album", "items", "external")}
 
 
@@ -1036,7 +1036,7 @@ async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
     assert received == [sentinel]
 
 
-# --- S4a (D-257): la página sirve la copia del catálogo -------------------------
+# --- S4a: la página sirve la copia del catálogo -------------------------
 
 _COPY_ALBUM_ID = uuid.uuid4()
 _TRACK_1, _TRACK_2, _TRACK_3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -1313,7 +1313,7 @@ async def test_acciones_segun_copia_y_permisos(
     assert body["available_actions"] == expected
 
 
-# --- S5c (D-257): el refresco de la copia en segundo plano -----------------------
+# --- S5c: el refresco de la copia en segundo plano -----------------------
 
 
 class _RecordingRefresher:

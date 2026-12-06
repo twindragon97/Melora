@@ -1,4 +1,4 @@
-"""`delete-user` y `break-glass` exigen un terminal interactivo (D-404), como las tres ordenes del diario.
+"""`delete-user` y `break-glass` exigen un terminal interactivo, como las tres ordenes del diario.
 
 Sin la guarda, `printf 'nombre' | melora delete-user ...` cumple la confirmacion tecleada sin que nadie teclee. Todo
 con dobles: ninguna de las dos ordenes se ejecuta de verdad.

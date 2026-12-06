@@ -514,7 +514,7 @@ async def test_un_merge_atascado_hace_fallar_la_escritura_en_el_tiempo_fijado(
 async def test_el_tope_de_espera_no_contagia_al_resto_de_la_transaccion(test_db_env: Settings) -> None:
     """El `lock_timeout` de 2 s solo acota el bloqueo de pistas: despues vuelve al valor previo del llamante.
 
-    Si no, el `FOR UPDATE` de `acquisition/store.find_live_job`, que espera a proposito (H3), fallaria a los 2 s.
+    Si no, el `FOR UPDATE` de `acquisition/store.find_live_job`, que espera a proposito, fallaria a los 2 s.
     """
     from melora.platform.live_track import lock_live_track_ids
 

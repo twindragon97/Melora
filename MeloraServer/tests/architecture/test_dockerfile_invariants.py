@@ -1,4 +1,4 @@
-"""AT: invariantes del `Dockerfile` que nada mas fija (ADR-0010 §3.1, ADR-0044 §1 y §3).
+"""AT: invariantes del `Dockerfile` que nada mas fija.
 
 Lee el fichero como texto, por etapas, sin construir nada. Los comentarios se
 descartan antes de comprobar: explican por que `/backups` o el metapaquete NO van

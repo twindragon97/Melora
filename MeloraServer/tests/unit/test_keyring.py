@@ -270,7 +270,7 @@ def test_un_fallo_de_escritura_es_un_configuration_error_y_no_un_fallo_cerrado(
     assert not isinstance(raised.value, KeyringUnavailableError)
 
 
-# --- Fallo cerrado (D-91): el test que importa ---------------------------------------
+# --- Fallo cerrado: el test que importa ---------------------------------------
 
 
 def test_sin_llavero_y_con_estado_guardado_el_arranque_falla_y_no_genera_clave(

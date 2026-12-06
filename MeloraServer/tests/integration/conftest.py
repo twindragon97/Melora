@@ -58,7 +58,7 @@ def test_settings(tmp_path: Path) -> Settings:
 
 
 def _refuse_production_database(test_db_name: str, production_db_name: str) -> None:
-    """Aborta si la base de pruebas es la de producción (A51) o no lleva sufijo de pruebas (R128).
+    """Aborta si la base de pruebas es la de producción (A51) o no lleva sufijo de pruebas.
 
     El sufijo `_ci`/`_test` se exige aunque `MELORA_DB_NAME` sea otra: así un
     `MELORA_DB_NAME` mal puesto no basta para que la comparación deje pasar la
@@ -198,7 +198,7 @@ def _realtime_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _restore_watch_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ninguna prueba que monte `create_app` deja viva la defensa `LISTEN` de restauración (M25 P4).
+    """Ninguna prueba que monte `create_app` deja viva la defensa `LISTEN` de restauración.
 
     Las pruebas de la defensa la activan a propósito con `monkeypatch.setenv`.
     """
@@ -207,7 +207,7 @@ def _restore_watch_off(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _nightly_backup_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Ninguna prueba que entre al `lifespan` arranca la copia nocturna (M25 P7).
+    """Ninguna prueba que entre al `lifespan` arranca la copia nocturna.
 
     Una prueba que arranque el bucle escribiria una copia real en el volumen del owner:
     `docker-compose.yml` pasa `MELORA_NIGHTLY_BACKUP_ENABLED=true` al servicio `api`, la

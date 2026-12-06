@@ -1,4 +1,4 @@
-"""`journal rebuild-from-db --database-was-restored` no deja vivos los accesos (M25 P9).
+"""`journal rebuild-from-db --database-was-restored` no deja vivos los accesos.
 
 Con la declaracion de que la base se restauro, la orden reconstruye el diario desde el espejo y las cuentas borradas
 despues del volcado resucitan por diseno. Lo que no puede pasar es que ademas conserven sus sesiones: la reconciliacion

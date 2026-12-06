@@ -1,4 +1,4 @@
-"""`paused_until` de `GET /me/spotify-imports/{id}` (M20 §2.5): sale del runner, no de la base."""
+"""`paused_until` de `GET /me/spotify-imports/{id}`: sale del runner, no de la base."""
 
 from __future__ import annotations
 

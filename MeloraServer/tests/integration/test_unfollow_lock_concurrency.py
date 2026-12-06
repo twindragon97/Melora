@@ -1,4 +1,4 @@
-"""S10b (M24d-2): el camino de «dejar de seguir» bloquea al artista vivo, probado con dos conexiones.
+"""S10b: el camino de «dejar de seguir» bloquea al artista vivo, probado con dos conexiones.
 
 Una prueba secuencial no sirve aqui: `resolve_catalog_artists` ya resolvia al vivo antes de que
 `unfollow_catalog_identity` tomara el bloqueo, asi que el borrado tocaba la fila correcta con o sin el. Solo la

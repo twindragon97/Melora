@@ -409,7 +409,7 @@ async def test_connect_error_text_is_not_logged(caplog: pytest.LogCaptureFixture
     assert "OSError" in caplog.text
 
 
-# --- conexión medio abierta y cierre acotado (R6) ------------------------------
+# --- conexión medio abierta y cierre acotado ------------------------------
 
 
 async def test_a_ping_that_times_out_reconnects_and_signals_resync() -> None:

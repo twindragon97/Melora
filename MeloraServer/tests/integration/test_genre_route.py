@@ -67,7 +67,7 @@ class _GenreProvider:
 
 
 def _row(video_id: str, title: str = "Externa", video_type: str | None = _ATV):
-    # El proveedor real no trae duración en las filas de género (§3.1.3).
+    # El proveedor real no trae duración en las filas de género.
     return CandidateTrack(
         video_id=video_id,
         title=title,

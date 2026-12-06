@@ -1,4 +1,4 @@
-"""El seudónimo y el digest del tombstone (ADR-0006 §13.2), sin base de datos.
+"""El seudónimo y el digest del tombstone, sin base de datos.
 
 Lo que depende de PostgreSQL (`ON CONFLICT`, el disparador, el orden del borrado)
 está en `tests/integration/test_user_deletion.py`.

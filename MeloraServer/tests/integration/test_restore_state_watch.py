@@ -1,4 +1,4 @@
-"""Defensa `LISTEN` de ADR-0010 §3.3.1 (M25 P4): `api` para cuando `restore_reconciliation` deja de ser `idle`.
+"""Defensa `LISTEN` de ADR-0010 §3.3.1: `api` para cuando `restore_reconciliation` deja de ser `idle`.
 
 `LISTEN` real contra `melora_ci` (como la prueba de la 0085). El interruptor
 `MELORA_RESTORE_WATCH_ENABLED` está apagado por la fixture `autouse` del `conftest`; las pruebas

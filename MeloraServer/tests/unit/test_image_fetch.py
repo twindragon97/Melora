@@ -1,4 +1,4 @@
-"""S3 (M27): cliente HTTP de imágenes anti-SSRF. Sin red: DNS y transporte simulados."""
+"""S3: cliente HTTP de imágenes anti-SSRF. Sin red: DNS y transporte simulados."""
 
 from __future__ import annotations
 

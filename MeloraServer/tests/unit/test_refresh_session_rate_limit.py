@@ -1,4 +1,4 @@
-"""`RefreshSessionRateLimiter`: 60/min por sesión en `/auth/refresh` (M4 §7.2).
+"""`RefreshSessionRateLimiter`: 60/min por sesión en `/auth/refresh`.
 
 Mismo estilo que `tests/unit/test_rate_limit.py`: se ejercita la clase
 directamente, con el reloj controlado por `monkeypatch`, porque lo que hay

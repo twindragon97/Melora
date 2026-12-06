@@ -1,7 +1,7 @@
 """U-T, U-F, P-1..P-7: métodos de escritura del cliente de Last.fm (M22 S2, ADR-0034 §5-§6, §8).
 
 Sin red de Last.fm: `httpx.MockTransport`. Los *fixtures* son los de la spec §7.3, reconstruidos de
-lo medido (M1, M2, M5, M8).
+lo medido.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""M14 F-IT1: regresiones de la vida de un lote (F1) contra PostgreSQL real.
+"""M14 F-IT1: regresiones de la vida de un lote contra PostgreSQL real.
 
 Un lote está vivo si algún item está `deferred`, `needs_pick` o `active` con un
 job no terminal (`bulk_store._LIVE_BULK_ITEM_SQL`). Estas pruebas fijan que

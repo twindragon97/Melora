@@ -7,7 +7,7 @@ pista, salir del álbum y volver a entrarlo hacía que la fila volviera a
 proyectar `not_available` -- el servidor "olvidaba" la descarga propia en
 cuanto cambiaba de pantalla, porque `_track_list_item_body` rellenaba
 `own_active_job_phase` fijo en `None` (comentario de M6 §3.2, que decía "no
-existe todavía la descarga (M13)" -- y para M13 sí existe).
+existe todavía la descarga" -- y para M13 sí existe).
 
 Dos pruebas, las dos necesarias juntas (ninguna por separado demuestra
 D-83, mismo criterio que `test_acquisition_read_own_download_ownership.py`):
@@ -380,7 +380,7 @@ async def test_quien_tuvo_un_intento_fallido_ve_la_fila_failed_y_otro_usuario_no
 ) -> None:
     """Paso 4 de la escalera (`own_last_attempt_failed`), el hermano de la
     prueba anterior para un job que ya terminó en error en vez de uno en
-    vuelo. Mismas dos mitades y mismo motivo (D-83): sin la segunda, un
+    vuelo. Mismas dos mitades y mismo motivo: sin la segunda, un
     `find_own_previous_failures` sin filtrar por `user_id` pasaría la
     prueba igual.
     """

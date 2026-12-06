@@ -1,4 +1,4 @@
-"""I7 (M24d-2): el viaje completo del admin con artistas, encadenado por las rutas HTTP.
+"""I7: el viaje completo del admin con artistas, encadenado por las rutas HTTP.
 
 Las cinco rutas de artista ya tienen su prueba aislada. Lo que ninguna ve son los desajustes de contrato ENTRE pasos,
 asi que aqui cada paso usa el dato que devolvio el anterior (ids, `pair_key`, superviviente sugerido, `merge_id`) en
