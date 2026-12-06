@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Espera antes de que aparezca el brillo (m27-artwork §3.6): una portada que
+/// Espera antes de que aparezca el brillo: una portada que
 /// llega enseguida no llega a mostrarlo.
 const Duration shimmerDelay = Duration(milliseconds: 300);
 

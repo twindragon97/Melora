@@ -23,7 +23,7 @@ class DecodedBlurHash {
 class BlurHashDecoder {
   BlurHashDecoder._();
 
-  /// Lado de la decodificación (spec M27 §3.4).
+  /// Lado de la decodificación.
   static const int decodeSize = 32;
 
   static const String _alphabet =

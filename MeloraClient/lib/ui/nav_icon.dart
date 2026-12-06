@@ -9,7 +9,7 @@ import '../app/theme/app_gradients.dart';
 ///
 /// El prototipo dibuja formas geométricas de 18 px (cuadrados y círculos) y
 /// marca la pestaña activa rellenándola con el degradado azul-rosa y un borde
-/// blanco. Por petición del owner (2026-09-22) las formas se sustituyen por
+/// blanco. Aquí las formas se sustituyen por
 /// iconos que dicen qué es cada pestaña, **conservando ese mismo lenguaje**:
 /// contorno de 2 px, relleno de degradado solo cuando está activa.
 ///

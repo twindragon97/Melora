@@ -1,8 +1,8 @@
-/// Cadencias de respaldo del sincronizado de descargas (M19 C3a, spec §3).
+/// Cadencias de respaldo del sincronizado de descargas.
 ///
 /// El canal en tiempo real es la vía principal; esto decide cuándo hace falta
 /// un sondeo además de él y cuándo avisar al usuario de que el canal lleva
-/// tiempo caído («Live updates paused», D-226).
+/// tiempo caído («Live updates paused»).
 ///
 /// - Canal abierto: sondeo de respaldo cada [kFallbackIntervalChannelOpen].
 /// - Sin canal: [kFallbackIntervalInFlight] si hay algo en vuelo y
@@ -11,7 +11,7 @@
 ///   primer plano; si no, no hay sondeo.
 ///
 /// [decideFallback] es pura; [SyncFallbackPolicy] solo le da los datos y un
-/// reloj inyectable. Quien sondea (C3b/C4) lee el intervalo; este fichero no
+/// reloj inyectable. Quien sondea lee el intervalo; este fichero no
 /// hace red.
 library;
 
@@ -111,8 +111,8 @@ SyncFallbackDecision decideFallback({
 final Provider<DateTime Function()> syncClockProvider =
     Provider<DateTime Function()>((Ref ref) => DateTime.now);
 
-/// Si la pantalla de descargas (o el badge) está a la vista. Lo escribe la UI
-/// (C3b); aquí solo se lee.
+/// Si la pantalla de descargas (o el badge) está a la vista. Lo escribe la UI;
+/// aquí solo se lee.
 final NotifierProvider<DownloadsVisibility, bool> downloadsVisibleProvider =
     NotifierProvider<DownloadsVisibility, bool>(DownloadsVisibility.new);
 

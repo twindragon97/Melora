@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 
 /// Reemplaza al tooltip visual por una etiqueta de accesibilidad.
 ///
-/// Hasta 2026-10-13 este widget era `MeloraTooltip`, un envoltorio de
+/// Este widget sustituye a `MeloraTooltip`, un envoltorio de
 /// [Tooltip] con su propio nodo de semántica: apaño de
 /// `flutter/flutter#182444`, donde el overlay de un [Tooltip]
 /// (`OverlayPortal`) deja un nodo huérfano en el árbol de semántica de
 /// Windows al cambiar de pantalla, y el puente de accesibilidad revienta con
 /// `accessibility_bridge.cc Failed to update ui::AXTree`.
 ///
-/// La bisección hecha con el owner el 2026-10-13 midió que envolver no
+/// Una bisección midió que envolver no
 /// bastaba -- el fallo seguía reproduciéndose con `Semantics(container:
 /// true)` alrededor del ancla -- y que una build **sin ningún `Tooltip`** en
 /// la shell de escritorio aguantó cambiar de ventana varias veces, navegar

@@ -26,10 +26,10 @@ enum CoverGloss { none, cover, row }
 ///
 /// Reproduce el "cover tile" del prototipo: un degradado propio del artista o
 /// del álbum, un brillo diagonal encima y dos iniciales en blanco. El prototipo
-/// no contiene ninguna imagen, y por decisión del owner (2026-09-21) M0 dibuja
-/// las portadas exactamente así. Cuando MeloraServer sirva la carátula real
-/// (`D-41`), la imagen irá encima de esto y este dibujo quedará como respaldo
-/// para cuando falte o esté cargando.
+/// no contiene ninguna imagen, así que este dibujo reproduce las portadas
+/// exactamente así. Cuando MeloraServer sirve la carátula real, la imagen va
+/// encima de esto y este dibujo queda como respaldo para cuando falte o esté
+/// cargando.
 ///
 /// El degradado y las iniciales se resuelven en este orden:
 /// 1. [gradientKey] e [initials], si quien pinta los pasa (playlists, mixes);
@@ -58,7 +58,7 @@ class ArtworkImage extends StatelessWidget {
     super.key,
   }) : _fromServer = false;
 
-  /// Portada del servidor (m27-artwork §3.5): lee el almacén por
+  /// Portada del servidor: lee el almacén por
   /// [artworkId] y pinta iniciales, BlurHash o la portada según el estado.
   /// [fallbackText] da las iniciales. Un id que el almacén no conoce
   /// pinta lo mismo que el constructor de siempre.
@@ -115,7 +115,7 @@ class ArtworkImage extends StatelessWidget {
   final CoverGloss gloss;
 
   /// `false` deja solo el degradado: las celdas de un mosaico no llevan
-  /// iniciales (m28 §4.2). El icono y el BlurHash no dependen de esto.
+  /// iniciales. El icono y el BlurHash no dependen de esto.
   final bool showInitials;
 
   /// Pista no disponible o fallida: la portada se apaga (`TrackRow.dc.html`).
@@ -154,7 +154,7 @@ class ArtworkImage extends StatelessWidget {
 
   /// Capas de la portada. [blurhash] y [cover] son las del servidor: van
   /// encima del respaldo y, con el BlurHash puesto, las iniciales se quitan
-  /// (escalera de §3.5: iniciales, BlurHash, portada).
+  /// (escalera: iniciales, BlurHash, portada).
   Widget _stack({ui.Image? blurhash, Widget? cover}) {
     return Stack(
       fit: StackFit.expand,
@@ -192,7 +192,7 @@ class ArtworkImage extends StatelessWidget {
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
           ),
-        // `cover` lleva el brillo (C6) mientras espera: encima del BlurHash y
+        // `cover` lleva el brillo mientras espera: encima del BlurHash y
         // debajo de la portada, que lo reemplaza al llegar.
         ?cover,
         if (dimmed) ColoredBox(color: AppColors.coverDim),
@@ -244,11 +244,11 @@ class ArtworkImage extends StatelessWidget {
 /// Duración del fundido de la portada sobre el BlurHash.
 const Duration artworkFadeDuration = Duration(milliseconds: 200);
 
-/// Clave de la capa del BlurHash; las pruebas y C6 la usan para localizarla.
+/// Clave de la capa del BlurHash; las pruebas la usan para localizarla.
 const Key blurhashLayerKey = ValueKey<String>('artwork-blurhash-layer');
 
 /// Intentos de pedir los bytes de una portada por ciclo de vida de su estado
-/// (§3.6): una `pending` sin canal, o un fallo de una `available`.
+/// una `pending` sin canal, o un fallo de una `available`.
 const int kArtworkMaxFetchTries = 3;
 
 /// Con el canal abierto, la única petición de respaldo de una `pending`.
@@ -286,7 +286,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
   bool _shimmerDelayElapsed = false;
   bool _shimmerExpired = false;
 
-  // Petición de bytes y reintentos (§3.6, C7). Todo se decide en
+  // Petición de bytes y reintentos. Todo se decide en
   // `_requestIfNeeded`, que `build` llama tras guardar las entradas; los
   // temporizadores solo reconstruyen.
   ArtworkLoader? _loader;
@@ -422,7 +422,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
         _tries = 0;
         return;
       }
-      // D-250: un `pending` o un 429 con intentos por delante no es un fallo;
+      // Un `pending` o un 429 con intentos por delante no es un fallo;
       // el brillo abierto sigue hasta su tope. Solo lo terminal lo apaga antes.
       if (result is ArtworkUnavailable) {
         _tries = kArtworkMaxFetchTries;
@@ -430,7 +430,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
         return;
       }
       if (result is ArtworkUnauthorized) {
-        // Ticket caducado o inválido (R-M3). Se renueva una sola vez; el ticket
+        // Ticket caducado o inválido. Se renueva una sola vez; el ticket
         // nuevo reinicia el cupo y recarga. Un segundo 401 ya es definitivo.
         if (_hasRenewedAfterUnauthorized) {
           _tries = kArtworkMaxFetchTries;
@@ -529,7 +529,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
 
   Widget? _cover(BuildContext context, ServerArtwork? artwork) {
     if (artwork == null) return null;
-    // R11: las dos señales, porque «Reducir movimiento» de iOS sólo llega por
+    // Las dos señales, porque «Reducir movimiento» de iOS sólo llega por
     // `accessibilityFeatures`.
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||
@@ -575,7 +575,7 @@ class _ServerCoverState extends ConsumerState<_ServerCover> {
             if (wasSynchronouslyLoaded || reduceMotion) return child;
             return _FadeIn(child: child);
           },
-      // Un fallo deja el BlurHash quieto, sin volver a las iniciales (D-246.3),
+      // Un fallo deja el BlurHash quieto, sin volver a las iniciales,
       // y programa el reintento.
       errorBuilder:
           (BuildContext context, Object error, StackTrace? stackTrace) {

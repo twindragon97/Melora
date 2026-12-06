@@ -12,7 +12,7 @@ import 'strings/app_strings.dart';
 /// nunca con literales de color o texto.
 ///
 /// Dos presentaciones según [shell]: punto de color + texto en móvil, chip
-/// con fondo de color en desktop (`m0-client-architecture.md` §4).
+/// con fondo de color en desktop.
 class StateChip extends StatelessWidget {
   const StateChip({required this.availability, required this.shell, super.key});
 
@@ -42,7 +42,7 @@ class StateChip extends StatelessWidget {
       );
     }
 
-    // Escritorio (D:L476-479): píldora teñida con punto y texto de 10,5 px.
+    // Escritorio: píldora teñida con punto y texto de 10,5 px.
     // "Not on server" va en gris neutro, como en el prototipo.
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),

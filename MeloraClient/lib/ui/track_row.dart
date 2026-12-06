@@ -56,11 +56,10 @@ TrackAction? primaryTrackActionFor(TrackListItem item) {
 String trackActionLabel(TrackAction action) =>
     _primaryActionLabels[action] ?? '';
 
-/// M6 §6.3 (andamiaje del cliente, corrección 2026-09-28, retirado en M13):
-/// si una fila puede dibujar el control Download **apagado** en vez de
-/// ocultarlo. El contrato de M6 no distingue "no tienes permiso" (se oculta,
+/// Si una fila puede dibujar el control Download **apagado** en vez de
+/// ocultarlo. El contrato no distingue "no tienes permiso" (se oculta,
 /// [primaryTrackActionFor] ya lo hace bien) de "este servidor no sirve la
-/// acción todavía" (el owner quiere verla apagada) -- así que quien
+/// acción todavía" (se quiere verla apagada) -- así que quien
 /// construye la fila tiene que decírselo explícitamente. Solo aplica cuando
 /// no hay ya una píldora real que mostrar: una fila `notAvailable` con
 /// `download` en `available_actions[]` sigue dibujando el botón que
@@ -74,7 +73,7 @@ bool shouldShowDisabledDownloadScaffold(TrackListItem item) =>
 ///
 /// El prototipo solo pone botón en dos casos: "Download" en una pista que no
 /// está en el servidor y "Try again" en una fallida. Se añade "Choose" para
-/// `needsPick`, que el prototipo no modela y `D-82` exige. Las demás acciones
+/// `needsPick`, que el prototipo no modela. Las demás acciones
 /// —cancelar, repriorizar, añadir a la cola…— están en el menú de la fila.
 const Set<TrackAction> _pillActions = <TrackAction>{
   TrackAction.download,
@@ -95,9 +94,9 @@ const Set<TrackAction> _pillActions = <TrackAction>{
 /// - a la derecha, la duración, el porcentaje o la posición en cola, y la
 ///   píldora de acción cuando corresponde.
 ///
-/// `D-11`: el menú de acciones se abre con pulsación larga y con `⋯`. Por eso
+/// El menú de acciones se abre con pulsación larga y con `⋯`. Por eso
 /// [onMore] pinta un `⋯` discreto al final cuando quien construye la fila lo
-/// pasa; es la única licencia respecto al prototipo, que es anterior a esa
+/// pasa; es una licencia respecto al prototipo, que es anterior a esa
 /// decisión.
 class TrackRow extends StatelessWidget {
   const TrackRow({
@@ -120,8 +119,8 @@ class TrackRow extends StatelessWidget {
   /// Con [isNowPlaying], si el reproductor local suena de verdad (no en
   /// pausa). Quien construye la fila lo saca de `PlaybackSessionState`
   /// (`playback.isPlayingTrackId`), nunca de `item.playbackState`: ese campo
-  /// es la foto que trae el servidor y D-122 es justo el defecto de haberlo
-  /// usado aquí.
+  /// es la foto que trae el servidor y usarlo aquí daría un estado de
+  /// reproducción equivocado.
   final bool isPlaying;
   final VoidCallback? onTap;
   final ValueChanged<TrackAction>? onAction;
@@ -135,7 +134,7 @@ class TrackRow extends StatelessWidget {
   /// Posición en la cola de descargas, para enseñar "#2" en una pista en cola.
   final int? queuePosition;
 
-  /// M6 §6.3: opción aditiva, apagada por defecto -- el camino simulado no
+  /// Opción aditiva, apagada por defecto -- el camino simulado no
   /// cambia de aspecto. Solo la activan las pantallas del catálogo real
   /// (`features/catalog/`); ver [shouldShowDisabledDownloadScaffold].
   final bool showDisabledDownloadScaffold;
@@ -179,7 +178,7 @@ class TrackRow extends StatelessWidget {
   }
 
   /// Filas del servidor (`item.artwork == null`): portada por `artworkId`.
-  /// Las de la maqueta siguen con su `Artwork` hasta C9.
+  /// Las de la maqueta siguen con su `Artwork`.
   Widget _cover(Availability availability) {
     final bool isDimmed =
         item.isUpstreamUnavailable ||
@@ -313,7 +312,7 @@ class TrackRow extends StatelessWidget {
   }
 
   /// Duración si está disponible, porcentaje si se descarga, posición si está
-  /// en cola (M:L1136). En los demás estados, nada.
+  /// en cola. En los demás estados, nada.
   String? _trailingValue() {
     switch (item.availability) {
       case Availability.available:
@@ -401,7 +400,7 @@ class _DisabledDownloadPill extends StatelessWidget {
   }
 }
 
-/// Píldora de acción de una fila (`TrackRow.dc.html` L55): 34 px de alto,
+/// Píldora de acción de una fila: 34 px de alto,
 /// texto de 12,5 px y fondo según la acción.
 class _ActionPill extends StatelessWidget {
   const _ActionPill({required this.action, required this.onPressed});

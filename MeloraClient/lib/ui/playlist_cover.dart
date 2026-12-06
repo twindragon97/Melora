@@ -5,7 +5,7 @@ import 'artwork_image.dart';
 import 'strings/app_strings.dart';
 
 /// Portada de una playlist: mosaico 2x2 con cuatro carátulas, una sola a
-/// tamaño completo, o el degradado con iniciales de siempre (m28 §4.2).
+/// tamaño completo, o el degradado con iniciales de siempre.
 ///
 /// Quien la use pasa los ids de `artworkTiles` (0, 1 o 4). Con otro número se
 /// usa el primero: una composición intermedia no existe en el servidor.
@@ -47,7 +47,7 @@ class PlaylistCover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // R11: las dos señales, porque «Reducir movimiento» de iOS sólo llega por
+    // Las dos señales, porque «Reducir movimiento» de iOS sólo llega por
     // `accessibilityFeatures`.
     final bool reduceMotion =
         MediaQuery.disableAnimationsOf(context) ||

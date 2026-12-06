@@ -6,11 +6,11 @@ import '../app/theme/melora_shell.dart';
 import 'artwork_image.dart';
 import 'hoverable.dart';
 
-/// Filas de artista y de álbum de la búsqueda (M7 C1).
+/// Filas de artista y de álbum de la búsqueda.
 ///
 /// El HTML no las diseña: reutilizan las medidas y tipografías de la fila de
 /// pista (`TrackRow` en móvil, `TrackTableRow` en escritorio) y la portada
-/// sin imagen de D-143, es decir, el degradado con iniciales de
+/// sin imagen, es decir, el degradado con iniciales de
 /// [ArtworkImage]. Una sola fila por tipo sirve para resultados locales y
 /// externos: solo reciben texto ya compuesto y un [onTap]; quien las usa
 /// decide a dónde navega (catálogo local con `Routes.catalogArtist` /

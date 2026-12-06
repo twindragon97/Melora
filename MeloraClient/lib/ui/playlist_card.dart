@@ -9,11 +9,11 @@ import 'playlist_cover.dart';
 /// Presentaciones de una playlist.
 enum PlaylistCardVariant {
   /// Tarjeta de 150 px con el título dentro de la portada: "Your playlists"
-  /// de Home (M:L207-213).
+  /// de Home.
   grid,
 
   /// Fila con portada de 48 px, título, subtítulo y `›`: la misma anatomía
-  /// que las filas del hub de biblioteca (M:L404-411).
+  /// que las filas del hub de biblioteca.
   listItem,
 }
 
@@ -21,7 +21,7 @@ enum PlaylistCardVariant {
 /// (Gym con el de marca, Rock Classics con el de Metallica, Late Night con el
 /// nocturno) y, en la tarjeta, el nombre escrito dentro.
 ///
-/// `D-10` y `D-41` hacen que la portada de una playlist sea un mosaico de sus
+/// La portada de una playlist es un mosaico de sus
 /// primeras carátulas: con [tiles] (0, 1 o 4 ids de `artworkTiles`) la portada
 /// es un [PlaylistCover]; sin ellas, el degradado de [gradientKey]. En la
 /// rejilla el título y su sombreado van encima del mosaico.

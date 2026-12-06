@@ -16,7 +16,7 @@ enum _SettingsRowKind { label, value, toggle, navigable }
 /// interruptor o acción navegable), incluido el caso de fila deshabilitada
 /// con motivo.
 ///
-/// Las filas de personas y sesiones del prototipo (`tagRow`, M:L1208) llevan
+/// Las filas de personas y sesiones del prototipo (`tagRow`) llevan
 /// además un cuadrado con iniciales delante y una etiqueta de color detrás.
 class SettingsRow {
   const SettingsRow.label({
@@ -115,19 +115,19 @@ class SettingsRow {
   final String? tag;
   final Color? tagColor;
 
-  /// La etiqueta se pinta como texto de acción sin píldora (D09 escritorio:
+  /// La etiqueta se pinta como texto de acción sin píldora (escritorio:
   /// «Change» en azul); en móvil sigue siendo la píldora.
   final bool isTagPlainText;
 
-  /// Color del título cuando no es el habitual (acción destructiva, D09).
+  /// Color del título cuando no es el habitual (acción destructiva).
   final Color? labelColor;
 
-  /// Pinta el `›` al final aunque no haya `onTap`: el marco lo dibuja en filas
-  /// que todavía no navegan (cuentas de la cola, hasta M24c-4).
+  /// Pinta el `›` al final aunque no haya `onTap`: el diseño lo dibuja también en
+  /// filas que no navegan.
   final bool showChevron;
 
-  /// Aviso aparte, en ámbar y con icono, a la derecha de la fila (el «dot» de
-  /// D02b). No sustituye al subtítulo.
+  /// Aviso aparte, en ámbar y con icono, a la derecha de la fila (el «dot» del
+  /// diseño). No sustituye al subtítulo.
   final String? warning;
 
   /// Fila de etiqueta que se pinta atenuada y no responde (p. ej. una función
@@ -162,7 +162,7 @@ class SettingsRow {
   }
 }
 
-/// Grupo de ajustes del prototipo (M:L580-612, L626-650): rótulo en mayúsculas
+/// Grupo de ajustes del prototipo: rótulo en mayúsculas
 /// y una tarjeta de radio 18 con las filas separadas por una línea tenue.
 class SettingsGroup extends StatelessWidget {
   const SettingsGroup({

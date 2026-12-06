@@ -8,10 +8,9 @@ import '../app/theme/melora_shell.dart';
 /// Botón destructivo de Melora: relleno en `error`, para acciones como
 /// borrar una playlist o cancelar una solicitud.
 ///
-/// Cubre los cuatro estados de la especificación: normal, presionado,
-/// cargando y deshabilitado, con [disabledReason] como apoyo: `Tooltip` en
-/// desktop, texto debajo del botón en móvil
-/// (`m0-client-architecture.md` §1.4).
+/// Cubre cuatro estados: normal, presionado, cargando y deshabilitado, con
+/// [disabledReason] como apoyo: `Tooltip` en desktop, texto debajo del botón
+/// en móvil.
 class DestructiveButton extends StatefulWidget {
   const DestructiveButton({
     required this.label,

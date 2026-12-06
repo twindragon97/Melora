@@ -8,10 +8,9 @@ import 'button_size.dart';
 
 /// Botón secundario "ghost" de Melora: contorno, sin relleno.
 ///
-/// Cubre los cuatro estados de la especificación: normal, presionado,
-/// cargando y deshabilitado, con [disabledReason] como apoyo: `Tooltip` en
-/// desktop, texto debajo del botón en móvil
-/// (`m0-client-architecture.md` §1.4).
+/// Cubre cuatro estados: normal, presionado, cargando y deshabilitado, con
+/// [disabledReason] como apoyo: `Tooltip` en desktop, texto debajo del botón
+/// en móvil.
 class GhostButton extends StatefulWidget {
   const GhostButton({
     required this.label,
@@ -77,8 +76,8 @@ class _GhostButtonState extends State<GhostButton> {
           ),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            // Grande: contorno sin relleno (Scan QR, M:L82). Mediano: relleno
-            // y contorno suaves (M:L341). Pequeño: solo relleno (M:L767).
+            // Grande: contorno sin relleno (Scan QR). Mediano: relleno
+            // y contorno suaves. Pequeño: solo relleno.
             color: widget.size == ButtonSize.large
                 ? null
                 : AppColors.ghostFillStrong,

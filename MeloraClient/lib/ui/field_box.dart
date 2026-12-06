@@ -1,5 +1,5 @@
 /// Campo de texto del prototipo: etiqueta en mayúsculas y caja de 54 px
-/// (M:L66-67, L107). Lo usan acceso, importación y el editor de playlists.
+/// Lo usan acceso, importación y el editor de playlists.
 library;
 
 import 'package:flutter/material.dart';
@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 import '../app/theme/app_colors.dart';
 import '../app/theme/app_typography.dart';
 
-/// Etiqueta de campo: mayúsculas, 11,5 px, tracking 1,4 (M:L66).
+/// Etiqueta de campo: mayúsculas, 11,5 px, tracking 1,4.
 class FieldLabel extends StatelessWidget {
   const FieldLabel(this.text, {super.key});
 
@@ -20,7 +20,7 @@ class FieldLabel extends StatelessWidget {
 }
 
 /// Caja de campo del prototipo: 54 px de alto, radio 16, fondo de superficie y
-/// borde azul cuando está activa o rojo cuando hay error (M:L67, L107).
+/// borde azul cuando está activa o rojo cuando hay error.
 class FieldBox extends StatefulWidget {
   const FieldBox({
     required this.controller,
@@ -54,8 +54,8 @@ class FieldBox extends StatefulWidget {
   final ValueChanged<String>? onSubmitted;
 
   /// Foco gestionado por quien usa el campo (por ejemplo, para devolverlo al
-  /// campo de contraseña tras un login rechazado,
-  /// `docs/specifications/m3-login.md` §6.2). Si es `null`, el campo se
+  /// campo de contraseña tras un login rechazado).
+  /// Si es `null`, el campo se
   /// gestiona a sí mismo como hasta ahora.
   final FocusNode? focusNode;
 
@@ -74,7 +74,7 @@ class _FieldBoxState extends State<FieldBox> {
     _focus.addListener(_handleFocusChange);
   }
 
-  /// B4 (revisión M3): cuando `focusNode` viene del padre (por ejemplo,
+  /// Cuando `focusNode` viene del padre (por ejemplo,
   /// `LoginScreen._passwordFocusNode`) y cambia entre un `didUpdateWidget` y
   /// otro, el listener colgado en `initState` seguía en el nodo antiguo.
   /// Ese nodo sobrevive a este `State` -- no es suyo para destruirlo -- así

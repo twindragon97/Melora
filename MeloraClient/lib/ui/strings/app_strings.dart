@@ -12,22 +12,17 @@ import 'number_format.dart';
 /// Catálogo único de textos de UI de Melora.
 ///
 /// Todo el texto de interfaz vive aquí, agrupado por pantalla, en inglés.
-/// M0 entrega solo inglés (estructurado para añadir castellano después,
-/// ver `m0-client-architecture.md` §13.2). Ningún widget declara un
-/// literal de texto de UI por su cuenta.
+/// Ningún widget declara un literal de texto de UI por su cuenta.
 ///
-/// Este bloque siembra el catálogo con los textos que ya exige la
-/// especificación (estados de pista, textos con divergencia móvil/desktop
-/// explícita) y con los títulos y textos de apoyo del inventario de
-/// pantallas de §9. Cada bloque de `features/` que implemente una pantalla
-/// añade aquí los textos que le falten: ninguno debe escribirse en el
-/// widget.
+/// El catálogo incluye los estados de pista, los textos con divergencia
+/// móvil/desktop explícita y los títulos y textos de apoyo de cada pantalla.
+/// Cada bloque de `features/` que implemente una pantalla añade aquí los
+/// textos que le falten: ninguno debe escribirse en el widget.
 abstract final class AppStrings {
   AppStrings._();
 
   // ---------------------------------------------------------------------
-  // Estados de disponibilidad de pista (tabla de §4). Divergen entre
-  // móvil y desktop.
+  // Estados de disponibilidad de pista. Divergen entre móvil y desktop.
   // ---------------------------------------------------------------------
 
   static String availabilityLabel(
@@ -113,7 +108,7 @@ abstract final class AppStrings {
   }
 
   // ---------------------------------------------------------------------
-  // Acciones de pista (`D-11`), comunes a hoja inferior móvil y menú
+  // Acciones de pista, comunes a hoja inferior móvil y menú
   // contextual de desktop.
   // ---------------------------------------------------------------------
 
@@ -137,7 +132,7 @@ abstract final class AppStrings {
   static String get rowActionChoose => AppCatalog.of('Choose');
 
   // ---------------------------------------------------------------------
-  // Confianza de coincidencia (`D-33`): nunca un porcentaje.
+  // Confianza de coincidencia: nunca un porcentaje.
   //
   // `matchConfidenceHigh/Medium/Low` («High», «Medium», «Low») vivían aquí y se
   // retiraron en el tramo 6: pegaban la palabra suelta a «Coincidencia», lo que
@@ -147,7 +142,7 @@ abstract final class AppStrings {
   // ---------------------------------------------------------------------
 
   // ---------------------------------------------------------------------
-  // Bloque B4a: primitivas del design system.
+  // Primitivas del design system.
   // ---------------------------------------------------------------------
 
   /// Etiqueta que marca una sección como privada del usuario actual
@@ -169,7 +164,7 @@ abstract final class AppStrings {
   static String get downloadBarSpeedUnit => AppCatalog.of('MB/s');
   static String get downloadBarOf => AppCatalog.of('/');
   static String get downloadBarSegmentSeparator => AppCatalog.of(' · ');
-  // D-272: una descarga con bytes medibles cuya velocidad caducó (o aún no
+  // Una descarga con bytes medibles cuya velocidad caducó (o aún no
   // llegó) enseña guion, no calla el segmento.
   static String get downloadBarSpeedUnknown => AppCatalog.of('—');
   static String get downloadBarEtaUnknown => AppCatalog.of('ETA —');
@@ -193,7 +188,7 @@ abstract final class AppStrings {
     return '${formatDecimal(megabytesPerSecond)} $downloadBarSpeedUnit';
   }
 
-  /// "ETA 4s", como en el prototipo (M:L1135). Por encima del minuto,
+  /// "ETA 4s", como en el prototipo. Por encima del minuto,
   /// "ETA 3m 05s".
   static String downloadBarEtaLabel(int etaSeconds) {
     if (etaSeconds < 60) {
@@ -210,7 +205,7 @@ abstract final class AppStrings {
   }
 
   // ---------------------------------------------------------------------
-  // Bloque B4b: filas de pista y tarjetas.
+  // Filas de pista y tarjetas.
   // ---------------------------------------------------------------------
 
   /// Insignia de `MixCard`.
@@ -254,7 +249,7 @@ abstract final class AppStrings {
   static String get navAdmin => AppCatalog.of('Administration');
 
   // ---------------------------------------------------------------------
-  // 1. Splash. Textos del prototipo (`STR.en`, M:L904).
+  // 1. Splash. Textos del prototipo (`STR.en`).
   // ---------------------------------------------------------------------
 
   static String get splashTagline => AppCatalog.of('Your music, your way');
@@ -272,14 +267,14 @@ abstract final class AppStrings {
   static const String connectServerUrlHint = 'https://music.melora.io';
   static String get connectOr => AppCatalog.of('or');
 
-  // Banner de estado: título y explicación de cada fase (M:L915-919).
+  // Banner de estado: título y explicación de cada fase.
   static String get connectCheckingConnection =>
       AppCatalog.of('Reaching your server');
   static String get connectCheckingConnectionSub =>
       AppCatalog.of('Checking the address over your network.');
   static String get connectServerOk => AppCatalog.of('Server found');
 
-  /// `D-23`: sin sesión el servidor no expone estadísticas. El prototipo
+  /// Sin sesión el servidor no expone estadísticas. El prototipo
   /// enseñaba aquí "12,480 tracks · version 1.6"; se sustituye por algo que
   /// el handshake público sí puede decir.
   static String get connectServerOkSub =>
@@ -306,7 +301,7 @@ abstract final class AppStrings {
     'removed. Try again.',
   );
 
-  /// `D-48`: HTTP solo se admite en red local, y avisando.
+  /// HTTP solo se admite en red local, y avisando.
   static String get connectInsecureLocalNetworkWarning =>
       AppCatalog.of('This connection is not encrypted');
   static String get connectInsecureLocalNetworkWarningSub => AppCatalog.of(
@@ -314,7 +309,7 @@ abstract final class AppStrings {
     'network you trust.',
   );
 
-  /// `D-48`: HTTP hacia una dirección remota se rechaza, sin opción de
+  /// HTTP hacia una dirección remota se rechaza, sin opción de
   /// continuar igualmente.
   static String get connectRemoteHttpRejected =>
       AppCatalog.of('Remote servers need HTTPS');
@@ -358,7 +353,7 @@ abstract final class AppStrings {
       AppCatalog.of('Hide', context: 'password');
   static String get loginConnectedToLabel => AppCatalog.of('Connected to');
 
-  // Aceptar invitación (M24a-3 C3; marco 04 de m24a-mobile.html).
+  // Aceptar invitación.
   static String get acceptInviteEntry => AppCatalog.of('Accept invite');
   static String get acceptInvitePasteTitle => AppCatalog.of('Accept an invite');
   static String get acceptInvitePasteLead => AppCatalog.of(
@@ -429,7 +424,7 @@ abstract final class AppStrings {
   static String get acceptInviteCreateAccount =>
       AppCatalog.of('Create account');
 
-  // Reset password sin sesión (M24a-4 C2). Textos propios: los marcos no
+  // Reset password sin sesión. Textos propios: los marcos no
   // dibujan esta pantalla.
   static String get resetPasswordEntry => AppCatalog.of('Reset password');
   static String get resetPasswordTitle => AppCatalog.of('Reset password');
@@ -463,22 +458,21 @@ abstract final class AppStrings {
     'Your password was changed. Sign in with your new password.',
   );
 
-  /// `docs/specifications/m3-login.md` §6.2: servidor inalcanzable o `5xx`
+  /// Servidor inalcanzable o `5xx`
   /// durante el login. A propósito distinto del error de credenciales: no
   /// saca al usuario de la pantalla, solo explica que fue la red.
   static String get loginServerUnreachable => AppCatalog.of(
     "Couldn't reach the server. Check your connection and try again.",
   );
 
-  /// `docs/specifications/m4-sessions.md` §8.5 y §11 (pregunta P3, decidida
-  /// el 2026-09-25): lo que ve el usuario cuando el servidor cierra su
+  /// Lo que ve el usuario cuando el servidor cierra su
   /// sesión (revocada, o reutilización de un refresh token detectada).
   /// Reutiliza el mismo hueco de mensaje que `loginInvalidCredentials`, no
   /// una pantalla nueva.
   static String get loginSessionEnded =>
       AppCatalog.of('Your session ended. Sign in again.');
 
-  /// M24a-2 C3: la cuenta se desactivó (evento `account.status_changed` o
+  /// La cuenta se desactivó (evento `account.status_changed` o
   /// `session.revoked` con `account_disabled`). Si el evento no llega, el
   /// servidor no distingue este caso de una sesión revocada
   /// (`auth.session_revoked`) y sale `loginSessionEnded`.
@@ -486,16 +480,16 @@ abstract final class AppStrings {
     'Your account has been disabled. Contact the administrator.',
   );
 
-  /// M24a-2 C3: `session.revoked` con `password_changed`.
+  /// `session.revoked` con `password_changed`.
   static String get loginPasswordChanged =>
       AppCatalog.of('Your password was changed. Sign in again.');
 
-  /// M24a-2 C3: `session.revoked` con `user_revoked*`.
+  /// `session.revoked` con `user_revoked*`.
   static String get loginSessionRevokedElsewhere => AppCatalog.of(
     'This session was signed out from another device. Sign in again.',
   );
 
-  /// M24a-2 C3: texto de login según el `reason_code` de `session.revoked`.
+  /// Texto de login según el `reason_code` de `session.revoked`.
   static String loginMessageForRevocation(String? reasonCode) =>
       switch (reasonCode) {
         'account_disabled' => loginAccountDisabled,
@@ -506,11 +500,10 @@ abstract final class AppStrings {
         _ => loginSessionEnded,
       };
 
-  /// M5 §4.4 y §11 P3 (decisión del owner, 2026-09-28): si el servidor no
-  /// puede decir quién eres justo después de un login correcto, **no se
-  /// entra**. Antes la app fingía que eras un oyente y escondía la
-  /// administración sin explicar nada, que es peor: parecía que faltaban
-  /// funciones en vez de que faltaba una respuesta.
+  /// Si el servidor no puede decir quién eres justo después de un login
+  /// correcto, **no se entra**. Fingir que eras un oyente escondería la
+  /// administración sin explicar nada, que es peor: parecería que faltan
+  /// funciones en vez de que falta una respuesta.
   static String get loginProfileUnavailable => AppCatalog.of(
     "Signed in, but your profile couldn't be loaded. Try again.",
   );
@@ -520,7 +513,7 @@ abstract final class AppStrings {
   static String get registerAccountCreatedSignIn =>
       AppCatalog.of('Your account was created. Sign in to continue.');
 
-  /// `docs/specifications/m3-login.md` §3.5: retardo progresivo por cuenta,
+  /// Retardo progresivo por cuenta,
   /// siempre `401`, nunca `429` -- el mensaje es el único indicio.
   static String loginRateLimitedMessage(int retryAfterSeconds) {
     return AppCatalog.of(
@@ -556,7 +549,7 @@ abstract final class AppStrings {
   static String get homeLinkLastFmButton => AppCatalog.of('Connect Last.fm');
   static String get homeFromYourLibrary => AppCatalog.of('From your library');
 
-  /// Segunda línea del saludo (M:L134, "Ready when you are, Joel").
+  /// Segunda línea del saludo ("Ready when you are, Joel").
   /// Las cadenas con valores se buscan con un marcador `{nombre}` y se
   /// rellenan después, para que la clave no dependa del valor.
   static String homeGreetingTitle(String name) =>
@@ -566,15 +559,15 @@ abstract final class AppStrings {
   static String get homeNewBadge => AppCatalog.of('New');
   static String get homeResume => AppCatalog.of('Resume');
 
-  /// Aviso de `D-14`: sin Last.fm, Melora no genera recomendaciones.
+  /// Aviso: sin Last.fm, Melora no genera recomendaciones.
   static String get homePersonalizeTitle =>
       AppCatalog.of('Personalise your Home');
 
-  /// Aviso de `D-49`: vinculado, pero todavía sin datos suficientes.
+  /// Aviso: vinculado, pero todavía sin datos suficientes.
   static String get homeWarmingTitle =>
       AppCatalog.of('Personalization warming up');
 
-  /// Insignia de una tarjeta de mix según su estrategia (M:L1393-1394).
+  /// Insignia de una tarjeta de mix según su estrategia.
   static String mixBadge(MixKind kind) => switch (kind) {
     MixKind.daily => AppCatalog.of('Daily mix'),
     MixKind.discovery => AppCatalog.of('Discovery'),
@@ -584,7 +577,7 @@ abstract final class AppStrings {
     MixKind.radio => AppCatalog.of('Radio'),
   };
 
-  /// Título de una tarjeta de mix (DM-47): el servidor sólo manda `kind` y
+  /// Título de una tarjeta de mix: el servidor sólo manda `kind` y
   /// `slot`; el texto lo pone el cliente.
   static String mixCardTitle(MixKind kind, int slot) => switch (kind) {
     MixKind.daily => AppCatalog.of('Daily Mix {slot}').replaceAll('{slot}', '$slot'),
@@ -601,7 +594,7 @@ abstract final class AppStrings {
       AppCatalog.of("Couldn't open Last.fm. Try again in a moment.");
 
   /// Subtítulo de una tarjeta de playlist con su número de pistas
-  /// (bloque B6b, sección `Your playlists` de Home).
+  /// (sección `Your playlists` de Home).
   static String playlistTrackCountLabel(int count) {
     if (count == 1) return AppCatalog.of('1 song');
     return AppCatalog.of('{count} songs').replaceAll('{count}', '$count');
@@ -623,7 +616,7 @@ abstract final class AppStrings {
   static String get searchError => AppCatalog.of('Search failed. Try again');
   static String get searchOnYourServer => AppCatalog.of('On your server');
 
-  /// Bloque de descripción de la página externa de artista (M10 v2 C6).
+  /// Bloque de descripción de la página externa de artista.
   static String get artistAbout => AppCatalog.of('About');
   static String get artistAboutMore => AppCatalog.of('More');
   static String get artistAboutLess => AppCatalog.of('Less');
@@ -664,8 +657,8 @@ abstract final class AppStrings {
   static String get albumCancelDownload => AppCatalog.of('Cancel download');
   static String get albumSave => AppCatalog.of('Save album');
 
-  /// M10 C8: etiqueta del botón del álbum del catálogo real (desviación,
-  /// `m10-saves.md` §6.2); "Saved" es [albumSavedState].
+  /// Etiqueta del botón del álbum del catálogo real (desviación del
+  /// prototipo); "Saved" es [albumSavedState].
   static String get albumSaveShort => AppCatalog.of('Save');
   static String get albumSavedState => AppCatalog.of('Saved');
   static String get albumNotFound =>
@@ -689,7 +682,7 @@ abstract final class AppStrings {
     'Too many requests outside your server. Try again in a moment',
   );
 
-  /// Rótulos del hero de detalle (M:L931, `albumOf` / `artistOf` /
+  /// Rótulos del hero de detalle (`albumOf` / `artistOf` /
   /// `playlistOf`).
   static String get detailKindArtist => AppCatalog.of('Artist');
   static String get detailKindPlaylist => AppCatalog.of('Playlist');
@@ -699,7 +692,7 @@ abstract final class AppStrings {
   static String get detailKindImportedPlaylist =>
       AppCatalog.of('Imported playlist');
 
-  /// M20 C4 (m20 §4.4): marca bajo el título de una playlist importada.
+  /// Marca bajo el título de una playlist importada.
   static String get playlistImportedFromSpotify =>
       AppCatalog.of('Imported from Spotify');
   static String playlistSavedFromMix(String title) =>
@@ -710,13 +703,13 @@ abstract final class AppStrings {
       ? AppCatalog.of('1 pending')
       : AppCatalog.of('{count} pending').replaceAll('{count}', '$count');
 
-  /// M20 CF4 (m20 §4.4): anuncio al resolverse filas sin pista.
+  /// Anuncio al resolverse filas sin pista.
   static String importRowResolved(String title) =>
       AppCatalog.of('{title} found').replaceAll('{title}', title);
   static String importRowsResolved(int count) =>
       AppCatalog.of('{count} songs found').replaceAll('{count}', '$count');
 
-  /// M20 C5 (m20 §4.2): avisos de una importación en segundo plano.
+  /// Avisos de una importación en segundo plano.
   static String importFinishedToast(String name) => name.isEmpty
       ? AppCatalog.of('Import finished')
       : AppCatalog.of('Import finished · {name}').replaceAll('{name}', name);
@@ -726,7 +719,7 @@ abstract final class AppStrings {
   static String get importOpenPlaylist => AppCatalog.of('Open playlist');
   static String get importTryAgain => AppCatalog.of('Try again');
 
-  /// Cabecera de la playlist mientras se importa (m20 §4.4).
+  /// Cabecera de la playlist mientras se importa.
   static String get importHeaderReading =>
       AppCatalog.of('Reading from Spotify…');
   static String importHeaderFinding(int done, int total) => AppCatalog.fill(
@@ -779,9 +772,9 @@ abstract final class AppStrings {
     'Too many requests outside your server. Try again in a moment',
   );
 
-  // `monthlyListenersLabel` se retiró aquí (2026-12-02): la ficha de artista de
-  // la biblioteca no muestra ese dato (D-52/D-32) y la de artista **externo**
-  // pinta el texto que manda el servidor, así que no lo llamaba nadie.
+  // `monthlyListenersLabel` se retiró aquí: la ficha de artista de la
+  // biblioteca no muestra ese dato y la de artista **externo** pinta el texto
+  // que manda el servidor, así que no lo llamaba nadie.
 
   // ---------------------------------------------------------------------
   // 8. Playlist.
@@ -853,7 +846,7 @@ abstract final class AppStrings {
     'Like songs, save albums and follow artists, and they land here.',
   );
 
-  /// Llamada a la acción de un estado vacío de biblioteca (M:L444).
+  /// Llamada a la acción de un estado vacío de biblioteca.
   static String get libraryDiscover => AppCatalog.of('Discover music');
   static String get libraryLikedSongs => AppCatalog.of('Liked songs');
   static String get libraryHistory => AppCatalog.of('History');
@@ -864,7 +857,7 @@ abstract final class AppStrings {
   static String get libraryCountPending => AppCatalog.of('—');
 
   // ---------------------------------------------------------------------
-  // 9b. Catálogo del servidor (M6, `docs/specifications/m6-catalog.md` §6).
+  // 9b. Catálogo del servidor.
   // ---------------------------------------------------------------------
 
   /// `503 unavailable`: la base de datos del servidor no responde.
@@ -873,8 +866,7 @@ abstract final class AppStrings {
   static String get catalogServerUnavailable =>
       AppCatalog.of('The server is unavailable right now. Try again later');
 
-  /// M6 §6.3 (corrección 2026-09-28): andamiaje del cliente, retirado en
-  /// M13/M14. El contrato no distingue "sin permiso" (se oculta) de "este
+  /// Andamiaje del cliente. El contrato no distingue "sin permiso" (se oculta) de "este
   /// servidor no sirve la acción todavía" (se enseña apagada).
   static String get catalogDownloadDisabledHint =>
       AppCatalog.of('Coming soon: downloads from the real catalogue');
@@ -996,7 +988,7 @@ abstract final class AppStrings {
   // 15-16. Create / Edit playlist.
   // ---------------------------------------------------------------------
 
-  // Límites de `playlist.name` y `playlist.description` (m9-playlists §2.1).
+  // Límites de `playlist.name` y `playlist.description`.
   static const int playlistNameMaxLength = 100;
   static const int playlistDescriptionMaxLength = 300;
   static String get playlistNameLabel => AppCatalog.of('Name');
@@ -1024,8 +1016,8 @@ abstract final class AppStrings {
   static String get playlistChangedElsewhere => AppCatalog.of(
     'This playlist changed somewhere else. It has been reloaded',
   );
-  // M10 C2: texto propio (no está en el prototipo) y revisable. Un solo aviso
-  // para cualquier cambio de la biblioteca que se revierte (m10-saves.md §2.4).
+  // Texto propio (no está en el prototipo) y revisable. Un solo aviso
+  // para cualquier cambio de la biblioteca que se revierte.
   static String get libraryUpdateFailed =>
       AppCatalog.of("Couldn't update your library. Try again.");
   static String get albumImportCapReached =>
@@ -1043,7 +1035,7 @@ abstract final class AppStrings {
         '“{name}” will be removed from your library. This cannot be undone.',
       ).replaceAll('{name}', name);
 
-  /// `D-10`: reordenar a mano entra en v1. El asa arrastra de verdad.
+  /// Reordenar a mano está disponible. El asa arrastra de verdad.
   static String get playlistReorderHint => AppCatalog.of('Drag to reorder');
   static String get save => AppCatalog.of('Save');
 
@@ -1070,8 +1062,8 @@ abstract final class AppStrings {
   /// Fila del servidor sin `display_snapshot`: no hay título que enseñar.
   static String get downloadsUnknownTrack => AppCatalog.of('Unknown track');
 
-  /// U10: textos de espera de una fila en cola. Son una propuesta del
-  /// ADR-0028 §1, revisable; no vienen de Spotify.
+  /// Textos de espera de una fila en cola. Son una propuesta revisable;
+  /// no vienen de Spotify.
   static String downloadQueueWaitLabel(DownloadQueueWait wait) =>
       switch (wait) {
         DownloadQueueWait.pausedByYou => AppCatalog.of('Paused by you'),
@@ -1097,10 +1089,10 @@ abstract final class AppStrings {
         DownloadQueueWait.waitingToStart => AppCatalog.of('Waiting to start'),
       };
 
-  /// U2: avisos de «Pause all / Resume all». Propuesta, revisable.
+  /// Avisos de «Pause all / Resume all». Propuesta, revisable.
   static String get downloadsResumed => AppCatalog.of('Downloads resumed');
 
-  /// U3a: aviso al subir una pista en cola desde una lista.
+  /// Aviso al subir una pista en cola desde una lista.
   static String get downloadsNext => AppCatalog.of('Downloads next');
 
   /// El servidor rechazo rotar con 409 (`not_queued` o `not_in_bulk`): la cola
@@ -1122,7 +1114,7 @@ abstract final class AppStrings {
   static String get needsPickTitle => AppCatalog.of('Needs your pick');
   static String get needsPickChoose => AppCatalog.of('Choose this version');
 
-  /// Hoja de seleccion de version (M:L1346-1347).
+  /// Hoja de seleccion de version.
   ///
   /// El prototipo solo tiene este texto, y asume que siempre hay varias. En la
   /// practica lo normal es que haya **una**: la mayoria de las preguntas no son
@@ -1148,7 +1140,7 @@ abstract final class AppStrings {
   static String get needsPickNoCandidates =>
       AppCatalog.of('No versions to choose from right now');
 
-  /// `D-33`: la confianza se enseña en banda (Alta/Media/Baja), **nunca**
+  /// La confianza se enseña en banda (Alta/Media/Baja), **nunca**
   /// como un porcentaje exacto. Una cadena por banda y no un marcador con la
   /// etiqueta de la banda: en espa\u00F1ol el adjetivo va detr\u00E1s y en min\u00FAscula
   /// (\u00ABCoincidencia alta\u00BB), y \u00ABAlta\u00BB sola no se puede recolocar.
@@ -1165,7 +1157,7 @@ abstract final class AppStrings {
     'confident enough to pick one. Choose the right one.',
   ).replaceAll('{title}', trackTitle);
 
-  // -- M12: lo que el prototipo no tenia (`D-110`) ----------------------
+  // -- Lo que el prototipo no tenia ----------------------
 
   /// Seccion del subtitulo de cada fila. El prototipo ponia el bitrate, que no
   /// se sabe hasta descargar; esto es lo que si se sabe al identificar.
@@ -1336,7 +1328,7 @@ abstract final class AppStrings {
       AppCatalog.of('Nothing is playing right now');
   static String get playerFormatInfoTitle => AppCatalog.of('File info');
 
-  /// Ficha técnica real del asset (`D-37`). Se componen los datos que el
+  /// Ficha técnica real del asset. Se componen los datos que el
   /// asset trae de verdad; Melora nunca promete un formato que la fuente no
   /// entrega.
   static String playerFormatInfoLine({
@@ -1369,7 +1361,7 @@ abstract final class AppStrings {
       AppCatalog.of('Use Add to queue on any song to line it up here.');
   static String get queueRemove => AppCatalog.of('Remove');
 
-  /// Contador de "Next up" (M:L1418): "3 · Rock Classics". Sin origen es sólo
+  /// Contador de "Next up": "3 · Rock Classics". Sin origen es sólo
   /// el número, que no es texto y no pasa por el catálogo.
   static String queueMeta(int count, String? source) => source == null
       ? '$count'
@@ -1403,16 +1395,14 @@ abstract final class AppStrings {
       AppCatalog.of('Sign out of all devices');
   static String get profileHelp => AppCatalog.of('Help and about');
 
-  /// Línea bajo el nombre (M:L466). Cuenta lo **del usuario** (`D-03`), no
-  /// las pistas de la instancia.
-  /// **Desviación consciente del diseño aprobado**, decidida por el owner el
-  /// 2026-09-28 al probar M5.
+  /// Línea bajo el nombre. Cuenta lo **del usuario**, no las pistas de la
+  /// instancia.
+  /// **Desviación consciente del diseño aprobado.**
   ///
-  /// El prototipo pone "Listener since 2023" como texto fijo, y así estuvo
-  /// hasta M4. Desde M5, "Listener" es además el nombre de un **rol real**,
-  /// así que un Owner leía "Listener since 2026" en su propio perfil y lo
-  /// entendía como su rol: le pasó al owner a la primera, probando su propio
-  /// producto. La palabra no describía nada en 2023; hoy describe algo falso.
+  /// El prototipo pone "Listener since 2023" como texto fijo. Pero "Listener"
+  /// es el nombre de un **rol real**, así que un Owner leería "Listener since
+  /// 2026" en su propio perfil y lo entendería como su rol: la palabra no
+  /// describe nada del usuario y sugiere algo falso.
   ///
   /// "Member" no colisiona con ningún rol del catálogo y dice lo mismo que el
   /// diseño quería decir. Es una palabra, no un rediseño: la fila, su sitio y
@@ -1493,7 +1483,7 @@ abstract final class AppStrings {
   /// "12480" → "12,480" en inglés y «12.480» en español.
   static String compactCount(int value) => formatGroupedInt(value);
 
-  // Subvistas de perfil (M:L1209-1260).
+  // Subvistas de perfil.
   static String get editProfileLead =>
       AppCatalog.of('Display name and avatar for this server.');
   static String get editProfileAvatarHint =>
@@ -1627,15 +1617,14 @@ abstract final class AppStrings {
     "Couldn't sign out that device. Check your connection and try again.",
   );
 
-  /// M29 F4: al entrar no se pudo borrar de este aparato la credencial
+  /// Al entrar no se pudo borrar de este aparato la credencial
   /// de otro usuario, que puede volver a entrar al reabrir la app.
   static String get accountSavedSignInNotRemoved => AppCatalog.of(
     "Couldn't remove your saved sign-in from this device. Melora may sign "
     'you back in the next time it opens.',
   );
 
-  /// ADR-0017 punto 4 (decisión del owner, `m4-sessions.md` §11 P4): el
-  /// usuario marcó "Remember this device" pero el almacén seguro del
+  /// El usuario marcó "Remember this device" pero el almacén seguro del
   /// sistema no estaba disponible al guardar el refresh token. Se muestra
   /// en el toast global -- el mismo hueco que `accountSessionRevoked` --,
   /// nunca una pantalla nueva.
@@ -1644,7 +1633,7 @@ abstract final class AppStrings {
     "here. You'll need to sign in again next time.",
   );
 
-  /// Título de una sesión que no se identificó (`D-109`).
+  /// Título de una sesión que no se identificó.
   ///
   /// Sustituye al `Unknown device` que guarda el servidor, que se lee como «un
   /// aparato cuyo nombre no sabemos» -- inofensivo -- cuando lo que significa
@@ -1663,12 +1652,12 @@ abstract final class AppStrings {
         "Didn't say what it was · {when}",
       ).replaceAll('{when}', accountSessionWhen(sinceLastSeen));
 
-  /// "Android · 4 min ago". `D-28`: plataforma y actividad, nunca ciudad ni IP.
+  /// "Android · 4 min ago". Plataforma y actividad, nunca ciudad ni IP.
   static String accountSessionSub(String platform, Duration sinceLastSeen) =>
       '$platform · ${accountSessionWhen(sinceLastSeen)}';
 
   /// Cuánto hace, en palabras. Extraído de `accountSessionSub` porque la fila
-  /// de D-109 necesita el mismo texto con otro sujeto, y duplicar la escalera
+  /// de la sesión sin identificar necesita el mismo texto con otro sujeto, y duplicar la escalera
   /// habría dejado dos formas de decir «ayer».
   static String accountSessionWhen(Duration sinceLastSeen) {
     if (sinceLastSeen.inMinutes < 1) {
@@ -1763,8 +1752,7 @@ abstract final class AppStrings {
   );
   static String get devicesCurrentDevice => AppCatalog.of('This device');
 
-  // Panel de demostración de M0. Es andamiaje y se retira con el backend
-  // real (`m0-client-architecture.md` §8).
+  // Panel de demostración. Es andamiaje y se retira con el backend real.
   static String get demoRoleTitle => AppCatalog.of('Force effective role');
   static String get demoHomeTitle => AppCatalog.of('Force Home state');
   static String get demoSearchTitle => AppCatalog.of('Force Search state');
@@ -1779,8 +1767,8 @@ abstract final class AppStrings {
   static String get settingsLanguageEnglish => AppCatalog.of('English');
   static const String settingsLanguageSpanish = 'Español';
   /// No avisa de traducción incompleta a propósito: todo el texto propio está
-  /// traducido (decisión del owner, 2026-12-03); los mensajes del servidor que
-  /// llegan en inglés se anotan en docs/improvements.md, no en la app.
+  /// traducido; de los mensajes del servidor que llegan en inglés tampoco se
+  /// avisa en la app.
   static String get settingsLanguageHint =>
       AppCatalog.of('Auto follows your device language.');
   static String get settingsDemoStates => AppCatalog.of('M0 demo states');
@@ -1812,7 +1800,7 @@ abstract final class AppStrings {
 
   static const String lastFmTitle = 'Last.fm';
 
-  // Estados de la tarjeta (m21-lastfm-link.md §4.2).
+  // Estados de la tarjeta.
   static String get lastFmConnectTitle =>
       AppCatalog.of('Connect your Last.fm');
   static String get lastFmConnectSub => AppCatalog.of(
@@ -1924,10 +1912,10 @@ abstract final class AppStrings {
     'access on Last.fm too, manage your apps there.',
   );
 
-  /// M22 §9.4: el texto de D-66 y, sólo con escuchas sin confirmar, una frase
+  /// El texto base y, sólo con escuchas sin confirmar, una frase
   /// más. `null` es «no sé cuántas» (lectura caída y sin valor previo): se
   /// avisa en genérico, porque callar sería prometer que no se pierde nada.
-  /// Habla sólo de escuchas (D-295.3), nunca de loves.
+  /// Habla sólo de escuchas, nunca de loves.
   static String lastFmDisconnectConfirmBodyFor(int? undelivered) {
     if (undelivered == 0) {
       return lastFmDisconnectConfirmBody;
@@ -1946,7 +1934,7 @@ abstract final class AppStrings {
     return '$lastFmDisconnectConfirmBody $discarded';
   }
 
-  // Ventajas, atenuadas hasta M22 (D-288.2).
+  // Ventajas de vincular la cuenta.
   static String get lastFmPerkScrobbling =>
       AppCatalog.of('Automatic scrobbling');
   static String get lastFmPerkRecommendations =>
@@ -2272,7 +2260,7 @@ abstract final class AppStrings {
   static String get adminUsersLead =>
       AppCatalog.of('Accounts that can sign in to your server.');
   /// Subtítulo de la fila «Users and access» del perfil. Sin la parte de
-  /// invitaciones hasta M24a-3, que las trae del servidor.
+  /// invitaciones, que las trae del servidor.
   static String adminUsersSub(int accounts) => accounts == 1
       ? AppCatalog.of('1 account')
       : AppCatalog.of('{count} accounts').replaceAll('{count}', '$accounts');
@@ -2293,7 +2281,7 @@ abstract final class AppStrings {
   static String get adminUsersColumnRole => AppCatalog.of('Role');
   static String get adminUsersColumnLastSeen => AppCatalog.of('Last seen');
 
-  // Registro de auditoría (M24a-2 C4, frames 11 / D11).
+  // Registro de auditoría.
   static String get auditTitle => AppCatalog.of('Audit log');
   static String get auditSub => AppCatalog.of('Who did what, and when');
   static String get auditLead =>
@@ -2428,8 +2416,8 @@ abstract final class AppStrings {
         1 => AppCatalog.of('{actor} signed out 1 session'),
         _ => AppCatalog.of('{actor} signed out {count} sessions'),
       }, {'actor': actor, 'count': '$count'});
-  // Invitaciones (M24a-3 C5). `listener` se muestra como «User», como en el
-  // marco 11; sin rol conocido no se inventa uno. Una clave por frase completa
+  // Invitaciones. `listener` se muestra como «User», como en la maqueta;
+  // sin rol conocido no se inventa uno. Una clave por frase completa
   // (rol × caso): el sustantivo inglés lleva «a»/«an» y el español no se arma
   // pegando trozos.
   static String auditInviteCreated(String actor, Object? role) =>
@@ -2484,7 +2472,7 @@ abstract final class AppStrings {
           {'when': when, 'actor': actor, 'target': target},
         );
 
-  // Detalle de cuenta (M24a-2 C2).
+  // Detalle de cuenta.
   static String get adminUserRole => AppCatalog.of('Role');
   static String get adminUserAccountActive => AppCatalog.of('Account active');
   static String get adminUserAccountActiveSub =>
@@ -2493,7 +2481,7 @@ abstract final class AppStrings {
   static String get adminUserResetPassword => AppCatalog.of('Reset password');
   static String get adminUserResetPasswordSub =>
       AppCatalog.of('Creates a one-time link');
-  // Texto de los marcos 06 / D06 con «they'll» en lugar de «he'll»: el nombre
+  // Texto de la maqueta con «they'll» en lugar de «he'll»: el nombre
   // visible no dice el género.
   static String resetLinkNote(String name) => AppCatalog.of(
     "When {name} uses this link, they'll be signed out of every device. "
@@ -2609,7 +2597,7 @@ abstract final class AppStrings {
   static String get adminUserActionFailed =>
       AppCatalog.of('Could not complete that. Try again.');
 
-  // Invitaciones pendientes (M24a-3 C1; marcos 01 / 03 y D01 / D03).
+  // Invitaciones pendientes.
   static String get adminPendingInvites => AppCatalog.of('Pending invites');
   static String get adminInviteTitleUser => AppCatalog.of('User invite');
   static String get adminInviteTitleAdmin => AppCatalog.of('Admin invite');
@@ -2657,7 +2645,7 @@ abstract final class AppStrings {
   static String get adminInviteRevokeFailed =>
       AppCatalog.of('Could not revoke the invite. Try again.');
 
-  // Crear una invitación (M24a-3 C2; marcos 02 / 02b y D02 / D02b / D02c).
+  // Crear una invitación.
   static String get inviteCreateButton => AppCatalog.of('Invite a user');
   static String get inviteFormLead => AppCatalog.of(
     'Creates a single-use link. The person picks their own username and password.',
@@ -2754,8 +2742,7 @@ abstract final class AppStrings {
     _ => code,
   };
 
-  /// Texto en inglés de un código de motivo o de error del servidor
-  /// (D-328.2: «disabled with reason»).
+  /// Texto en inglés de un código de motivo o de error del servidor.
   static String adminUserReason(String? code) => switch (code) {
     'users.target_is_self' => AppCatalog.of("That's you"),
     'users.target_is_owner' => AppCatalog.of("The owner can't be changed"),
@@ -2824,7 +2811,7 @@ abstract final class AppStrings {
   static String get adminPauseQueue => AppCatalog.of('Pause the whole queue');
   static String get adminPauseQueueSub => AppCatalog.of('Affects every account');
 
-  /// Marco 04 de M24c. [time] ya va en hora local; [authorName] es `null`
+  /// Estado de la cola en pausa. [time] ya va en hora local; [authorName] es `null`
   /// cuando no se conoce a quien pausó.
   static String adminPauseQueueSubPausedBy(String time, String? authorName) =>
       AppCatalog.fill(
@@ -2859,7 +2846,7 @@ abstract final class AppStrings {
   static String get adminQueueFailedStat =>
       AppCatalog.of('Failed', context: 'count');
 
-  /// Marco 05 de M24c: ficha de una cuenta.
+  /// Ficha de una cuenta.
   static String get adminAccountQueueTitleFallback => AppCatalog.of('Account');
   static String get adminAccountQueueLead => AppCatalog.of(
     'Downloads this account has waiting or running on the server.',
@@ -2884,7 +2871,7 @@ abstract final class AppStrings {
   static String get adminAccountQueueBack =>
       AppCatalog.of('Back to the queue');
   // Texto propio (no está en las maquetas): aviso al volver a la lista porque
-  // la cuenta se quedó sin descargas (§4.3 de m24c-downloads.md).
+  // la cuenta se quedó sin descargas.
   static String adminAccountQueueEmptied(String name) =>
       AppCatalog.of('{name} has no downloads left.').replaceAll('{name}', name);
   static String adminAccountQueueJobsChanged(int count) => count == 1
@@ -2994,7 +2981,7 @@ abstract final class AppStrings {
   static String get adminQueueForbidden =>
       AppCatalog.of('You no longer have access to the server queue.');
 
-  /// Marco 02 de M24c. [time] ya va en hora local; [reason] puede faltar.
+  /// Cola ralentizada. [time] ya va en hora local; [reason] puede faltar.
   static String adminQueueSlowedDown(String time, String? reason) =>
       AppCatalog.fill(
         reason == null
@@ -3030,14 +3017,14 @@ abstract final class AppStrings {
   static String get adminStorageLead =>
       AppCatalog.of('Disk usage on the machine running Melora.');
 
-  // Pantalla Storage (M24b C2, marcos 03/D03). Tres bloques independientes.
+  // Pantalla Storage. Tres bloques independientes.
   static String get storageDiskLabel => AppCatalog.of('Disk');
   static String get storageLibraryLabel => AppCatalog.of('Library');
   static String get storageLastfmLabel => AppCatalog.of('Last.fm cache');
   static String get storageMeasuring => AppCatalog.of('Measuring…');
   static String get storageTryAgain => AppCatalog.of('Try again');
 
-  // Bloque de copias de seguridad de Storage (M25 P8 C2, solo lectura).
+  // Bloque de copias de seguridad de Storage (solo lectura).
   static String get backupGroupLabel => AppCatalog.of('Backups');
   static String get backupLoadFailed =>
       AppCatalog.of("Couldn't load the backup status");
@@ -3361,7 +3348,7 @@ abstract final class AppStrings {
   static const String adminStorageSubUnknown = '—';
   static String get adminStorageSubLoading => AppCatalog.of('Measuring…');
 
-  // Pantalla Server settings (M24b C5, marcos 06/07 y D06/D07).
+  // Pantalla Server settings.
   static String get settingsTitle => AppCatalog.of('Server settings');
   static String get settingsServerGroup => AppCatalog.of('Server');
   static String get settingsSecurityGroup => AppCatalog.of('Security');
@@ -3406,7 +3393,7 @@ abstract final class AppStrings {
   static String get settingsEntryAttention =>
       AppCatalog.of('Security journal needs attention');
 
-  /// Textos de ayuda bajo la retención y el diario (D06a/D06c, escritorio).
+  /// Textos de ayuda bajo la retención y el diario (escritorio).
   static String get settingsRetentionHelp =>
       AppCatalog.of('How long the server keeps the audit log');
   static String get settingsJournalHelp => AppCatalog.of(
@@ -3657,7 +3644,7 @@ abstract final class AppStrings {
           ).replaceAll('{days}', '${age.inDays}');
   }
 
-  // M24b C4: botón «Test» (marcos 05 / D05).
+  // Botón «Test».
   static String get providersTesting => AppCatalog.of('Testing…');
   static String providersTestWorking(int? latencyMs) => latencyMs == null
       ? AppCatalog.of('✓ Working')
@@ -3737,7 +3724,7 @@ abstract final class AppStrings {
   static String get adminUserDisabled => AppCatalog.of('Disabled');
   static String get adminActionApplied => AppCatalog.of('Done');
 
-  /// `D-24`: cuando una operación no está permitida, se dice por qué. No se
+  /// Cuando una operación no está permitida, se dice por qué. No se
   /// aplica a medias ni se calla.
   static String get adminActionForbidden => AppCatalog.of(
     'You do not have permission to do that to this user',
@@ -3778,7 +3765,7 @@ abstract final class AppStrings {
   static String get addToPlaylistSheetTitle => AppCatalog.of('Add to playlist');
   static String get addToPlaylistCreateNew => AppCatalog.of('New playlist');
 
-  /// `D-03`: las playlists son privadas, y la hoja lo dice (M:L1356).
+  /// Las playlists son privadas, y la hoja lo dice.
   static String get addToPlaylistSheetSubtitle => AppCatalog.of(
     'Your playlists are private. Nobody else on the server sees them.',
   );
@@ -3789,8 +3776,7 @@ abstract final class AppStrings {
   static String get addToPlaylistFailed =>
       AppCatalog.of("Couldn't add the track to the playlist. Try again");
 
-  /// Diálogo de duplicado. Textos de foros de Spotify, revisables
-  /// (`playlists-research.md` §1).
+  /// Diálogo de duplicado. Textos de foros de Spotify, revisables.
   static String get addToPlaylistDuplicateTitle =>
       AppCatalog.of('Already added');
   static String addToPlaylistDuplicateBody(String name) =>
@@ -3823,20 +3809,18 @@ abstract final class AppStrings {
       AppCatalog.of('Added to your downloads');
 
   /// Toast al pedir una descarga, con el formato del prototipo
-  /// ("Downloading · Thunderstruck", M:L1095). Se dice "Requested" porque la
+  /// ("Downloading · Thunderstruck"). Se dice "Requested" porque la
   /// pista puede quedar en cola y no empezar todavía.
   ///
-  /// Solo es la verdad cuando `POST /me/downloads` respondió `created`: antes
-  /// de M13 este mismo texto se enseñaba tras un mock en memoria que nunca
-  /// tocaba la red, afirmando una solicitud que nadie hacía. Las otras tres
-  /// respuestas del servidor (`already_in_pool`, `joined`,
+  /// Solo es la verdad cuando `POST /me/downloads` respondió `created`. Las
+  /// otras tres respuestas del servidor (`already_in_pool`, `joined`,
   /// `previous_failure_skipped`) tienen cada una su propio texto, más abajo,
   /// porque significan cosas distintas y decir "Requested" en las cuatro
-  /// sería la misma mentira otra vez.
+  /// afirmaría una solicitud que no se hizo.
   static String downloadRequestedFor(String title) =>
       AppCatalog.of('Requested · {title}').replaceAll('{title}', title);
 
-  /// Download externo (auditoría H1): no dice si se creó o se unió.
+  /// Download externo: no dice si se creó o se unió.
   static String downloadStartedFor(String title) =>
       AppCatalog.of('Download started · {title}').replaceAll('{title}', title);
 
@@ -3887,7 +3871,7 @@ abstract final class AppStrings {
     "Melora couldn't reach the server to request this download.",
   );
 
-  // Download de un resultado externo (M7 C6, m7-search.md §3.1.4): un texto
+  // Download de un resultado externo: un texto
   // por código estable. Solo `externalDownloadServerUnavailable` y
   // `externalDownloadNetwork` hablan del servidor de Melora.
   static String get externalDownloadClickInFlight => AppCatalog.of(
@@ -3931,17 +3915,17 @@ abstract final class AppStrings {
     'The server answered with something Melora did not understand.',
   );
 
-  /// Toasts del corazón (M:L914).
+  /// Toasts del corazón.
   static String get favAdded => AppCatalog.of('Added to your Liked Songs');
   static String get favRemoved => AppCatalog.of('Removed from Liked Songs');
 
-  /// Los mismos toasts en el prototipo de escritorio (D:L882), en minúsculas.
+  /// Los mismos toasts en el prototipo de escritorio, en minúsculas.
   static String get favAddedDesktop =>
       AppCatalog.of('Added to your liked songs');
   static String get favRemovedDesktop =>
       AppCatalog.of('Removed from liked songs');
 
-  /// Nota de la tarjeta de estado de una lista (M:L931, `D-82` §8).
+  /// Nota de la tarjeta de estado de una lista.
   static String get detailPriorityNote => AppCatalog.of(
     'Tracks download in the order you see them. '
     'Tap a queued track to download it next.',
@@ -3951,13 +3935,13 @@ abstract final class AppStrings {
     'downloads',
   );
 
-  /// Toast de `nothing_missing` (m14-download-all.md §13.5).
+  /// Toast de `nothing_missing`.
   static String get downloadAllNothingMissing =>
       AppCatalog.of('Everything here is already on your server');
   static String get downloadCancelled =>
       AppCatalog.of('Download request cancelled');
 
-  // Aviso del tope diario en el álbum externo (D-219, m14-download-all.md §13.5).
+  // Aviso del tope diario en el álbum externo.
   static String get bulkDeferralTitle =>
       AppCatalog.of('Daily download limit');
   static String bulkDeferralMessage(int fitsToday, int later) {
@@ -3999,8 +3983,7 @@ abstract final class AppStrings {
   static String get downloadCancelNothingToCancel =>
       AppCatalog.of("There's no active download of yours to cancel.");
 
-  /// `403` de `POST .../cancel`: falta `downloads.manage.own`
-  /// (ADR-0011 §10.6).
+  /// `403` de `POST .../cancel`: falta `downloads.manage.own`.
   static String get downloadCancelNotAllowed =>
       AppCatalog.of("You don't have permission to cancel downloads.");
 
@@ -4018,15 +4001,15 @@ abstract final class AppStrings {
     "Melora couldn't reach the server to cancel this download.",
   );
 
-  /// `D-09`: si la pista ya se está descargando para este usuario, no se crea
+  /// Si la pista ya se está descargando para este usuario, no se crea
   /// otra solicitud; solo se le enseña el progreso que ya existe.
   static String get downloadAlreadyInProgress =>
       AppCatalog.of('This track is already downloading');
   static String get toastPlayingNext => AppCatalog.of('Playing next');
   static String get toastAddedToQueue => AppCatalog.of('Added to queue');
 
-  /// Aviso al terminar una descarga o un lote (M16 C4): `stAvailable · ‹x›` de
-  /// M (L1072).
+  /// Aviso al terminar una descarga o un lote: `stAvailable · ‹x›` del
+  /// prototipo.
   static String toastOnYourServer(String subject) =>
       AppCatalog.of('On your server · {subject}').replaceAll('{subject}', subject);
 
@@ -4047,9 +4030,9 @@ abstract final class AppStrings {
     'Nothing here is on your server yet. Download something first.',
   );
 
-  /// P7: el ticket de audio no llegó, o el motor no pudo cargar/
+  /// El ticket de audio no llegó, o el motor no pudo cargar/
   /// reproducir la fuente tras reintentarlo una vez. Un mensaje genérico a
-  /// propósito -- `D-37` prohíbe prometer un motivo que el cliente no
+  /// propósito: no se promete un motivo que el cliente no
   /// puede distinguir todavía (ticket caducado, asset retirado, corte de
   /// red real).
   static String get playbackFailed => AppCatalog.of(
@@ -4066,15 +4049,15 @@ abstract final class AppStrings {
   static String get close => AppCatalog.of('Close');
 
   // ---------------------------------------------------------------------
-  // Bloque B5: arranque, shells y navegación. Títulos de pantallas que
+  // Arranque, shells y navegación. Títulos de pantallas que
   // todavía no tienen uno propio más arriba, y textos de las pantallas de
-  // relleno que los bloques siguientes sustituyen.
+  // relleno.
   // ---------------------------------------------------------------------
 
   static const String appName = 'Melora';
 
   // ---------------------------------------------------------------------
-  // Shell de escritorio (D:L28-117, D:L665-797).
+  // Shell de escritorio.
   // ---------------------------------------------------------------------
 
   static String get desktopBack => AppCatalog.of('Back (Alt+Left)');
@@ -4131,7 +4114,7 @@ abstract final class AppStrings {
     return percent == null ? null : '${(percent * 100).round()}%';
   }
 
-  /// Línea bajo la barra de una fila que descarga (D:L1038): "4.2 / 10.4 MB ·
+  /// Línea bajo la barra de una fila que descarga: "4.2 / 10.4 MB ·
   /// 42%". Solo con los datos que trae el progreso; sin tamaño, solo el %.
   static String desktopDownloadMeta(DownloadProgress progress) {
     final double? fraction = progress.determinateFraction;
@@ -4158,7 +4141,7 @@ abstract final class AppStrings {
   static String get screenTitleQueue => AppCatalog.of('Queue');
   static String get screenTitleEditPlaylist => AppCatalog.of('Edit playlist');
 
-  /// Aviso visible en cada pantalla de relleno del bloque B5, para que
+  /// Aviso visible en cada pantalla de relleno, para que
   /// quede claro que es andamiaje temporal y no la UI final.
   static String get scaffoldPlaceholderNotice => AppCatalog.of(
     'M0 scaffold screen — replaced by the real UI in a later block',
@@ -4168,7 +4151,7 @@ abstract final class AppStrings {
   /// artista de la pista actual.
   static String get nowPlayingGoToArtist => AppCatalog.of('Go to artist');
 
-  // ---- M24d C1: Duplicates (maqueta m24d-mobile.html 01 y 02) ----
+  // ---- Duplicates ----
   static String get duplicatesTitle => AppCatalog.of('Duplicates');
   static String get duplicatesEntryNone =>
       AppCatalog.of('No duplicates found');
@@ -4218,7 +4201,7 @@ abstract final class AppStrings {
   );
   static String get duplicatesPairChangedRow =>
       AppCatalog.of('This pair changed.');
-  // Escritorio (maqueta m24d-desktop.html, D02a-f).
+  // Escritorio.
   static String get duplicatesPairUnavailable =>
       AppCatalog.of('Pair no longer available');
   static String get duplicatesRefreshTheList =>
@@ -4239,9 +4222,9 @@ abstract final class AppStrings {
     ).replaceAll('{delta}', duration);
   }
 
-  // Pestaña Artists (M24d-2, maqueta 02i).
+  // Pestaña Artists.
   static String get duplicatesArtistsSubtitle => AppCatalog.of('2 artists');
-  // Escritorio (maqueta D02h): columnas y el recuento de cada lado.
+  // Escritorio: columnas y el recuento de cada lado.
   static String get duplicatesColumnArtistA => AppCatalog.of('Artist A');
   static String get duplicatesColumnArtistB => AppCatalog.of('Artist B');
   static String duplicatesArtistTrackCount(int count) => count == 1
@@ -4275,7 +4258,7 @@ abstract final class AppStrings {
     return '';
   }
 
-  // M24d 03 · comparar, 04 · confirmar, 06 · errores del merge.
+  // Merge: comparar, confirmar y errores.
   static String get mergeCompareTitle => AppCatalog.of('Compare');
   static String get mergeCompareLead => AppCatalog.of(
     'Catalog data only. Pick the one to keep; the other is merged into it.',
@@ -4315,7 +4298,7 @@ abstract final class AppStrings {
       featured.isEmpty ? artist : '$artist feat. ${featured.join(', ')}';
   static String mergeRecordingValue(String videoId) => 'YouTube · $videoId';
 
-  // M24d 03c/03d · comparar artistas.
+  // Comparar artistas.
   static const String mergeArtistYoutube = 'YouTube Music';
   static const String mergeArtistMusicBrainz = 'MusicBrainz';
   static String get mergeArtistInCatalog => AppCatalog.of('In the catalog');
@@ -4339,7 +4322,7 @@ abstract final class AppStrings {
   static String mergeArtistDate(DateTime at) =>
       '${at.day} ${shortMonth(at)} ${at.year}';
 
-  // M24d 04c · confirmar el merge de artistas.
+  // Confirmar el merge de artistas.
   static String get mergeArtistSheetTitle =>
       AppCatalog.of('Merge these artists?');
   static String get mergeArtistSheetBodyTail => AppCatalog.of(
@@ -4413,7 +4396,7 @@ abstract final class AppStrings {
   static String get mergeToastUndoing => AppCatalog.of('Undoing the merge…');
   static String get mergeToastUndone => AppCatalog.of('Merge undone');
 
-  // M24d 05 · registro de merges.
+  // Registro de merges.
   static String get mergeHistoryTitle => AppCatalog.of('Merge history');
   static String get mergeHistoryLoading =>
       AppCatalog.of('Loading the merge history');
@@ -4516,7 +4499,7 @@ abstract final class AppStrings {
       AppCatalog.of('Melora is busy with these artists.') +
       AppCatalog.of(' Try again in a moment.');
 
-  // M24d C5/C6 · escritorio (maqueta `m24d-desktop.html` D03-D06): donde la
+  // Escritorio: donde la
   // maqueta de escritorio dice otra cosa que la móvil, manda la de escritorio.
   static String mergeShortDate(DateTime date) {
     final DateTime local = date.toLocal();
@@ -4576,7 +4559,7 @@ abstract final class AppStrings {
   static String get mergeHistoryLoadFailedDesktop =>
       AppCatalog.of("Couldn't load the merge history");
 
-  // M24d C8-2 · comparar artistas en escritorio (D03c, D03d, D04b).
+  // Comparar artistas en escritorio.
   static const String mergeDesktopArtistMusicBrainz = 'MusicBrainz ID';
   static String get mergeDesktopArtistInCatalogue =>
       AppCatalog.of('In the catalogue');

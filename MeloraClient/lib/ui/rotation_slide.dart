@@ -1,5 +1,5 @@
 /// Envuelve una fila de Downloads para que, cuando una rotacion la cambia de
-/// sitio (M15 U3b, D-240, guia R8), se deslice desde donde estaba en vez de
+/// sitio, se deslice desde donde estaba en vez de
 /// saltar, y para que la fila tocada se mantenga a la vista.
 ///
 /// Solo anima cuando **se pone una rotacion optimista nueva** (cambia el token
@@ -21,7 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../state/rotation_optimism.dart';
 
-/// R8: las filas que se apartan se mueven en ~100 ms con easing.
+/// Las filas que se apartan se mueven en ~100 ms con easing.
 const Duration rotationSlideDuration = Duration(milliseconds: 120);
 
 /// Lo que dura el desplazamiento de la lista para dejar la fila a la vista.

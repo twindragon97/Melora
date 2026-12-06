@@ -10,7 +10,7 @@ import 'strings/app_strings.dart';
 /// Barra de progreso de una descarga y su línea de datos.
 ///
 /// Con tamaño conocido, una velocidad o ETA `null` se dibuja como "—" /
-/// "ETA —" (D-272, descarga parada); sin tamaño (fase indeterminada) esa
+/// "ETA —" (descarga parada); sin tamaño (fase indeterminada) esa
 /// parte no se dibuja. Si [progress] es `null`, el widget no dibuja nada.
 class DownloadBar extends StatelessWidget {
   const DownloadBar({required this.progress, super.key});
@@ -30,7 +30,7 @@ class DownloadBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        // Barra de 4 px con el degradado de progreso (`TrackRow.dc.html` L43).
+        // Barra de 4 px con el degradado de progreso.
         DownloadProgressBar(
           fraction: progress.determinateFraction,
           height: 4,
@@ -54,7 +54,7 @@ class DownloadBar extends StatelessWidget {
     final double? bytesPerSecond = progress.bytesPerSecond;
     final int? etaSeconds = progress.etaSeconds;
     // Fase de descarga con tamaño conocido: ahí un dato ausente es "parada"
-    // (D-272), no "aún sin datos".
+    // no "aún sin datos".
     final bool hasMeasurableBytes =
         downloadedBytes != null &&
         totalBytes != null &&

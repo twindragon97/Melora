@@ -160,10 +160,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Melora found these elsewhere. Download one and it lands on your server for good.':
       'Melora las encontró fuera. Descarga una y queda en tu servidor para siempre.', // D notOnServerSub
   'Import playlist': 'Importar playlist', // M
-  // D, no M: el tramo 3 las dio por propias, pero el owner las escribió él en su
-  // diseño, fuera del diccionario (`searchChips`). Coinciden palabra por
-  // palabra — acertó, pero por casualidad. Ver
-  // `docs/design/melora-claude-design/traducciones-del-owner.md`.
+  // D, no M: el owner las escribió él en su diseño, fuera del diccionario
+  // (`searchChips`). Coinciden palabra por palabra — acertó, pero por
+  // casualidad.
   'All': 'Todo',
   'Songs': 'Canciones',
   'Artists': 'Artistas',
@@ -1279,7 +1278,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Same name': 'Mismo nombre', // M
   'Same MusicBrainz ID': 'Mismo MusicBrainz ID', // M
 
-  // M24d. Comparar y fusionar duplicados (tramo 15).
+  // Comparar y fusionar duplicados (tramo 15).
   'Catalog data only. Pick the one to keep; the other is merged into it.':
       'Solo datos del catálogo. Elige cuál conservar; el otro se fusiona con él.', // M
   'Keeps': 'Se queda', // M
@@ -1357,7 +1356,7 @@ const Map<String, String> spanishTable = <String, String>{
   'Undoing the merge…': 'Deshaciendo la fusión…', // M
   'Merge undone': 'Fusión deshecha', // M
 
-  // M24d registro y 26. Administración, portada (tramo 16).
+  // Registro de merges y 26. Administración, portada (tramo 16).
   'Users': 'Usuarios', // M
   'Invite user': 'Invitar usuario', // T (inviteUser)
   'Disable': 'Desactivar', // M

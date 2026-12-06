@@ -8,7 +8,7 @@
 /// reconstruye. Por eso, al cambiar la paleta, este ámbito marca como sucios
 /// a todos sus descendientes: es lo que hace `reassemble` en un hot reload.
 ///
-/// Es el **único** que escribe la paleta activa (ADR-0045, riesgo 1.3).
+/// Es el **único** que escribe la paleta activa.
 library;
 
 import 'package:flutter/widgets.dart';

@@ -9,8 +9,8 @@ import 'strings/app_strings.dart';
 
 /// Cabecera de detalle de álbum, artista o playlist.
 ///
-/// 128 px de alto en móvil, 196 px y título de hasta 46 px en desktop
-/// (`m0-client-architecture.md` §4). Los botones ([actions]) los construye
+/// 128 px de alto en móvil, 196 px y título de hasta 46 px en desktop.
+/// Los botones ([actions]) los construye
 /// quien use esta cabecera: en móvil, compactos; en desktop, con texto. Esta
 /// cabecera solo decide su propio tamaño y el de su título, no el de sus
 /// botones.

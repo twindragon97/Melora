@@ -13,8 +13,7 @@ import 'button_size.dart';
 /// Cubre los cuatro estados de la especificación: normal, presionado,
 /// cargando y deshabilitado. Un control de una feature que aún no existe se
 /// muestra igualmente, visible y deshabilitado, con [disabledReason] como
-/// apoyo: `Tooltip` en desktop, texto debajo del botón en móvil
-/// (`m0-client-architecture.md` §1.4).
+/// apoyo: `Tooltip` en desktop, texto debajo del botón en móvil.
 class PrimaryButton extends StatefulWidget {
   const PrimaryButton({
     required this.label,
@@ -85,7 +84,7 @@ class _PrimaryButtonState extends State<PrimaryButton> {
                 : AppGradients.primary(widget.shell),
             color: _isDisabled ? AppColors.surfaceSunken : null,
             borderRadius: BorderRadius.circular(widget.size.radius),
-            // Sombra violeta de los botones primarios grandes (M:L80).
+            // Sombra violeta de los botones primarios grandes.
             boxShadow: _isDisabled || widget.size == ButtonSize.pill
                 ? null
                 : const <BoxShadow>[

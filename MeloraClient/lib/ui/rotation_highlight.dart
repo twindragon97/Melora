@@ -1,5 +1,5 @@
 /// Fondo de acento que resalta una fila de lista recien rotada y se desvanece
-/// (M15 U3a, D-240). Envuelve la fila de cualquiera de los dos shells.
+/// Envuelve la fila de cualquiera de los dos shells.
 library;
 
 import 'package:flutter/material.dart';

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Barra de una descarga con el estilo de las filas (pista oscura y degradado).
 ///
-/// Con [fraction] pinta el avance determinado. Con `null` (D-225: validando,
+/// Con [fraction] pinta el avance determinado. Con `null` (validando,
 /// posprocesando o sin `total` medible) pinta un tramo que recorre la pista en
 /// bucle, en vez de un 0 % quieto que parecería una descarga parada.
 class DownloadProgressBar extends StatelessWidget {

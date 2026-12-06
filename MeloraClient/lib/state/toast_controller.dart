@@ -1,5 +1,4 @@
-/// Controlador del toast global: mensaje actual y su caducidad
-/// (`m0-client-architecture.md` §6, bloque B3a).
+/// Controlador del toast global: mensaje actual y su caducidad.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.
 library;

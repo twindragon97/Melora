@@ -27,11 +27,11 @@ String mixCoverGradientKey(MixKind kind) => switch (kind) {
 String mixDisplayTitle(MixSummary mix) =>
     mix.title ?? AppStrings.mixCardTitle(mix.kind, mix.slot);
 
-/// Tarjeta de mix de "Made for you" (M:L164-169): 212×238, radio 22 (16 en escritorio, D:L141), entera
-/// de un degradado, con la insignia arriba a la izquierda y el título y la
-/// descripción abajo.
+/// Tarjeta de mix de "Made for you": 212×238, radio 22 (16 en
+/// escritorio), entera de un degradado, con la insignia arriba a la izquierda
+/// y el título y la descripción abajo.
 ///
-/// Con [tiles] (0, 1 o 4 ids de carátula, D-303.9) el mosaico va debajo de la
+/// Con [tiles] (0, 1 o 4 ids de carátula) el mosaico va debajo de la
 /// capa de sombreado del diseño y el texto encima; sin ellas sólo se ve el
 /// degradado.
 class MixCard extends StatelessWidget {

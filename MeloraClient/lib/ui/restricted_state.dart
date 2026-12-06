@@ -6,7 +6,7 @@ import 'strings/app_strings.dart';
 
 /// Sección a la que al usuario le faltan permisos. El texto dice que faltan
 /// permisos **sin revelar qué contiene** la sección. Ocultar en el cliente no
-/// es seguridad: el servidor valida cada petición (`D-05`).
+/// es seguridad: el servidor valida cada petición.
 class RestrictedState extends StatelessWidget {
   const RestrictedState({
     required this.shell,

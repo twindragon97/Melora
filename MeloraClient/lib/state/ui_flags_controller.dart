@@ -1,11 +1,11 @@
-/// Controlador del panel `M0 demo states` (`m0-client-architecture.md` §8).
+/// Controlador del panel `M0 demo states`.
 ///
-/// **Esto es andamiaje de M0.** Sin backend real no hay otra forma de
+/// **Esto es andamiaje.** Sin backend real no hay otra forma de
 /// alcanzar loading/vacío/error/restringido/deshabilitado de forma fiable
-/// para el Owner Test Package, así que este controlador permite forzar
+/// para las pruebas del Owner, así que este controlador permite forzar
 /// esos estados desde Ajustes → `M0 demo states`. Se retira, o queda tras
-/// un flag de compilación de desarrollo, en cuanto exista backend real
-/// (`m0-client-architecture.md` §13.4). Ninguna otra parte de `state/`
+/// un flag de compilación de desarrollo, en cuanto exista backend real.
+/// Ninguna otra parte de `state/`
 /// debe depender de este controlador para su funcionamiento normal.
 ///
 /// Riverpod 3: `Notifier` + `NotifierProvider`, `Ref` no genérico.

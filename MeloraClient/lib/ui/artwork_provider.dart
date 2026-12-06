@@ -1,4 +1,4 @@
-/// Imagen de carátula con caché en disco (m27-artwork §3.3, C3; ADR-0030).
+/// Imagen de carátula con caché en disco.
 ///
 /// La clave es `(artworkId, perfil)` y nunca la URL: la URL lleva un
 /// `?ticket=` que se renueva, y una caché por URL volvería a descargar la
@@ -17,8 +17,7 @@ import 'package:path_provider/path_provider.dart';
 import '../data/api/artwork_bytes_client.dart';
 import '../domain/server_artwork.dart';
 
-/// Tope de la caché en disco (cifra propia de ADR-0030, no de la
-/// especificación).
+/// Tope de la caché en disco.
 const int artworkCacheMaxBytes = 200 * 1024 * 1024;
 
 /// Peticiones de bytes simultáneas como mucho.
@@ -105,7 +104,7 @@ class ArtworkDiskCache {
   /// a mitad no deja una imagen truncada con el nombre definitivo.
   ///
   /// [expectedGeneration] es la [clearGeneration] que veía quien empezó la
-  /// carga: un cargador creado tras un `clear()` (RA4-1) leería la generación
+  /// carga: un cargador creado tras un `clear()` leería la generación
   /// ya subida y su comprobación nunca saltaría, así que la captura quien
   /// empieza, no esta función al entrar. Sin ella se lee aquí (escrituras que
   /// no vienen de una carga).
@@ -122,7 +121,7 @@ class ArtworkDiskCache {
     final File temp = File('${target.path}$_tempMarker${_tempCounter++}');
     await temp.writeAsBytes(bytes, flush: true);
     // Un `clear()` (cierre de sesión) que llegó durante la escritura: no se
-    // publica nada y no queda el temporal (RA3-1).
+    // publica nada y no queda el temporal.
     if (generationAtStart != _clearGeneration) {
       await _discard(temp);
       return;
@@ -187,7 +186,7 @@ class ArtworkDiskCache {
     }
   }
 
-  /// Borra todo lo cacheado (cierre de sesión, D-249).
+  /// Borra todo lo cacheado (cierre de sesión).
   /// Invalida las escrituras en curso: ninguna publica tras esta llamada.
   Future<void> clear() {
     cancelPendingWrites();
@@ -228,7 +227,7 @@ Future<ArtworkDiskCache> openArtworkDiskCache({
   return cache;
 }
 
-/// Error que sube por el `ImageStream` cuando no hay bytes; C5 lo inspecciona.
+/// Error que sube por el `ImageStream` cuando no hay bytes.
 class ArtworkLoadException implements Exception {
   const ArtworkLoadException(this.result);
   final ArtworkLoadResult result;
@@ -315,7 +314,7 @@ class ArtworkLoader {
     switch (result) {
       case ArtworkBytes(:final Uint8List bytes):
         // Una descarga que acaba tras el cierre de sesión no debe recrear un
-        // fichero en la caché que el cierre acaba de vaciar (H-3).
+        // fichero en la caché que el cierre acaba de vaciar.
         if (!_isDisposed) {
           await cache.write(
             artworkId,

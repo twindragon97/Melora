@@ -5,7 +5,7 @@
 /// inglés es la clave y el valor por omisión: una cadena sin entrada en la tabla
 /// del idioma activo se ve en inglés, nunca vacía.
 ///
-/// Solo `LocaleScope` escribe el idioma activo (ADR-0045, riesgo 3).
+/// Solo `LocaleScope` escribe el idioma activo.
 library;
 
 import 'package:flutter/foundation.dart';
@@ -49,8 +49,8 @@ abstract final class AppCatalog {
 
   static final RegExp _placeholder = RegExp(r'\{(\w+)\}');
 
-  /// Rellena los marcadores `{nombre}` de [template] en UNA sola pasada
-  /// (ADR-0045, adenda). Encadenar `replaceAll` reexamina el texto ya
+  /// Rellena los marcadores `{nombre}` de [template] en UNA sola pasada.
+  /// Encadenar `replaceAll` reexamina el texto ya
   /// insertado: un nombre visible que valga `{target}` se reescribiría con el
   /// siguiente valor. Un marcador sin entrada en [values] queda literal y el
   /// texto insertado no se vuelve a examinar.

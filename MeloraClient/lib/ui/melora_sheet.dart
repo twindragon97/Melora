@@ -10,15 +10,15 @@ import 'ghost_button.dart';
 import 'hoverable.dart';
 import 'strings/app_strings.dart';
 
-/// Hoja inferior del prototipo (M:L827-845): esquinas superiores de 26 px,
+/// Hoja inferior del prototipo: esquinas superiores de 26 px,
 /// fondo de superficie con una línea arriba, tirador de 42×4, título de 19 px,
 /// explicación y filas en tarjeta. Se cierra tocando fuera.
 ///
 /// La usan la selección de versión ("Needs your pick"), "Add to playlist" y el
-/// menú de acciones de una pista (`D-11`).
+/// menú de acciones de una pista.
 ///
 /// En escritorio no hay hojas inferiores: la misma llamada abre el diálogo
-/// centrado del prototipo de escritorio (D:L799-824), con las mismas filas y un
+/// centrado del prototipo de escritorio, con las mismas filas y un
 /// botón "Cancel". Así cada flujo (confirmar descarga, añadir a playlist, elegir
 /// versión…) sirve en los dos shells sin duplicarse.
 Future<T?> showMeloraSheet<T>({
@@ -34,7 +34,7 @@ Future<T?> showMeloraSheet<T>({
   ).read(meloraShellProvider);
   if (shell == MeloraShell.desktop) {
     // El modal de escritorio trae **siempre** su «Cancel», como el prototipo
-    // (D:L824). Los sitios de llamada no deben añadir otro: hacerlo pintaba dos
+    // Los sitios de llamada no deben añadir otro: hacerlo pintaba dos
     // botones iguales, y así salía en la build de Windows.
     return _showDesktopModal<T>(
       context: context,
@@ -94,7 +94,7 @@ Future<T?> showMeloraSheet<T>({
                   ],
                   const SizedBox(height: 16),
                   ...children,
-                  // En movil el prototipo cierra tocando el fondo (M:L828), asi
+                  // En movil el prototipo cierra tocando el fondo, asi
                   // que no hay boton por defecto. Lo piden las hojas que son
                   // una **confirmacion**: ahi dejar como unica salida tocar
                   // fuera es pedirle al usuario que adivine, y una de ellas
@@ -127,11 +127,11 @@ Future<T?> _showDesktopModal<T>({
   return showDialog<T>(
     context: context,
     useRootNavigator: true,
-    // El velo de los diálogos de ESCRITORIO se queda fijo a propósito. Lo
-    // cambié por `AppColors.sheetScrim` y lo revertí: habría movido el oscuro
-    // del 70 % al 68 % sin respaldo del diseño, porque el export de escritorio
-    // no define `--scrim` (el que sí lo define es el de móvil, y es para el
-    // fondo de una hoja, no para este diálogo). Anotado en improvements §116 H.
+    // El velo de los diálogos de ESCRITORIO se queda fijo a propósito:
+    // `AppColors.sheetScrim` movería el oscuro del 70 % al 68 % sin respaldo
+    // del diseño, porque el export de escritorio no define `--scrim` (el que
+    // sí lo define es el de móvil, y es para el fondo de una hoja, no para
+    // este diálogo).
     barrierColor: const Color(0xB304050A),
     builder: (BuildContext dialogContext) {
       return Center(
@@ -226,7 +226,7 @@ Future<T?> _showDesktopModal<T>({
 void closeMeloraSheet(BuildContext context) =>
     Navigator.of(context, rootNavigator: true).pop();
 
-/// Fila de una hoja (M:L834-841): tarjeta de radio 16 con una portada o icono
+/// Fila de una hoja: tarjeta de radio 16 con una portada o icono
 /// a la izquierda, título y subtítulo, y una etiqueta a la derecha.
 class SheetRow extends StatelessWidget {
   const SheetRow({
