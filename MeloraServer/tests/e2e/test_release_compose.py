@@ -68,7 +68,7 @@ def test_clean_start_is_healthy_and_login_works(compose_stack):
     with urllib.request.urlopen(f"{compose_stack.base_url}/healthz", timeout=10) as response:
         assert response.status == 200
 
-    assert login_token(compose_stack)
+    login_token(compose_stack)
 
     status, body = http_json(
         f"{compose_stack.base_url}/api/v1/auth/login", method="POST",
@@ -89,7 +89,9 @@ def test_authenticated_reads_work_without_internet(compose_stack):
     assert status == 200, f"el resumen de la biblioteca dio {status}"
     assert isinstance(summary, dict)
 
-    assert isinstance(playlist_names(compose_stack, token), list)
+    # Llamadas fuera del assert: su introspección volcaría los argumentos, token incluido.
+    names = playlist_names(compose_stack, token)
+    assert isinstance(names, list)
 
     status, _ = http_json(f"{compose_stack.base_url}/api/v1/me/library/summary")
     assert status == 401, "una lectura sin token debe rechazarse"
@@ -108,7 +110,8 @@ def test_restart_keeps_health_login_and_user_data(compose_stack):
         body={"name": PLAYLIST_NAME}, token=token,
     )
     assert status == 201, f"crear la playlist dio {status}"
-    assert PLAYLIST_NAME in playlist_names(compose_stack, token)
+    names_before = playlist_names(compose_stack, token)
+    assert PLAYLIST_NAME in names_before
 
     # `down` sin `-v` elimina los contenedores y conserva los volúmenes; `up` los recrea, como una actualización.
     compose_stack.compose("down")
@@ -117,4 +120,5 @@ def test_restart_keeps_health_login_and_user_data(compose_stack):
     with urllib.request.urlopen(f"{compose_stack.base_url}/healthz", timeout=10) as response:
         assert response.status == 200
     new_token = login_token(compose_stack)
-    assert PLAYLIST_NAME in playlist_names(compose_stack, new_token)
+    names_after = playlist_names(compose_stack, new_token)
+    assert PLAYLIST_NAME in names_after
