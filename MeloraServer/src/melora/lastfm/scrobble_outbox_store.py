@@ -1,11 +1,11 @@
-"""SQL del outbox de scrobbling (M22 S6b, spec m22 §5): turno, reclamar, aplicar y barrer.
+"""SQL del outbox de scrobbling: turno, reclamar, aplicar y barrer.
 
-Qué hacer con cada fila lo decide `scrobble_outcome.py`; aquí sólo se escribe. Sin bucle de worker
-(S6c), sin Last.fm y sin descifrar: la `sk` sale cifrada y se descifra fuera de la transacción.
+Qué hacer con cada fila lo decide `scrobble_outcome.py`; aquí sólo se escribe. Sin bucle de worker,
+sin Last.fm y sin descifrar: la `sk` sale cifrada y se descifra fuera de la transacción.
 Se usa con el motor del worker, que no ve `listen`, `track_like` ni el catálogo.
 
 Ninguna sentencia de este módulo lleva una fila a `pending` desde `unconfirmed`: eso es sólo
-`POST …/scrobbles/retry`. El vínculo sólo pasa a `auth_error` por `mark_link_auth_error` (S8a).
+`POST …/scrobbles/retry`. El vínculo sólo pasa a `auth_error` por `mark_link_auth_error`.
 Nada de lo que se registra incluye nombres ni la `sk`.
 """
 
@@ -28,7 +28,7 @@ MAX_BATCH_SIZE = 50
 SENDING_RECOVERY_SECONDS = 120
 _NIL_USER = uuid.UUID(int=0)
 _TERMINAL_STATES = frozenset({OutboxState.ACCEPTED, OutboxState.IGNORED, OutboxState.DROPPED})
-# Lo que S13 anunciará al cliente (spec §5): el resto de transiciones no cambia lo que se ve.
+# Lo que se anuncia al cliente: el resto de transiciones no cambia lo que se ve.
 _ANNOUNCED_STATES = frozenset({OutboxState.ACCEPTED, OutboxState.UNCONFIRMED, OutboxState.DROPPED})
 
 ChangeListener = Callable[[uuid.UUID], Awaitable[None]]
@@ -45,7 +45,7 @@ _NEXT_USER_WITH_TURN = text(
     "ORDER BY (l.user_id <= :after), l.user_id LIMIT 1"
 )
 # Excluye a otro worker durante el reclamo: con `FOR SHARE` los dos veían «sin `sending`» y el segundo
-# reclamaba las filas 51-100, dos lotes en vuelo (DM-12). `SKIP LOCKED`: quien no lo consigue pierde
+# reclamaba las filas 51-100, dos lotes en vuelo. `SKIP LOCKED`: quien no lo consigue pierde
 # este turno, igual que si encolar tuviera la fila en ese instante.
 _LOCK_LINK = text(
     "SELECT linked_at, session_key_ciphertext, session_key_key_version, now() AS claim "
@@ -68,7 +68,8 @@ _SELECT_CANDIDATES = text(
 _MARK_SENDING = text(
     "UPDATE scrobble_outbox SET state = 'sending', claimed_at = :claim WHERE id = ANY(:ids)"
 )
-# Un `UPDATE` por fila porque cada una lleva valores distintos. La guarda es la del spec §5.
+# Un `UPDATE` por fila porque cada una lleva valores distintos.
+# La guarda exige `sending` y el mismo `claimed_at` del reclamo.
 _APPLY_ROW = text(
     "UPDATE scrobble_outbox SET state = :state, attempts = :attempts, claimed_at = NULL, "
     "next_attempt_at = COALESCE(CAST(:next_attempt_at AS timestamptz), next_attempt_at), "
@@ -86,7 +87,7 @@ _PAUSE_PENDING = text(
     "WHERE user_id = :user_id AND state = 'pending'"
 )
 # La guarda es `linked_at`, no el `claim`: si el usuario revinculó mientras el lote volaba, el 9 era de
-# la `sk` vieja y el vínculo nuevo no se toca (ADR-0034, R-1).
+# la `sk` vieja y el vínculo nuevo no se toca.
 _MARK_AUTH_ERROR = text(
     "UPDATE lastfm_link SET status = 'auth_error', status_changed_at = now() "
     "WHERE user_id = :user_id AND status = 'linked' AND linked_at = :linked_at"
@@ -98,7 +99,7 @@ _SWEEP_SENDING = text(
     "RETURNING user_id"
 )
 
-# Purga (S7). Una fila fuera de ventana pasa a lápida; `unconfirmed` nunca vuelve a `pending`.
+# Purga. Una fila fuera de ventana pasa a lápida; `unconfirmed` nunca vuelve a `pending`.
 # `SKIP LOCKED`: una fila que otro worker está reclamando o aplicando se deja para la pasada siguiente.
 _EXPIRE_BY_WINDOW = text(
     "UPDATE scrobble_outbox SET state = 'dropped', resolved_at = now(), claimed_at = NULL, "
@@ -111,7 +112,7 @@ _EXPIRE_BY_WINDOW = text(
     ") RETURNING user_id, drop_reason"
 )
 # El rango se calcula entre todas las `accepted` del usuario, no sólo entre las vencidas: así quedan
-# siempre las 3 últimas (D-294.6). El ADR 0034 dice «entre las vencidas», que dejaría borrar las 3
+# siempre las 3 últimas. Rangear sólo entre las vencidas dejaría borrar las 3
 # últimas cuando todas vencen a la vez; gana «las 3 últimas no se purgan».
 _DELETE_OLD_TERMINALS = text(
     "WITH accepted_rank AS ("

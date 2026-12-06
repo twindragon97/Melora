@@ -1,4 +1,4 @@
-"""SQL de `lastfm_loved_item`: siembra desde la instantánea de loved (M22b S3a, spec m22b-loved-sync DM-2/DM-6/DM-8).
+"""SQL de `lastfm_loved_item`: siembra desde la instantánea de loved.
 
 La instantánea son las filas `personalization_signal` con `kind = 'loved'`. El rol `api` solo puede leer de ahí
 las columnas de `_SNAPSHOT_COLUMNS` (nunca `SELECT *`) y no puede escribirla. Toda consulta por usuario filtra por `user_id`. `next_batch`, `has_reservable` y
@@ -22,7 +22,7 @@ _LINK_STATUS = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR
 _ENSURE_SYNC_ROW = text("INSERT INTO lastfm_loved_sync (user_id) VALUES (:user_id) ON CONFLICT DO NOTHING")
 
 # Mientras el usuario no haya completado la carga inicial, todo lo que siembra es `loved_bulk`; después,
-# lo nuevo es `loved_incremental` (DM-6). La clase se calcula de la fila de sync, en la misma transacción.
+# lo nuevo es `loved_incremental`. La clase se calcula de la fila de sync, en la misma transacción.
 _SEED_ITEMS = text(
     "INSERT INTO lastfm_loved_item (user_id, artist_key, title_key, artist_name, title, loved_at, "
     "normalizer_version, resolution_class, resolution_state) "
@@ -34,12 +34,13 @@ _SEED_ITEMS = text(
     "FROM personalization_signal signal WHERE signal.user_id = :user_id AND signal.kind = 'loved' "
     "ON CONFLICT (user_id, artist_key, title_key) DO NOTHING"
 )
-# DM-8 paso 4: borra lo que ya no está en la instantánea y nunca aplicó un like. Un ítem con `like_outcome`
+# Borra lo que ya no está en la instantánea y nunca aplicó un like. Un ítem con `like_outcome`
 # puesto no se toca jamás (es biblioteca del usuario). Un `resolved` sin `like_outcome` es un estado intermedio: si la
-# clave desaparece antes de que actúe el escritor del like (S5 aborta con ABORTED_SIGNAL_GONE), se limpia aquí.
+# clave desaparece antes de que actúe el escritor del like (que aborta con
+# ABORTED_SIGNAL_GONE), se limpia aquí.
 # `match_resolution` no tiene `user_id`: se une por el `resolution_id` del propio ítem y se defiende igualmente con
-# `requested_by_user_id` (A22/A24): un expediente que no es del usuario cuenta como cerrado, igual que en
-# `_CLOSE_ABANDONED_PICKS`. Un caso borrado (`resolution_id IS NULL`, por ON DELETE SET NULL) también (hallazgo R3).
+# `requested_by_user_id`: un expediente que no es del usuario cuenta como cerrado, igual que en
+# `_CLOSE_ABANDONED_PICKS`. Un caso borrado (`resolution_id IS NULL`, por ON DELETE SET NULL) también.
 _REMOVE_UNLOVED_WITHOUT_LIKE = text(
     "DELETE FROM lastfm_loved_item item WHERE item.user_id = :user_id "
     "AND NOT EXISTS (SELECT 1 FROM personalization_signal signal WHERE signal.user_id = :user_id "
@@ -53,7 +54,7 @@ _REMOVE_UNLOVED_WITHOUT_LIKE = text(
     "AND resolution.state IN (:dismissed_state, :expired_state)))) "
     "OR (item.resolution_state = 'resolved' AND item.like_outcome IS NULL))"
 )
-# DM-8 paso 5: tras una lectura completa posterior a su último cambio, un `failed` vuelve a intentarse.
+# Tras una lectura completa posterior a su último cambio, un `failed` vuelve a intentarse.
 _RETRY_FAILED_AFTER_FULL_READ = text(
     "UPDATE lastfm_loved_item item SET resolution_state = 'pending_resolution', transient_failures = 0, "
     "not_before = NULL, updated_at = now() "
@@ -62,14 +63,14 @@ _RETRY_FAILED_AFTER_FULL_READ = text(
     "AND full_read.signal = 'loved_full' AND full_read.last_success_at > item.updated_at "
     "AND full_read.last_outcome IN (:ok_outcome, :empty_outcome))"
 )
-# DM-10 / R14: la importación inicial se da por completada una sola vez, cuando (ii) hubo una lectura completa que
+# La importación inicial se da por completada una sola vez, cuando (ii) hubo una lectura completa que
 # sembró algo (`ok`, `empty` o `malformed`, terminada antes de `:seeded_before`), (iii) no queda ningún ítem
 # `pending_resolution` y (iv) ninguna loved del usuario carece de ítem. Los demás estados no bloquean.
 # La (ii) NO demuestra que las páginas estén sembradas: `last_success_at` es reloj del worker y anterior a su commit.
-# Lo que cierra R14 es la (iv), junto con la (iii). Un `malformed` también cuenta: sin ello, un `malformed`
+# Lo que lo cierra es la (iv), junto con la (iii). Un `malformed` también cuenta: sin ello, un `malformed`
 # persistente dejaría la importación en `importing` para siempre. Con uno transitorio la marca puede llegar antes de que
 # el siguiente barrido completo (que se reprograma pronto) siembre lo que faltaba, y entonces vuelve a haber pendientes.
-# S9: un `loved_full` con `malformed` persistente no puede mostrar «al día».
+# Un `loved_full` con `malformed` persistente no puede mostrar «al día».
 _MARK_INITIAL_COMPLETED = text(
     "UPDATE lastfm_loved_sync SET initial_completed_at = now(), updated_at = now() "
     "WHERE user_id = :user_id AND initial_completed_at IS NULL "
@@ -94,9 +95,9 @@ _SETTLE_RESOLVED_PICKS = text(
     "AND resolution.state IN (:resolved_manual_state, :resolved_auto_state) "
     "AND resolution.requested_by_user_id = :user_id"
 )
-# D-316 Q4: un pick pasa a «Couldn't be added» si no tiene expediente, si su expediente no es del usuario (A22: nunca
-# se enlazará ni se liquidará) o si el suyo está descartado/caducado, lleve pista o no (R48: un descartado con pista
-# no es una elección y `settle` ya no lo recoge). Un expediente abierto (`needs_choice`) no entra.
+# Un pick pasa a «Couldn't be added» si no tiene expediente, si su expediente no es del usuario (nunca
+# se enlazará ni se liquidará) o si el suyo está descartado/caducado, lleve pista o no (un descartado
+# con pista no es una elección y `settle` ya no lo recoge). Un expediente abierto (`needs_choice`) no entra.
 _CLOSE_ABANDONED_PICKS = text(
     "UPDATE lastfm_loved_item item SET resolution_state = 'no_match', updated_at = now() "
     "WHERE item.user_id = :user_id AND item.resolution_state = 'needs_pick' "
@@ -107,7 +108,8 @@ _CLOSE_ABANDONED_PICKS = text(
     "AND resolution.requested_by_user_id = :user_id "
     "AND resolution.state IN (:dismissed_state, :expired_state)))"
 )
-# DM-7: la biblioteca manda sobre Last.fm. Un ítem con like aplicado cuya fila de `track_like` ya no existe se marca
+# La biblioteca manda sobre Last.fm. Un ítem con like aplicado cuya fila de `track_like` ya no existe se
+# marca
 # `removed_locally_at` (el usuario quitó el like aquí), y se desmarca si la fila vuelve. No mira señales: un re-love en
 # Last.fm no lo limpia. No toca `updated_at`: solo lo compara el reintento de `failed`, y un ítem con `like_outcome`
 # nunca está `failed`. Se compara con `item.track_id` (la pista sobre la que se dio el like): no hay código que mueva
@@ -127,15 +129,15 @@ _FULL_READ_OK_OUTCOME = "ok"
 _FULL_READ_EMPTY_OUTCOME = "empty"
 # Solo lo acepta `mark_initial_completed`; el reintento de `failed` sigue sin contarlo como lectura buena.
 _FULL_READ_MALFORMED_OUTCOME = "malformed"
-# Quien vació todos sus loved no tiene filas de señal (M23a las borra), pero sí fila de sync hasta la purga: sin
-# la unión, el runner no limpiaría sus ítems y el resolvedor daría like a algo que acaba de desmarcar (hallazgo R10).
+# Quien vació todos sus loved no tiene filas de señal, pero sí fila de sync hasta la purga: sin
+# la unión, el runner no limpiaría sus ítems y el resolvedor daría like a algo que acaba de desmarcar.
 _USERS_TO_SYNC = text(
     "SELECT user_id FROM personalization_signal WHERE kind = 'loved' UNION SELECT user_id FROM lastfm_loved_sync"
 )
 
 # Elegible: pendiente y sin espera vigente. Lo comparten la selección y `has_reservable` para no divergir.
 _ELIGIBLE = "item.resolution_state = 'pending_resolution' AND (item.not_before IS NULL OR item.not_before <= now())"
-# DM-8 paso 6 (selección). Es la única consulta entre usuarios por diseño (es el planificador): cada fila lleva
+# Selección: es la única consulta entre usuarios por diseño (es el planificador): cada fila lleva
 # su `user_id` para que las escrituras posteriores filtren por él. No bloquea filas: el runner tiene el advisory lock.
 # Primero todas las incrementales, luego las bulk; dentro de una clase, una por usuario y ronda (ROW_NUMBER), y en
 # cada ronda va antes quien lleva más tiempo sin resolver (`last_resolution_at` NULLS FIRST).
@@ -157,13 +159,13 @@ _HAS_RESERVABLE = text(
     f"AND {_ELIGIBLE})"
 )
 
-# S4b2: transiciones del ítem (spec m22b-s4-resolution §5). Toda escritura recomprueba el estado y filtra por el
+# Transiciones del ítem. Toda escritura recomprueba el estado y filtra por el
 # `user_id` del propio ítem: si otro turno ya lo sacó de `pending_resolution`, no se pisa.
 _OWN_PENDING_ITEM = (
     "WHERE user_id = :user_id AND artist_key = :artist_key AND title_key = :title_key "
     "AND resolution_state = 'pending_resolution'"
 )
-# Al salir de `pending_resolution` se limpian el contador y la espera (spec §3.1).
+# Al salir de `pending_resolution` se limpian el contador y la espera.
 _LEAVE_PENDING = "transient_failures = 0, not_before = NULL, updated_at = now(), awaiting_duration_since = NULL"
 _SETTLE_RESOLVED = text(
     "UPDATE lastfm_loved_item SET resolution_state = 'resolved', track_id = :track_id, "
@@ -200,13 +202,14 @@ _SETTLE_WAIT_FOR_DURATION = text(
 _MARK_RESOLUTION_ATTEMPT = text(
     "UPDATE lastfm_loved_sync SET last_resolution_at = now(), updated_at = now() WHERE user_id = :user_id"
 )
-# S7-a: ítems que el escritor del like aún no ha tratado. Orden estable: más antiguos primero, los sin fecha al final.
+# Ítems que el escritor del like aún no ha tratado. Orden estable: más antiguos primero, los sin fecha al
+# final.
 _RESOLVED_WITHOUT_LIKE = text(
     "SELECT item.artist_key, item.title_key FROM lastfm_loved_item item "
     "WHERE item.user_id = :user_id AND item.resolution_state = 'resolved' AND item.like_outcome IS NULL "
     "ORDER BY item.loved_at NULLS LAST, item.artist_key, item.title_key"
 )
-# D-319: qué ítems del usuario cuelgan de un expediente. Solo lectura; filtra por `user_id` (un expediente ajeno
+# Qué ítems del usuario cuelgan de un expediente. Solo lectura; filtra por `user_id` (un expediente ajeno
 # devuelve vacío).
 _KEYS_FOR_RESOLUTION = text(
     "SELECT item.artist_key, item.title_key FROM lastfm_loved_item item "
@@ -322,7 +325,7 @@ class LovedItemStore:
             return result.rowcount == 1
 
     async def reconcile_removed_locally(self, user_id: UUID) -> tuple[int, int]:
-        """DM-7: devuelve (marcados, desmarcados) `removed_locally_at`, en una transacción."""
+        """Devuelve (marcados, desmarcados) `removed_locally_at`, en una transacción."""
         async with self._engine.begin() as connection:
             marked = await connection.execute(_MARK_REMOVED_LOCALLY, {"user_id": user_id})
             unmarked = await connection.execute(_UNMARK_REMOVED_LOCALLY, {"user_id": user_id})

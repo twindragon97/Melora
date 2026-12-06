@@ -1,6 +1,6 @@
-"""Qué pasa con cada fila del outbox tras llamar a `track.scrobble` (spec M22 §5, ADR-0034 §5-6).
+"""Qué pasa con cada fila del outbox tras llamar a `track.scrobble`.
 
-Funciones puras: sin SQL, sin red, sin reloj. Devuelven un plan declarativo que aplica S6b.
+Funciones puras: sin SQL, sin red, sin reloj. Devuelven un plan declarativo que aplica el almacén del outbox.
 `ignored_code` (dentro de un `ok`) y `error_code` (cuerpo `{"error": N}`) son cosas distintas y
 no comparten mapa: un `ignored_code` 5 es límite diario, un `error_code` 5 es `dropped(rejected)`.
 """
@@ -47,7 +47,7 @@ class DropReason(StrEnum):
 
 
 class ProbeResult(StrEnum):
-    """Resultado de la sonda `auth.getToken` tras un 13 (DM-13)."""
+    """Resultado de la sonda `auth.getToken` tras un 13."""
 
     OK = "ok"
     SIGNATURE_INVALID = "signature_invalid"  # la sonda también dio 13
@@ -78,9 +78,10 @@ class BatchPlan:
     rows: tuple[RowPlan, ...]
     # Todas las `pending` del usuario esperan hasta aquí (4: 1 h; `ignored_code` 5: 00:00 UTC).
     pause_pending_until: datetime | None = None
-    # Error 13 sin sonda todavía: `rows` va vacío y S6b debe sondear y volver a llamar con el resultado.
+    # Error 13 sin sonda todavía: `rows` va vacío y quien lo aplica debe sondear y volver a llamar con el
+    # resultado.
     needs_signature_probe: bool = False
-    # Sólo el 9. El 4 no marca (M14 sin medir); marcarlo es de S8.
+    # Sólo el 9. El 4 no marca.
     mark_auth_error: bool = False
     # 26, 29, 10, o 13 con la sonda también en 13: señal para la puerta.
     gate_error_code: int | None = None
@@ -95,7 +96,7 @@ def next_utc_midnight(now: datetime) -> datetime:
 
 
 def backoff_delay(attempts: int, jitter_fraction: float) -> timedelta:
-    """`min(1 h, 60 s * 2^(attempts-1))` más hasta un 20 % de *jitter* (DM-7).
+    """`min(1 h, 60 s * 2^(attempts-1))` más hasta un 20 % de *jitter*.
 
     `attempts` es el contador ya incrementado: el primer fallo espera 60 s. El *jitter* se aplica
     tras el tope, así que la espera puede llegar a 1 h 12 min.

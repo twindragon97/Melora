@@ -1,7 +1,7 @@
-"""Abrir (o reutilizar) el expediente `match_resolution` de una loved y apuntar el ítem a él (M22b S4c).
+"""Abrir (o reutilizar) el expediente `match_resolution` de una loved y apuntar el ítem a él.
 
 Módulo aparte y no un método de `LovedItemStore`: toca `match_resolution`, que no es de ese almacén, y su
-contrato (una sola transacción que toca dos tablas) se prueba mejor aislado. Spec: m22b-s4-resolution §1.2.
+contrato (una sola transacción que toca dos tablas) se prueba mejor aislado.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ class _ItemNoLongerPendingError(Exception):
 
 
 class _CaseNoLongerOpenError(Exception):
-    """El expediente ya no estaba abierto: se deshace la transacción por coherencia con M20."""
+    """El expediente ya no estaba abierto: se deshace la transacción."""
 
 
 class LovedCaseStore:

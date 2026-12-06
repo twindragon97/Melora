@@ -1,4 +1,4 @@
-"""Lectura de la base que alimenta `derive_loved_sync_status` (M22b S9-2, spec m22b-loved-sync §4.1).
+"""Lectura de la base que alimenta `derive_loved_sync_status`.
 
 Dos consultas, ambas filtradas por usuario. La derivación en sí es pura y vive en `loved_sync_status`.
 """

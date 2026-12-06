@@ -1,10 +1,10 @@
-"""SQL del vínculo con Last.fm (M21 S5, spec §2.5, DM-2, DM-3, DM-9).
+"""SQL del vínculo con Last.fm.
 
 Todo filtra por `user_id`. Los cambios de estado que se auditan escriben la entrada
 en la misma transacción. De lo que pasa por aquí sólo se registran recuentos: nunca la `sk`
 (siempre cifrada), ni el token, ni el nombre de usuario de Last.fm.
 
-DM-2: quien atiende un pendiente lo hace con `attend_pending`, que primero mira si hay
+Quien atiende un pendiente lo hace con `attend_pending`, que primero mira si hay
 uno vivo y luego lo bloquea con `FOR UPDATE SKIP LOCKED`; así hay una sola
 `auth.getSession` con éxito por token. La transacción (y el bloqueo) se mantienen
 mientras el servicio llama a Last.fm, acotada por el *timeout* del cliente.
@@ -90,7 +90,7 @@ _SELECT_PENDING = text(
 )
 # `CAST` en cada parámetro del SELECT: sin tabla de origen, el servidor no puede inferir sus tipos.
 # El `WHERE NOT EXISTS` evita iniciar un vínculo nuevo encima de uno `linked` (409); con `auth_error`
-# se permite (DM-9).
+# se permite.
 _REPLACE_PENDING = text(
     "INSERT INTO lastfm_link_pending (user_id, token_hash, token_ciphertext, token_key_version, "
     "created_at, expires_at, next_poll_at, outcome, finished_at) "
@@ -109,11 +109,11 @@ _DELETE_LINK = text("DELETE FROM lastfm_link WHERE user_id = :user_id RETURNING 
 _DELETE_AUTH_ERROR_LINK = text(
     "DELETE FROM lastfm_link WHERE user_id = :user_id AND status = 'auth_error'"
 )
-# DM-15: el vínculo se bloquea antes de comparar y de borrar, para serializar con `FOR SHARE` de encolar.
+# El vínculo se bloquea antes de comparar y de borrar, para serializar con `FOR SHARE` de encolar.
 _LOCK_LINK_FOR_RELINK = text(
     "SELECT lastfm_username_key, status FROM lastfm_link WHERE user_id = :user_id FOR UPDATE"
 )
-# Otra cuenta (ADR-0034 «Revincular»): lo vivo y lo no confirmado se descarta sin conservar nombres
+# Otra cuenta (revincular): lo vivo y lo no confirmado se descarta sin conservar nombres
 # (el CHECK de la tabla exige lápida sin ellos); lo ya entregado de la cuenta anterior se borra.
 _DROP_UNDELIVERED_SCROBBLES = text(
     "UPDATE scrobble_outbox SET state = 'dropped', drop_reason = 'account_changed', "
@@ -126,14 +126,14 @@ _DELETE_DELIVERED_SCROBBLES = text(
 )
 _DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue WHERE user_id = :user_id")
 _DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent WHERE user_id = :user_id")
-# Desvincular (DM-10): lo no confirmado se cuenta con el vínculo ya bloqueado; luego se borra todo.
+# Desvincular: lo no confirmado se cuenta con el vínculo ya bloqueado; luego se borra todo.
 _COUNT_UNDELIVERED_SCROBBLES = text(
     "SELECT count(*) FROM scrobble_outbox "
     "WHERE user_id = :user_id AND state IN ('pending', 'sending', 'unconfirmed')"
 )
 _DELETE_ALL_SCROBBLES = text("DELETE FROM scrobble_outbox WHERE user_id = :user_id")
-# M22 §2.1, una sola consulta. `ignored` y los loves no cuentan nunca; `account_changed` queda en los
-# registros (DM-9). Un `unconfirmed` fuera de ventana se cuenta hasta que la purga lo cierre.
+# Una sola consulta. `ignored` y los loves no cuentan nunca; `account_changed` queda en los
+# registros. Un `unconfirmed` fuera de ventana se cuenta hasta que la purga lo cierre.
 _COUNT_SCROBBLING = text(
     "SELECT "
     "count(*) FILTER (WHERE state = 'unconfirmed') AS unconfirmed, "
@@ -146,7 +146,7 @@ _COUNT_SCROBBLING = text(
 _LOCK_LINK_FOR_RETRY = text(
     "SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE"
 )
-# DM-4/DM-5: la pausa vigente es la mayor `next_attempt_at` futura de las `pending` del usuario.
+# La pausa vigente es la mayor `next_attempt_at` futura de las `pending` del usuario.
 _SELECT_PAUSE_UNTIL = text(
     "SELECT max(next_attempt_at) FROM scrobble_outbox "
     "WHERE user_id = :user_id AND state = 'pending' AND next_attempt_at > now()"
@@ -164,7 +164,8 @@ _RETRY_OUT_OF_WINDOW = text(
     "WHERE user_id = :user_id AND state = 'unconfirmed' "
     "AND now() - timestamp_utc > make_interval(days => :window_days)"
 )
-# «Sync now» (M22b DM-9): cuánto falta para poder aceptar otra, con el reloj de la base (el mismo que sella `sync_now_at`).
+# «Sync now»: cuánto falta para poder aceptar otra, con el reloj de la base (el mismo que sella
+# `sync_now_at`).
 _SELECT_SYNC_NOW_STATE = text(
     "SELECT sync_now_at, now() FROM lastfm_loved_sync WHERE user_id = :user_id FOR UPDATE"
 )
@@ -256,7 +257,7 @@ class ScrobblingCounts:
 
 @dataclass(frozen=True, slots=True)
 class PublishedReadiness:
-    """Sólo lo publicado (M23a DM-1). El estado interno del motor no sale de la base hacia aquí."""
+    """Sólo lo publicado. El estado interno del motor no sale de la base hacia aquí."""
 
     state: str
     reason_code: str
@@ -271,7 +272,7 @@ class LinkSnapshot:
     scrobbling: ScrobblingCounts | None = None
     #: Fila de readiness del usuario; `None` si aún no hay.
     readiness: PublishedReadiness | None = None
-    #: Sólo con vínculo; sin él, `None` (§4.1 de m22b).
+    #: Sólo con vínculo; sin él, `None`.
     loved_sync: LovedSyncStatus | None = None
 
 
@@ -332,7 +333,7 @@ class PendingTurn:
         """
         try:
             async with self._connection.begin_nested():
-                # DM-9: un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve
+                # Un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve
                 # (también lo descartado por cambio de cuenta).
                 discarded = await self._discard_data_of_previous_account(username.lower())
                 await self._connection.execute(_DELETE_AUTH_ERROR_LINK, {"user_id": self._user_id})
@@ -353,7 +354,8 @@ class PendingTurn:
             if constraint != _LINK_PRIMARY_KEY_CONSTRAINT:
                 raise LastFmLinkIntegrityError(constraint or "unknown") from None
             # Carrera con `start`: otro `complete` vinculó mientras este pendiente nacía. El usuario ya
-            # está vinculado; se cierra el pendiente y se descarta la `sk` nueva (DM-9 sólo sustituye `auth_error`).
+            # está vinculado; se cierra el pendiente y se descarta la `sk` nueva (sólo se sustituye
+            # `auth_error`).
             await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
             return True
         if discarded is not None:
@@ -372,7 +374,7 @@ class PendingTurn:
     ) -> tuple[int, int, int, int] | None:
         """Con el vínculo bloqueado, si era de otra cuenta, descarta lo suyo; con la misma, no toca nada.
 
-        Sólo un vínculo en `auth_error` se sustituye (DM-9); sin fila no hay nada que comparar.
+        Sólo un vínculo en `auth_error` se sustituye; sin fila no hay nada que comparar.
         Devuelve los recuentos de lo descartado, o `None` si no se tocó nada.
         """
         previous = (
@@ -402,7 +404,7 @@ class PendingTurn:
         return dropped.rowcount, deleted.rowcount, loves_queued.rowcount, loves_sent.rowcount
 
     async def fail(self, outcome: LastFmPendingOutcome) -> None:
-        """DM-3: el pendiente queda con el motivo y sin rastro del token."""
+        """El pendiente queda con el motivo y sin rastro del token."""
         await self._connection.execute(
             _FAIL_PENDING, {"user_id": self._user_id, "outcome": outcome.value}
         )
@@ -461,7 +463,7 @@ async def purge_lastfm_user_data(
         outbox = await connection.execute(_DELETE_ALL_SCROBBLES, params)
         loves_queued = await connection.execute(_DELETE_LOVE_QUEUE, params)
         loves_sent = await connection.execute(_DELETE_LOVE_SENT, params)
-        # §9: con el vínculo ya bloqueado (en el vivo), y sin pasar por `settings` ni la caché compartida.
+        # Con el vínculo ya bloqueado (en el vivo), y sin pasar por `settings` ni la caché compartida.
         purged = await purge_and_publish(connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True)
         signals, syncs = purged.signals, purged.syncs
         await delete_generated_data(connection, user_id)
@@ -512,7 +514,7 @@ class LastFmLinkStore:
         return None
 
     async def request_loved_sync_now(self, user_id: uuid.UUID) -> SyncNowResult:
-        """«Sync now» (M22b DM-9): una transacción; adelanta `loved_incremental`, no toca `loved_full`.
+        """«Sync now»: una transacción; adelanta `loved_incremental`, no toca `loved_full`.
 
         Con `auth_error` no hay lectura posible, pero se distingue de «sin vínculo»: la tarjeta
         dice `paused` y el cliente debe poder ofrecer volver a vincular.
@@ -524,7 +526,7 @@ class LastFmLinkStore:
                 return SyncNowResult(SyncNowRefusal.NOT_LINKED)
             if status != LastFmLinkStatus.LINKED.value:
                 return SyncNowResult(SyncNowRefusal.AUTH_ERROR)
-            # R91: sin fila no habría nada que bloquear y dos pulsaciones a la vez se aceptarían las dos.
+            # Sin fila no habría nada que bloquear y dos pulsaciones a la vez se aceptarían las dos.
             await connection.execute(_ENSURE_LOVED_SYNC_ROW, params)
             state = (await connection.execute(_SELECT_SYNC_NOW_STATE, params)).first()
             wait_s = sync_now_wait_seconds(state[0], state[1])
@@ -624,7 +626,7 @@ class LastFmLinkStore:
             return [row[0] for row in rows]
 
     async def expire_overdue(self) -> list[uuid.UUID]:
-        """Cierra con `expired` los pendientes vivos vencidos (DM-3) y audita cada uno. Devuelve sus dueños."""
+        """Cierra con `expired` los pendientes vivos vencidos y audita cada uno. Devuelve sus dueños."""
         async with self._engine.begin() as connection:
             owners = [row[0] for row in await connection.execute(_EXPIRE_OVERDUE)]
             for user_id in owners:
@@ -647,9 +649,9 @@ class LastFmLinkStore:
             return result.rowcount > 0
 
     async def unlink(self, user_id: uuid.UUID, session_id: uuid.UUID | None) -> bool:
-        """Borra vínculo (con su `sk`), pendiente y los datos de scrobbling del usuario (M22 S9).
+        """Borra vínculo (con su `sk`), pendiente y los datos de scrobbling del usuario.
 
-        Con el vínculo bloqueado `FOR UPDATE` (DM-15) para serializar con el `FOR SHARE` de encolar.
+        Con el vínculo bloqueado `FOR UPDATE` para serializar con el `FOR SHARE` de encolar.
         Sólo audita si había vínculo. `False` si no había nada.
         """
         params = {"user_id": user_id}
@@ -677,7 +679,7 @@ class LastFmLinkStore:
             if purge.link_deleted:
                 actor = await load_audit_actor(connection, user_id=user_id, session_id=session_id)
                 await audit_store.record(connection, unlinked_entry(actor))
-                # Lo último que bloquea la transacción (N5). Sin esta línea una desvinculación posterior a
+                # Lo último que bloquea la transacción. Sin esta línea una desvinculación posterior a
                 # una copia no se reaplicaría al restaurar: el lector existe, el escritor era este.
                 await stage(
                     connection,
@@ -691,7 +693,9 @@ class LastFmLinkStore:
     async def attend_pending(
         self, user_id: uuid.UUID, session_id: uuid.UUID | None
     ) -> AsyncIterator[PendingTurn]:
-        """DM-2, pasos 1 y 2. La transacción dura lo que dure el cuerpo del `async with`."""
+        """Atiende el pendiente: mira si hay uno vivo y lo bloquea.
+
+        La transacción dura lo que dure el cuerpo del `async with`."""
         async with self._engine.begin() as connection:
             await connection.execute(
                 _RAISE_IDLE_TIMEOUT, {"timeout_ms": _TURN_IDLE_IN_TRANSACTION_TIMEOUT_MS}

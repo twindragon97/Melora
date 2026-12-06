@@ -1,7 +1,6 @@
-"""Salida del resolvedor de un loved y transición de sus fallos transitorios (M22b S4b1).
+"""Salida del resolvedor de un loved y transición de sus fallos transitorios.
 
-Código puro: sin base de datos. La tabla de traducción es la de
-`docs/specifications/m22b-s4-resolution.md` §5.
+Código puro: sin base de datos.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ class LovedOutcome:
     #: En RESOLVED: True si lo resolvió el expediente propio del ítem (R3 sin `reused`) y el
     #: ítem conserva `resolution_id`; False si vino de R0/R2/mapeo/mapeo adoptado (queda NULL).
     own_case: bool = False
-    #: Sólo en WAIT: lo pone S4d cuando espera la duración de Last.fm (marca `awaiting_duration_since`).
+    #: Sólo en WAIT: se pone cuando espera la duración de Last.fm (marca `awaiting_duration_since`).
     awaiting_duration: bool = False
 
 
@@ -54,7 +53,7 @@ def translate_queued(
     """Traduce lo que devolvió `resolve_queued`.
 
     `QueuedOutcome` no trae el hueco del tope diario, así que el llamante pasa
-    `daily_cap_until`. D-316 Q2 materializa el loved como actor de sistema sin tope diario,
+    `daily_cap_until`. El loved se materializa como actor de sistema sin tope diario,
     por lo que esa rama puede ser inalcanzable; se mantiene mapeada por si cambia.
     """
     state = outcome.state

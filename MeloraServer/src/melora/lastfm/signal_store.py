@@ -1,4 +1,4 @@
-"""SQL de las señales de Last.fm (M23a S6, spec m23a-signals §3, §4, §6, §9).
+"""SQL de las señales de Last.fm.
 
 La decisión de qué se reemplaza está en `signal_policy.py`. Aquí, las sentencias y una regla de
 aislamiento: toda escritura abre su transacción tomando `lastfm_link FOR SHARE` y exige que el vínculo
@@ -94,7 +94,7 @@ _RECORD_READ = text(
     "observed_total = COALESCE(EXCLUDED.observed_total, lastfm_signal_sync.observed_total), "
     "page_cursor = NULL"
 )
-# Un fallo nunca toca los datos ni `consecutive_empty`: un error no cuenta como vacío (DM-7).
+# Un fallo nunca toca los datos ni `consecutive_empty`: un error no cuenta como vacío.
 _RECORD_FAILURE = text(
     "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at, last_outcome, consecutive_failures, "
     "failing_since) VALUES (:user_id, :signal, :next_due_at, :outcome, :failure_increment, "
@@ -133,7 +133,7 @@ class LovedPageWrite:
     #: `True` si era la última página del barrido, que se cerró en la misma transacción.
     sweep_finished: bool = False
     replaced: bool = False
-    #: `False`: se cerró sin borrar porque lo leído no cuadró con el total o se llegó al tope (CF2).
+    #: `False`: se cerró sin borrar porque lo leído no cuadró con el total o se llegó al tope.
     was_complete: bool = True
 
 
@@ -173,7 +173,7 @@ class PostgresSignalStore:
                 if rows:
                     await connection.execute(_INSERT_ROW, [_row_params(guard, row) for row in rows])
             due = now + decision.retry_after if decision.retry_after is not None else next_due_at
-            # CF6: un vacío que conserva las filas conserva también su total; sólo el que reemplaza lo pone a 0.
+            # Un vacío que conserva las filas conserva también su total; sólo el que reemplaza lo pone a 0.
             kept_rows = has_previous and not decision.replace
             await _record_read(
                 connection,
@@ -232,7 +232,7 @@ class PostgresSignalStore:
     ) -> LovedPageWrite:
         """Marca las filas de la página con la pasada. En la última, cierra: borra las no vistas.
 
-        CF2: `total` y `total_pages` son los de *esta* respuesta (el lector rechaza una sin `@attr`).
+        `total` y `total_pages` son los de *esta* respuesta (el lector rechaza una sin `@attr`).
         Borra sólo si lo leído cuadra con `total` (`loved_sweep_may_delete`); con el tope de páginas
         o una lectura que no cuadra, cierra sin borrar. No se guarda el `total` de la primera página
         (`observed_total` ya acumula las filas leídas): se usa el de la última, y un cambio a mitad
@@ -250,7 +250,7 @@ class PostgresSignalStore:
             await _upsert_loved(connection, guard, rows, sweep_pass)
             is_last = page >= total_pages
             is_capped = not is_last and page >= MAX_LOVED_SWEEP_PAGES
-            # CF13: sin columna para acumular lo descartado, se juzga por página y el exceso cierra el
+            # Sin columna para acumular lo descartado, se juzga por página y el exceso cierra el
             # barrido ya (sin borrar): así no hace falta recordarlo hasta la última página. Sobre lo que
             # trae la página, no sobre `total`: en una cuenta grande el 1 % del total admitiría media
             # página descartada en cada una.
@@ -263,7 +263,7 @@ class PostgresSignalStore:
             # Se cuenta lo que leyó el barrido, no lo marcado: un alta incremental también lleva la marca.
             # Las filas descartadas por hostiles cuentan: el `total` de Last.fm las incluye.
             rows_read = (sync["observed_total"] or 0) + len(rows) + dropped
-            # CF12: cero leídas con `total` positivo se contradice; cierra sin borrar.
+            # Cero leídas con `total` positivo se contradice; cierra sin borrar.
             is_contradiction = rows_read == 0 and total > 0
             is_complete = (
                 is_last
@@ -400,9 +400,10 @@ async def _finish_sweep(
     next_due_at: datetime,
     incomplete_due: datetime,
 ) -> bool:
-    """Cierra el barrido. Un barrido que no leyó ninguna fila, sobre amados previos, sigue la regla DM-7.
+    """Cierra el barrido. Un barrido que no leyó ninguna fila, sobre amados previos, sigue la regla
+    del vacío (`decide_replacement`).
 
-    Con filas leídas pero `is_complete` falso (CF2) cierra sin borrar y vuelve pronto.
+    Con filas leídas pero `is_complete` falso cierra sin borrar y vuelve pronto.
     """
     params = {"user_id": guard.user_id, "pass_number": sweep_pass}
     if is_contradiction or (rows_read > 0 and not is_complete):

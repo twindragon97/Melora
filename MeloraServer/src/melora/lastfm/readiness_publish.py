@@ -1,4 +1,4 @@
-"""Único camino que escribe el estado publicado de la personalización (M23b S11a, DM-22).
+"""Único camino que escribe el estado publicado de la personalización.
 
 `publish_state` recalcula `(state, reason_code)` desde el estado del motor, el vínculo y si hay un mix
 publicado, lo escribe si cambió y emite el `NOTIFY` dentro de la misma transacción del que llama
@@ -40,7 +40,7 @@ async def has_published_mix(connection: AsyncConnection, user_id: UUID) -> bool:
 async def publish_state(connection: AsyncConnection, user_id: UUID) -> tuple[str, str] | None:
     """Devuelve el par nuevo si cambió; `None` si no cambió, sin fila o sin vínculo `linked`.
 
-    Sin vínculo `linked` conserva lo publicado (`auth_error`, §6; el borrado se lleva la fila).
+    Sin vínculo `linked` conserva lo publicado (`auth_error`; el borrado se lleva la fila).
     """
     params = {"user_id": user_id}
     if (await connection.execute(_SELECT_LINK_STATUS, params)).scalar_one_or_none() != "linked":

@@ -1,7 +1,7 @@
-"""Único emisor de `NOTIFY melora_account_links` (M21 S8, spec m21 §2.8, ADR-0033 punto 10).
+"""Único emisor de `NOTIFY melora_account_links`.
 
 Es el camino worker => api: el sondeo corre en el worker y el hub vive en la api, así que el aviso
-viaja por la base, como `melora_imports` en M20. La carga son sólo `{"user_id", "state"}`: nunca el
+viaja por la base, como `melora_imports`. La carga son sólo `{"user_id", "state"}`: nunca el
 usuario de Last.fm ni nada de la cuenta. `state` es una pista; el listener comprueba que el usuario
 existe antes de entregar y el cliente relee el estado real al recibirla.
 

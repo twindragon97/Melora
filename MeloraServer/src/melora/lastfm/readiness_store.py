@@ -1,7 +1,7 @@
-"""Evaluador de readiness de personalización (M23a S10, spec m23a-signals §7, §8, DM-8, DM-11, DM-12, DM-17).
+"""Evaluador de readiness de personalización.
 
 Una evaluación es una sola transacción: toma `lastfm_link FOR SHARE` y después `personalization_readiness
-FOR UPDATE` (el mismo orden que el borrado, §9, para no cruzarse), lee las entradas del usuario, llama a la
+FOR UPDATE` (el mismo orden que el borrado, para no cruzarse), lee las entradas del usuario, llama a la
 función pura `evaluate_readiness`, escribe y, si cambió lo **publicado**, emite `NOTIFY`. Todas las
 consultas filtran por `user_id`; las tablas compartidas sólo se leen por clave de artista. No hay llamadas
 a Last.fm. Los registros llevan el usuario de Melora y recuentos, nunca un nombre.
@@ -34,7 +34,7 @@ from melora.lastfm.readiness_publish import has_published_mix, publish_state
 
 logger = logging.getLogger(__name__)
 
-#: §7.2: «≥ 5 similares» y «≥ 3 etiquetas» para que una semilla cuente.
+#: «≥ 5 similares» y «≥ 3 etiquetas» para que una semilla cuente.
 MIN_SIMILAR_ARTISTS = 5
 MIN_ARTIST_TAGS = 3
 LOCAL_WINDOW = timedelta(days=30)
@@ -74,11 +74,11 @@ _SELECT_FOLLOWED = text(
     "JOIN artist ON artist.id = followed_artist.artist_id WHERE followed_artist.user_id = :user_id"
 )
 _SELECT_FOLLOWED_EXTERNAL = text("SELECT name FROM followed_external_artist WHERE user_id = :user_id")
-# Un solo salto A -> B **a propósito** (M24d S4b-2): `listen` no se reescribe al fusionar, así que las escuchas de
+# Un solo salto A -> B **a propósito**: `listen` no se reescribe al fusionar, así que las escuchas de
 # la absorbida (A) se cuentan bajo el artista de la superviviente (B), igual que `profile_store`. Vale porque 0071
 # comprime las cadenas a un salto en cada merge (y el undo restaura un estado ya comprimido;
 # `test_chain_is_compressed_to_one_hop`). Si algún día hubiera cadenas largas (p. ej. si apareciera `TrackAlias`,
-# ADR-0001, hoy no implementada), hay que revisar estos sitios: `COALESCE(merged_into_id, id)` no sigue cadenas.
+# hoy no implementada), hay que revisar estos sitios: `COALESCE(merged_into_id, id)` no sigue cadenas.
 _SELECT_LOCAL_LISTENS = text(
     "SELECT artist.name_normalized AS artist_key, count(*) AS listens FROM listen "
     "JOIN track ON track.id = listen.track_id "
@@ -89,11 +89,11 @@ _SELECT_LOCAL_LISTENS = text(
 _SELECT_LOCAL_30D = text(
     "SELECT count(*) FROM listen WHERE user_id = :user_id AND started_at >= :since"
 )
-# Las mismas semillas que lee el grafo (S8: top por `playcount` máximo, desempate por clave), pero siempre
-# las 10 de las fracciones de §7.2, no las 25 de `warming`.
+# Las mismas semillas que lee el grafo (top por `playcount` máximo, desempate por clave), pero siempre
+# las `seed_probe_count` de las fracciones.
 _SELECT_SEEDS = text(
     "SELECT seed.artist_key, (cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
-    # CF6: se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
+    # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
     "(SELECT count(*) FROM lastfm_similar_artist sim "
     "WHERE sim.artist_key = seed.artist_key) >= :min_similar AS has_enough_similar, "
     "(SELECT count(*) FROM lastfm_artist_tag tag "
@@ -102,7 +102,7 @@ _SELECT_SEEDS = text(
     "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed "
     "LEFT JOIN lastfm_artist_cache cache ON cache.artist_key = seed.artist_key"
 )
-# CF9: truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
+# Truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
 # agrupe las semillas de un usuario; además sólo escribe cuando cambia el día.
 _TOUCH_SEEDS = text(
     "UPDATE lastfm_artist_cache SET last_used_at = date_trunc('day', CAST(:now AS timestamptz)) "
@@ -133,7 +133,7 @@ class PostgresReadinessEvaluator:
     async def evaluate_if_due(
         self, user_id: UUID, now: datetime, *, reads_made: bool = False, stalled_seeds: frozenset[str] = frozenset()
     ) -> ReadinessResult | None:
-        """Evalúa si `next_eval_at` venció o, hasta el barrido inicial, si el turno hizo llamadas (DM-12, CF5).
+        """Evalúa si `next_eval_at` venció o, hasta el barrido inicial, si el turno hizo llamadas.
 
         `stalled_seeds`: semillas con fallos repetidos; ya no se esperan para dar el barrido por hecho.
         """
@@ -167,8 +167,8 @@ class PostgresReadinessEvaluator:
             )
             await self._write(connection, user_id, now, result, seeds, sweep_done)
             if result.engine_state == "ready" and row["engine_state"] != "ready":
-                await request_initial_on(connection, user_id)  # DM-42: cruzar a `ready` deja la demanda inicial
-            await publish_state(connection, user_id)  # DM-22: el único camino que escribe y avisa
+                await request_initial_on(connection, user_id)  # cruzar a `ready` deja la demanda inicial
+            await publish_state(connection, user_id)  # el único camino que escribe y avisa
         logger.info(
             "readiness.evaluated user=%s engine=%s published=%s reason=%s artists=%d seeds=%d",
             user_id,
@@ -238,7 +238,7 @@ class PostgresReadinessEvaluator:
         )
         local_listens: dict[str, int] = {}
         local_30d = 0
-        if use_history:  # apagado: `listen` ni se lee (D-304.2); la función también lo ignora
+        if use_history:  # apagado: `listen` ni se lee; la función también lo ignora
             local_listens = {
                 row["artist_key"]: row["listens"]
                 for row in (await connection.execute(_SELECT_LOCAL_LISTENS, params)).mappings()

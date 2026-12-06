@@ -1,11 +1,11 @@
-"""Reparto 20/80 y AIMD de las peticiones a Last.fm (M23a S4, spec m23a-signals §5.1, DM-14 y DM-15).
+"""Reparto 20/80 y AIMD de las peticiones a Last.fm.
 
 El núcleo (`TokenBucket`, `PacerCore`) es puro: sin base de datos y con reloj inyectable.
 `LastFmPacer` lo une a la tasa `r` guardada en `lastfm_instance_state` y a un `asyncio.Lock`.
 
 Sin espera por ficha: si no hay, el que llama cede el turno. Por el cerrojo sí esperan P0-P2, con tope.
 Las cubetas arrancan vacías.
-Todos los números son hipótesis de presupuesto interno (config, §11), no límites de Last.fm.
+Todos los números son hipótesis de presupuesto interno (config), no límites de Last.fm.
 """
 
 from __future__ import annotations
@@ -46,13 +46,13 @@ class PacerSettings:
     background_capacity: float = 4.0
 
 
-# Tope de espera por el cerrojo de P0-P2: por encima del plazo total de una lectura (30 s, §5.2).
+# Tope de espera por el cerrojo de P0-P2: por encima del plazo total de una lectura (30 s).
 LOCK_WAIT_SECONDS = 45.0
 
-# Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada (spec §5.1).
+# Los éxitos se anotan en lote para no escribir `lastfm_instance_state` en cada llamada.
 SUCCESS_FLUSH_EVERY = 20
 
-# Fichas que debe haber para que cada clase de fondo pueda gastar una (DM-15).
+# Fichas que debe haber para que cada clase de fondo pueda gastar una.
 _BACKGROUND_THRESHOLD = {Priority.P2: 1.0, Priority.P3: 2.0, Priority.P4: 3.0, Priority.P5: 4.0}
 
 

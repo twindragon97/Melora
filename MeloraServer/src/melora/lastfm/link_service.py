@@ -1,17 +1,17 @@
-"""Servicio de vinculación con Last.fm (M21 S5, spec §1.1-§1.5, §2.5; ADR-0033).
+"""Servicio de vinculación con Last.fm.
 
 Orquesta el cliente de Last.fm (síncrono, se llama con `asyncio.to_thread`), el almacén y el
 cifrado de campos. Reglas que conviene tener a la vista:
 
-- Un único estado con todas las claves siempre (DM-1); el tipo lo da `state`.
+- Un único estado con todas las claves siempre; el tipo lo da `state`.
 - La `sk` y el token sólo se guardan cifrados (`k_user_secrets`, AAD con el `user_id`).
-- DM-2: confirmar bloquea la fila pendiente; quien no la consigue no llama a Last.fm.
-- D-288.6: si la cuenta de Last.fm ya es de otro usuario del servidor, la `sk` se descarta y el
+- Confirmar bloquea la fila pendiente; quien no la consigue no llama a Last.fm.
+- Si la cuenta de Last.fm ya es de otro usuario del servidor, la `sk` se descarta y el
   error no dice de quién.
 - Ni el token ni la `sk` ni el nombre de Last.fm llegan a un log.
 
-Seam para S8: `on_changed(user_id, hint)` se llama tras confirmar cada cambio (`pending`,
-`linked`, `failed`, `unlinked`). El sondeo (S7) y el *callback* (S6) deben usar `confirm_pending`.
+`on_changed(user_id, hint)` se llama tras confirmar cada cambio (`pending`,
+`linked`, `failed`, `unlinked`). El sondeo y el *callback* deben usar `confirm_pending`.
 """
 
 from __future__ import annotations
@@ -82,7 +82,7 @@ SLOT_WAIT_SECONDS = 10.0
 #: Llamadas simultáneas a Last.fm desde este proceso: que no ocupen los hilos por defecto de `to_thread`.
 MAX_CONCURRENT_LASTFM_CALLS = 4
 
-#: Forma que admite el *callback* (spec §1.6); lo demás ni se busca en la base.
+#: Forma que admite el *callback*; lo demás ni se busca en la base.
 _CALLBACK_TOKEN_SHAPE = re.compile(r"[A-Za-z0-9]{1,64}")
 
 _PENDING_TABLE = "lastfm_link_pending"
@@ -92,12 +92,12 @@ STATE_NOT_CONFIGURED = "not_configured"
 STATE_NOT_LINKED = "not_linked"
 STATE_PENDING = "pending"
 
-#: M23a §2.1 y M23b §2 (DM-22): lo publicado se sirve tal cual; `ready` sólo se publica con un mix.
+#: Lo publicado se sirve tal cual; `ready` sólo se publica con un mix.
 PERSONALIZATION_INSUFFICIENT = "insufficient"
 REASON_NOT_LINKED = "not_linked"
 REASON_INSUFFICIENT_SIGNALS = "insufficient_signals"
 
-#: Pistas del evento `account.link_changed` (spec §1.8).
+#: Pistas del evento `account.link_changed`.
 HINT_PENDING = "pending"
 HINT_LINKED = "linked"
 HINT_FAILED = "failed"
@@ -144,7 +144,7 @@ class LastFmNotLinkedError(Exception):
 
 
 class LovedSyncNowLimitedError(Exception):
-    """Ya se aceptó una «Sync now» hace menos de 5 min (M22b DM-9)."""
+    """Ya se aceptó una «Sync now» hace menos de 5 min."""
 
     def __init__(self, retry_after_s: int) -> None:
         super().__init__(retry_after_s)
@@ -174,7 +174,7 @@ class PersonalizationView:
 
 
 def personalization_of(link_present: bool, readiness: PublishedReadiness | None) -> PersonalizationView:
-    """§2.1: sin vínculo `not_linked`; con vínculo y sin fila `insufficient_signals`; si no, lo publicado."""
+    """Sin vínculo `not_linked`; con vínculo y sin fila `insufficient_signals`; si no, lo publicado."""
     if not link_present:
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None)
     if readiness is None:
@@ -184,7 +184,7 @@ def personalization_of(link_present: bool, readiness: PublishedReadiness | None)
 
 @dataclass(frozen=True, slots=True)
 class LinkStateView:
-    """El recurso de estado de §1.1; las claves que no aplican van a `None`."""
+    """El recurso de estado del vínculo; las claves que no aplican van a `None`."""
 
     state: str
     username: str | None
@@ -193,13 +193,13 @@ class LinkStateView:
     last_failure: str | None
     instance_configured: bool
     missing_settings: tuple[str, ...] | None
-    #: Recuentos de §2.1; `None` salvo con `linked` y `auth_error`.
+    #: Recuentos de scrobbling; `None` salvo con `linked` y `auth_error`.
     scrobbling: ScrobblingCounts | None = None
-    #: Siempre presente (M23a DM-1).
+    #: Siempre presente.
     personalization: PersonalizationView = PersonalizationView(
         PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None
     )
-    #: M22b §4.1: `None` sin vínculo.
+    #: `None` sin vínculo.
     loved_sync: LovedSyncStatus | None = None
 
 
@@ -280,9 +280,9 @@ class LastFmLinkService:
     async def confirm_pending(
         self, user_id: uuid.UUID, session_id: uuid.UUID | None, gateway: LastFmGateway
     ) -> str | None:
-        """DM-2 completo para un usuario. Devuelve la pista del evento, o `None` si no cambió nada.
+        """Confirma el pendiente de un usuario. Devuelve la pista del evento, o `None` si no cambió nada.
 
-        Lo reutilizan el botón (aquí), el *callback* (S6) y el sondeo (S7). Lanza `LastFmNoPendingError`
+        Lo reutilizan el botón (aquí), el *callback* y el sondeo. Lanza `LastFmNoPendingError`
         sin pendiente vivo y `LastFmUnavailableError` si Last.fm falla de forma reintentable (el pendiente
         se conserva). Si otro proceso lo está atendiendo, no llama a Last.fm y devuelve `None`.
         """
@@ -351,7 +351,7 @@ class LastFmLinkService:
     async def retry_scrobbles(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
     ) -> LinkStateView:
-        """§2.3: devuelve a la cola lo no confirmado. Sólo con el vínculo en `linked` (DM-4)."""
+        """Devuelve a la cola lo no confirmado. Sólo con el vínculo en `linked`."""
         refusal = await self._store.retry_unconfirmed(user_id)
         if refusal is RetryRefusal.NOT_LINKED:
             raise LastFmNotLinkedError
@@ -376,7 +376,7 @@ class LastFmLinkService:
         return await self.read_state(user_id, include_missing_settings=include_missing_settings)
 
     async def _announce_loved_sync_changed(self, user_id: uuid.UUID) -> None:
-        """R94: el cambio ya está confirmado; que el aviso falle no deshace el 202."""
+        """El cambio ya está confirmado; que el aviso falle no deshace el 202."""
         if self._on_loved_sync_changed is None:
             return
         try:
@@ -413,7 +413,7 @@ class LastFmLinkService:
         futuro), no cuando vence el plazo: si no, un Last.fm colgado dejaría más de
         `MAX_CONCURRENT_LASTFM_CALLS` hilos vivos. El cliente corta la lectura por su cuenta.
         """
-        # Spec m22 §4: con parada la auth falla como hoy; con disyuntor pasa.
+        # Con parada la auth falla; con disyuntor pasa.
         if self._gate is not None and not (await self._gate.state()).auth_allowed:
             raise LastFmError(LastFmErrorKind.INSTANCE_REJECTED, None, Delivery.NOT_SENT)
         try:

@@ -1,12 +1,13 @@
-"""`melora lastfm purge-data`: borra de toda la instancia lo que Melora guardó leído de Last.fm (M23b S16c, D-64).
+"""`melora lastfm purge-data`: borra de toda la instancia lo que Melora guardó leído de Last.fm.
 
-Es la copia de datos de la que habla la ToS 9.3 (spec m23a §9), así que alcanza a **todos** los usuarios. Rol propietario.
+Es la copia de datos de la que habla la ToS 9.3 de Last.fm, así que alcanza a
+**todos** los usuarios. Rol propietario.
 
 Borra: señales, sincronías y readiness; las cachés `graph` y `charts` (artista con sus hijas, duraciones, memoria
 de candidatos, etiquetas con sus hijas); `lastfm_cache_usage`; y lo que se generó con ellas (mixes y
 recomendaciones, con sus items por `CASCADE`).
 
-También borra, como `unlink` y como manda m23a §9: `lastfm_link` (con su `sk`), `lastfm_link_pending`, la cola de
+También borra, como `unlink`: `lastfm_link` (con su `sk`), `lastfm_link_pending`, la cola de
 loved (`lastfm_love_queue`, `lastfm_love_sent`) y `scrobble_outbox`. Todos los usuarios quedan `not_linked`.
 
 Y lo importado de loved: `lastfm_loved_item`, `lastfm_loved_sync` y, caducados (`expired`), los expedientes
@@ -88,7 +89,7 @@ _DELETE_LOVE_SENT = text("DELETE FROM lastfm_love_sent RETURNING user_id")
 _DELETE_LOVED_ITEMS = text("DELETE FROM lastfm_loved_item RETURNING user_id")
 _DELETE_LOVED_SYNC = text("DELETE FROM lastfm_loved_sync RETURNING user_id")
 # Después de los ítems y no antes: un `open_case` en vuelo apunta su ítem; con el `DELETE` primero, o no nace el
-# expediente o la sentencia siguiente (instantánea nueva) lo ve y lo caduca (spec m22b-s8 §2).
+# expediente o la sentencia siguiente (instantánea nueva) lo ve y lo caduca.
 _EXPIRE_LOVED_CASES = text(
     "UPDATE match_resolution SET state = 'expired', failure_kind = NULL, updated_at = now() "
     "WHERE request_kind = 'loved_sync' AND track_id IS NULL "
@@ -296,7 +297,7 @@ async def _stage_unlinked(connection: AsyncConnection, unlinked_users: set[UUID]
     """Una línea de diario por usuario que tenía vínculo, como `unlink`. Sólo es la fila espejo: llega al fichero
     que lee la reconciliación con `_flush_journal_after_commit`; ver ese docstring.
 
-    Lo último que bloquea la transacción (N5) y en la misma transacción que el borrado. Orden estable por
+    Lo último que bloquea la transacción y en la misma transacción que el borrado. Orden estable por
     reproducibilidad de la cadena. Devuelve las `generation` de las filas insertadas."""
     generations: list[int] = []
     for user_id in sorted(unlinked_users, key=str):

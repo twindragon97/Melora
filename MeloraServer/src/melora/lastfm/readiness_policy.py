@@ -1,7 +1,7 @@
-"""Readiness de personalización (M23a S9, spec m23a-signals §7, DM-2, DM-3, DM-8, DM-11; ADR-0014 §4).
+"""Readiness de personalización.
 
 Función pura: sin SQL, reloj ni red. Recibe recuentos, sin nombres de artista ni de pista, y devuelve
-el estado del motor, el que se publica, el desglose y la histéresis. El evaluador (S10) lee las
+el estado del motor, el que se publica, el desglose y la histéresis. El evaluador lee las
 filas y llama aquí.
 
 Todos los pesos, objetivos y umbrales son hipótesis de partida sin datos: viven en
@@ -25,14 +25,14 @@ TEMPORAL_RECENCY = "temporal_recency"
 EXPANDABILITY = "expandability"
 TAG_COVERAGE = "tag_coverage"
 
-#: Una seguida pesa como 3 escuchas (spec §7.2).
+#: Una seguida pesa como 3 escuchas.
 FOLLOWED_ARTIST_WEIGHT = 3
 AFFINITY_TOP_ARTISTS = 5
 
 
 @dataclass(frozen=True, slots=True)
 class ReadinessConfig:
-    # (peso, objetivo) por dimensión: ADR-0014 §4.1.
+    # (peso, objetivo) por dimensión.
     weight_artist_breadth: float = 20
     weight_affinity_depth: float = 20
     weight_explicit_preference: float = 15
@@ -75,9 +75,9 @@ class ArtistCounts:
 @dataclass(frozen=True, slots=True)
 class ReadinessInputs:
     is_linked: bool
-    #: DM-11: al menos una fila de señal de Last.fm.
+    #: Al menos una fila de señal de Last.fm.
     has_lastfm_signal: bool
-    #: `Use my history`. Apagado sólo ignora `listen` (D-304.2); nada se borra.
+    #: `Use my history`. Apagado sólo ignora `listen`; nada se borra.
     use_listening_history: bool
     artists: Sequence[ArtistCounts]
     #: `loved ∪ likes` por `(artist_key, title_key)`, ya unidos.
@@ -90,7 +90,7 @@ class ReadinessInputs:
     #: Estado previo del motor y evaluaciones seguidas por debajo. `None` = primera evaluación.
     previous_engine_state: str | None = None
     previous_below_threshold_evals: int = 0
-    #: DM-22: sólo con un mix publicado el motor `ready` se publica como `ready`.
+    #: Sólo con un mix publicado el motor `ready` se publica como `ready`.
     has_published_mix: bool = False
 
 
@@ -115,7 +115,7 @@ class ReadinessResult:
     coverage: float
     dimensions: tuple[DimensionScore, ...]
     below_threshold_evals: int
-    #: Prerrequisitos duros incumplidos, para explicar por qué no arranca (S15).
+    #: Prerrequisitos duros incumplidos, para explicar por qué no arranca.
     failed_prerequisites: tuple[str, ...]
 
 
@@ -137,7 +137,7 @@ def evaluate_readiness(inputs: ReadinessInputs, config: ReadinessConfig = Readin
 
 
 def publish(engine_state: str, has_published_mix: bool) -> tuple[str, str]:
-    """DM-22 (retira DM-2 y DM-3): `ready` sale sólo con un mix publicado; sin él, `warming` pendiente."""
+    """`ready` sale sólo con un mix publicado; sin él, `warming` pendiente."""
     if engine_state == READY:
         if has_published_mix:
             return READY, "ready"
@@ -148,7 +148,7 @@ def publish(engine_state: str, has_published_mix: bool) -> tuple[str, str]:
 
 
 def artist_weight(artist: ArtistCounts, use_listening_history: bool) -> int:
-    """DM-8: `max`, no suma, porque la misma escucha puede estar en Last.fm y en Melora."""
+    """`max`, no suma, porque la misma escucha puede estar en Last.fm y en Melora."""
     local_listens = artist.local_listens if use_listening_history else 0
     plays = max(
         artist.lastfm_overall_playcount, artist.lastfm_month_playcount, artist.lastfm_recent_plays_30d, local_listens

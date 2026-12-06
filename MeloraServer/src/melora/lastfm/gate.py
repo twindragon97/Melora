@@ -1,8 +1,8 @@
-"""Puerta y disyuntor de Last.fm (M22 S4, spec m22 §4, ADR-0034 punto 2).
+"""Puerta y disyuntor de Last.fm.
 
 Un solo estado por instancia (`lastfm_instance_state`) que `api` y worker leen antes de llamar y
 escriben sólo ante 26, 29, 10 y 13. Los predicados no miran el reloj: un `rate_limited_until` ya
-vencido sigue siendo un disyuntor cerrado, y sólo la sonda lo pone a `NULL` (DM-6). Vencer sólo da
+vencido sigue siendo un disyuntor cerrado, y sólo la sonda lo pone a `NULL`. Vencer sólo da
 derecho a sondear.
 """
 
@@ -26,19 +26,19 @@ CODE_BAD_SIGNATURE = 13
 CODE_SUSPENDED = 26
 CODE_RATE_LIMIT = 29
 
-#: Jitter máximo sobre la espera del disyuntor (+20 %, ADR §2).
+#: Jitter máximo sobre la espera del disyuntor (+20 %).
 MAX_JITTER_FRACTION = 0.2
 #: Evita desbordar `2 ** n` con contadores absurdos; con base >= 1 s el tope de 24 h se alcanza mucho antes.
 _MAX_DOUBLINGS = 30
 
 
 class StopReason(StrEnum):
-    #: 26. Sólo se levanta con `melora lastfm clear-stop` (DM-16).
+    #: 26. Sólo se levanta con `melora lastfm clear-stop`.
     SUSPENDED = "suspended"
     #: 10. El arranque la limpia: el arreglo es cambiar el entorno y reiniciar.
     INVALID_KEY = "invalid_key"
-    #: 13 confirmado por la sonda del worker o por el Test de la API (`record_signature_stop`; ADR-0042 §2,
-    #: DM-13); un 13 suelto de auth no basta. Igual que `INVALID_KEY`.
+    #: 13 confirmado por la sonda del worker o por el Test de la API (`record_signature_stop`);
+    #: un 13 suelto de auth no basta. Igual que `INVALID_KEY`.
     BAD_SIGNATURE = "bad_signature"
 
 
@@ -58,12 +58,12 @@ class GateState:
 
     @property
     def breaker_open(self) -> bool:
-        """`rate_limited_until IS NOT NULL`, sin comparar con el reloj (DM-6)."""
+        """`rate_limited_until IS NOT NULL`, sin comparar con el reloj."""
         return self.rate_limited_until is not None
 
     @property
     def auth_allowed(self) -> bool:
-        """Auth falla con parada; con disyuntor pasa (ADR §2)."""
+        """Auth falla con parada; con disyuntor pasa."""
         return not self.is_stopped
 
     @property
@@ -157,7 +157,7 @@ class LastFmGate:
 
     async def record_signature_stop(self) -> None:
         """Parada `bad_signature`: solo tras una confirmación del 13: la sonda del worker o el
-        Test de proveedores de la API (ADR-0042 §2, DM-13).
+        Test de proveedores de la API.
 
         Asimetría deliberada: `auth.getToken` desde `link_service` ignora un 13 suelto
         (`record_auth_failure`), mientras que desde el Test del administrador ese mismo 13 sí para, porque
@@ -167,7 +167,7 @@ class LastFmGate:
         await self._store.record_stop(StopReason.BAD_SIGNATURE)
 
     async def probe(self, call: Callable[[], Awaitable[object]]) -> ProbeResult:
-        """Sonda del worker (`auth.getToken` en S6). Sólo llama quien consigue la reserva."""
+        """Sonda del worker (`auth.getToken`). Sólo llama quien consigue la reserva."""
         state = await self._store.read_state()
         if state.is_stopped or not state.breaker_open:
             return ProbeResult.NOT_DUE

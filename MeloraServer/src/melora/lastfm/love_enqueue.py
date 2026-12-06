@@ -1,10 +1,10 @@
-"""Encolar loves y unloves en `lastfm_love_queue` (M22 S11a, spec m22 §6, DM-14, ADR-0034 punto 4).
+"""Encolar loves y unloves en `lastfm_love_queue`.
 
 Las llaman las rutas de like, solo cuando `put_like`/`delete_like` cambiaron algo y dentro
 de su misma transaccion: un fallo aqui revierte el like. No se captura ninguna excepcion y
 nada de lo que pasa por aqui se registra: los nombres de pista son actividad privada.
 
-`FOR SHARE` del vinculo serializa con el `DELETE` de desvincular (DM-15). Cualquier fila de
+`FOR SHARE` del vinculo serializa con el `DELETE` de desvincular. Cualquier fila de
 vinculo cuenta, tambien `auth_error`; sin vinculo no se encola nada.
 """
 
@@ -23,14 +23,14 @@ _SELECT_NAMES = text(
     "SELECT t.title, ar.name AS artist "
     "FROM track t JOIN artist ar ON ar.id = t.primary_artist_id WHERE t.id = :track_id"
 )
-# D-294.1: un unlike solo se encola si Last.fm pudo llegar a tener el love.
+# Un unlike solo se encola si Last.fm pudo llegar a tener el love.
 _SELECT_HAS_LOVE_TRACE = text(
     "SELECT EXISTS (SELECT 1 FROM lastfm_love_sent WHERE user_id = :user_id "
     "AND track_id = :track_id) OR EXISTS (SELECT 1 FROM lastfm_love_queue "
     "WHERE user_id = :user_id AND track_id = :track_id)"
 )
 # Ultima intencion por (usuario, pista): `version + 1` hace que un worker con la version
-# anterior reclamada no borre esta fila al aplicar su respuesta (spec §6).
+# anterior reclamada no borre esta fila al aplicar su respuesta.
 _UPSERT_INTENT = text(
     "INSERT INTO lastfm_love_queue (user_id, track_id, action, artist, track) "
     "VALUES (:user_id, :track_id, :action, :artist, :track) "
@@ -45,7 +45,7 @@ async def enqueue_love(connection: AsyncConnection, user_id: uuid.UUID, track_id
     """Encola un love con los nombres actuales; `True` si hubo `INSERT`/`UPDATE`."""
     if not await _is_linked(connection, user_id):
         return False
-    # M24d §4.6: la cola se escribe sobre la pista viva, bloqueada en la transacción del like.
+    # La cola se escribe sobre la pista viva, bloqueada en la transacción del like.
     track_id = await lock_live_track_id(connection, track_id)
     names = (await connection.execute(_SELECT_NAMES, {"track_id": track_id})).first()
     if names is None:

@@ -1,4 +1,4 @@
-"""Etapas gratuitas de un ítem loved (M22b S4a, spec m22b-s4-resolution §1.1 y §4 pasos 1-3).
+"""Etapas gratuitas de un ítem loved.
 
 R0 (memoria `resolved`), R2 (coincidencia exacta con el catálogo) y el mapeo por `source_reference`.
 Ninguna reserva presupuesto: por eso aquí no entra ningún almacén de presupuesto.
@@ -26,9 +26,9 @@ FreeStage = Literal["r0", "r2", "mapping"]
 
 # Un `resolved` no caduca (`remember_resolved_on` guarda TTL nulo), así que no hace falta `expires_at`.
 # Si la pista recordada fue fusionada (A), el loved se resuelve directo a su superviviente (B), un salto
-# (M24d S4b-2); antes el filtro `IS NULL` la descartaba y el loved caía a etapas más caras.
+# (el filtro `IS NULL` la descartaría y el loved caería a etapas más caras).
 # Un solo salto a propósito: 0071 comprime las cadenas (`test_chain_is_compressed_to_one_hop`); con cadenas
-# largas (p. ej. `TrackAlias`, ADR-0001, no implementada) hay que revisar este sitio.
+# largas (p. ej. `TrackAlias`, no implementada) hay que revisar este sitio.
 _SELECT_RESOLVED_MEMORY = text(
     "SELECT COALESCE(t.merged_into_id, t.id) AS track_id FROM mix_candidate_resolution m "
     "JOIN track t ON t.id = m.track_id "
@@ -41,7 +41,7 @@ _SELECT_RESOLVED_MEMORY = text(
 class FreeHit:
     track_id: uuid.UUID
     via: FreeStage
-    # Sólo con `via='mapping'`: el expediente ajeno que ya resolvió esa referencia (S4b lo necesita
+    # Sólo con `via='mapping'`: el expediente ajeno que ya resolvió esa referencia (hace falta
     # para saber que no es el expediente propio del ítem).
     mapped_resolution_id: uuid.UUID | None = None
 
@@ -64,8 +64,8 @@ class LovedFreeStages:
         if track_id is not None:
             return FreeHit(track_id, "r0")
         key = (item.artist_key, item.title_key)
-        # `exact_catalog_matches` devuelve como mucho una pista por clave (DISTINCT ON, la más antigua),
-        # igual que lo consume M23b: la presencia de la clave es el acierto.
+        # `exact_catalog_matches` devuelve como mucho una pista por clave (DISTINCT ON, la más antigua):
+        # la presencia de la clave es el acierto.
         exact = await self._memory_store.exact_catalog_matches([key])
         if key in exact:
             return FreeHit(exact[key], "r2")

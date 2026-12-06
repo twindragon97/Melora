@@ -1,4 +1,4 @@
-"""SQL de la selección de turnos de señales (M23a S7, spec m23a-signals §5.1, DM-13).
+"""SQL de la selección de turnos de señales.
 
 El turno se reclama en una transacción corta que fija `last_turn_at`: el usuario pasa al final de la
 cola aunque el turno se quede sin ficha, y `SKIP LOCKED` evita que dos workers reclamen a la vez al mismo
@@ -32,15 +32,15 @@ _ENSURE_SYNC_ROWS = text(
     "FOR SHARE OF link "
     "ON CONFLICT (user_id, signal) DO NOTHING"
 )
-# `insufficient_signals`: vinculado pero sin lecturas todavía; el evaluador (S10) lo sustituye.
+# `insufficient_signals`: vinculado pero sin lecturas todavía; el evaluador lo sustituye.
 _ENSURE_READINESS_ROWS = text(
     "INSERT INTO personalization_readiness (user_id, engine_state, published_state, reason_code, dimensions, "
     "next_eval_at) SELECT link.user_id, 'insufficient', 'insufficient', 'insufficient_signals', "
     "CAST('{}' AS jsonb), :now FROM lastfm_link link WHERE link.status = 'linked' "
     "FOR SHARE OF link ON CONFLICT (user_id) DO NOTHING"
 )
-# M23b S3c-2 (ADR-0036 punto 14): un usuario con demanda de mixes puede necesitar duraciones aunque no tenga
-# señales ni grafo pendientes. M22b S4f-3: lo mismo con un loved que espera duración. `:idle_users` son los que
+# Un usuario con demanda de mixes puede necesitar duraciones aunque no tenga
+# señales ni grafo pendientes; lo mismo con un loved que espera duración. `:idle_users` son los que
 # el lector ya sabe sin nada que pedir (aplazados en memoria); la exclusión cubre las dos ramas, porque sin ella
 # reclamarían turno vacío en cada ciclo.
 _DURATION_DEMAND_SQL = (

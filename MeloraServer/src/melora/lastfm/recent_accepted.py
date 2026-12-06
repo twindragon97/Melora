@@ -1,4 +1,4 @@
-"""Últimas escuchas aceptadas por Last.fm de un usuario (M22 S12b, spec `m22-scrobbling.md` §2.2).
+"""Últimas escuchas aceptadas por Last.fm de un usuario.
 
 Las lápidas `accepted` no llevan nombres a propósito, así que la pista sale de
 `listen_id -> listen.track_id`, siguiendo `merged_into_id` hasta la superviviente.

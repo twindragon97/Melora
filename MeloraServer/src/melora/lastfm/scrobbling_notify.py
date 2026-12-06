@@ -1,4 +1,4 @@
-"""Único emisor de `NOTIFY melora_lastfm_scrobbling` (M22 S13, spec m22 §2.6).
+"""Único emisor de `NOTIFY melora_lastfm_scrobbling`.
 
 Camino worker => api del evento `lastfm.scrobbling_changed`. La carga son sólo `{"user_id"}`: ni
 filas, ni recuentos, ni nada de la cuenta de Last.fm. El evento llega al cliente con `data: {}` y

@@ -1,4 +1,4 @@
-"""Duraciones que piden los loved que esperan una (M22b S4f-2, spec m22b-s4-resolution §9.1-§9.2, D-317).
+"""Duraciones que piden los loved que esperan una.
 
 «Esperando duración» es la columna `awaiting_duration_since` (migración 0049), no la heurística de `not_before`.
 Una fila de duración vigente, incluso con duración nula (Last.fm no la tiene), es la respuesta y no se vuelve a pedir.
@@ -18,7 +18,8 @@ from melora.personalization.profile import TrackKey
 
 LOVED_DURATION_BATCH = 50
 
-# Lo comparte el claim de S4f-3 para que selección y claim no diverjan. Alias `item`, parámetro `:normalizer_version`.
+# Lo comparte el claim para que selección y claim no diverjan. Alias `item`, parámetro
+# `:normalizer_version`.
 LOVED_AWAITING_DURATION_SQL = (
     "item.resolution_state = 'pending_resolution' AND item.awaiting_duration_since IS NOT NULL "
     "AND item.normalizer_version = :normalizer_version "

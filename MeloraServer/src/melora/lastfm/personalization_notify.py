@@ -1,8 +1,8 @@
-"""Único emisor de `NOTIFY melora_personalization` (M23a S10, spec m23a-signals §2.1, DM-2).
+"""Único emisor de `NOTIFY melora_personalization`.
 
 `pg_notify` entrega al confirmar la transacción de `connection`: se llama dentro de la que escribe el
 estado, para no avisar de algo que luego se deshace. La carga es `{user_id, state, reason_code}` y nada
-más. `NOTIFY` no está autenticado: quien reenvíe esto (S13) debe releer el estado del usuario antes de
+más. `NOTIFY` no está autenticado: quien reenvíe esto debe releer el estado del usuario antes de
 entregar nada.
 """
 
@@ -22,7 +22,7 @@ _NOTIFY = text(
 )
 
 
-#: Aviso de que los mixes del usuario cambiaron (M23b S11b, DM-23). Canal aparte de `melora_personalization`.
+#: Aviso de que los mixes del usuario cambiaron. Canal aparte de `melora_personalization`.
 PERSONALIZATION_MIXES_CHANNEL: Final = "melora_personalization_mixes"
 SCOPE_MIXES: Final = "mixes"
 SCOPE_ALL: Final = "all"

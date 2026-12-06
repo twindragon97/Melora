@@ -1,4 +1,4 @@
-"""SQL de la puerta de Last.fm (M22 S4, spec m22 §4). Fila única `lastfm_instance_state` (`id = 1`).
+"""SQL de la puerta de Last.fm. Fila única `lastfm_instance_state` (`id = 1`).
 
 La lógica (qué se escribe y cuándo) está en `gate.py`; aquí sólo las sentencias. Nada de esto registra
 en logs: no hay secretos, pero tampoco hace falta.
@@ -29,7 +29,7 @@ _RECORD_STOP = text(
     "UPDATE lastfm_instance_state SET stopped_at = now(), stop_reason = :reason "
     "WHERE id = 1 AND stop_reason IS DISTINCT FROM 'suspended' AND stop_reason IS DISTINCT FROM :reason"
 )
-# Un 29 es una sola escritura: abre o avanza el disyuntor y divide `r` a la vez (spec m23a §5.1), así que
+# Un 29 es una sola escritura: abre o avanza el disyuntor y divide `r` a la vez, así que
 # ninguna de las dos cosas puede ocurrir sin la otra.
 _RECORD_RATE_LIMIT = text(
     "UPDATE lastfm_instance_state SET consecutive_rate_limits = :count, "

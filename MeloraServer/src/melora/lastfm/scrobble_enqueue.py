@@ -1,11 +1,11 @@
-"""Encolar escuchas en `scrobble_outbox` (M22 S5, ADR-0034 punto 4, spec §8, DM-5, DM-20).
+"""Encolar escuchas en `scrobble_outbox`.
 
 Se llama desde `POST /me/listens`, en la misma transacción que la escucha: un fallo de la
 base hace caer las dos y la cola del cliente reenvía. Aquí no se captura ninguna excepción.
 Nada de lo que pasa por aquí se registra en logs: los nombres de pista son actividad privada.
 
 `FOR SHARE` del vínculo la primera vez que hace falta; el bloqueo dura hasta el `COMMIT`, así
-que su resultado vale para todo el lote y serializa con el `DELETE` de desvincular (DM-15).
+que su resultado vale para todo el lote y serializa con el `DELETE` de desvincular.
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.playback.models import IncomingListen, ListenOutcome, ListenStatus
 
-# Cualquier fila de vínculo cuenta, también `auth_error` (ADR §4: la escucha no se pierde).
+# Cualquier fila de vínculo cuenta, también `auth_error`: la escucha no se pierde.
 _SELECT_LINK_FOR_SHARE = text(
     "SELECT linked_at FROM lastfm_link WHERE user_id = :user_id FOR SHARE"
 )
-# Título visible, artista principal y álbum de la fila o ninguno (D-293.15). El álbum se
+# Título visible, artista principal y álbum de la fila o ninguno. El álbum se
 # elige igual que `interfaces/http/local_track_metadata.py`, que es lo que pintan las filas.
 _SELECT_NAMES = text(
     "SELECT t.title, ar.name AS artist, ("
@@ -31,7 +31,7 @@ _SELECT_NAMES = text(
     ") AS album "
     "FROM track t JOIN artist ar ON ar.id = t.primary_artist_id WHERE t.id = :track_id"
 )
-# DM-5: la pausa vigente del usuario es la mayor `next_attempt_at` futura de sus `pending`.
+# La pausa vigente del usuario es la mayor `next_attempt_at` futura de sus `pending`.
 # NULL si no hay pausa.
 _SELECT_PAUSE_UNTIL = text(
     "SELECT max(next_attempt_at) FROM scrobble_outbox "

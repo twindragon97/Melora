@@ -1,4 +1,4 @@
-"""Qué pasa con una fila de la cola de love tras llamar a `track.love` / `track.unlove` (spec m22 §6).
+"""Qué pasa con una fila de la cola de love tras llamar a `track.love` / `track.unlove`.
 
 Función pura: sin SQL, sin red, sin reloj. A diferencia de los scrobbles, aquí repetir es inocuo
 (medido: love y unlove dan 200 con `{}` y son repetibles), así que `MAYBE_DELIVERED` y el 8

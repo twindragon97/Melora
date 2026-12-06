@@ -1,4 +1,4 @@
-"""Estado del bloque `loved_sync` de la tarjeta de Last.fm (M22b S9, spec m22b-loved-sync §4.1, DM-14, D-320).
+"""Estado del bloque `loved_sync` de la tarjeta de Last.fm.
 
 Parte pura: sin base de datos y sin reloj propio. Quien lee la base rellena `LovedSyncInputs` y pasa `now`.
 """
@@ -17,19 +17,19 @@ STATE_SYNCING = "syncing"
 STATE_UP_TO_DATE = "up_to_date"
 
 REASON_LASTFM_UNREACHABLE = "lastfm_unreachable"
-#: D-320 (valor propio, decidido por S9-1): Last.fm devuelve la lista de loved incompleta.
+#: Last.fm devuelve la lista de loved incompleta.
 REASON_LASTFM_INCOMPLETE = "lastfm_incomplete"
 
-#: Resultados de `loved_incremental` que paran la lectura (DM-14).
+#: Resultados de `loved_incremental` que paran la lectura.
 UNREADABLE_OUTCOMES = frozenset({"unreadable", "unknown_user"})
 #: Resultado de `loved_full` que significa lista incompleta o contradictoria.
 MALFORMED_OUTCOME = "malformed"
 
 #: «Syncing…» tras un «Sync now» caduca a los 10 min sin lectura.
 SYNCING_WINDOW = timedelta(minutes=10)
-#: Una «Sync now» aceptada cada 5 min (DM-9, §4.2).
+#: Una «Sync now» aceptada cada 5 min.
 SYNC_NOW_INTERVAL = timedelta(minutes=5)
-#: Un fallo de lectura de más de 24 h pausa la tarjeta (DM-14).
+#: Un fallo de lectura de más de 24 h pausa la tarjeta.
 FAILING_PAUSE_AFTER = timedelta(hours=24)
 
 
@@ -140,7 +140,7 @@ def _is_failing_too_long(inputs: LovedSyncInputs) -> bool:
 
 
 def _has_no_incremental_row(inputs: LovedSyncInputs) -> bool:
-    """Importación inicial marcada y aún sin lectura incremental (p. ej. tras la purga por gracia, R86)."""
+    """Importación inicial marcada y aún sin lectura incremental (p. ej. tras la purga por gracia)."""
     return (
         inputs.incremental_last_outcome is None
         and inputs.incremental_last_success_at is None

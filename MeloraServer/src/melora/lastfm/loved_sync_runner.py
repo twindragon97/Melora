@@ -1,10 +1,9 @@
-"""Runner de la sincronización de loved de Last.fm (M22b S7, diseño en docs/specifications/m22b-s7-runner.md).
+"""Runner de la sincronización de loved de Last.fm.
 
-Un turno (`run_turn`) toma la clave 13, lee la hora de la base de datos y corre la fase A (pasos 1-5
-por usuario, §2.1) y, si ésta no pide saltarla, la fase B (paso 6, global, §2.2). `run_forever` repite
-turnos. El cableado en `app.py` y el emisor real son otras piezas.
+Un turno (`run_turn`) toma la clave 13, lee la hora de la base de datos y corre la fase A (por
+usuario) y, si ésta no pide saltarla, la fase B (global). `run_forever` repite turnos.
 
-Logs [F6]: nunca el `LovedItem` ni nombres de artista/título; sólo el tipo de la excepción.
+Logs: nunca el `LovedItem` ni nombres de artista/título; sólo el tipo de la excepción.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ _DATABASE_DOWN = (DatabaseUnavailableError, OperationalError, InterfaceError, OS
 @dataclass(frozen=True, slots=True)
 class LovedSyncRunnerSettings:
     interval_seconds: float = 30
-    #: DM-8: ítems resueltos por turno en la fase B.
+    #: Ítems resueltos por turno en la fase B.
     resolutions_per_turn: int = 20
     resolve_timeout_seconds: float = 60
     #: Tope de tiempo de la fase B: al superarlo no se empieza otro ítem.
@@ -89,7 +88,7 @@ async def run_forever(
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> None:
     """Un turno tras otro hasta que lo cancelen. Un turno que falla se registra (sólo el tipo
-    de la excepción, F6) y el bucle sigue; `CancelledError` hereda de `BaseException` y sale.
+    de la excepción) y el bucle sigue; `CancelledError` hereda de `BaseException` y sale.
     """
     while True:
         try:
@@ -327,7 +326,9 @@ class LovedSyncRunner:
         changed_users: set[uuid.UUID],
         db_now: Callable[[], Awaitable[datetime]],
     ) -> bool:
-        """Red F1: anota TRANSIENT para que el ítem no se repita sin fin; False si ni eso se pudo."""
+        """Red de seguridad: anota TRANSIENT para que el ítem no se repita sin fin.
+
+        Devuelve False si ni eso se pudo."""
         try:
             now = await db_now()
             settled = await self._item_store.settle(

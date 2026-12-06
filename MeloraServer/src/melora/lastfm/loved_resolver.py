@@ -1,6 +1,6 @@
-"""Orquestador que resuelve un loved de Last.fm (M22b S4d-2, spec m22b-s4-resolution §4-§5, D-317).
+"""Orquestador que resuelve un loved de Last.fm.
 
-Inerte hasta S7: el runner de turnos es quien lo llama. Aquí no hay advisory lock ni cesión de
+El runner de turnos es quien lo llama. Aquí no hay advisory lock ni cesión de
 turno por ítem sin reserva. El ítem sólo se escribe con `LovedItemStore.settle`, en un único punto.
 Sin datos del usuario en los logs: sólo `case_id` y nombres de tipo.
 """
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 LOVED_DURATION_WAIT = timedelta(minutes=5)
 #: Pasado este tiempo esperando, se resuelve sin duración.
 LOVED_DURATION_WAIT_LIMIT = timedelta(hours=24)
-#: Reintento tras un `QUEUED` por carrera: el primer escalón del backoff de DM-8.
+#: Reintento tras un `QUEUED` por carrera: el primer escalón del backoff.
 LOVED_QUEUED_RETRY = timedelta(seconds=60)
 
 _SUCCESS_STATES = (
@@ -109,7 +109,7 @@ class LovedResolver:
                 LovedOutcomeKind.WAIT, until=now + LOVED_DURATION_WAIT, awaiting_duration=True
             )
 
-        # Renovar antes sellaría demanda sin reservar y bloquearía los mixes 2 min (A6).
+        # Renovar antes sellaría demanda sin reservar y bloquearía los mixes 2 min.
         await self._budget_store.renew_loved_demand(item.resolution_class)
         reservation = await self._budget_store.try_reserve(klass=item.resolution_class)
         if reservation.status is ReserveStatus.SPACING:
@@ -158,7 +158,8 @@ class LovedResolver:
         await self._update_breaker(queued, jitter)
         outcome = translate_queued(queued, opened.case_id)
         if outcome.kind is LovedOutcomeKind.WAIT and outcome.until is None:
-            # Un WAIT sin fecha no se asienta: el ítem quedaría sin `not_before` y gastaría una ficha por turno (F1/A11).
+            # Un WAIT sin fecha no se asienta: el ítem quedaría sin `not_before` y gastaría una ficha
+            # por turno.
             return replace(outcome, until=now + LOVED_QUEUED_RETRY)
         return outcome
 

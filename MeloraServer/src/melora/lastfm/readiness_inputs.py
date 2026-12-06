@@ -1,4 +1,4 @@
-"""Parte pura del evaluador de readiness (M23a S10, spec m23a-signals §7.2, §7.3, DM-8, DM-12).
+"""Parte pura del evaluador de readiness.
 
 Aquí no hay SQL: el almacén (`readiness_store.py`) lee filas y este módulo las une por clave de artista,
 sin doble cuenta, y decide el plazo de la siguiente evaluación. Sólo hay claves normalizadas y recuentos.
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 
 from melora.lastfm.readiness_policy import ArtistCounts
 
-#: A14 §4.4: cadencia de evaluación una vez hecho el barrido inicial.
+#: Cadencia de evaluación una vez hecho el barrido inicial.
 EVALUATION_INTERVAL = timedelta(hours=6)
 
 
@@ -34,7 +34,7 @@ def merge_artist_counts(
 ) -> list[ArtistCounts]:
     """Un `ArtistCounts` por clave de artista, a partir de cualquiera de las fuentes.
 
-    Last.fm y las escuchas locales van en campos distintos: `artist_weight` toma el `max` (DM-8) y por eso
+    Last.fm y las escuchas locales van en campos distintos: `artist_weight` toma el `max` y por eso
     aquí nunca se suman. Los loved y likes ya unidos se cuentan por artista.
     """
     explicit_per_artist: dict[str, int] = {}
@@ -56,14 +56,14 @@ def merge_artist_counts(
 
 
 def next_eval_at(now: datetime) -> datetime:
-    """Siguiente plazo: 6 h. DM-12 (evaluar en cada turno hasta el barrido inicial) lo cumple `evaluate_if_due`
-    con `reads_made`; un `next_eval_at` ya vencido durante el barrido haría que un turno sin llamadas (CF5)
+    """Siguiente plazo: 6 h. Evaluar en cada turno hasta el barrido inicial lo cumple `evaluate_if_due`
+    con `reads_made`; un `next_eval_at` ya vencido durante el barrido haría que un turno sin llamadas
     evaluara en cada ciclo, y es además lo que distingue el adelanto explícito (`PUT settings`) de lo habitual."""
     return now + EVALUATION_INTERVAL
 
 
 def published_pair_changed(previous: tuple[str, str], current: tuple[str, str]) -> bool:
-    """`NOTIFY` sólo si cambia lo publicado `(estado, reason_code)`, no el estado del motor (DM-2)."""
+    """`NOTIFY` sólo si cambia lo publicado `(estado, reason_code)`, no el estado del motor."""
     return previous != current
 
 

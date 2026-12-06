@@ -4,10 +4,9 @@ Las cachés compartidas de Last.fm (artistas con similares, etiquetas, canciones
 candidatos y su contabilidad) no son de ningun usuario, asi que `purge-data` no deja linea de diario por ellas y una
 copia anterior al purgado las devuelve en silencio.
 
-**Decision del owner (2026-11-23):** avisar al restaurar y que el operador vuelva a purgar a mano. Eso es lo unico
-que decidio el owner. Que el aviso se resuelva **sin tipo de diario nuevo y sin migracion** es decision de diseno
-del orquestador: un tipo nuevo obliga a migracion (los tipos viven en un CHECK), y eso meteria otra migracion en la
-base del owner por un aviso. `m25-p7-plan.md` §2.2 explica por que ninguna de estas dos cosas vive en la base.
+Se avisa al restaurar y el operador vuelve a purgar a mano. El aviso se resuelve **sin tipo de diario nuevo
+y sin migracion**: un tipo nuevo obliga a migracion (los tipos viven en un CHECK), y eso meteria otra
+migracion en la base por un aviso. Por eso ni la marca ni el marcador viven en la base.
 
 * **Marca de agua** (`lastfm-last-purge`): el purgado de instancia escribe aqui su fecha UTC. Vive en el directorio de
   instancia, que una restauracion no se lleva. Quien restaura compara esa fecha con la hora de la copia: si el
@@ -585,9 +584,9 @@ def dismiss_purge_pending_marker(instance_directory: Path, *, now: datetime | No
     que habia (`confirmado`, `no-determinado`...). **No identifica a una persona**: en un contenedor el usuario del
     sistema suele ser `root`, asi que el fichero no guarda ningun usuario. Tampoco es una prueba: quien pueda escribir
     en el directorio de instancia puede editar el historial a mano.
-    La fila de la tabla de auditoria (`lastfm.purge_notice.dismissed`, D-399) NO la escribe este modulo, que no abre la
-    base: la escribe el comando de consola (`cli._lastfm_dismiss_purge_notice`) tras la retirada, y solo si la base
-    esta disponible. El fichero se queda porque funciona con la base caida.
+    La fila de la tabla de auditoria (`lastfm.purge_notice.dismissed`) NO la escribe este modulo, que no abre
+    la base: la escribe el comando de consola (`cli._lastfm_dismiss_purge_notice`) tras la retirada, y solo
+    si la base esta disponible. El fichero se queda porque funciona con la base caida.
 
     **Orden: historial leido y temporal preparado, luego se borra el aviso, luego se publica el rastro.** Preparar
     antes de borrar hace que un disco lleno o un historial ilegible RECHACEN la retirada con el aviso aun puesto (el

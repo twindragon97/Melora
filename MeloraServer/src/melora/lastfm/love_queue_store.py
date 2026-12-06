@@ -1,4 +1,4 @@
-"""SQL de la cola de love (M22 S11b, spec m22 §6): turno, reclamar, aplicar, barrer y purgar.
+"""SQL de la cola de love: turno, reclamar, aplicar, barrer y purgar.
 
 Qué hacer con cada respuesta lo decide `love_outcome.py`; aquí sólo se escribe. Se usa con el motor
 del worker. La `sk` sale cifrada y se descifra fuera de la transacción. Toda escritura de aplicar

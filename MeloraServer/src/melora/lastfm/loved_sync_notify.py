@@ -1,10 +1,10 @@
-"""Único emisor de `NOTIFY melora_loved_sync` (M22b S7-4, spec m22b-s7-runner §6).
+"""Único emisor de `NOTIFY melora_loved_sync`.
 
 Camino worker => api del evento `lastfm.loved_sync.changed`. La carga son sólo `{"user_id"}`
 (NOTIFY no está autenticado): el `state` de la tarjeta no viaja, lo calcula el listener al releer
 y lo entrega sólo al dueño.
 
-Desviación [propia] de M20 (`playlist_import_notify` avisa dentro de la transacción que escribe):
+A diferencia de `playlist_import_notify`, que avisa dentro de la transacción que escribe,
 aquí se avisa **después** del commit, en una transacción corta propia, porque los métodos de los
 stores de loved abren cada uno la suya y no hay una transacción común donde meter el aviso. Así
 nunca se avisa de algo que se deshizo; si el proceso cae entre el commit y el aviso, el aviso se

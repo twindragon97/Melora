@@ -1,4 +1,4 @@
-"""Órdenes `melora personalization show` y `evaluate` (M23a S15, spec m23a-signals §10, DM-4).
+"""Órdenes `melora personalization show` y `evaluate`.
 
 Corren con el rol propietario, como `create-user`: la caché compartida de Last.fm no da `GRANT` a
 `melora_app` y `melora_worker` no puede leer `app_user.username`, así que sólo el propietario sirve para

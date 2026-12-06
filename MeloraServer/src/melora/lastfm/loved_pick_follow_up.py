@@ -1,4 +1,4 @@
-"""Seguimiento de una elección en «Needs your pick» (M22b S7-c1, D-319).
+"""Seguimiento de una elección en «Needs your pick».
 
 Tras `ResolutionService.choose`, si el expediente es el de un pick de loved del usuario, la elección se refleja
 al instante: `CONFIRMED` liquida el pick y da el like; `DISMISSED` lo cierra. Es la misma lógica que el turno del

@@ -1,4 +1,4 @@
-"""Lógica pura de las señales de Last.fm (M23a S6, spec m23a-signals §3, §4, §6, DM-7).
+"""Lógica pura de las señales de Last.fm.
 
 Sin SQL ni reloj: decide si una lectura reemplaza lo guardado y convierte las filas de los parsers
 en filas de `personalization_signal`. El SQL está en `signal_store.py`.
@@ -18,7 +18,7 @@ EMPTY_RETRY = timedelta(hours=24)
 
 LOVED_KIND = "loved"
 
-#: CF2. Un barrido de `loved_full` sólo borra lo no visto si lo leído cuadra con el `total` que informa
+#: Un barrido de `loved_full` sólo borra lo no visto si lo leído cuadra con el `total` que informa
 #: Last.fm. Un *unlove* (o un amado nuevo) a mitad de barrido cambia el recuento, así que se tolera
 #: el 1 % del total con un mínimo de 3 filas; fuera de eso, se cierra sin borrar.
 LOVED_TOTAL_TOLERANCE_FRACTION = 0.01
@@ -63,7 +63,7 @@ class ReplaceDecision:
 def decide_replacement(
     row_count: int, has_previous_data: bool, consecutive_empty: int
 ) -> ReplaceDecision:
-    """DM-7: un vacío sobre datos previos sólo reemplaza a la segunda vez seguida."""
+    """Un vacío sobre datos previos sólo reemplaza a la segunda vez seguida."""
     if row_count > 0:
         return ReplaceDecision(True, "ok", 0, None)
     empty_count = consecutive_empty + 1
@@ -79,12 +79,12 @@ def _loved_tolerance(reported_total: int) -> int:
 
 
 def loved_sweep_may_delete(rows_read: int, reported_total: int) -> bool:
-    """CF2: ¿lo leído en el barrido cuadra con el `total` informado, dentro de la tolerancia?"""
+    """¿Lo leído en el barrido cuadra con el `total` informado, dentro de la tolerancia?"""
     return abs(reported_total - rows_read) <= _loved_tolerance(reported_total)
 
 
 def loved_drops_exceed_tolerance(dropped: int, page_rows: int) -> bool:
-    """CF13: demasiadas filas descartadas en una página son un cambio de formato, no títulos hostiles.
+    """Demasiadas filas descartadas en una página son un cambio de formato, no títulos hostiles.
 
     Las descartadas cuentan como leídas sólo dentro de la tolerancia; fuera de ella el barrido cierra
     sin borrar, porque borrar con casi todo descartado vaciaría los amados del usuario.

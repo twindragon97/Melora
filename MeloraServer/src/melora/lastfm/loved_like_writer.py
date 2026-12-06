@@ -1,8 +1,8 @@
-"""Escritor del like de una loved ya resuelta (M22b S5, spec m22b-loved-sync DM-5).
+"""Escritor del like de una loved ya resuelta.
 
 Una sola transacción, **sin** `enqueue_love` (anti-bucle: no sale `track.love` hacia Last.fm) y sin la comprobación de
 «pista añadible»: las loved se dan de alta sin audio y aun así se les da like. Si una comprobación falla, no se escribe
-nada (ADR-0012:229). Toda sentencia lleva el `user_id` del propio ítem bloqueado (A1). No emite aviso de tiempo real:
+nada. Toda sentencia lleva el `user_id` del propio ítem bloqueado. No emite aviso de tiempo real:
 Liked se refresca con `lastfm.loved_sync.changed`.
 """
 
@@ -41,7 +41,7 @@ _SIGNAL_EXISTS = text(
     "AND artist_key = :artist_key AND title_key = :title_key"
 )
 _LINK_STATUS = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
-# `liked_at` es la fecha del love (D-314.5), no la de ahora: por eso no se usa `put_like`.
+# `liked_at` es la fecha del love, no la de ahora: por eso no se usa `put_like`.
 _INSERT_LIKE = text(
     "INSERT INTO track_like (user_id, track_id, liked_at) VALUES (:user_id, :track_id, COALESCE(:loved_at, now())) "
     "ON CONFLICT DO NOTHING RETURNING track_id"
@@ -74,7 +74,7 @@ class LovedLikeWriter:
                 return LikeWriteResult.NOT_APPLICABLE
             if (await connection.execute(_SIGNAL_EXISTS, key)).first() is None:
                 return LikeWriteResult.ABORTED_SIGNAL_GONE
-            # M24d §4.6: con bloqueo; el `SELECT` normal no esperaba al merge.
+            # Con bloqueo; el `SELECT` normal no esperaba al merge.
             track_id = await lock_live_track_id(connection, item.track_id)
             inserted = await connection.execute(
                 _INSERT_LIKE, {"user_id": user_id, "track_id": track_id, "loved_at": item.loved_at}

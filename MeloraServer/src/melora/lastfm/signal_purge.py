@@ -1,4 +1,4 @@
-"""Borrado de lo derivado de Last.fm de un usuario (M23a S14, spec m23a-signals §6 y §9; M22b S8).
+"""Borrado de lo derivado de Last.fm de un usuario.
 
 `purge_user_signals` borra `personalization_readiness`, `personalization_signal` y `lastfm_signal_sync` del
 usuario; `delete_generated_data`, sus mixes y recomendaciones; `purge_loved_data`, lo importado de sus loved
@@ -6,7 +6,7 @@ usuario; `delete_generated_data`, sus mixes y recomendaciones; `purge_loved_data
 Las llama quien ya tiene `lastfm_link` bloqueado (`unlink` y el cambio de
 cuenta lo tienen `FOR UPDATE`; la purga por gracia, `FOR SHARE`): el orden es siempre vínculo y después
 `personalization_readiness`, el mismo que el evaluador, para no cruzarse. **No** toca
-`personalization_settings` (DM-16), `track_like` ni la caché compartida por artista.
+`personalization_settings`, `track_like` ni la caché compartida por artista.
 
 La gracia (`relink_grace_period`, 7 d) tiene dos casos y ninguno desvincula:
 - `auth_error`: a los 7 d de `status_changed_at` se purga todo; revincular antes la misma cuenta conserva lo suyo.
@@ -32,7 +32,7 @@ from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalid
 
 logger = logging.getLogger(__name__)
 
-#: A14 §12: cuánto se conservan las señales de una cuenta que ya no se lee antes de borrarlas.
+#: Cuánto se conservan las señales de una cuenta que ya no se lee antes de borrarlas.
 RELINK_GRACE_PERIOD = timedelta(days=7)
 #: Con qué frecuencia el worker busca gracias vencidas; el plazo es de días, no hace falta más.
 PURGE_INTERVAL = timedelta(hours=1)
@@ -57,14 +57,14 @@ _EXPIRED_AUTH_ERROR_USERS = text(
     "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM mix WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM recommendation_set WHERE user_id = l.user_id) "
-    # Quien sólo tiene loved (vació sus señales o ya se le purgaron) también entra: DM-13, spec S8 §1.3.1.
+    # Quien sólo tiene loved (vació sus señales o ya se le purgaron) también entra.
     "OR EXISTS (SELECT 1 FROM lastfm_loved_item WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM lastfm_loved_sync WHERE user_id = l.user_id))"
 )
 _PURGE_LOVED = text("SELECT * FROM lastfm_loved_purge_user(:user_id)")
 _NOTIFY_LOVED_SYNC = text("SELECT pg_notify(:channel, :payload)")
 # `unknown_user` vencido y ninguna señal del usuario con éxito desde el `failing_since` más reciente (MAX) de los vencidos:
-# el error 6 puede ser «parámetros inválidos» de un solo método (DM-18) y no una cuenta que ya no existe.
+# el error 6 puede ser «parámetros inválidos» de un solo método y no una cuenta que ya no existe.
 _UNKNOWN_USER_EXPIRED_WITHOUT_SUCCESS = (
     "s.last_outcome = 'unknown_user' AND s.failing_since <= :cutoff AND NOT EXISTS ("
     "SELECT 1 FROM lastfm_signal_sync ok WHERE ok.user_id = s.user_id AND ok.last_success_at > ("
@@ -112,7 +112,7 @@ async def purge_and_publish(
 
 
 async def delete_generated_data(connection: AsyncConnection, user_id: UUID) -> None:
-    """Borra los mixes y recomendaciones del usuario, que dependían de la cuenta que ya no es (M23b S16a, spec §10).
+    """Borra los mixes y recomendaciones del usuario, que dependían de la cuenta que ya no es.
 
     En la misma transacción que la purga de señales; `mix_item` y `recommendation_item` caen por `CASCADE`.
     Se conserva lo compartido (catálogo, `mix_candidate_resolution`, cachés). El aviso sale al confirmar.
@@ -136,7 +136,7 @@ class LovedPurgeCounts:
 
 
 async def purge_loved_data(connection: AsyncConnection, user_id: UUID) -> LovedPurgeCounts:
-    """Borra lo importado de los loved del usuario (M22b S8, DM-13) con `lastfm_link` ya bloqueado por quien llama.
+    """Borra lo importado de los loved del usuario con `lastfm_link` ya bloqueado por quien llama.
 
     El SQL vive en `lastfm_loved_purge_user` (SECURITY DEFINER, migración 0050): ni la app ni el worker pueden
     caducar expedientes por su cuenta. Si borró algo, el aviso `melora_loved_sync` sale en esta transacción,
@@ -188,7 +188,7 @@ class PostgresSignalPurger:
             if status == "auth_error":
                 # Los mixes dependían de la cuenta caducada; con `unknown_user` el vínculo sigue y se conservan.
                 await delete_generated_data(connection, user_id)
-                # Con `unknown_user` no: el vínculo sigue y lo con like se conserva (spec S8 §1.4).
+                # Con `unknown_user` no: el vínculo sigue y lo con like se conserva.
                 await purge_loved_data(connection, user_id)
         logger.info(
             "signals.grace_purged user=%s reason=%s signals=%d syncs=%d",
