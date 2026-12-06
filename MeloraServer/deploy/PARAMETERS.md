@@ -73,8 +73,9 @@ contenedores afectados.
 
 Se pueden cambiar sin riesgo (recrear los contenedores basta): `MELORA_VERSION`, las rutas de carpetas del anfitrión
 (moviendo antes los datos), puerto publicado, proxy, copias y todo el ajuste fino. `PUID`/`PGID` también, salvo que
-las pistas o las copias estén en una carpeta del anfitrión: el contenedor no le cambia el dueño y el worker no
-arranca si no puede escribir (apartado 12).
+las pistas o las copias estén en una carpeta del anfitrión: el contenedor no le cambia el dueño. Si son las pistas y
+no puede escribir, el worker no arranca; si son las copias, `api` arranca pero lo avisa en Administración y las
+copias fallan (apartado 12).
 
 ## 5. Red y proxy
 
@@ -132,10 +133,12 @@ seguridad no la incluye por diseño**: guárdala aparte.
   directa. Móntalo en **sólo lectura en `api` y en `worker`** (los dos leen la clave) y, para restaurar, también en
   `restore`; con una ruta fuera del volumen `keyring`, el volumen `keyring` deja de ser quien la guarda.
 - `MELORA_SECRET_KEY`: el valor directo. Menos recomendable: queda en el entorno del contenedor.
-- Con `MELORA_SECRET_KEY` definida, el servidor no genera nada. Con `MELORA_SECRET_KEY_FILE`, si el fichero no existe
-  en el primer arranque (todavía no hay nada cifrado), `api` genera la clave en esa ruta: la ruta debe estar en un
-  volumen o carpeta montada antes de arrancar, o la clave se pierde al recrear el contenedor. Si defines las dos y el
-  fichero no existe, no arranca. Con la clave equivocada, los secretos guardados no se pueden descifrar. Para llevar la clave a otra máquina, ver «Llevar Melora a otra máquina» en `README.md`.
+- Con `MELORA_SECRET_KEY` definida, el servidor no genera nada. Con `MELORA_SECRET_KEY_FILE`, **el fichero debe
+  existir antes de arrancar**. Si falta en el primer arranque (todavía no hay nada cifrado), `api` intenta generarlo
+  en esa ruta, y eso sólo funciona si la ruta está en un montaje con escritura; con el montaje en sólo lectura
+  recomendado arriba el arranque falla, y en una ruta sin montar la clave se perdería al recrear el contenedor. Si
+  montas un fichero del anfitrión que no existe, Docker crea un directorio en su lugar y el arranque falla. Si defines
+  las dos variables y el fichero no existe, no arranca. Con la clave equivocada, los secretos guardados no se pueden descifrar. Para llevar la clave a otra máquina, ver «Llevar Melora a otra máquina» en `README.md`.
 - El worker monta `keyring` en sólo lectura: quien genera la clave es `api`, así que `api` debe haber arrancado
   primero (el compose ya lo ordena).
 
@@ -183,7 +186,8 @@ envío de escuchas se ajustan en el apartado 15.
 - `MELORA_WORKER_SLOTS` (apartado 2): descargas simultáneas. La imagen ya trae 4; el valor por defecto del programa
   sin la imagen sería 1.
 - La imagen ya trae yt-dlp y deno como respaldo fijo. El volumen `toolchain` sólo guarda las versiones nuevas que
-  baja el actualizador (desde PyPI); el worker necesita Internet para descargar pistas, no para instalarse.
+  baja el actualizador (desde PyPI); el worker necesita Internet para descargar pistas y, con la actualización
+  automática activa, para consultar PyPI.
   `MELORA_YTDLP_AUTO_UPDATE=false` (también `0`, `no`, `off`) desactiva la actualización automática y además hace que
   se ignore una versión ya instalada en el volumen y se use la de la imagen; el resto de valores la deja activa.
   `MELORA_YTDLP_SMOKE_VIDEO_ID` es el identificador de vídeo (11 caracteres) con el que se comprueba una versión
@@ -193,7 +197,8 @@ envío de escuchas se ajustan en el apartado 15.
 - `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT`: `aac` (defecto), `opus` o `auto`. Cualquier otro valor impide arrancar.
 - `MELORA_YTDLP_AUTO_UPDATE`, `MELORA_YTDLP_SMOKE_VIDEO_ID`, `MELORA_MUSICBRAINZ_CONTACT` y
   `MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT` no están en el compose: se añaden al `environment` de **worker**
-  (apartado 3). La última la lee también `api`: ponla en los dos con el mismo valor.
+  (apartado 3). La última sólo tiene efecto en `worker`; `api` la valida al arrancar, así que un valor
+  inválido en `api` también impide arrancar.
 - Los ficheros temporales de una descarga viven en `/data/tmp`, que **no es un volumen**: está en la capa del
   contenedor y se vacía en cada arranque de `api` y `worker`. No montes ahí una carpeta con contenido que quieras
   conservar.
