@@ -43,7 +43,12 @@ def _without_comments(block: str) -> str:
 
 @both_composes
 def test_api_mounts_media_read_only(compose_path: Path) -> None:
-    assert "- media:/data/media:ro" in _service_block(compose_path, "api")
+    # El compose de despliegue admite una ruta del anfitrión para las pistas; el de desarrollo, no.
+    assert re.search(
+        r"^\s+- (media|\$\{MELORA_MEDIA_HOST_PATH:-media\}):/data/media:ro\s*$",
+        _service_block(compose_path, "api"),
+        re.M,
+    )
 
 
 @both_composes

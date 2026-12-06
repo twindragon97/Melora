@@ -63,7 +63,11 @@ _KEYRING_VOLUME = "keyring"
 
 # Orígenes interpolados admitidos, con su motivo. Ruta de copias de seguridad en el anfitrión
 # (valor por defecto: volumen `backups`); no es el llavero y `restore` la monta en solo lectura.
-_ALLOWED_INTERPOLATED_SOURCES = {"${MELORA_BACKUP_HOST_PATH:-backups}"}
+# Ruta de las pistas en el anfitrión (valor por defecto: volumen `media`); tampoco es el llavero.
+_ALLOWED_INTERPOLATED_SOURCES = {
+    "${MELORA_BACKUP_HOST_PATH:-backups}",
+    "${MELORA_MEDIA_HOST_PATH:-media}",
+}
 
 _compose_params = pytest.mark.parametrize("compose_path", list(_COMPOSES.values()), ids=list(_COMPOSES))
 _full_compose_params = pytest.mark.parametrize(

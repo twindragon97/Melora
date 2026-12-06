@@ -1,0 +1,69 @@
+"""El compose de despliegue sólo define las variables imprescindibles; el resto va en la documentación.
+
+Resuelve las anclas con `yaml.safe_load` y comprueba lo que cada servicio recibe de verdad.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+from tests.architecture._source_tree import SRC_ROOT
+
+_DEPLOY_COMPOSE = SRC_ROOT.parents[1] / "deploy" / "docker-compose.yml"
+
+_DATABASE = {
+    "MELORA_DB_HOST",
+    "MELORA_DB_PORT",
+    "MELORA_DB_NAME",
+    "MELORA_DB_OWNER_USER",
+    "MELORA_DB_APP_USER",
+    "MELORA_DB_WORKER_USER",
+}
+_POSTGRES_ONLY = {"POSTGRES_DB", "POSTGRES_USER"}
+_USER_IDS = {"PUID", "PGID"}
+_APPLICATION = {
+    "MELORA_SECRET_KEY_FILE",
+    "MELORA_SECRET_KEY",
+    "MELORA_LASTFM_API_KEY",
+    "MELORA_LASTFM_SHARED_SECRET",
+    "MELORA_PUBLIC_URL",
+}
+_INITIAL_OWNER = {
+    f"MELORA_OWNER_{field}{suffix}"
+    for field in ("USERNAME", "EMAIL", "PASSWORD")
+    for suffix in ("", "_FILE")
+}
+_ALLOWED = _DATABASE | _POSTGRES_ONLY | _USER_IDS | _APPLICATION | _INITIAL_OWNER
+
+_FORBIDDEN_IN_POSTGRES_PREFIXES = ("MELORA_SECRET_KEY", "MELORA_LASTFM_", "MELORA_PUBLIC_URL", "MELORA_OWNER_")
+
+
+def _services() -> dict[str, dict]:
+    compose = yaml.safe_load(_DEPLOY_COMPOSE.read_text(encoding="utf-8"))
+    return compose["services"]
+
+
+def _environment(service: dict) -> set[str]:
+    environment = service.get("environment", {})
+    if isinstance(environment, list):
+        return {entry.split("=", 1)[0] for entry in environment}
+    return set(environment)
+
+
+@pytest.mark.parametrize("service_name", sorted(_services()))
+def test_service_defines_only_allowed_variables(service_name: str) -> None:
+    unexpected = _environment(_services()[service_name]) - _ALLOWED
+    assert not unexpected, f"{service_name} define variables fuera de la lista: {sorted(unexpected)}"
+
+
+def test_postgres_receives_nothing_from_the_application() -> None:
+    received = _environment(_services()["postgres"])
+    leaked = {name for name in received if name.startswith(_FORBIDDEN_IN_POSTGRES_PREFIXES)}
+    assert not leaked, f"postgres recibe variables de la aplicación: {sorted(leaked)}"
+
+
+def test_postgres_still_receives_the_database_names_it_needs() -> None:
+    assert _DATABASE <= _environment(_services()["postgres"])
