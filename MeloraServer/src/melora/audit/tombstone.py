@@ -23,10 +23,10 @@ resucitado.
   Es deliberado, pero también impide investigar un incidente antiguo por esa vía.
 - Un tombstone sin su `k_tombstone` es un seudónimo que no se puede reencontrar:
   si el llavero se pierde, un backup viejo restaurado ya no se puede
-  reseudonimizar (por eso el arranque falla cerrado, D-91).
+  reseudonimizar (por eso el arranque falla cerrado).
 - Es **seudonimización, no anonimización**: todas las acciones de una misma
   persona eliminada comparten seudónimo y siguen siendo correlacionables entre
-  sí. La propiedad de "seudónimo estable" de §13.3 es justo eso.
+  sí. La propiedad de "seudónimo estable" es justo eso.
 - El digest depende de la versión de clave que lo produjo
   (`digest_key_version`); esa versión no se puede retirar del llavero mientras
   el tombstone exista.
@@ -72,8 +72,8 @@ def generate_pseudonym() -> str:
     """`deleted-user:` y 128 bits de CSPRNG en base32 Crockford.
 
     Se genera **una sola vez por usuario eliminado** (ver `obtain_tombstone`);
-    que nada la derive de datos del usuario es la propiedad "no derivable" de
-    §13.3, no un detalle de implementación.
+    que nada la derive de datos del usuario es la propiedad "no derivable",
+    no un detalle de implementación.
     """
     value = int.from_bytes(secrets.token_bytes(_PSEUDONYM_ENTROPY_BYTES), "big")
     characters: list[str] = []
@@ -90,7 +90,7 @@ def compute_subject_digest(keyring: Keyring, user_id: uuid.UUID, *, key_version:
     la misma representación para quien calcula hoy y para quien recalcule
     desde un backup, y no depende de cómo cada driver serialice un UUID.
 
-    `key_version` existe para la contención tras restaurar (ADR-0004 §8.4 paso 4):
+    `key_version` existe para la contención tras restaurar:
     un tombstone se escribió con la versión que estaba activa entonces, y
     comparar solo con la activa de hoy no encontraría los anteriores a una rotación.
     """
@@ -155,7 +155,7 @@ async def read_tombstone_key_versions(database_url: str) -> frozenset[int]:
     clave nueva".
     """
     # `hide_parameters` por coherencia con el resto de motores que tocan datos
-    # personales (CR-F1 de M5b): esta sentencia concreta no lleva ninguno, pero
+    # personales: esta sentencia concreta no lleva ninguno, pero
     # el modulo si, y un motor que los oculta no tiene que acordarse de cual es
     # cual.
     engine = create_async_engine(
@@ -170,7 +170,7 @@ async def read_tombstone_key_versions(database_url: str) -> frozenset[int]:
 
 # Dos sentencias y no una con `CASE`: cada regla es una transición que el
 # disparador de la migración 0007 valida por separado, y una fila con el mismo
-# usuario como actor y objetivo recibe las dos (§13.3 paso 3).
+# usuario como actor y objetivo recibe las dos.
 _PSEUDONYMIZE_ACTOR_SQL = text(
     "UPDATE audit_event SET "
     "actor_user_id = NULL, actor_display_name = NULL, actor_session_id = NULL, "
@@ -180,7 +180,7 @@ _PSEUDONYMIZE_ACTOR_SQL = text(
 
 # `reason` se redacta aquí y no en el actor: un texto libre *sobre* la persona
 # eliminada es donde más probablemente hay datos suyos; el de quien actuó es la
-# justificación de una acción administrativa, parte del rastro que D-85 protege.
+# justificación de una acción administrativa, parte del rastro que hay que proteger.
 _PSEUDONYMIZE_TARGET_SQL = text(
     "UPDATE audit_event SET "
     "target_user_id = NULL, target_display_name = NULL, target_pseudonym = :pseudonym, "
@@ -210,7 +210,7 @@ async def pseudonymize_audit(
 
     Solo anula campos de identidad y rellena el seudónimo; nunca inserta ni
     borra filas. Qué transiciones están permitidas lo decide el disparador de
-    la migración 0007, no este código: si una sentencia se saliera de §13.3, la
+    la migración 0007, no este código: si una sentencia se saliera de lo permitido, la
     base de datos la rechaza.
 
     **Idempotente y estable** por construcción: tras aplicarla no queda ninguna

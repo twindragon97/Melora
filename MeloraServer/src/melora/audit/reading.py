@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.platform.errors import DatabaseUnavailableError, MeloraError
 
-#: ADR-0011 §3: mismo límite por defecto y máximo que el resto de listas.
+#: Mismo límite por defecto y máximo que el resto de listas.
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
@@ -73,7 +73,7 @@ class InvalidAuditCursorError(MeloraError):
 
 
 class InvalidAuditActorFilterError(MeloraError):
-    """El filtro `actor` no es un UUID ni un seudónimo con el formato de §13.2."""
+    """El filtro `actor` no es un UUID ni un seudónimo con el formato esperado."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +104,7 @@ def parse_actor_filter(raw: str) -> AuditActorFilter:
 
 @dataclass(frozen=True, slots=True)
 class AuditFilters:
-    """Los filtros de la lista blanca de §13.6. Todos opcionales y combinables."""
+    """Los filtros de la lista blanca. Todos opcionales y combinables."""
 
     action: str | None = None
     # Primer segmento de la acción (`users` para `users.disable`): las

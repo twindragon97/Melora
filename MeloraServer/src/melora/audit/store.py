@@ -16,11 +16,11 @@ abiertos:
   acción y su rastro se confirman **juntos** (nunca hay un rastro de una
   acción que se deshizo); si la escritura falla, se deshace solo el
   `SAVEPOINT`, la acción se confirma, y el fallo se registra en el log con
-  nivel `ERROR`. Lo usan los escritores de M5b: la revocación de una familia de
+  nivel `ERROR`. Lo usan estos escritores: la revocación de una familia de
   sesiones por reutilización de un refresh, la revocación de sesiones por el
   propio usuario y el alta de usuarios.
 
-M5b elige la tolerancia porque ninguna de sus tres acciones es una decisión
+Se elige la tolerancia porque ninguna de esas tres acciones es una decisión
 administrativa que alguien pueda querer ocultar: son consecuencias de algo que
 ya ocurrió y que el servidor debe completar. La que más pesa es la primera:
 revocar una familia por reutilización es la **respuesta** a un robo de token;
@@ -28,7 +28,7 @@ si el rastro roto la deshiciera, un fallo de auditoría dejaría viva la sesión
 del ladrón. Un fallo de auditoría no puede ser nunca un modo de mantener una
 sesión robada.
 
-**Esto no sirve tal cual para M24a.** Las acciones de un Owner o un Admin
+**Esto no sirve tal cual para acciones administrativas.** Las acciones de un Owner o un Admin
 (desactivar, cambiar roles, transferir el Owner) son justo lo que la auditoría
 debe poder atribuir, y que una de ellas se confirme sin rastro es lo que un
 atacante con acceso de Admin buscaría provocar. Quien las conecte debe usar
@@ -104,7 +104,7 @@ async def ensure_started(connection: AsyncConnection) -> None:
     """Escribe `audit.started` si es la primera vez que se usa la auditoría.
 
     Sin ella, un diario que empieza en blanco es indistinguible de uno al que
-    le han borrado el principio (m5b §3). Lo exactamente-una-vez lo da la base
+    le han borrado el principio. Lo exactamente-una-vez lo da la base
     de datos, no esta función: un índice único parcial (migración 0008) hace
     que dos arranques simultáneos no puedan escribir dos; el segundo espera al
     primero y no hace nada.

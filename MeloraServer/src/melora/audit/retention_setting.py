@@ -2,7 +2,7 @@
 
 El valor vive en `audit_retention_setting`, una tabla de una sola fila
 (migración `0007`). **La base de datos es quien decide el mínimo**: su `CHECK`
-(`ck_audit_retention_setting_minimum`, D-103) rechaza cualquier valor por debajo
+(`ck_audit_retention_setting_minimum`) rechaza cualquier valor por debajo
 de 180. Este módulo no repite el número: una copia en Python sería una segunda
 fuente de verdad que tarde o temprano discrepa de la restricción, y la que cuenta
 es la de la tabla. Lo que sí hace es traducir ese rechazo a
@@ -127,8 +127,7 @@ class AuditRetentionSetting:
                 # simétrico -- borrar el rastro de un recorte oculta una acción
                 # que reduce evidencia; el de una ampliación, no -- y porque
                 # elegir el orden según la dirección del cambio haría que el
-                # instante de la entrada dependiera de su propio contenido
-                # (CR-F5 de M5b).
+                # instante de la entrada dependiera de su propio contenido.
                 await record(
                     connection,
                     AuditEntry(

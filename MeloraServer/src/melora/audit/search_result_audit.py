@@ -4,7 +4,7 @@ Son las piezas que usa la materialización (S17); ninguna abre su propia
 transacción. Las dos escrituras reciben la conexión **del llamador** y usan
 `store.record` (estricto, no `best_effort_audit`): si la entrada falla, se
 deshace la materialización entera. Afirmar una identidad sobre la pool global
-sin rastro es justo lo que ADR-0020 §5.2 prohíbe.
+sin rastro es justo lo que está prohibido.
 
 **Una fila por clic aceptado, sea R0 o RS.** El tope cuenta las dos acciones
 sumadas; contar solo las altas dejaba un oráculo en el borde del tope.
@@ -32,8 +32,7 @@ from melora.audit.entry import (
 )
 from melora.platform.errors import MeloraError
 
-#: 100 por defecto y sin "sin tope": condición de la auditoría de seguridad
-#: (ADR-0020 §6.2, desviación consciente del precedente de D-57).
+#: 100 por defecto y sin "sin tope": condición de la auditoría de seguridad.
 DEFAULT_SEARCH_RESULT_DAILY_CAP = 100
 
 SEARCH_RESULT_CAP_WINDOW = timedelta(hours=24)
@@ -183,7 +182,7 @@ async def _record(
 async def record_mix_candidate_created(
     connection: AsyncConnection, *, track_id: UUID, video_id: str
 ) -> None:
-    """Alta desde el generador de mixes, con actor de sistema (ADR-0036 punto 15)."""
+    """Alta desde el generador de mixes, con actor de sistema."""
     await _record_mix_candidate(
         connection, AuditAction.CATALOG_MIX_CANDIDATE_CREATED, track_id, video_id
     )
@@ -201,7 +200,7 @@ async def record_mix_candidate_reused(
 async def record_loved_sync_created(
     connection: AsyncConnection, *, track_id: UUID, video_id: str
 ) -> None:
-    """Alta desde la sincronización de loved de Last.fm, con actor de sistema (D-316 Q2)."""
+    """Alta desde la sincronización de loved de Last.fm, con actor de sistema."""
     await _record_mix_candidate(
         connection, AuditAction.CATALOG_LOVED_SYNC_CREATED, track_id, video_id
     )

@@ -1,4 +1,4 @@
-"""Entradas de auditoría de vincular y desvincular Last.fm (M21 spec §2.5, D-105).
+"""Entradas de auditoría de vincular y desvincular Last.fm.
 
 Sólo el hecho y el usuario de Melora: ni el nombre de usuario de Last.fm, ni el
 token, ni la `sk`. `ChangeSummary` no admite cadenas, así que no cabrían aunque

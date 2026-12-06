@@ -1,4 +1,4 @@
-"""La purga por retención de ADR-0006 §13.5.
+"""La purga por retención.
 
 Borra las entradas caducadas en lotes y escribe **una** entrada
 `audit.retention.purged` (actor `system`) con el número de filas y el intervalo
@@ -12,11 +12,11 @@ que se borra los hace `audit_purge_expired_batch`, una función `SECURITY
 DEFINER` (migración 0008); ver allí por qué no se le da `SELECT` al worker.
 
 Los lotes acotan cada sentencia, pero **toda la ejecución es una sola
-transacción**, y es una decisión de esta función, no del ADR: la alternativa
+transacción**, y es una decisión de esta función: la alternativa
 (un `COMMIT` por lote y la entrada resumen al final) deja, si el proceso muere
 a mitad, filas borradas que ninguna entrada cuenta, y un rastro de auditoría al
-que le faltan borrados es justo lo que §13.5 quiere evitar con su entrada
-resumen. Con una transacción única:
+que le faltan borrados es justo lo que la entrada resumen existe para
+evitar. Con una transacción única:
 
 - **Interrumpir es seguro.** Si el proceso muere, se deshace todo: ninguna fila
   borrada, ninguna entrada escrita, y la siguiente ejecución empieza de cero.
@@ -32,7 +32,7 @@ reproducciones) no es un coste real, y se prefiere a la pérdida de rastro.
 
 La entrada resumen se escribe con `record`, **no** de forma tolerante: si no se
 puede escribir, la transacción entera se deshace y no se borra nada. Para el
-resto de las acciones M5b tolera un rastro roto (ver `store.py`); aquí la acción
+resto de las acciones se tolera un rastro roto (ver `store.py`); aquí la acción
 *es* el rastro, y no hay nada que proteger de un fallo de auditoría.
 """
 

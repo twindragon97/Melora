@@ -1,4 +1,4 @@
-"""La instantánea de actor de ADR-0006 §13.1: nombre y rol **en este momento**.
+"""La instantánea de actor: nombre y rol **en este momento**.
 
 Está aquí y no en cada escritor porque no hay una segunda forma correcta de
 construirla: la entrada debe conservar el rol que el actor tenía cuando actuó,

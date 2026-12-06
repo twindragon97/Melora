@@ -1,14 +1,14 @@
-"""Una entrada de auditoría y las reglas de contenido de ADR-0006 §13.1.
+"""Una entrada de auditoría y las reglas de contenido.
 
 Dominio puro: no sabe que existe una base de datos. Los cuatro grupos de la
-tabla de §13.1 (Hecho, Actor, Objetivo usuario, Detalle) son los campos de
+tabla de campos (Hecho, Actor, Objetivo usuario, Detalle) son los campos de
 `AuditEntry`; `occurred_at` y `retention_days_at_insert` **no** están: los pone
 la base de datos (migración `0007`, disparador de sello) y lo que enviara quien
 escribe se ignoraría.
 
 ## Cómo se hacen cumplir las reglas de contenido
 
-Las reglas de §13.1 existen para que seudonimizar nunca tenga que *interpretar*
+Las reglas de contenido existen para que seudonimizar nunca tenga que *interpretar*
 contenido: si un email llega a `change_summary`, `pseudonymize_audit`
 no lo va a encontrar. Por eso no se piden por convención sino por tipo:
 
@@ -37,11 +37,11 @@ no lo va a encontrar. Por eso no se piden por convención sino por tipo:
 - Que alguien añada a `_ALLOWED_ENUMS` una enumeración cuyos valores sean
   personales. Es una línea en una revisión, no un descuido: no se hace sin
   querer.
-- `reason`: es texto libre por diseño (§13.1 regla 4). Lo único que se puede
+- `reason`: es texto libre por diseño (regla 4). Lo único que se puede
   hacer es acotarlo, y que el cliente advierta de que no debe llevar datos
   personales.
 - Las columnas de identidad: nada impide pasar como actor a un usuario que no
-  es el actor. `display_name` es la instantánea que §13.1 prevé para el actor y
+  es el actor. `display_name` es la instantánea prevista para el actor y
   el objetivo, y es donde `pseudonymize_audit` la anula.
 """
 
@@ -64,7 +64,7 @@ REASON_MAX_LENGTH = 500
 
 
 class AuditAction(StrEnum):
-    """Los identificadores estables (`action`) que M5b escribe.
+    """Los identificadores estables (`action`) que se escriben.
 
     Una errata en una acción de auditoría es una entrada que nadie volverá a
     encontrar, así que son miembros de una enumeración y no cadenas en cada
@@ -95,12 +95,12 @@ class AuditAction(StrEnum):
     USERS_PASSWORD_CHANGED = "users.password.changed"
     #: Cambio o borrado del propio email. Sin valores: sólo `field=email, changed=true`.
     USERS_EMAIL_CHANGED = "users.email.changed"
-    #: Cambio del propio nombre para mostrar (M24a-1b S2). Sin valores: sólo `field=display_name, changed=true`.
+    #: Cambio del propio nombre para mostrar. Sin valores: sólo `field=display_name, changed=true`.
     USERS_PROFILE_CHANGED = "users.profile.changed"
-    #: Un Admin/Owner desactiva o reactiva una cuenta (M24a-2 S3). Sin valores: el objetivo va en `target_user`.
+    #: Un Admin/Owner desactiva o reactiva una cuenta. Sin valores: el objetivo va en `target_user`.
     USERS_DISABLE = "users.disable"
     USERS_ENABLE = "users.enable"
-    #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados (M24a-2 S4). El objetivo va en `target_user`.
+    #: Un Admin/Owner cambia el rol de otra cuenta o sus permisos retirados. El objetivo va en `target_user`.
     USERS_ROLE_CHANGE = "users.role.change"
     USERS_PERMISSIONS_CHANGE = "users.permissions.change"
     #: El Owner traspasa el rol a un Admin activo. El nuevo Owner va en `target_user`.
@@ -108,9 +108,9 @@ class AuditAction(StrEnum):
     #: Invitaciones con código. Nunca llevan el código, su hash ni el enlace: el recurso es la invitación.
     #: Un Admin/Owner emite el reset de credencial de otra cuenta. Nunca lleva el código ni el enlace.
     USERS_CREDENTIAL_RESET_ISSUED = "users.credential_reset.issued"
-    #: El objetivo canjea el reset (M24a-4 S2). Actor = el propio objetivo; nunca lleva código ni contraseña.
+    #: El objetivo canjea el reset. Actor = el propio objetivo; nunca lleva código ni contraseña.
     USERS_CREDENTIAL_RESET_REDEEMED = "users.credential_reset.redeemed"
-    #: Un reset sin canjear se retira (M24a-4 S3: tope de fallos, actor `system`). Nunca lleva código ni enlace.
+    #: Un reset sin canjear se retira (tope de fallos, actor `system`). Nunca lleva código ni enlace.
     USERS_CREDENTIAL_RESET_REVOKED = "users.credential_reset.revoked"
     INVITATIONS_CREATE = "invitations.create"
     INVITATIONS_REVOKE = "invitations.revoke"
@@ -123,7 +123,7 @@ class AuditAction(StrEnum):
     #: El operador retira desde la consola el aviso de purgado de Last.fm pendiente. Actor `system`, sin
     #: recurso, objetivo ni resumen: la consola no tiene sesion y el tipo de aviso ya queda en el fichero de retiradas.
     LASTFM_PURGE_NOTICE_DISMISSED = "lastfm.purge_notice.dismissed"
-    #: Una radio `on_demand` nueva (D-325.1). Sin recurso ni resumen: la semilla es actividad privada y las
+    #: Una radio `on_demand` nueva. Sin recurso ni resumen: la semilla es actividad privada y las
     #: filas `mix` desalojadas se borran, así que esta entrada es lo único que da el conteo del tope diario.
     PERSONALIZATION_RADIO_ON_DEMAND_CREATED = "personalization.radio_on_demand.created"
     #: Un admin pausa o reanuda la cola global de descargas. Sólo las transiciones reales: el no-op no audita.
@@ -134,40 +134,40 @@ class AuditAction(StrEnum):
     #: Un admin reintenta en bloque los jobs fallidos. El resumen lleva sólo conteos.
     DOWNLOADS_FAILED_JOBS_RETRIED = "downloads.failed_jobs.retried"
     #: Un admin sube («Download next») o quita la prioridad de un job. Resumen vacío y SIN `target_user` a
-    #: propósito, aunque el admin actúe desde la ficha de una cuenta: registrarlo diría «la cuenta X pidió esta pista»
-    #: (D-343 P10). El job se identifica por el recurso `acquisition_job`.
+    #: propósito, aunque el admin actúe desde la ficha de una cuenta: registrarlo diría «la cuenta X pidió esta pista».
+    #: El job se identifica por el recurso `acquisition_job`.
     DOWNLOADS_JOB_PRIORITISED = "downloads.job.prioritised"
     DOWNLOADS_JOB_PRIORITY_REMOVED = "downloads.job.priority_removed"
-    #: Un admin descarta o restaura un par de candidatos a duplicado (M24d S6b). Solo las transiciones reales. Sin
-    #: resumen: nunca ids de usuario ni recuentos (D-363.4). El recurso es la pista `low_id:high_id`.
+    #: Un admin descarta o restaura un par de candidatos a duplicado. Solo las transiciones reales. Sin
+    #: resumen: nunca ids de usuario ni recuentos. El recurso es la pista `low_id:high_id`.
     CATALOG_DUPLICATE_DISMISSED = "catalog.duplicate.dismissed"
     CATALOG_DUPLICATE_UNDISMISSED = "catalog.duplicate.undismissed"
-    #: Un admin fusiona dos pistas (M24d S7a). La escribe la ruta con el `merge_id` en el resumen y la exige
-    #: `catalog_merge_tracks`. El recurso es la pista absorbida; nunca ids de usuario ni recuentos (D-363.4).
+    #: Un admin fusiona dos pistas. La escribe la ruta con el `merge_id` en el resumen y la exige
+    #: `catalog_merge_tracks`. El recurso es la pista absorbida; nunca ids de usuario ni recuentos.
     CATALOG_TRACK_MERGED = "catalog.track.merged"
-    #: Un admin deshace un merge de pistas (M24d S7b). El recurso es el `catalog_merge` (`resource_id` = `merge_id`),
+    #: Un admin deshace un merge de pistas. El recurso es el `catalog_merge` (`resource_id` = `merge_id`),
     #: porque `catalog_undo_merge` localiza la fila por ahi (0072). Mismo resumen que el merge.
     CATALOG_TRACK_MERGE_UNDONE = "catalog.track.merge_undone"
     #: Un admin fusiona dos artistas. La exige `catalog_merge_artists` (0074) en la misma transaccion: sin
-    #: esta fila levanta `P0M20`. El recurso es el artista absorbido; nunca ids de usuario ni recuentos (D-363.4).
+    #: esta fila levanta `P0M20`. El recurso es el artista absorbido; nunca ids de usuario ni recuentos.
     CATALOG_ARTIST_MERGED = "catalog.artist.merged"
     #: Un admin deshace un merge de artistas. La exige `catalog_undo_merge`, y el recurso es el `catalog_merge`
     #: (`resource_id` = `merge_id`), porque la funcion localiza la fila por ahi. Mismo resumen que el merge.
     CATALOG_ARTIST_MERGE_UNDONE = "catalog.artist.merge_undone"
-    #: Cierra la reconciliacion tras restaurar (M25 P4-9, ADR-0004 §8.4 paso 8). Actor `system`, sin recurso ni
+    #: Cierra la reconciliacion tras restaurar. Actor `system`, sin recurso ni
     #: objetivo, y un resumen de solo recuentos.
     RESTORE_RECONCILED = "restore.reconciled"
     #: Un admin pulsa «Back up now». Se escribe ANTES de arrancar la pasada y solo si la pulsacion se
     #: acepta: una negativa no audita. Sin recurso ni resumen: la ruta solo entrega actor y sesion, nunca rutas.
     BACKUP_MANUAL_REQUESTED = "backup.manual.requested"
-    #: `melora restore-historical --ignore-tombstones` anula tombstones y deja disabled a las cuentas resucitadas
-    #: (M25 P9 S2b, ADR-0004 §8.6). Actor `system`, sin recurso, y un resumen de solo recuentos: ni nombres ni digests.
+    #: `melora restore-historical --ignore-tombstones` anula tombstones y deja disabled a las cuentas resucitadas.
+    #: Actor `system`, sin recurso, y un resumen de solo recuentos: ni nombres ni digests.
     RESTORE_TOMBSTONES_OVERRIDDEN = "restore.tombstones_overridden"
-    #: `melora journal rebuild-from-db` reconstruyo el diario de seguridad desde su espejo (M25 P9 S4, ADR-0004 §8.7).
+    #: `melora journal rebuild-from-db` reconstruyo el diario de seguridad desde su espejo.
     #: Actor `system`, sin recurso, y un resumen de solo recuentos y banderas: ni digests ni seudonimos.
     JOURNAL_REBUILT_FROM_MIRROR = "journal.rebuilt_from_mirror"
-    #: `melora journal import-from-backup` importo una exportacion del diario aportada por el operador (M25 P9,
-    #: ADR-0004 §8.7, D-403). Actor `system`, sin recurso, y un resumen de solo recuentos y banderas; lleva el
+    #: `melora journal import-from-backup` importo una exportacion del diario aportada por el operador.
+    #: Actor `system`, sin recurso, y un resumen de solo recuentos y banderas; lleva el
     #: reconocimiento de que los borrados posteriores a la exportacion son incognoscibles.
     JOURNAL_IMPORTED_FROM_BACKUP = "journal.imported_from_backup"
     JOURNAL_IMPORTED_NEW_INSTANCE = "journal.imported_new_instance"
@@ -192,7 +192,7 @@ class AuditResourceType(StrEnum):
 
     Un usuario afectado va en `AuditTargetUser`, que es lo que la
     seudonimización conoce. Un recurso «usuario» sería la forma de esconder un
-    identificador de usuario en un campo que no seudonimiza (§13.1 regla 3).
+    identificador de usuario en un campo que no seudonimiza.
     """
 
     MATCH_RESOLUTION = "match_resolution"
@@ -205,7 +205,7 @@ class AuditResourceType(StrEnum):
     INVITE = "invite"
     #: El id es el UUID del job de adquisición: un id operativo ya en la base, no un dato personal.
     ACQUISITION_JOB = "acquisition_job"
-    #: El `merge_id` de un merge del catalogo (M24d S7b): el recurso de `catalog.track.merge_undone`.
+    #: El `merge_id` de un merge del catalogo: el recurso de `catalog.track.merge_undone`.
     CATALOG_MERGE = "catalog_merge"
 
 
@@ -284,7 +284,7 @@ class CatalogKind(StrEnum):
 
 
 class InvitationRevokeCause(StrEnum):
-    """Por qué se revocó una invitación. `MANUAL` (revocación del admin), `ISSUER_LOST_AUTHORITY` (A4)
+    """Por qué se revocó una invitación. `MANUAL` (revocación del admin), `ISSUER_LOST_AUTHORITY`
     y `FAILED_ATTEMPTS` (tope de fallos del código) se usan los tres."""
 
     MANUAL = "manual"
@@ -293,7 +293,7 @@ class InvitationRevokeCause(StrEnum):
 
 
 class CredentialResetRevokeCause(StrEnum):
-    """Por qué se revocó un reset de credencial: tope de fallos del código o cambio de acceso (A3: desactivar,
+    """Por qué se revocó un reset de credencial: tope de fallos del código o cambio de acceso (desactivar,
     cambiar rol o perder `users.manage` el objetivo o el emisor)."""
 
     FAILED_ATTEMPTS = "failed_attempts"
@@ -429,7 +429,7 @@ class VideoId:
     """Un identificador de vídeo del proveedor: el único texto que admite un resumen.
 
     No es un dato personal (es un identificador público del catálogo del
-    proveedor) y ADR-0020 §5.2 exige que la entrada diga **qué** `video_id` se
+    proveedor) y la auditoría exige que la entrada diga **qué** `video_id` se
     confirmó o reutilizó. Para no relajar la guarda de «ninguna cadena libre», el
     valor se valida al construirse con la misma forma que el cuerpo de la
     petición (11 caracteres `[A-Za-z0-9_-]`): un email o un nombre no caben.
@@ -549,7 +549,7 @@ def _json_value(value: SummaryValue) -> object:
 
 @dataclass(frozen=True, slots=True)
 class ChangeSummary:
-    """`change_summary` de §13.1: estructurado, solo hechos.
+    """`change_summary`: estructurado, solo hechos.
 
     Se construye con los métodos de clase. El constructor directo valida lo
     mismo, así que `ChangeSummary(facts=(("email", "a@b.c"),))` también falla;
@@ -615,12 +615,12 @@ class ChangeSummary:
 
     @classmethod
     def failed_jobs_retried(cls, jobs: int, requesters: int) -> ChangeSummary:
-        """`{"jobs": 4, "requesters": 2}`: cuántos jobs se reintentaron y cuántas solicitudes no canceladas se movieron (filas, §6.3.1 Decisión 5); sólo conteos."""
+        """`{"jobs": 4, "requesters": 2}`: cuántos jobs se reintentaron y cuántas solicitudes no canceladas se movieron (filas); sólo conteos."""
         return cls(facts=((SummaryKey.JOBS, jobs), (SummaryKey.REQUESTERS, requesters)))
 
     @classmethod
     def catalog_merged(cls, merge_id: UUID, kind: CatalogKind, absorbed_id: UUID, survivor_id: UUID) -> ChangeSummary:
-        """`{"merge_id", "kind", "absorbed_id", "survivor_id"}`: solo esas cuatro claves (D-363.4). La clave
+        """`{"merge_id", "kind", "absorbed_id", "survivor_id"}`: solo esas cuatro claves. La clave
         `merge_id` es la que `catalog_merge_tracks` compara: renombrarla la convierte en un `P0M20`."""
         return cls(
             facts=(
@@ -698,7 +698,7 @@ class ChangeSummary:
         `checkpoint_generation` es hasta donde avala el punto de control (un entero: el resumen no admite texto);
         si es menor que `last_generation`, lo posterior no esta atestiguado. Solo se registra cuando hubo contraste.
 
-        `database_declared_restored` (la declaracion inversa, D-403) hace auditable que el operador declaro que la base
+        `database_declared_restored` (la declaracion inversa) hace auditable que el operador declaro que la base
         se restauro: registra la declaracion, `records_lost_floor_count` (N, un SUELO de registros de cualquier clase;
         0 no prueba que no hubiera perdida) y `checkpoint_state_at_import` (el mismo hecho y la misma clave que su
         orden hermana `journal_imported`; obligatorio con la declaracion). Con `checkpoint_set_aside`,
@@ -865,8 +865,7 @@ class ChangeSummary:
         resumen. Relajarla para este caso la relaja para todos.
 
         El docstring anterior justificaba la omisión diciendo que «el expediente
-        guarda el candidato elegido». **No lo guardaba** -- hallazgo F3 de la
-        auditoría de M12 --: guardaba todos los candidatos, y en una elección
+        guarda el candidato elegido». **No lo guardaba**: guardaba todos los candidatos, y en una elección
         manual nada decía cuál eligió la persona. Lo arregla la columna
         `match_resolution.chosen_video_id` de la migración `0015`, escrita en la
         misma transacción que la elección y actualizable solo en esa columna.
@@ -878,7 +877,7 @@ class ChangeSummary:
     @classmethod
     def search_result(cls, video_id: VideoId) -> ChangeSummary:
         """`{"video_id": "dQw4w9WgXcQ"}`: el vídeo del clic, para las dos acciones
-        de ADR-0020 §5.2 (la diferencia entre ellas la lleva `action`)."""
+        de descarga sobre un resultado externo (la diferencia entre ellas la lleva `action`)."""
         return cls(facts=((SummaryKey.VIDEO_ID, video_id),))
 
     @classmethod
@@ -1002,7 +1001,7 @@ class ChangeSummary:
 
     @classmethod
     def affected_users(cls, count: int) -> ChangeSummary:
-        """§13.1 regla 3: una acción sobre varios usuarios dice cuántos, no quiénes."""
+        """Regla 3: una acción sobre varios usuarios dice cuántos, no quiénes."""
         return cls(facts=((SummaryKey.AFFECTED_USER_COUNT, count),))
 
     @classmethod
@@ -1031,7 +1030,7 @@ class ChangeSummary:
 
 @dataclass(frozen=True, slots=True)
 class AuditActor:
-    """El grupo «Actor» de §13.1."""
+    """El grupo «Actor»."""
 
     kind: ActorKind
     user_id: UUID | None = None
@@ -1065,7 +1064,7 @@ class AuditActor:
 
 @dataclass(frozen=True, slots=True)
 class AuditTargetUser:
-    """El grupo «Objetivo usuario» de §13.1."""
+    """El grupo «Objetivo usuario»."""
 
     user_id: UUID
     display_name: str
@@ -1074,7 +1073,7 @@ class AuditTargetUser:
 
 @dataclass(frozen=True, slots=True)
 class AuditResource:
-    """`resource_type` y `resource_id` de §13.1. El id es opcional: una acción
+    """`resource_type` y `resource_id`. El id es opcional: una acción
     sobre un conjunto de recursos (todas las sesiones de alguien) no tiene uno.
     Una sesión se identifica por `UUID`; un ajuste de instancia, por su nombre
     estable (`audit.retention_days`), que no es un dato personal.
