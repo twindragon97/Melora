@@ -1,4 +1,4 @@
-/// M28 C3c: los cuatro sitios de escritorio donde sale una playlist (sidebar,
+/// Los cuatro sitios de escritorio donde sale una playlist (sidebar,
 /// rejilla de Library, accesos de Home y «Recently played») pintan el mosaico
 /// con las teselas de la playlist.
 library;

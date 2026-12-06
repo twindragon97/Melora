@@ -1,6 +1,4 @@
-// M24a-1b arreglo 6: la subvista «Edit profile» de Ajustes es real. Antes era
-// una maqueta de M0 (inicial, «Change» con el aviso «Available once Melora
-// connects to a real server», correo vacío). Ahora enseña la foto y el correo
+// La subvista «Edit profile» de Ajustes es real: enseña la foto y el correo
 // de la sesión y abre la hoja/el diálogo reales.
 library;
 

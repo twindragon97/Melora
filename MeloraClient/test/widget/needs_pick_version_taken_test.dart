@@ -1,4 +1,4 @@
-// C8 (M7, ADR-0020 §4.1.6 puntos 3 y 4): el 409 `version_taken_by_other_track`
+// El 409 `version_taken_by_other_track`
 // por el camino real: elegir, recibir el error, recargar, ver el mensaje.
 
 import 'package:flutter/material.dart';

@@ -3,7 +3,7 @@
 /// El defecto medido por el owner: pulsación larga en la fila -> hoja ->
 /// "Cancel download" mostraba «Download request cancelled» y la fila seguía
 /// en `Queued`, sin que ninguna petición saliera -- `downloads.cancelRequest`
-/// era el controlador simulado de M0, mudo si la pista no estaba en su
+/// era el controlador simulado, mudo si la pista no estaba en su
 /// lista en memoria. Estas pruebas fijan que, hoy, cancelar pasa por
 /// `GET /me/downloads` (para resolver el `job_id` de esta pista) y
 /// `POST /me/downloads/{job_id}/cancel`, y que el toast de éxito solo sale

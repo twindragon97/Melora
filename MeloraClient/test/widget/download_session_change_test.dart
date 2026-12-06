@@ -1,7 +1,6 @@
 /// `requestRealDownload` espera al servidor y, al volver, pinta la respuesta y
 /// avisa con un toast. Si la sesión cambió mientras tanto, esa respuesta es del
-/// usuario anterior: ni se aplica a las filas del nuevo ni se le avisa a él
-/// (re-auditoría de M9).
+/// usuario anterior: ni se aplica a las filas del nuevo ni se le avisa a él.
 library;
 
 import 'dart:async';

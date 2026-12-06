@@ -1,9 +1,9 @@
-// M27 CW2b (m27-artwork §3.1, R-H3): carátulas reales en el historial, en
+// Carátulas reales en el historial, en
 // "Recently played" y en Downloads. Los controladores y el almacén de
 // descargas funden los `artwork` de cada respuesta en el ArtworkStore, y las
 // filas se pintan con ArtworkImage.server; sin `artwork` quedan las
-// iniciales de siempre. Los dobles devuelven objetos `artwork`: el servidor
-// los añade en S8b y S9c.
+// iniciales de siempre. Los dobles devuelven objetos `artwork`, como el
+// servidor.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

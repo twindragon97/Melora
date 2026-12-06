@@ -1,4 +1,4 @@
-// M19 C5b: la cabecera de una lista se relee 1 s después del último cambio del
+// La cabecera de una lista se relee 1 s después del último cambio del
 // almacén que toque su `source` o sus filas; nunca por el progreso.
 
 import 'package:flutter/material.dart';

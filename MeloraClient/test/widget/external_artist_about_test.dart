@@ -1,4 +1,4 @@
-// M10 v2 C6: bloque «About» de la página externa de artista y envío del
+// Bloque «About» de la página externa de artista y envío del
 // idioma de la app al pedirla.
 
 import 'package:flutter/material.dart';

@@ -1,4 +1,4 @@
-// M19 C6: el álbum de catálogo, el historial y la playlist superponen el
+// El álbum de catálogo, el historial y la playlist superponen el
 // estado del almacén de descargas sobre sus filas. Una fila puesta en el
 // almacén por `applyChanged` cambia en la lista sin pasar por su controlador,
 // y un `removed` con `available` quita la barra.

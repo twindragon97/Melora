@@ -1,4 +1,4 @@
-// Página de artista externa (M7 C11): cabecera con y sin oyentes, singles tras
+// Página de artista externa: cabecera con y sin oyentes, singles tras
 // los álbumes en Discography, sin seguir / reproducir todo /
 // aleatorio, cada estado, y la navegación (búsqueda -> artista, discografía ->
 // álbum, similares -> otro artista) con su browse_id.

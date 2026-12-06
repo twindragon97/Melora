@@ -1,4 +1,4 @@
-// M19 C5: Liked superpone el estado del almacén de descargas sobre sus filas.
+// Liked superpone el estado del almacén de descargas sobre sus filas.
 // Una fila puesta en el almacén por `applyChanged` cambia en la lista sin
 // pasar por `LikedSongsController`, en las dos shells.
 

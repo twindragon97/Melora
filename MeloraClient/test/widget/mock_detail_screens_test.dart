@@ -1,11 +1,10 @@
 /// Las pantallas de detalle **simuladas** (`artist_screen.dart`,
-/// `album_screen.dart`) siguen enseñando lo mismo tras el refactor de M6.
+/// `album_screen.dart`) enseñan lo mismo que las del catálogo real.
 ///
-/// M6 extrajo a `artist_sections.dart` y `detail_meta.dart` las piezas que el
+/// `artist_sections.dart` y `detail_meta.dart` contienen las piezas que el
 /// catálogo real comparte con estas, para que las dos rutas no puedan
-/// pintarse distinto. Un refactor de una pantalla que el owner aprobó
-/// 1:1 necesita una prueba que lo sujete, y **estas pantallas no tenían
-/// ninguna**: `mobile_screens_smoke_test.dart` no las cubre y la prueba de
+/// pintarse distinto. Esta prueba las sujeta:
+/// `mobile_screens_smoke_test.dart` no cubre estas pantallas y la prueba de
 /// rutas solo comprueba que se construyen sin lanzar. Lo que aquí se fija es
 /// el contenido observable -- la meta del hero, los títulos de sección y las
 /// tarjetas de la discografía --, no píxeles.
@@ -32,10 +31,9 @@ void main() {
 
     expect(find.text('AC/DC'), findsWidgets);
 
-    // La meta es "N albums · M songs", sin oyentes mensuales: los retiró M0
-    // citando D-52 y D-32, y D-99 confirmó que siguen fuera. Si alguien los
+    // La meta es "N albums · M songs", sin oyentes mensuales. Si alguien los
     // reintrodujera, esta expectativa no lo vería -- pero sí ve que el
-    // formato de la meta no cambió con el refactor, que es lo que M6 toca.
+    // formato de la meta no cambió.
     final Finder meta = find.textContaining(' · ');
     expect(meta, findsWidgets);
     expect(

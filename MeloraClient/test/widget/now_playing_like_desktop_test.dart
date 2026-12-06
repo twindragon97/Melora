@@ -1,4 +1,4 @@
-// M10 C3 (T1): el corazón de la barra de reproducción y del panel «Now
+// El corazón de la barra de reproducción y del panel «Now
 // playing» de escritorio escribe en el servidor por `LibrarySavesController`.
 // Los dos comparten `DesktopLikeButton`; el `contains` al cambiar de pista se
 // pide una sola vez aunque haya dos corazones a la vista.

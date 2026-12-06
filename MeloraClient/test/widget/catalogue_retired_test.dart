@@ -1,4 +1,4 @@
-/// D-189: «Catalogue» se retira del hub móvil y de la cabecera de Your Library
+/// «Catalogue» se retira del hub móvil y de la cabecera de Your Library
 /// en escritorio. El catálogo se explora por la búsqueda y por las páginas de
 /// artista y álbum; las rutas de esas dos páginas se prueban en
 /// `test/navigation/routes_test.dart`.

@@ -1,7 +1,6 @@
-// M8 C10: "Recently played" de Home desde el controlador real
-// (`m8-library.md` 2.4.2). Vacio no se pinta, album y artista llevan titulo
-// y subtitulo, tocar abre su pagina, "Because you played" ya no sale y cerrar
-// sesion vacia el estante.
+// "Recently played" de Home desde el controlador real. Vacio no se pinta,
+// album y artista llevan titulo y subtitulo, tocar abre su pagina,
+// "Because you played" ya no sale y cerrar sesion vacia el estante.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

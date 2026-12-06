@@ -1,4 +1,4 @@
-// M27 C9b: un album guardado o un artista seguido sin artwork del servidor no
+// Un album guardado o un artista seguido sin artwork del servidor no
 // lleva un `Artwork` de maqueta construido con el id de la entidad: pinta
 // iniciales por `ArtworkImage.server` con id null.
 

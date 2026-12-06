@@ -1,4 +1,4 @@
-// Búsqueda de escritorio (M7 C5): las mismas seis comprobaciones que el
+// Búsqueda de escritorio: las mismas seis comprobaciones que el
 // móvil, contra la shell de escritorio. La caja de texto vive en la barra de
 // título, así que se escribe en `searchQueryControllerProvider`.
 
@@ -67,7 +67,7 @@ void main() {
     expect(find.text('Thunderstruck'), findsOneWidget);
     // Texto del proveedor tal cual, sin interpretar el marcado.
     expect(find.text('Thunderstruck (Live) <b>x</b>'), findsOneWidget);
-    // D-157: el mismo artista sale en las dos secciones, sin deduplicar.
+    // El mismo artista sale en las dos secciones, sin deduplicar.
     expect(
       find.descendant(
         of: find.byType(SearchArtistRow),

@@ -1,4 +1,4 @@
-// M30: con el almacén seguro colgado, la pantalla de conexión no puede dejar
+// Con el almacén seguro colgado, la pantalla de conexión no puede dejar
 // al usuario atrapado. El formulario sigue conectando, y "Try again" es una
 // acción secundaria que dice que está esperando.
 

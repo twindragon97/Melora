@@ -1,6 +1,6 @@
-// W-1 (M22 C3, `m22-scrobbling.md` §9.2, §9.3 y §9.7): la línea de estado de
+// La línea de estado de
 // scrobbling de la tarjeta de Last.fm y el reintento, en móvil y en escritorio.
-// Las filas salen de `parseLastFmStatus` con la forma literal de §2.1.
+// Las filas salen de `parseLastFmStatus` con la forma literal del servidor.
 
 import 'dart:async';
 

@@ -1,11 +1,9 @@
 // Regresión: el mismo patrón que tenía `DesktopPlaybackBar` y
-// `DesktopNowPlayingPanel` antes de D-122 -- `catalog.trackById` contra el
+// `DesktopNowPlayingPanel` -- `catalog.trackById` contra el
 // catálogo simulado, que nunca conoce una pista real del servidor -- seguía
-// en `DesktopQueuePanel` para la pista "sonando ahora": el barrido de D-122
-// cubrió el mini-player móvil y los dos widgets de escritorio de la barra,
-// pero no este panel. Ahora usa `playback.track` primero (solo cuando
-// coincide con el id que la cola dice que suena), con el catálogo simulado
-// como respaldo.
+// en `DesktopQueuePanel` para la pista "sonando ahora". Ahora usa
+// `playback.track` primero (solo cuando coincide con el id que la cola dice
+// que suena), con el catálogo simulado como respaldo.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +16,7 @@ import 'package:melora_client/state/queue_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
-/// Una pista que nunca está en el catálogo simulado de M0 -- igual que
+/// Una pista que nunca está en el catálogo simulado -- igual que
 /// cualquier pista que de verdad viene del servidor.
 const Track _serverOnlyTrack = Track(
   id: 'server-track-not-in-mock-catalog',

@@ -1,9 +1,8 @@
-// M27 CW2a (m27-artwork §3.1, R-H3): carátulas reales en la biblioteca.
+// Carátulas reales en la biblioteca.
 // Álbumes guardados y artistas seguidos (catálogo y externos) llegan al
 // ArtworkStore y se pintan con ArtworkImage.server; sin `artwork` quedan las
 // iniciales de siempre. Las filas de una playlist funden las carátulas de su
-// pista. Los dobles devuelven objetos `artwork`: el servidor aún no los manda
-// en la biblioteca externa (S9b).
+// pista. Los dobles devuelven objetos `artwork`, como el servidor.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

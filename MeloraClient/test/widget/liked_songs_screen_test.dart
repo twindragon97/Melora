@@ -1,4 +1,4 @@
-// M10 C6: Liked Songs real en las dos shells. Todas las páginas, Play con el
+// Liked Songs real en las dos shells. Todas las páginas, Play con el
 // contexto `liked_songs`, quitar un like saca la fila, el vacío de móvil en
 // escritorio también, y la vista local no cambia el orden recibido.
 

@@ -1,4 +1,4 @@
-// M22b R104: el aviso de «loved cambió» sólo lo atiende la vista de Liked
+// El aviso de «loved cambió» sólo lo atiende la vista de Liked
 // mientras está montada; sin vista, nadie relee Liked.
 
 import 'package:flutter/material.dart';

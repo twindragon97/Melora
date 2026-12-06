@@ -1,4 +1,4 @@
-// M23c C2: filas por familia de mixes en la Home móvil. Los datos pasan por
+// Filas por familia de mixes en la Home móvil. Los datos pasan por
 // `MixSummary.tryParse` con la forma JSON que emite el servidor.
 
 import 'package:flutter/material.dart';

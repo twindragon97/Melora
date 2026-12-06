@@ -1,4 +1,4 @@
-// M10 v2 C5 (B.5): sección «On your server» en la página externa de artista.
+// Sección «On your server» en la página externa de artista.
 // Sale antes de Top songs cuando el catálogo trae pistas o álbumes del artista;
 // se oculta con listas vacías y cuando el bloque falta (página degradada o
 // servidor anterior); la tarjeta de álbum abre la ruta del catálogo.

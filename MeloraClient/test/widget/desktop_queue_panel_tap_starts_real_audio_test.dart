@@ -6,7 +6,7 @@
 // tras `jumpTo`).
 //
 // `_QueueRow` pinta el título contra `catalog.trackById`, el catálogo
-// *simulado* de M0 (nunca trae `assetId`); es `QueueController.
+// *simulado* (nunca trae `assetId`); es `QueueController.
 // trackForTrackId` -- alimentado aparte por `setQueue(tracksByTrackId: ...)`
 // -- quien de verdad resuelve si la pista es real, igual que en la cola
 // móvil.

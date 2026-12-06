@@ -1,4 +1,4 @@
-// M24a-1b C2: «Change email» contra `PATCH /api/v1/me/email`.
+// «Change email» contra `PATCH /api/v1/me/email`.
 // Las respuestas pasan por `DioAuthRepository` real con un adaptador que
 // devuelve `problem+json` con la forma que emite el servidor.
 library;

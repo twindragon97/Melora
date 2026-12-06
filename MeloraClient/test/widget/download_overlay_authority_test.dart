@@ -1,4 +1,4 @@
-// M19 C8a-2: el almacén es la fuente de las listas con canal o sin él. Manda
+// El almacén es la fuente de las listas con canal o sin él. Manda
 // en cuanto tiene una foto de filas (la del canal o la de `view=rows`) y no
 // espera la foto del canal tras un `hello`; la superposición mantiene vivo el
 // lector de `view=rows`, que alimenta el almacén cuando no hay canal.

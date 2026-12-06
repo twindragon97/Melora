@@ -1,5 +1,5 @@
-// Regresión: reproducir una pista que no está en el catálogo simulado de
-// M0 (como cualquier pista real del servidor) dejaba el mini-player sin
+// Regresión: reproducir una pista que no está en el catálogo simulado
+// (como cualquier pista real del servidor) dejaba el mini-player sin
 // dibujarse, porque `_MiniPlayer` solo buscaba la pista ahí. `playTrack`
 // ahora puede recibir la `Track` que ya tiene a mano quien llama y la
 // guarda en `PlaybackSessionState`; el mini-player la usa primero y solo
@@ -36,7 +36,7 @@ import '../support/fake_library_saves_repository.dart';
 import '../support/fake_token_store.dart';
 import '../support/fake_record_store.dart';
 
-/// Una pista que nunca está en el catálogo simulado de M0 -- igual que
+/// Una pista que nunca está en el catálogo simulado -- igual que
 /// cualquier pista que de verdad viene del servidor.
 const Track _serverOnlyTrack = Track(
   id: 'server-track-not-in-mock-catalog',
@@ -73,7 +73,7 @@ Future<ProviderContainer> _signedIn() async {
       platformOverrideProvider.overrideWithValue(MeloraShell.mobile),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
-      // El corazón del reproductor pide `contains` al cambiar de pista (M10 C3).
+      // El corazón del reproductor pide `contains` al cambiar de pista.
       librarySavesRepositoryProvider.overrideWithValue(
         FakeLibrarySavesRepository(),
       ),

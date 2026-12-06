@@ -1,4 +1,4 @@
-/// M19 C4k: salir de la pantalla de detalle con la respuesta de
+/// Salir de la pantalla de detalle con la respuesta de
 /// descargar o de cancelar en vuelo no impide que el suelo de filas del
 /// almacén suba. El servidor ya aplicó la acción; si el suelo no subiera, una
 /// foto anterior la desharía.

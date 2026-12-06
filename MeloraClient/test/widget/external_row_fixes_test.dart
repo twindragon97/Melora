@@ -1,6 +1,6 @@
-// Arreglos de la revisión (c) de M7 sobre las filas del proveedor: M2 (el
-// corazón «Like» no debe aparecer en escritorio, va el andamiaje de Download),
-// B3 (sin duración no se pinta «0:00») y B4 se prueba en
+// Arreglos sobre las filas del proveedor: el corazón «Like» no debe aparecer
+// en escritorio (va el andamiaje de Download) y sin duración no se pinta
+// «0:00». Un `video_id` o `browse_id` vacío se prueba en
 // `data/search_responses_test.dart`.
 
 import 'package:flutter/material.dart' hide SearchController;
@@ -125,7 +125,7 @@ void main() {
       _inRow('Only On Provider', find.text(AppStrings.actionDownload)),
       findsOneWidget,
     );
-    // B3 en la misma pantalla: `duration_ms: null` no pinta «0:00».
+    // En la misma pantalla: `duration_ms: null` no pinta «0:00».
     expect(_inRow('Only On Provider', find.text('0:00')), findsNothing);
   });
 
@@ -207,7 +207,7 @@ void main() {
   ) async {
     final TrackListItem requested = externalTrackListItem(_row()).copyWith(
       availability: Availability.queued,
-      // M10 C4: el corazón sólo sale si la fila trae `like`.
+      // El corazón sólo sale si la fila trae `like`.
       availableActions: const <TrackAction>[TrackAction.like],
     );
     Future<void> pump({required bool showLikeHeart}) => tester.pumpWidget(

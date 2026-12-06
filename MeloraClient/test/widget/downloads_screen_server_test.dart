@@ -1,4 +1,4 @@
-// Pantalla Downloads sobre el controlador real del servidor (M14 C3a), en los
+// Pantalla Downloads sobre el controlador real del servidor, en los
 // dos shells: grupos y contadores, Cancel solo con job, Try again, la hoja de
 // elección con `resolution_id`, el vacío y la fila externa que solo tiene
 // `display_snapshot`.

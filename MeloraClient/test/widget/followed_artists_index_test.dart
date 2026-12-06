@@ -1,5 +1,5 @@
-// M10 C11: índice Artists real en las dos shells. Todas las páginas, tarjeta con
-// nombre y «N albums» (`album_count` del servidor, D-193), vistas locales
+// Índice Artists real en las dos shells. Todas las páginas, tarjeta con
+// nombre y «N albums» (`album_count` del servidor), vistas locales
 // (recientes / A-Z) recordadas por usuario, dejar de seguir saca al artista,
 // vacío, y tocar abre la página real del artista del catálogo.
 

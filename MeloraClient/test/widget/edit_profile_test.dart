@@ -1,4 +1,4 @@
-// M24a-1b C3: «Edit profile» (nombre y foto) contra `PATCH /me/profile` y
+// «Edit profile» (nombre y foto) contra `PATCH /me/profile` y
 // `PUT`/`DELETE`/`GET /me/avatar`. Las respuestas pasan por el
 // `ProfileRepository` real con un adaptador que devuelve `problem+json` con la
 // forma que emite el servidor; el selector de imágenes es una costura falsa.

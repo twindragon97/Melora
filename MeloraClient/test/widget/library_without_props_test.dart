@@ -1,6 +1,6 @@
-// M8 C8: la biblioteca sin atrezo. Contadores en 0 y vacíos del
+// La biblioteca sin atrezo. Contadores en 0 y vacíos del
 // diseño porque `LibraryState` ya no tiene semilla; History lleva a su
-// pantalla real (C6 móvil, C7 escritorio) y Catalogue se retira (C13, D-189).
+// pantalla real (móvil y escritorio) y Catalogue se retira.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

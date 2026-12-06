@@ -1,5 +1,5 @@
-// M10 C21: Library → Artists / Albums y el hub móvil con las listas externas
-// fusionadas (`m10-external-library.md` §7.5, §7.13, D-205), en las dos shells.
+// Library → Artists / Albums y el hub móvil con las listas externas
+// fusionadas, en las dos shells.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

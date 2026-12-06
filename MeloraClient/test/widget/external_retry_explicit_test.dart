@@ -1,10 +1,10 @@
-// M19 C9f-1 (revisión R18-A1/A2): el Try again de una fila externa sin fila
+// El Try again de una fila externa sin fila
 // identificada pide un reintento explícito (`on_failed: retry`). Una descarga
 // suelta deja en el almacén una fila `track|variant` con `external_video_id`
 // null, así que no se asocia a la fila externa; sin el campo el servidor
 // contesta `previous_failure_skipped` y la fila vuelve a Try again, en bucle.
-// Sólo el Try again manda `retry`: Download no reintenta en silencio
-// (ADR-0005 §3.4). El doble tiene estado y contesta como el servidor real.
+// Sólo el Try again manda `retry`: Download no reintenta en silencio.
+// El doble tiene estado y contesta como el servidor real.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';

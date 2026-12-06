@@ -1,7 +1,7 @@
-// M19 C9e-4: una fila externa `failed` que el servidor ya identificó ofrece
+// Una fila externa `failed` que el servidor ya identificó ofrece
 // Try again, no Download. Download va por `search-result` con `on_failed=skip`
-// y el servidor contesta `previous_failure_skipped` sin crear job (D-82,
-// ADR-0005 §16.1): un bucle sin salida. Try again va por el mismo camino que
+// y el servidor contesta `previous_failure_skipped` sin crear job:
+// un bucle sin salida. Try again va por el mismo camino que
 // el de Descargas (`ServerDownloadsController.retry`).
 
 import 'dart:async';

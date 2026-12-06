@@ -1,4 +1,4 @@
-// Botón Download de las filas externas (M7 C6), en las dos shells: llama a
+// Botón Download de las filas externas, en las dos shells: llama a
 // `POST /me/downloads/search-result` con el `video_id` de la fila, graba la
 // búsqueda solo en la pantalla de búsqueda, enseña el mensaje de su código y
 // nunca pasa por `handleTrackAction` (ni por identificar, ni por /me/downloads).
@@ -271,7 +271,7 @@ Future<_Harness> _pumpAlbum(
 final Finder _download = find.text(AppStrings.actionDownload);
 
 /// Almacén con autoridad que ya sabe que la pista de la fila salió como
-/// `not_available` (R17-M1).
+/// `not_available`.
 class _DepartedNotAvailableStore extends SnapshotReceivedStore {
   @override
   DownloadSyncState build() => super.build().copyWith(
@@ -343,7 +343,7 @@ void main() {
 
         await tester.tap(_download);
         await tester.pump();
-        // R16-M2: en vuelo la fila se ve «en cola» y ya no ofrece Download.
+        // En vuelo la fila se ve «en cola» y ya no ofrece Download.
         expect(_download, findsNothing);
         gate.complete();
         await tester.pump();

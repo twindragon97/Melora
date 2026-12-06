@@ -1,6 +1,6 @@
-// M10 C15: Liked Songs en «Recently played» de Home y en el «Open» de
+// Liked Songs en «Recently played» de Home y en el «Open» de
 // la cola. Las dos shells. Se comprueba el **widget** de destino, no la cadena
-// de la ruta (lección de M8): una ruta que no existe o que lleva a otra
+// de la ruta: una ruta que no existe o que lleva a otra
 // pantalla no puede pasar por buena.
 
 import 'package:flutter/material.dart';

@@ -1,4 +1,4 @@
-// M9 C8: sidebar y pestaña Playlists de escritorio comparten
+// Sidebar y pestaña Playlists de escritorio comparten
 // `PlaylistsController`: crear una playlist se ve en las dos sin recargar a
 // mano.
 

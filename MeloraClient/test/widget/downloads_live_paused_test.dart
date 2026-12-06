@@ -1,4 +1,4 @@
-// Aviso «Live updates paused» en Downloads (M19 C3b, D-226), en los dos
+// Aviso «Live updates paused» en Downloads, en los dos
 // shells: sin aviso al inicio, aparece con el canal caído más de 3 minutos y
 // desaparece al volver el canal. También que la pantalla marca su visibilidad.
 

@@ -1,4 +1,4 @@
-// M24a-1a C1: «Change password» contra `POST /api/v1/me/password`.
+// «Change password» contra `POST /api/v1/me/password`.
 // Las respuestas pasan por `DioAuthRepository` real con un adaptador que
 // devuelve `problem+json` con la forma que emite el servidor, no por objetos
 // de resultado construidos a mano.

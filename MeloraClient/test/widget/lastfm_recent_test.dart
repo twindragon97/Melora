@@ -1,6 +1,6 @@
-// W-2 (M22 C4, `m22-scrobbling.md` §2.2, §9.5 y §9.7): la sección «Recently
-// scrobbled» de la pantalla de Last.fm, en móvil y en escritorio. Las filas
-// salen de `parseRecentScrobbles` con la forma literal de §2.2.
+// La sección «Recently scrobbled» de la pantalla de Last.fm, en móvil y en
+// escritorio. Las filas salen de `parseRecentScrobbles` con la forma literal
+// del servidor.
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -180,7 +180,7 @@ void main() {
     });
   }
 
-  // §2.7: un servidor anterior a M22 contesta 404 y eso es «sin datos».
+  // Un servidor sin esta ruta contesta 404 y eso es «sin datos».
   test('un 404 en recent es una lista vacía, no un fallo', () async {
     final Dio dio = Dio()..httpClientAdapter = _NotFoundAdapter();
     final LastFmResult<List<RecentScrobbleResponse>> result =
@@ -210,7 +210,7 @@ void main() {
   });
 }
 
-/// Un servidor anterior a M22: la ruta no existe.
+/// Un servidor sin esta ruta: la ruta no existe.
 class _NotFoundAdapter implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(

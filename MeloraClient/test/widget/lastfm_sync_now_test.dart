@@ -1,4 +1,4 @@
-// M22b C3 (`m22b-loved-sync.md` §4.2 y §5): el botón «Sync now» de la fila de
+// El botón «Sync now» de la fila de
 // loved de la tarjeta de Last.fm, en móvil y en escritorio.
 
 import 'dart:async';

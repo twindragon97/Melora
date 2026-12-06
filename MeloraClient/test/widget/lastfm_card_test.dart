@@ -1,4 +1,4 @@
-// W-C (M21 C3, `m21-lastfm-link.md` §4.2-§4.3 y §5): la tarjeta de Last.fm en
+// La tarjeta de Last.fm en
 // sus siete estados, en móvil y en escritorio. Contra un repositorio falso y un
 // lanzador falso: no hay red ni navegador.
 
@@ -219,7 +219,7 @@ void main() {
         expect(text(AppStrings.lastFmConnectedAs('joel')), findsOneWidget);
         expect(text(AppStrings.lastFmConnectedSub), findsOneWidget);
         expect(text(AppStrings.lastFmDisconnect), findsOneWidget);
-        // «Loved tracks» ya no es «Coming soon» (M22b, D-293.1).
+        // «Loved tracks» ya no es «Coming soon».
         expect(text(AppStrings.lastFmComingSoon), findsNothing);
         expect(find.textContaining('scrobbled'), findsNothing);
       });
@@ -584,7 +584,7 @@ void main() {
       ) async {
         h = _Harness(tester, shell);
         h.launcherResult = false;
-        // Forma literal del contrato (m21-lastfm-link.md §1.1), por el parser.
+        // Forma literal del contrato, por el parser.
         await h.showing(
           parseLastFmStatus(<String, dynamic>{
             'state': 'linked',
@@ -640,7 +640,7 @@ void main() {
 
         expect(h.repository.calls, isNot(contains('unlink')));
         expect(text(AppStrings.lastFmDisconnectConfirmTitle), findsOneWidget);
-        // Lectura correcta sin `scrobbling`: el texto de D-66, exacto y sin
+        // Lectura correcta sin `scrobbling`: el texto base, exacto y sin
         // frase añadida.
         expect(
           find.text(AppStrings.lastFmDisconnectConfirmBody),
@@ -649,7 +649,7 @@ void main() {
         expect(find.textContaining('Access revoked'), findsNothing);
         expect(text(AppStrings.lastFmManageApps), findsOneWidget);
 
-        // Enlace a la página de aplicaciones, con el lanzador de C2.
+        // Enlace a la página de aplicaciones, con el lanzador falso.
         await h.tap(AppStrings.lastFmManageApps);
         expect(h.opened.single.toString(), _manageAppsUrl);
         expect(h.repository.calls, isNot(contains('unlink')));

@@ -1,4 +1,4 @@
-// M23b C2: "Made for you" de la Home móvil con mixes reales. Los datos se
+// "Made for you" de la Home móvil con mixes reales. Los datos se
 // construyen con `MixSummary.tryParse` y la forma JSON que emite el servidor.
 
 import 'package:flutter/material.dart';

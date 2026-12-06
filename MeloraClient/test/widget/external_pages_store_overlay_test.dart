@@ -1,6 +1,6 @@
-// M19 C7b: el álbum externo y la página de artista externo superponen el
+// El álbum externo y la página de artista externo superponen el
 // estado del almacén de descargas encima de lo que pintan; no tienen
-// superposición propia (C8): manda el almacén.
+// superposición propia: manda el almacén.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,7 +50,7 @@ final String _queuedLabel = AppStrings.availabilityLabel(
 );
 
 /// Almacén que ya tiene la foto con [seed]: con el canal abierto y foto, el
-/// lector de `view=rows` no lee al montarse (R14-M3), así que las filas
+/// lector de `view=rows` no lee al montarse, así que las filas
 /// iniciales entran por aquí y no por el repositorio.
 class _SeededStore extends DownloadSyncStore {
   _SeededStore(this.seed);

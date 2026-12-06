@@ -1,4 +1,4 @@
-// M31 P6: al pedir la salida, la sesión multimedia del
+// Al pedir la salida, la sesión multimedia del
 // sistema se desmonta ANTES de liberar el motor de audio.
 
 import 'package:flutter/widgets.dart';

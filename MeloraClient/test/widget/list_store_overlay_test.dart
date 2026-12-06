@@ -1,4 +1,4 @@
-// M19 C8a: las listas (álbum de catálogo, playlist y Liked Songs) ya no
+// Las listas (álbum de catálogo, playlist y Liked Songs) ya no
 // sondean. Con el almacén de descargas con autoridad, un `downloads.changed`
 // del canal cambia la fila y la lista no hace ninguna petición propia. Si una
 // pantalla deja de observar el almacén (`watchDownloadOverlay`), su fila se

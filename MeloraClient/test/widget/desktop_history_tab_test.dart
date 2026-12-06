@@ -1,4 +1,4 @@
-// M8 C7: pestaña History de escritorio sobre el controlador real (C5): grupos con
+// Pestaña History de escritorio sobre el controlador real: grupos con
 // cabecera, vacío, cargando, error con reintento, cargar más y contexto
 // `other` al tocar una fila.
 

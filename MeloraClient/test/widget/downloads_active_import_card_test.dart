@@ -1,4 +1,4 @@
-// Tarjeta de importación activa en Descargas (M20 C5b, D-281.5), en los dos
+// Tarjeta de importación activa en Descargas, en los dos
 // shells: sale con el nombre y el progreso de la cabecera, tocarla abre la
 // playlist, sin activas no hay nada y con reduceMotion la tira no anima.
 

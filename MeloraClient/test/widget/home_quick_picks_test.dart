@@ -1,4 +1,4 @@
-// M23b C5: "Quick picks" reales en las dos Homes. Las filas se construyen con
+// "Quick picks" reales en las dos Homes. Las filas se construyen con
 // `TrackListItemResponse.fromJson` y la forma JSON que emite el servidor.
 
 import 'package:flutter/material.dart';

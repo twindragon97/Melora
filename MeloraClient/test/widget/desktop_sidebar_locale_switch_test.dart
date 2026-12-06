@@ -1,4 +1,4 @@
-// M30: los rótulos de «Administration» de la barra lateral de escritorio
+// Los rótulos de «Administration» de la barra lateral de escritorio
 // siguen el idioma activo. Regresión: una lista de nivel superior los congelaba
 // en el idioma de la primera lectura y un cambio en Ajustes no los repintaba.
 library;

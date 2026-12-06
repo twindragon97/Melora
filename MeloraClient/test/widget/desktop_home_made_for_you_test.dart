@@ -1,6 +1,6 @@
 import 'dart:async';
 
-// M23b C3: "Made for you" de la Home de escritorio con mixes reales. Los datos se
+// "Made for you" de la Home de escritorio con mixes reales. Los datos se
 // construyen con `MixSummary.tryParse` y la forma JSON que emite el servidor.
 
 import 'package:flutter/material.dart';

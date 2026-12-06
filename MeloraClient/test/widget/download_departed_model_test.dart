@@ -1,6 +1,6 @@
-// M19 C7d: modelo de `departed` (`docs/specifications/m19-realtime.md` §3).
-// La autoridad del almacén (d) y los dos recorridos de revisión: A1 (cambio de
-// identidad de una fila externa) y la reconexión del canal tras una cancelación.
+// Modelo de `departed`. La autoridad del almacén y los dos recorridos: el
+// cambio de identidad de una fila externa y la reconexión del canal tras una
+// cancelación.
 
 import 'dart:async';
 
@@ -309,7 +309,7 @@ void main() {
     },
   );
 
-  // Modelo de C9a-A2 (regla d enmendada): la autoridad es `hasRowsSnapshot`,
+  // La autoridad es `hasRowsSnapshot`,
   // sin esperar la foto del canal tras un `hello` ni mirar el estado del canal. Antes la mantenían Connecting/Retrying y la retiraban
   // Unavailable/Displaced/Stopped.
   group('autoridad del almacén (M19 C8a-2, d)', () {

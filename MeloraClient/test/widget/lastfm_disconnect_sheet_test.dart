@@ -1,6 +1,6 @@
-// W-3 (M22 C5, `m22-scrobbling.md` §9.4): la hoja de desvincular avisa de las
+// La hoja de desvincular avisa de las
 // escuchas que se perderán. Móvil y escritorio, contra un repositorio falso y
-// con las formas literales de §2.1 por `parseLastFmStatus` (sin Dio real).
+// con las formas literales del servidor por `parseLastFmStatus` (sin Dio real).
 
 import 'dart:async';
 

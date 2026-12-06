@@ -1,4 +1,4 @@
-// M23b C6: "Because you played X" real en las dos Homes. La sección se
+// "Because you played X" real en las dos Homes. La sección se
 // construye con `BecauseYouPlayed.tryParse` y la forma JSON que emite el
 // servidor (`album_summary_body`).
 

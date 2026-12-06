@@ -1,4 +1,4 @@
-// M21 CF2 (C-4): «cargando» no es «no vinculado» fuera de la tarjeta de
+// «Cargando» no es «no vinculado» fuera de la tarjeta de
 // Last.fm. Con el vínculo aún `unknown` (arranque en frío, o sin red) ni la
 // Home ni el Perfil ni los Ajustes ofrecen vincular ni dicen «Not connected».
 library;

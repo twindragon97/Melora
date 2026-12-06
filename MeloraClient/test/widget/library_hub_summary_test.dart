@@ -1,4 +1,4 @@
-// M10 C12: contadores del hub móvil y cifra de «liked» del perfil salen del
+// Contadores del hub móvil y cifra de «liked» del perfil salen del
 // resumen del servidor; «Recently added» mezcla álbumes guardados, artistas
 // seguidos y playlists creadas por fecha entre tipos, sin canciones sueltas.
 

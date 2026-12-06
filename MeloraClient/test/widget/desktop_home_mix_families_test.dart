@@ -1,4 +1,4 @@
-// M23c C3: filas por familia de mixes en la Home de escritorio. Los datos pasan
+// Filas por familia de mixes en la Home de escritorio. Los datos pasan
 // por `MixSummary.tryParse` con la forma JSON que emite el servidor.
 
 import 'package:flutter/material.dart';

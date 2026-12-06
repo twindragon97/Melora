@@ -1,4 +1,4 @@
-// Página de género (M7 C7): cabecera y las dos clases de fila, cada estado,
+// Página de género: cabecera y las dos clases de fila, cada estado,
 // el género validado antes de pedir, y las casillas de Browse que la abren
 // (móvil y escritorio).
 

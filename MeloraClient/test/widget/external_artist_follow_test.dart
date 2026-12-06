@@ -1,5 +1,5 @@
-// M10 C19: «Follow» / «Following» en la cabecera de la página externa de
-// artista, en las dos shells (`m10-external-library.md` §7.3, §7.5, D-203).
+// «Follow» / «Following» en la cabecera de la página externa de
+// artista, en las dos shells.
 //
 // El botón sólo existe si la página trae `follow_artist`; su estado es
 // `followedExternalArtistOverrides[browseId] ?? user_state.is_followed`; tocarlo

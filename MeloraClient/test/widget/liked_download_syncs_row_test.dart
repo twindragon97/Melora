@@ -1,9 +1,9 @@
-/// M10 C7: pulsar Download en una canción de Liked Songs cambia su fila sin
+/// Pulsar Download en una canción de Liked Songs cambia su fila sin
 /// salir de la pantalla y el canal la lleva hasta `available`.
 ///
 /// Monta las dos mitades juntas: `LikedSongsScreen` con la lista cargada y la
 /// acción disparada desde la UI (`handleTrackAction`, que llega a
-/// `requestRealDownload`). Desde M19 C8a la lista no sondea: con el almacén con
+/// `requestRealDownload`). La lista no sondea: con el almacén con
 /// autoridad, el `downloads.changed` del canal es lo que mueve la fila. Si
 /// alguien retira la superposición de la pantalla, esta prueba es la que lo
 /// nota.

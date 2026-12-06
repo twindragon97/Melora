@@ -1,6 +1,6 @@
-// M22b C2 (`m22b-loved-sync.md` §5): la fila «Your loved tracks in sync» de la
+// La fila «Your loved tracks in sync» de la
 // tarjeta de Last.fm, en móvil y en escritorio. Las filas salen de
-// `parseLastFmStatus` con la forma literal de §4.1.
+// `parseLastFmStatus` con la forma literal del servidor.
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -187,7 +187,7 @@ void main() {
         expect(
           find.text('Syncing…'),
           findsNWidgets(2),
-        ); // línea de estado y botón (C3)
+        ); // línea de estado y botón
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         expect(find.byIcon(Icons.pause_circle_outline_rounded), findsNothing);
         expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
@@ -202,7 +202,7 @@ void main() {
         expect(
           find.text('Syncing…'),
           findsNWidgets(2),
-        ); // línea de estado y botón (C3)
+        ); // línea de estado y botón
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
       });
@@ -221,7 +221,7 @@ void main() {
         expect(
           find.text('Syncing…'),
           findsNWidgets(2),
-        ); // línea de estado y botón (C3)
+        ); // línea de estado y botón
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byIcon(Icons.sync_rounded), findsOneWidget);
       });

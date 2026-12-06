@@ -118,7 +118,7 @@ class _NoDuplicatesRepository extends AdminDuplicatesRepository {
     );
   }
 
-  // El recuento suma artistas (C9); con total 0 el número sigue siendo el de
+  // El recuento suma artistas; con total 0 el número sigue siendo el de
   // pistas.
   @override
   Future<DuplicatesPageResult> fetchArtistPairs({
@@ -159,7 +159,7 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       // terminar el test.
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
-      // El corazón del reproductor pide `contains` al cambiar de pista (M10 C3).
+      // El corazón del reproductor pide `contains` al cambiar de pista.
       librarySavesRepositoryProvider.overrideWithValue(
         FakeLibrarySavesRepository(),
       ),
@@ -168,16 +168,16 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       realtimeChannelControllerProvider.overrideWith(
         QueueChannelController.new,
       ),
-      // La lista de cuentas es real (M24a-2 C1): sin doble pediría a la red.
+      // La lista de cuentas es real: sin doble pediría a la red.
       adminUsersRepositoryProvider.overrideWithValue(_NoUsersRepository()),
       adminDuplicatesRepositoryProvider.overrideWithValue(
         _NoDuplicatesRepository(),
       ),
-      // Y con la cola del servidor (M24c-1a C1a).
+      // Y con la cola del servidor.
       adminDownloadsQueueRepositoryProvider.overrideWithValue(
         _NoQueueRepository(),
       ),
-      // Igual con las invitaciones pendientes (M24a-3 C1).
+      // Igual con las invitaciones pendientes.
       adminInvitationsRepositoryProvider.overrideWithValue(
         _NoInvitationsRepository(),
       ),
@@ -191,7 +191,7 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       authRepositoryProvider.overrideWithValue(
         alwaysSucceedingAuthRepository(role: role),
       ),
-      // M4 paso 8: `signIn` ahora persiste el refresh token en `TokenStore`.
+      // `signIn` persiste el refresh token en `TokenStore`.
       // Sin este doble, `testWidgets` enruta la llamada real a
       // `flutter_secure_storage` a un canal de plataforma sin mock, que en
       // este binding no falla rápido -- se queda sin resolver, y
@@ -199,7 +199,7 @@ Future<ProviderContainer> _signedIn({Role role = Role.owner}) async {
       tokenStoreProvider.overrideWithValue(FakeTokenStore()),
     ],
   );
-  // `signIn` ya no acepta sesión sin `server` conectado (B1, revisión M3):
+  // `signIn` no acepta sesión sin `server` conectado:
   // `connect` primero, con el mismo doble de handshake de arriba.
   await container
       .read(sessionControllerProvider.notifier)
@@ -300,7 +300,7 @@ void main() {
     });
   }
 
-  // M30 idioma: misma pasada en español para medir desbordes de diseño. Los
+  // Misma pasada en español para medir desbordes de diseño. Los
   // textos esperados están resueltos en inglés, así que aquí solo se exige
   // que monte sin excepciones (un RenderFlex desbordado lanza).
   group('en español', () {
@@ -400,13 +400,12 @@ void main() {
     () {
       // Regresión: `player_screen.dart` y `queue_screen.dart` resolvían la
       // pista "sonando ahora" solo contra `CatalogController` (el catálogo
-      // simulado de M0), que nunca conoce una pista real del servidor. El
+      // simulado), que nunca conoce una pista real del servidor. El
       // resultado era `track == null` y el estado vacío ("Nothing is playing
       // right now") con una pista de verdad sonando -- confirmado en
       // dispositivo con `dumpsys media.audio_flinger` mostrando la posición
-      // avanzando mientras la pantalla decía que no sonaba nada. Mismo
-      // criterio que D-122: usar `playback.track` primero, el catálogo
-      // simulado solo como respaldo.
+      // avanzando mientras la pantalla decía que no sonaba nada. Se usa
+      // `playback.track` primero y el catálogo simulado solo como respaldo.
       const Track serverOnlyTrack = Track(
         id: 'server-track-not-in-mock-catalog',
         title: 'Server Only Song',
@@ -465,10 +464,9 @@ void main() {
   testWidgets('un oyente no ve el bloque de administración del perfil', (
     WidgetTester tester,
   ) async {
-    // Los permisos llegan de `/me/bootstrap`, como en producción. Antes
-    // esta prueba forzaba el rol por detrás con `overrideRole`, que era
-    // andamiaje de M0: comprobaba que la pantalla reacciona a un estado que
-    // la app se inventaba, no al que le manda el servidor.
+    // Los permisos llegan de `/me/bootstrap`, como en producción. No se
+    // fuerza el rol por detrás con `overrideRole`: la pantalla debe reaccionar
+    // al estado que le manda el servidor, no a uno que la app se inventa.
     final ProviderContainer container = await _signedIn(role: Role.listener);
     await _pump(tester, container, const ProfileScreen());
     expect(find.text(AppStrings.profileAdminTitle), findsNothing);
@@ -522,14 +520,9 @@ void main() {
   });
 
   group('M5 §5: a quien no puede, la pantalla no le cuenta qué hay detrás', () {
-    // Es el TEST M5-C del paquete del owner, que él no pudo ejecutar
-    // precisamente porque a un oyente **no se le muestra el acceso**. La
-    // comprobación tenía que existir igual: que no haya puerta visible no
-    // significa que no haya puerta.
-    //
-    // Y no se puede comprobar contra el servidor, porque en M5 **ninguna
-    // ruta exige todavía un permiso**: los endpoints administrativos son
-    // M24a en adelante. Lo que hay que verificar hoy es la pantalla.
+    // A un oyente **no se le muestra el acceso**, pero la comprobación
+    // tiene que existir igual: que no haya puerta visible no significa que
+    // no haya puerta.
     for (final String section in <String>[
       'users',
       'queue',
@@ -551,7 +544,7 @@ void main() {
     testWidgets('y el texto no nombra lo que hay al otro lado', (
       WidgetTester tester,
     ) async {
-      // ADR-0006 §2: una denegación no revela de más. Decirle a quien no
+      // Una denegación no revela de más. Decirle a quien no
       // puede entrar qué se está perdiendo es darle el mapa de la
       // instancia.
       final ProviderContainer container = await _signedIn(role: Role.listener);

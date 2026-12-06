@@ -1,4 +1,4 @@
-// M15 C-IT: flujo encadenado de la cola de Downloads contra un servidor falso
+// Flujo encadenado de la cola de Downloads contra un servidor falso
 // CON ESTADO. El falso recuerda el orden del lote y la pausa; cada respuesta
 // cambia ese estado y sube su version, y la pantalla relee despues (el tick de
 // sondeo) con el almacen real. Rotar, pausar y reanudar en una misma sesion,
@@ -213,7 +213,7 @@ void main() {
         expectPositionLabels(tester);
         expect(find.text(AppStrings.pauseAll), findsOneWidget);
 
-        // 1. Rotar la 3.a (U3b, D-240): el orden cambia al instante, antes de
+        // 1. Rotar la 3.a: el orden cambia al instante, antes de
         // la respuesta, igual que lo hara el servidor.
         server.rotateGate = Completer<void>();
         await tester.tap(find.text('Song 3'));

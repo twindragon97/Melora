@@ -25,7 +25,7 @@ import 'package:melora_client/ui/strings/app_strings.dart';
 /// apretado que sí puede ocurrir.
 const double _desktopTestWidth = 1000;
 
-/// Una pista que nunca está en el catálogo simulado de M0 -- igual que
+/// Una pista que nunca está en el catálogo simulado -- igual que
 /// cualquier pista que de verdad viene del servidor.
 const Track _serverOnlyTrack = Track(
   id: 'server-track-not-in-mock-catalog',

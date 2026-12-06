@@ -1,4 +1,4 @@
-// Arreglo D de M24a-3: el aviso «cuenta creada» del login es informativo, no
+// El aviso «cuenta creada» del login es informativo, no
 // un error. Sin campos en rojo, con icono y anunciado; el fallo de bootstrap de
 // un login normal sigue siendo un error.
 
