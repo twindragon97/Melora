@@ -152,6 +152,9 @@ services:
   restore:
     image: ghcr.io/twindragon97/melora-api:${MELORA_VERSION:-latest}
     profiles: ["restore"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     entrypoint: ["melora-entrypoint", "melora", "restore"]
     depends_on:
       postgres:

@@ -342,6 +342,9 @@ services:
       target: melora-api
     image: melora-api
     profiles: ["restore"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
     entrypoint: ["melora-entrypoint", "melora", "restore"]
     depends_on:
       postgres:

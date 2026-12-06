@@ -4699,6 +4699,13 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-448 · M26: el servicio `restore` se endurece igual que `api` (2026-12-06, decidida)
+
+Tras aplicar D-447 (`8d863266`), con las capacidades medidas `CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID`, el
+servicio `restore` seguía con todas las capacidades, aunque usa el mismo entrypoint. El owner elige, con la opción
+recomendada, **las mismas cinco capacidades y `no-new-privileges` en el `restore` de los dos composes**, medido con la
+e2e de restauración (con `--key-file`). Se descartó dejarlo como está y documentarlo.
+
 ### D-447 · M26: `no-new-privileges` y `cap_drop: [ALL]` en `api` y `worker`, con lo mínimo (2026-12-06, decidida)
 
 Pendiente de la auditoría de F9 (H3, improvements §30.14). Cada contenedor arranca como root sólo para ajustar

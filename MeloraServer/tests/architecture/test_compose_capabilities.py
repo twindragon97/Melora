@@ -1,4 +1,4 @@
-"""`api` y `worker` arrancan sin privilegios nuevos y con las capacidades justas, en los dos composes.
+"""`api`, `worker` y `restore` arrancan sin privilegios nuevos y con las capacidades justas, en los dos composes.
 
 La imagen arranca como root para ajustar PUID/PGID y el propietario de los volúmenes, y luego
 baja de privilegios con `setpriv`. Cada capacidad de la lista se midió quitándola y viendo
@@ -27,7 +27,7 @@ _COMPOSES = {
     "desarrollo": _SERVER_ROOT / "docker-compose.yml",
     "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
 }
-_HARDENED_SERVICES = ("api", "worker")
+_HARDENED_SERVICES = ("api", "worker", "restore")
 _EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
 
 
