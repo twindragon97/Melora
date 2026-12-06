@@ -109,6 +109,26 @@ const _cases = <_Case>[
     reason: 'directiva 0',
   ),
   _Case(
+    'ignore tras un bloque de una linea, sin codigo antes',
+    'void f() {\n  print(1);\n  /* c */ // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1); // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'ignore tras un bloque de varias lineas, sin codigo antes',
+    'void f() {\n  print(1);\n  /* c\n  */ // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1); // ignore: avoid_print\n  print(2);\n}\n',
+    identical: false,
+    reason: 'directiva 0',
+  ),
+  _Case(
+    'ignore tras un bloque en la misma linea que el codigo',
+    'void f() {\n  print(1); /* c */ // ignore: avoid_print\n  print(2);\n}\n',
+    'void f() {\n  print(1); // ignore: avoid_print\n  print(2);\n}\n',
+    identical: true,
+  ),
+  _Case(
     'interpolaciones contiguas no son tokens sinteticos',
     "String f(int a, int b) => '\$a\$b'; // uno\n",
     "String f(int a, int b) => '\$a\$b'; // dos\n",

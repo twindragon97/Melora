@@ -139,12 +139,15 @@ class _Parsed {
   }
 
   String _placement(Token comment, Token codeToken, int index) {
-    final lineStart = comment.offset == 0
-        ? 0
-        : _text.lastIndexOf('\n', comment.offset - 1) + 1;
-    final isOwnLine = _text.substring(lineStart, comment.offset).trim().isEmpty;
-    if (!isOwnLine) return '[token $index, fin de linea]';
     final commentLine = _lineOf(comment.offset);
+    // El analyzer decide por el codigo anterior en la linea: un comentario de
+    // bloque previo no cuenta como codigo.
+    if (index > 0) {
+      final previousEndLine = _lineOf(tokens[index - 1].end);
+      if (previousEndLine == commentLine) {
+        return '[token $index, fin de linea]';
+      }
+    }
     final distance = _lineOf(codeToken.offset) - (commentLine + 1);
     return '[token $index, linea propia, distancia $distance]';
   }
