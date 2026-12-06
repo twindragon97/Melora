@@ -1,11 +1,10 @@
 """Bootstrap del Owner, fase de preparación de `melora api`.
 
-Se ejecuta con el rol **`melora_app`** (ADR-0004 §7.1 lo asigna
-explícitamente), bajo `pg_advisory_xact_lock(2, 0)` (clave 2 del registro
-canónico, "exclusión de procesos `api`"), para que N procesos `api`
+Se ejecuta con el rol **`melora_app`**, bajo `pg_advisory_xact_lock(2, 0)` (clave 2 de
+`data/advisory_lock.py`, "exclusión de procesos `api`"), para que N procesos `api`
 arrancando a la vez no compitan.
 
-Algoritmo (`docs/specifications/m3-login.md` §4.2), dentro de la transacción
+Algoritmo, dentro de la transacción
 con el lock tomado:
 
 1. `SELECT` de un usuario con `role = 'owner' AND status = 'active'`.
@@ -20,7 +19,7 @@ con el lock tomado:
 Además de la línea de log, escribe la entrada de auditoría `users.create`
 en la misma transacción. La línea de log no es auditoría: no
 es *append-only*, no tiene retención propia y no sobrevive a la rotación de
-ficheros (§4.4 de la especificación).
+ficheros.
 """
 
 from __future__ import annotations
@@ -90,7 +89,7 @@ class OwnerBootstrapConfig:
     """Las tres variables de arranque del Owner, ya leídas y validadas.
 
     `password` lleva `repr=False` por el mismo motivo que
-    `DatabaseRoleCredentials.password` (`platform/config.py`, S5): un volcado
+    `DatabaseRoleCredentials.password` (`platform/config.py`): un volcado
     de locals o un `repr()` de depuración no debe entregar la credencial.
     """
 
@@ -170,7 +169,7 @@ def _validate_owner_email(email: str) -> None:
 
 
 def _validate_owner_password(password: str) -> None:
-    # Auditoría de seguridad de M3, A6: el nombre de esta instancia
+    # El nombre de esta instancia
     # (`MELORA_SERVER_NAME`, el mismo que se anuncia en el handshake) entra
     # en el rechazo por subcadena de `validate_password_policy` -- no solo
     # "melora" a secas.
@@ -219,8 +218,8 @@ def load_owner_bootstrap_config() -> OwnerBootstrapConfig:
     assert username is not None and email is not None and password is not None  # para mypy/lectores
     username = username.strip()
     email = email.strip()
-    # `password` nunca se recorta ni se normaliza (misma regla que el login,
-    # M3 §3.1): un espacio final forma parte de la contraseña.
+    # `password` nunca se recorta ni se normaliza (misma regla que el login):
+    # un espacio final forma parte de la contraseña.
 
     _validate_owner_username(username)
     _validate_owner_email(email)
@@ -236,7 +235,7 @@ async def _owner_id(connection: AsyncConnection) -> uuid.UUID | None:
     `_active_owner_id`), lo que dejaba pasar el bootstrap si el único Owner
     estaba `disabled` -- creando un segundo Owner activo, exactamente lo que
     `ux_app_user_single_owner` (migración `0003`) ya no permite en la base
-    de datos. Revisión de código y auditoría de seguridad de M3, A2: la
+    de datos. La
     invariante es "como máximo un Owner", no "como máximo un Owner activo".
     """
     result = await connection.execute(
@@ -248,7 +247,7 @@ async def _owner_id(connection: AsyncConnection) -> uuid.UUID | None:
 
 
 def _warn_if_owner_env_variables_are_set() -> None:
-    """ADR-0006 §7 punto 1: cambiar el `.env` y reiniciar no altera al Owner.
+    """Cambiar el `.env` y reiniciar no altera al Owner.
 
     Solo se registran **nombres** de variable, nunca valores: ni siquiera
     truncados.
@@ -266,8 +265,7 @@ def _warn_if_owner_env_variables_are_set() -> None:
         logger.info(
             # "Owner" sin "activo": `_owner_id` consulta por rol sin filtrar
             # `status`, asi que este camino tambien se toma con un Owner
-            # desactivado. Decir "activo" mandaba a buscar algo que no existe
-            # (CR-F4 de M5b).
+            # desactivado. Decir "activo" mandaba a buscar algo que no existe.
             "Ya existe un Owner: se ignoran las variables %s. El "
             "`.env` no cambia al Owner ni restablece su contraseña "
             "(ADR-0006 §7, punto 1).",
@@ -307,7 +305,7 @@ async def _insert_owner(
 
 
 async def bootstrap_owner(settings: Settings, keyring: Keyring) -> None:
-    """Punto de entrada de la fase de preparación (ADR-0010 §3.3.1, paso 2).
+    """Punto de entrada de la fase de preparación.
 
     Abre su propia conexión como `melora_app` (nunca `melora_owner`: el
     bootstrap no necesita alterar el esquema, solo `SELECT`/`INSERT`) y hace

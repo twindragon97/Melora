@@ -1,6 +1,6 @@
-"""Revocar las invitaciones pendientes de un emisor que pierde autoridad (M24a-3 S8a, ADR-0039 A4).
+"""Revocar las invitaciones pendientes de un emisor que pierde autoridad.
 
-La llaman las operaciones de M24a-2 (desactivar, cambiar rol, cambiar permisos) **en su misma transacción**, con
+La llaman las operaciones sobre usuarios (desactivar, cambiar rol, cambiar permisos) **en su misma transacción**, con
 la fila del usuario ya bloqueada y el cambio ya escrito: orden de bloqueo usuario -> invitaciones, el mismo que
 usa `register`. Así un registro concurrente o ve la invitación viva y gana el bloqueo antes, o ya la ve revocada.
 """

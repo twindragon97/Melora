@@ -1,4 +1,4 @@
-"""Único emisor de `NOTIFY melora_account_events` (M24a-2 S5, ADR-0039 §7).
+"""Único emisor de `NOTIFY melora_account_events`.
 
 Emite `account.permissions_changed`, `account.status_changed` y `session.revoked`. `pg_notify` entrega al
 confirmar la transacción de `connection`: se llama dentro de la misma que escribe el cambio, para no avisar
@@ -9,7 +9,7 @@ nombre, un correo ni un rol, porque `NOTIFY` no está autenticado; el cliente re
 
 `session.revoked` emite **un aviso por sesión** (una sentencia con `unnest`), no un lote: cada carga mide
 unos 200 bytes, muy por debajo del tope de 8000 de `pg_notify`, sin importar cuántas sesiones se cierren, y el
-receptor (S6) cierra el stream de un `session_id` concreto sin tener que desempaquetar listas.
+receptor cierra el stream de un `session_id` concreto sin tener que desempaquetar listas.
 """
 
 from __future__ import annotations

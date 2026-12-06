@@ -1,15 +1,15 @@
-"""Emitir el reset de credencial de otro usuario (M24a-4 S1b, spec m24a-users §5.3, ADR-0039 §3).
+"""Emitir el reset de credencial de otro usuario.
 
 `POST /api/v1/admin/users/{id}/credential-reset`. La ruta sólo traduce HTTP; aquí está la lógica:
 
 1. Base del enlace (`MELORA_PUBLIC_URL` gana; si no, la del cliente validada).
 2. Diario: emitir es expansiva (concede una vía de entrada a la cuenta), así que con el diario caído no se empieza.
-3. Una transacción, en el orden de bloqueo N5: `FOR UPDATE` de las filas `app_user` del emisor y del objetivo
+3. Una transacción, en un orden de bloqueo fijo: `FOR UPDATE` de las filas `app_user` del emisor y del objetivo
    en orden de `id`; con las filas frescas se reevalúan las reglas de objetivo y el permiso; se revoca el token
    vivo anterior (el índice único parcial sólo admite uno por usuario, también si ya caducó) y se inserta el nuevo;
    auditoría.
 
-Las sesiones del objetivo NO se tocan aquí: se cierran al canjear (D-331.1).
+Las sesiones del objetivo NO se tocan aquí: se cierran al canjear.
 El código en claro sólo existe en la respuesta: ni la auditoría ni los registros lo reciben, ni su hash.
 """
 
@@ -78,7 +78,7 @@ class CredentialResetIssued:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailableForReset:
-    """B1: emitir es expansiva y el diario no está disponible; no se tocó nada."""
+    """Emitir es expansiva y el diario no está disponible; no se tocó nada."""
 
 
 CredentialResetIssueResult = Union[
@@ -129,7 +129,7 @@ class CredentialResetIssueService:
         try:
             async with self._engine.connect() as connection:
                 async with connection.begin():
-                    # N5: filas de `app_user` en orden de `id`.
+                    # Filas de `app_user` en orden de `id`.
                     locked = {}
                     for user_id in sorted({actor_id, target_id}):
                         locked[user_id] = (
@@ -162,7 +162,7 @@ class CredentialResetIssueService:
                     if not decision.allowed:
                         assert decision.reason is not None  # toda denegación lleva motivo
                         return ActionDenied(decision.reason)
-                    # Nadie emite sobre el Owner por la API (break-glass por consola, D-328.5), tampoco el Owner.
+                    # Nadie emite sobre el Owner por la API (break-glass por consola), tampoco el Owner.
                     if target_role is Role.OWNER:
                         return ActionDenied(REASON_TARGET_IS_OWNER)
                     if Permission.USERS_MANAGE not in effective:

@@ -1,6 +1,6 @@
 """La escritura de estado y de rol de `app_user`, compartida por los servicios y por la reaplicacion de restauracion.
 
-ADR-0004 §8.5: la reconciliacion reaplica con la misma rutina que el servicio, porque dos que deban hacer lo mismo
+La reconciliacion reaplica con la misma rutina que el servicio, porque dos que deban hacer lo mismo
 divergen. Aqui vive SOLO la escritura; el bloqueo de la fila, el diario, la auditoria, las revocaciones y los avisos
 son de cada llamador (los servicios los hacen todos; la reconciliacion no hace ninguno, la audita una vez en el paso 8).
 

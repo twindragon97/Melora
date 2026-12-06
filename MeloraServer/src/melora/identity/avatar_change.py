@@ -1,4 +1,4 @@
-"""Foto de perfil: subir, quitar y leer (M24a-1b S4, m24a-users §2.3, B8).
+"""Foto de perfil: subir, quitar y leer.
 
 Orden de una subida: el fichero nuevo se escribe **antes** de la transacción, con un `file_key` nuevo; en una
 sola transacción se hace el `upsert` de `user_avatar` y la auditoría; y el fichero anterior se borra **después**
@@ -83,7 +83,7 @@ class _PreviousAvatar:
 
 
 class _TransactionProgress:
-    """Hasta dónde llegó la transacción cuando algo falló (M1 de la revisión de M24a-1b).
+    """Hasta dónde llegó la transacción cuando algo falló.
 
     Sólo si el fallo ocurrió antes de pedir el `COMMIT` se sabe que la fila no apunta al fichero nuevo y se
     puede borrar. Si el `COMMIT` ya se pidió y no se sabe si llegó, borrar el fichero nuevo podría dejar la fila

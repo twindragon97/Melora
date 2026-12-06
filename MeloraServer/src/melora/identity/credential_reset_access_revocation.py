@@ -1,10 +1,10 @@
-"""Revocar los resets de credencial que un cambio de acceso deja sin sentido (M24a-4 S5a, ADR-0039 §3 A3).
+"""Revocar los resets de credencial que un cambio de acceso deja sin sentido.
 
 Gemela de `invitation_issuer_revocation`: la llaman desactivar, cambiar rol y cambiar permisos **en su misma
 transacción**, con las filas de `app_user` ya bloqueadas y el cambio ya escrito (orden usuario -> reset, el mismo
 que usa el canje). Lo que revocan es lo que la revalidación del canje rechazaría (`credential_reset_redeem`).
 
-- Desactivar o cambiar el rol de un usuario: el ADR revoca **sin condiciones** los resets pendientes *sobre* él y
+- Desactivar o cambiar el rol de un usuario: se revocan **sin condiciones** los resets pendientes *sobre* él y
   los que él *emitió*.
 - Cambiar permisos: sólo los que el usuario *emitió*, y sólo si ya no tiene `users.manage` (el canje exige que el
   emisor lo conserve). Un reset *sobre* él no depende de sus permisos.

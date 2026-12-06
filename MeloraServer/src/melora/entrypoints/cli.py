@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     """Construye el parser de `melora`.
 
-    `environment` decide si `seed` existe como subcomando (M6 §5.1 guarda 4).
+    `environment` decide si `seed` existe como subcomando.
     Se recibe ya resuelto -- en vez de leerlo aquí dentro -- porque quien
     llama (`main`) lo obtiene con `load_declared_environment()`, que es una
     lectura parcial independiente de `Settings`: `_build_parser()` se sigue
@@ -181,7 +181,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         )
 
     if environment is Environment.DEVELOPMENT:
-        # Guarda de registro (M6 §5.1 guarda 4): en cualquier entorno que no
+        # Guarda de registro: en cualquier entorno que no
         # sea development, este bloque no se ejecuta y `seed` no existe como
         # subcomando -- ni `melora --help` lo menciona ni `melora seed ...`
         # se puede invocar, porque argparse ni siquiera sabe que la palabra
@@ -247,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
         # FastAPI) en el proceso que lo importa. El worker arranca a través
         # de esta misma CLI (`melora worker`), así que un import de este
         # módulo a nivel superior le metería el framework web sin que lo
-        # necesite (ADR-0010 §2.3, F4 de la revisión de M1).
+        # necesite.
         from melora.entrypoints import api_entrypoint
 
         return api_entrypoint.run(settings, configuration_validated=True)
@@ -287,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _personalization(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora personalization show|evaluate` (M23a S15). Rol propietario; ver `personalization_commands`."""
+    """`melora personalization show|evaluate`. Rol propietario; ver `personalization_commands`."""
     from datetime import datetime, timezone
 
     from sqlalchemy.ext.asyncio import create_async_engine
@@ -341,7 +341,7 @@ def _personalization(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _restore(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora restore <copia> --yes` (M25 P3-3, ADR-0044 P3). Rol propietario.
+    """`melora restore <copia> --yes`. Rol propietario.
 
     Corre en el servicio `restore` de compose, no en `api` (que monta `media` en solo lectura). Orden de
     las guardas: copia válida -> confirmación -> autenticación de la copia con la clave maestra -> servicios
@@ -1365,9 +1365,9 @@ def _parse_selection(answer: str, candidate_count: int) -> list[int] | None:
 
 
 def _restore_historical(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora restore-historical --ignore-tombstones` (M25 P9 S2a, ADR-0004 §8.6). Rol propietario, solo consola.
+    """`melora restore-historical --ignore-tombstones`. Rol propietario, solo consola.
 
-    Tras las confirmaciones (S2b): revoca sesiones, deja `disabled` a las cuentas elegidas (D-93, porque la
+    Tras las confirmaciones: revoca sesiones, deja `disabled` a las cuentas elegidas (porque la
     reconciliacion no lo hara: el 4A solo desactiva las que siguen vigentes), anexa `tombstones_overridden` al diario
     y audita, y pide arrancar los servicios. NO reconcilia: eso lo hace `api` al arrancar, con la anulacion ya puesta.
     Salidas: 0 hecho; 1 fallo antes de anexar (repetible); 2 rechazada; 3 diario escrito y cuentas sin dejar. Se despacha DESPUES de `load_settings()`: necesita la base y el llavero de todos modos, asi
@@ -1721,7 +1721,7 @@ def _confirm_restored_database(instance_id: str, records_lost: int) -> bool:
 
 
 def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = False) -> int:
-    """`melora journal rebuild-from-db [--database-was-restored]` (M25 P9 S4, ADR-0004 §8.7, D-403/D-404). Rol
+    """`melora journal rebuild-from-db [--database-was-restored]`. Rol
     propietario, solo consola.
 
     Reconstruye el diario de seguridad perdido desde su espejo en la base. Se despacha DESPUES de `load_settings()`.
@@ -1738,10 +1738,9 @@ def _journal_rebuild_from_db(settings: Settings, database_was_restored: bool = F
     solo corre desde el arranque de `api` con la compuerta disparada), o lo dejo un intento previo de ESTA orden o de
     su hermana (`leave_restore_pending`; la hermana NO lleva bandera: ahi la base restaurada es la premisa de la
     orden). Las dos procedencias significan lo mismo para esta guarda:
-    la base se restauro. Antes de P9 la primera era la unica, y decirlo asi caduco el dia en que estas dos ordenes
-    empezaron a escribir ese estado ellas mismas.
+    la base se restauro.
 
-    Con `--database-was-restored` (la otra mitad de D-403) el operador declara lo INVERSO: que la base SI se
+    Con `--database-was-restored` el operador declara lo INVERSO: que la base SI se
     restauro y que los borrados posteriores al volcado son incognoscibles. Esa declaracion no convive con la de
     arriba (teclear la vieja ante la nueva se rechaza, no se elige una) y a la vieja no se le pide. El marcador
     `restore-pending` PRESENTE y el estado de reconciliacion sin cerrar NO bloquean con la bandera: solo significan
@@ -2271,7 +2270,7 @@ def _describe_journal_import(result: JournalImportResult) -> str:
 
 
 def _journal_import_from_backup(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora journal import-from-backup <copia> [--accept-journal-loss]` (M25 P9, ADR-0004 §8.7, D-403/D-404).
+    """`melora journal import-from-backup <copia> [--accept-journal-loss]`.
 
     Para el diario PERDIDO con la base RESTAURADA: importa la exportacion del diario de la copia. No usa
     `validate_backup`: este comprueba tambien el volcado, y la exportacion mas reciente puede estar en una copia cuyo
@@ -2636,7 +2635,7 @@ async def _apply_resurrection(
 
 
 def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora artists backfill-provider-ids` (M10 S24). Sólo imprime contadores."""
+    """`melora artists backfill-provider-ids`. Sólo imprime contadores."""
     if args.limit is not None and args.limit < 1:
         print("--limit debe ser al menos 1.", file=sys.stderr)
         return 2
@@ -2669,7 +2668,7 @@ def _artists_backfill(settings: Settings, args: argparse.Namespace) -> int:
 
 
 def _lastfm_purge_data(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora lastfm purge-data --yes` (M23b S16c, D-64). Rol propietario; sin `--yes` sólo explica."""
+    """`melora lastfm purge-data --yes`. Rol propietario; sin `--yes` sólo explica."""
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
@@ -2824,7 +2823,7 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
     if outcome is DismissOutcome.NO_NOTICE:
         print("No hay ningún aviso de purgado de Last.fm: no se ha retirado nada.")
         return 0
-    # D-399: ademas del fichero, una fila de auditoria cuando la base este disponible. Nunca se niega la retirada por no
+    # Ademas del fichero, una fila de auditoria cuando la base este disponible. Nunca se niega la retirada por no
     # poder auditarla: el aviso ya esta retirado aqui, y el fallo se dice en voz alta en vez de callarse.
     audit_written = _record_dismissal_audit_row()
     # El mensaje se decide una sola vez con los dos datos a la vista (fichero, fila): un aviso por lector acababa
@@ -2869,7 +2868,7 @@ def _lastfm_dismiss_purge_notice(args: argparse.Namespace) -> int:
 
 
 def _lastfm_clear_stop(settings: Settings) -> int:
-    """`melora lastfm clear-stop` (M22 §4, DM-16): sólo levanta `suspended`; escribe lo que levanta."""
+    """`melora lastfm clear-stop`: sólo levanta `suspended`; escribe lo que levanta."""
     from sqlalchemy.ext.asyncio import create_async_engine
     from sqlalchemy.pool import NullPool
 
@@ -2898,7 +2897,7 @@ def _lastfm_clear_stop(settings: Settings) -> int:
 
 
 def _keyring_infrastructure_failure(exc: Exception) -> str:
-    """Mensaje de un fallo de base o de disco al cargar el llavero: solo el tipo (I-1).
+    """Mensaje de un fallo de base o de disco al cargar el llavero: solo el tipo.
 
     El texto de una `OperationalError` puede traer la URL de la base con su contraseña.
     """
@@ -2907,7 +2906,7 @@ def _keyring_infrastructure_failure(exc: Exception) -> str:
 
 
 def _load_verified_keyring(settings: Settings) -> Keyring:
-    """Carga el llavero y comprueba que es la misma clave, no solo una (SEC-F4).
+    """Carga el llavero y comprueba que es la misma clave, no solo una.
 
     Lo usan las órdenes que escriben un digest derivado de `k_tombstone` (`delete-user`
     crea un tombstone; `create-user` el digest del sujeto): con la clave equivocada el
@@ -2931,7 +2930,7 @@ def _load_verified_keyring(settings: Settings) -> Keyring:
 
 
 def _create_user(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora create-user`, el alta mínima de M5.
+    """`melora create-user`, el alta mínima.
 
     Import perezoso por el mismo motivo que `api`: este módulo lo carga
     también `melora worker`, y arrastrarle el hasheo de contraseñas y el
@@ -3106,9 +3105,9 @@ def _break_glass(settings: Settings) -> int:
 
 
 def _seed(settings: Settings, args: argparse.Namespace) -> int:
-    """`melora seed --demo-catalog` / `--reset-demo-catalog` (M6 §7 paso 6).
+    """`melora seed --demo-catalog` / `--reset-demo-catalog`.
 
-    **Esta es la guarda de entorno real (M6 §5.1 guarda 1), no la de
+    **Esta es la guarda de entorno real, no la de
     `_build_parser`.** Aquella es una medida de usabilidad -- evita que
     alguien vea o escriba `seed` en producción -- pero no es lo que impide
     escribir: un `Settings` construido en otro momento, o una prueba que

@@ -2,8 +2,8 @@
 
 Se extraen aquí porque **hay dos caminos por los que nace un usuario** y las
 reglas tienen que ser las mismas en los dos: el arranque del Owner
-(`identity/bootstrap.py`, M3) y el comando de creación de usuarios
-(`identity/user_provisioning.py`, M5). Dos copias de la misma regla no
+(`identity/bootstrap.py`) y el comando de creación de usuarios
+(`identity/user_provisioning.py`). Dos copias de la misma regla no
 divergen el día que se escriben: divergen el día que alguien arregla una.
 
 Lo que **no** vive aquí son los mensajes de error completos. Cada llamador
@@ -54,7 +54,7 @@ class InvalidAccountFieldError(ValueError):
 
 
 def validate_username(username: str) -> None:
-    """Forma del nombre de usuario, tal y como la fijó M3.
+    """Forma del nombre de usuario.
 
     Sin espacios y con un alfabeto cerrado: el nombre de usuario se compara
     sin distinguir mayúsculas (`ux_app_user_username` es sobre
@@ -62,9 +62,8 @@ def validate_username(username: str) -> None:
     dos cuentas distintas se vieran iguales en pantalla.
 
     **No recorta.** Quien llama decide si recortar antes: el endpoint HTTP lo
-    hace y el comando de consola también. El mensaje decía "tras recortar
-    espacios" y era mentira -- lo señaló la revisión de M5 --, y una regla
-    que describe mal lo que hace es peor que una regla estricta.
+    hace y el comando de consola también. Una regla que describe mal lo que
+    hace (p. ej. "tras recortar espacios") es peor que una regla estricta.
     """
     if not (1 <= len(username) <= USERNAME_MAX_LENGTH):
         raise InvalidAccountFieldError(

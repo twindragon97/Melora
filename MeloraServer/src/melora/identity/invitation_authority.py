@@ -1,4 +1,4 @@
-"""Regla A4: quién puede sostener una invitación (ADR-0039 §2, N4).
+"""Regla de autoridad del emisor: quién puede sostener una invitación.
 
 Función pura, sin E/S. La comparten `invitations/preview` (que revalida al emisor sin bloquear) y `register`
 (que lo revalida bajo `FOR UPDATE`): las dos tienen que decidir lo mismo, o la app anunciaría una invitación

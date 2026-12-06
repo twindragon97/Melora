@@ -1,18 +1,18 @@
-"""Registro por invitación, servicio sin HTTP (M24a-3 S5a, spec m24a-users §4.3, ADR-0039 §2).
+"""Registro por invitación, servicio sin HTTP.
 
-Orden obligatorio (N2, N5, H1):
+Orden obligatorio:
 
 1. `preflight` del diario (clase expansiva): crear una cuenta concede acceso. Sin diario no se toca la base.
-2. Código normalizado y leído **sin bloqueo**, con A4 del emisor incluido; si no es canjeable, el intento
+2. Código normalizado y leído **sin bloqueo**, con la regla de autoridad del emisor incluida; si no es canjeable, el intento
    consume cupo de la IP (429 si se supera, si no 400) y nada más (ni validación ni Argon2). Un canjeable
    no consume cupo. El golpe lo da el servicio y no la ruta: así el orden "preflight -> normalizar -> leer
    -> golpe" no puede alterarse desde fuera y la ruta no necesita saber qué es "canjeable".
 3. Usuario y política de contraseña, sólo con un código canjeable. Todavía sin Argon2.
-3b. R1a: reserva duradera de un intento (`failed_attempts + 1` condicionado al tope) en una transacción corta,
+3b. Reserva duradera de un intento (`failed_attempts + 1` condicionado al tope) en una transacción corta,
    **antes** de Argon2; sin fila = no canjeable. El canje la devuelve; así hay como mucho
    `max_failed_attempts` hashes por código también en paralelo.
 4. Argon2 **fuera de transacción**.
-5. Una transacción con el orden de bloqueo emisor -> invitación (el que usará `disable`): A4 bajo bloqueo,
+5. Una transacción con el orden de bloqueo emisor -> invitación (el que usará `disable`): regla de autoridad del emisor bajo bloqueo,
    alta del usuario (la FK `redeemed_by_user_id` de `0062` no es diferible, así que el usuario va **antes**
    del `UPDATE` de la invitación), consumo de la invitación y auditoría `invitations.redeem`.
 
@@ -69,14 +69,14 @@ _LOCK_INVITATION_SQL = text(
     "SELECT created_by_user_id, offered_role, uses, max_uses, revoked_at, expires_at > now() AS live "
     "FROM invitation WHERE id = :invitation_id FOR UPDATE"
 )
-# N2: sólo cuenta contra una invitación todavía canjeable (no caducada tampoco); atómico frente a registros
+# Sólo cuenta contra una invitación todavía canjeable (no caducada tampoco); atómico frente a registros
 # concurrentes. La caducidad se compara con el reloj de la base, no con uno fijado antes de Argon2.
 _COUNT_FAILURE_SQL = text(
     "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
     "WHERE id = :invitation_id AND revoked_at IS NULL AND uses < max_uses AND expires_at > now() "
     "RETURNING failed_attempts, offered_role"
 )
-# R1a: reserva duradera de un intento **antes** de Argon2. Acota los hashes por código a `max_failed_attempts`
+# Reserva duradera de un intento **antes** de Argon2. Acota los hashes por código a `max_failed_attempts`
 # también con peticiones en paralelo (la lectura sin bloqueo no mira el contador). El éxito la devuelve.
 _RESERVE_ATTEMPT_SQL = text(
     "UPDATE invitation SET failed_attempts = failed_attempts + 1 "
@@ -84,7 +84,7 @@ _RESERVE_ATTEMPT_SQL = text(
     "AND uses < max_uses AND expires_at > now() "
     "RETURNING failed_attempts, offered_role"
 )
-# R5: la autorrevocación relee el contador real (las reservas de otras peticiones cuentan) y no toca una
+# La autorrevocación relee el contador real (las reservas de otras peticiones cuentan) y no toca una
 # invitación ya canjeada; sólo con fila devuelta se audita. La hora es la de la base.
 _AUTO_REVOKE_SQL = text(
     "UPDATE invitation SET revoked_at = now() WHERE id = :invitation_id AND revoked_at IS NULL "
@@ -113,7 +113,7 @@ class InvitationInvalid:
 
 @dataclass(frozen=True, slots=True)
 class RateLimited:
-    """N2: demasiados intentos con códigos no canjeables desde esa IP; `retry_after_seconds` > 0."""
+    """Demasiados intentos con códigos no canjeables desde esa IP; `retry_after_seconds` > 0."""
 
     retry_after_seconds: int
 
@@ -137,7 +137,7 @@ class PasswordPolicyRejected:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailableForRegister:
-    """B1: registrar es expansivo y el diario no está disponible; no se tocó la base."""
+    """Registrar es expansivo y el diario no está disponible; no se tocó la base."""
 
 
 RegisterResult = Union[
@@ -241,7 +241,7 @@ class InvitationRegisterService:
                 # tope. Después del rollback de `_redeem`: una transacción nueva, no la que se deshizo.
                 await self._revoke_if_exhausted(invitation["id"])
             elif isinstance(result, InvitationInvalid):
-                # I2: la revalidación bajo bloqueo falló; cuenta como "reserva sin fila" para el cupo de la IP.
+                # La revalidación bajo bloqueo falló; cuenta como "reserva sin fila" para el cupo de la IP.
                 return self._reject_unredeemable(client_key)
             return result
         except (OSError, SQLAlchemyError) as exc:
@@ -310,7 +310,7 @@ class InvitationRegisterService:
         )
 
     async def _count_failure(self, invitation_id: UUID) -> None:
-        """N2: suma un fallo a la invitación y, al llegar al tope, la revoca y lo audita (actor `system`).
+        """Suma un fallo a la invitación y, al llegar al tope, la revoca y lo audita (actor `system`).
 
         Un fallo de la base aquí no cambia lo que ve el cliente: el resultado original (409/400) es una
         respuesta válida y convertirla en 503 sólo porque el contador no se pudo escribir confundiría a quien
@@ -341,7 +341,7 @@ class InvitationRegisterService:
                 return None
             if row["revoked_at"] is not None or row["uses"] >= row["max_uses"] or row["expires_at"] <= now:
                 return None
-            # N2: "canjeable" incluye A4 del emisor (misma regla que la vista previa), sin bloqueo; la
+            # "Canjeable" incluye la regla de autoridad del emisor (misma regla que la vista previa), sin bloqueo; la
             # revalidación bajo bloqueo de `_redeem` sigue siendo la que manda. Se copia lo mínimo de
             # `invitation_preview` porque allí la consulta y los motivos van entrelazados.
             issuer = (
@@ -409,7 +409,7 @@ class InvitationRegisterService:
                     permissions = await self._permission_store.load(
                         issuer_id, issuer_role, connection=connection
                     )
-                    # A4 bajo bloqueo: la misma regla que la vista previa (N4).
+                    # Regla de autoridad del emisor bajo bloqueo: la misma que la vista previa.
                     if not issuer_can_offer(
                         issuer_status=issuer["status"],
                         issuer_role=issuer_role,

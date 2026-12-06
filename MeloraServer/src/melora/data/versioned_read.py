@@ -15,7 +15,7 @@ Dentro del bloque sólo caben lecturas de estado de descarga en la base:
   conexión del pool mientras dure;
 - **nada de `SELECT … FOR SHARE/UPDATE`**: la transacción es `READ ONLY` y
   PostgreSQL lo rechaza, así que la lectura de playlist con `FOR SHARE` va
-  fuera, antes (spec m19 §1.2).
+  fuera, antes.
 
 Vive en `data/` y por eso lee `user_download_version` con su propia consulta en
 vez de importar `acquisition/` (la dependencia va de `acquisition` a `data`).
@@ -80,7 +80,7 @@ async def read_download_versions(
     engine: AsyncEngine, *, user_ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
     """La versión de cada usuario de la lista en una sola consulta (hub de
-    tiempo real, spec m19 §1.5). Un usuario sin fila no aparece en el mapa."""
+    tiempo real). Un usuario sin fila no aparece en el mapa."""
     if not user_ids:
         return {}
     async with engine.connect() as connection:

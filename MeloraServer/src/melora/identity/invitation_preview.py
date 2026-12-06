@@ -1,4 +1,4 @@
-"""Vista previa de una invitación, pública y sin efectos (M24a-3 S4, ADR-0039 §2).
+"""Vista previa de una invitación, pública y sin efectos.
 
 Sólo lee: ni `failed_attempts` (eso es de `register`) ni bloqueos. Un código que no existe y uno con formato
 basura dan la misma respuesta, sin motivo, para que no haya oráculo; el motivo sólo sale si el código es real.
@@ -87,7 +87,7 @@ class InvitationPreviewService:
             raise DatabaseUnavailableError(
                 "No se pudo consultar la invitación: la base de datos no respondió."
             ) from exc
-        # N4: el emisor se revalida con la misma regla que `register`.
+        # El emisor se revalida con la misma regla que `register`.
         if not issuer_can_offer(
             issuer_status=row["issuer_status"],
             issuer_role=issuer_role,

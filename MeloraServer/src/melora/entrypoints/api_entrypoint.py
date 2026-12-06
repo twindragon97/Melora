@@ -1,6 +1,6 @@
 """`melora api`: fase de preparación sin socket, después Uvicorn.
 
-Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
+Implementa tres pasos del arranque:
 
 1. Conectar como `melora_owner`, tomar el advisory lock de la clave 1,
    aplicar migraciones, cerrar la conexión y liberar el lock. Las credenciales
@@ -14,7 +14,7 @@ Implementa los pasos 1, 2 y 6 de ADR-0010 §3.3.1:
 6. Solo entonces lanzar Uvicorn, que sirve como `melora_app`.
 
 Entre los pasos 1 y 2 corre la compuerta de restauración. Con una
-reconciliación pendiente la ejecuta (§8.4, `backup/reconciliation_run.py`) y vuelve a
+reconciliación pendiente la ejecuta (`backup/reconciliation_run.py`) y vuelve a
 evaluar la compuerta: si sigue cerrada, la preparación falla. Un fallo cerrado por S5 falla
 sin intentar reconciliar.
 """
@@ -93,7 +93,7 @@ from melora.platform.errors import (
 logger = logging.getLogger(__name__)
 
 #: Cuánto espera Uvicorn a que terminen las conexiones abiertas (los streams de
-#: eventos) antes de cancelarlas. Spec m19 §1.6, «Apagado».
+#: eventos) antes de cancelarlas.
 GRACEFUL_SHUTDOWN_SECONDS = 10
 STARTUP_FAILURE_EXIT_CODE = uvicorn.config.STARTUP_FAILURE
 #: Salida de una `api` que se paró porque el estado de `restore_reconciliation` dejó de ser `idle`.
@@ -186,8 +186,7 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         logger.error("PostgreSQL rechazó la conexión: %s", exc)
         return DATABASE_REJECTED_EXIT_CODE
     except ConfigurationError as exc:
-        # Bootstrap del Owner con configuración ausente o inválida (M3 §4.2,
-        # tercer camino): el mensaje dice qué variable falta o por qué es
+        # Bootstrap del Owner con configuración ausente o inválida: el mensaje dice qué variable falta o por qué es
         # inválida, nunca el valor de una contraseña.
         logger.error("No se pudo completar el arranque: %s", exc)
         return 1
@@ -244,8 +243,7 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
         # Con ella, sólo se respetan si el origen inmediato está en la lista, y el cliente es la
         # IP más a la derecha de la cadena que no sea de confianza.
         **_proxy_header_options(serving_settings.trusted_proxies),
-        # Quita la cabecera `Server: uvicorn` de toda respuesta (revisión de
-        # seguridad de M2, A6): no aporta nada a un cliente legítimo y sí le
+        # Quita la cabecera `Server: uvicorn` de toda respuesta: no aporta nada a un cliente legítimo y sí le
         # regala a un atacante el software y la familia de versión del
         # servidor sin que tenga que preguntar.
         server_header=False,
@@ -259,7 +257,7 @@ def run(settings: Settings, *, configuration_validated: bool = False) -> int:
     # Lo que hace `uvicorn.run` y que se pierde al usar la subclase directamente:
     # Ctrl-C limpio y salir con `STARTUP_FAILURE` si el servidor no llegó a
     # arrancar (fallo en el lifespan, puerto ocupado), para que el contenedor
-    # no lo dé por bueno (R13-M1).
+    # no lo dé por bueno.
     server = ShutdownAwareServer(config, shutdown_event, restore_stop_event)
     metrics_server: MetricsHttpServer | None = None
     if metrics is not None and serving_settings.metrics_port is not None:
@@ -350,12 +348,11 @@ def _access_log_config_without_tickets() -> dict[str, Any]:
 def _without_owner_credentials(settings: Settings) -> Settings:
     """Descarta la contraseña de `melora_owner` antes de servir.
 
-    ADR-0010 §3.3.1 paso 1 lo exige y el log lo anunciaba, pero no ocurría:
-    la contraseña seguía en `os.environ` y dentro de `Settings` durante toda
-    la vida del proceso expuesto a la red. Cualquier lectura **desde Python**
-    después de la preparación —`os.environ`, una llamada a `load_settings()`,
-    un `repr` de `Settings` (ver `platform/config.py`, S5)— entregaba la
-    credencial del propietario del esquema, que es justo la que puede alterar
+    Sin este descarte, la contraseña seguiría en `os.environ` y dentro de
+    `Settings` durante toda la vida del proceso expuesto a la red. Cualquier
+    lectura **desde Python** después de la preparación —`os.environ`, una
+    llamada a `load_settings()`, un `repr` de `Settings` (ver
+    `platform/config.py`)— entregaría la credencial del propietario del esquema, que es justo la que puede alterar
     tablas y desactivar disparadores.
 
     Lo que este descarte garantiza es exactamente eso: ninguna lectura desde
@@ -371,7 +368,7 @@ def _without_owner_credentials(settings: Settings) -> Settings:
     Usa `discard_env_variable` en vez de un `os.environ.pop` directo: un pop
     normal no sobrevive a una llamada posterior a `load_settings()`, que
     recarga `.env` con `setdefault` y reinyecta la misma contraseña que se
-    acababa de descartar (F5 de la revisión de M1).
+    acababa de descartar.
     """
     discard_env_variable(OWNER_PASSWORD_ENV)
     return replace(
@@ -399,7 +396,7 @@ async def _prepare(settings: Settings) -> None:
     keyring = await _load_keyring_or_fail(settings)
 
     # El relleno va primero y sin llavero no hay relleno: el fallo de
-    # `_load_keyring_or_fail` ya ha detenido el arranque (B1 de ADR-0039 §6).
+    # `_load_keyring_or_fail` ya ha detenido el arranque.
     try:
         await backfill_subject_digests(settings, keyring)
         # Verificar -> compuerta -> inicializar. La verificacion solo aplica S4 (diario ilegible, perdido o
@@ -442,7 +439,7 @@ async def _require_open_restore_gate(settings: Settings, keyring: Keyring) -> No
     * reconciliacion pendiente: la ejecuta (`run_reconciliation`) y VUELVE A EVALUAR; si sigue cerrada, falla.
       Si otra replica tiene la reclamacion con el lease vivo, esta espera sin servir y reevalua.
 
-    ADR-0004 §8.4 prohibe abrir la compuerta por tiempo agotado o reintentos: la espera no tiene tope
+    La compuerta nunca se abre por tiempo agotado ni por reintentos: la espera no tiene tope
     porque no abre nada, solo vuelve a mirar; el unico camino a servir es una compuerta abierta.
     """
     engine = create_app_engine(settings)
@@ -479,22 +476,16 @@ async def _evaluate_gate(engine: AsyncEngine, keyring: Keyring) -> RestoreGateRe
 
 
 async def _load_keyring_or_fail(settings: Settings) -> Keyring:
-    """Carga el llavero en el arranque (ADR-0006 10), o lo impide.
+    """Carga el llavero en el arranque, o lo impide.
 
     Funcion propia y no un trozo de `_prepare` para poder probarla sin
     arrastrar el bootstrap del Owner: ese paso crearia un Owner en la base de
-    pruebas, que es justo la contaminacion que rompio las pruebas de Owner
-    unico el 2026-09-30.
+    pruebas, que contaminaria las pruebas de Owner unico.
     """
-    # El llavero se carga **aqui**, en el arranque, porque es lo que dice
-    # ADR-0006 10: si no existe ninguna clave en el primer arranque, el servidor
-    # genera una y avisa de que hay que respaldarla.
-    #
-    # Hasta ahora su primer llamador en produccion era `melora delete-user`, asi
-    # que la clave maestra nacia la primera vez que alguien borraba un usuario.
-    # La diferencia no es cosmetica: el aviso de respaldarla aparecia a mitad de
-    # un borrado, y un llavero que simplemente no estaba montado se descubria
-    # tarde, cuando ya hacia falta.
+    # El llavero se carga **aqui**, en el arranque: si no existe ninguna clave
+    # en el primer arranque, el servidor genera una y avisa de que hay que
+    # respaldarla. Asi el aviso no aparece a mitad de otra operacion, y un
+    # llavero que no esta montado se descubre al arrancar y no cuando ya hace falta.
     #
     # Va **despues** de las migraciones a proposito: las versiones en uso se
     # leen de `user_tombstone`, que crea la migracion `0007`.
@@ -513,7 +504,7 @@ async def _load_keyring_or_fail(settings: Settings) -> Keyring:
         load_keyring_settings(), read_versions_in_use=lambda: versions_in_use
     )
 
-    # Y que sea la MISMA clave, no solo una clave (SEC-F4). `load_keyring` falla
+    # Y que sea la MISMA clave, no solo una clave. `load_keyring` falla
     # cerrado si falta; esto, si es otra. Restaurar un backup con un llavero
     # equivocado arrancaba en silencio y acunaba seudonimos nuevos para las
     # mismas personas.

@@ -1,12 +1,12 @@
-"""Canjear el reset de credencial en dos fases (M24a-4 S2, spec m24a-users §5.3, ADR-0039 §3).
+"""Canjear el reset de credencial en dos fases.
 
 `POST /api/v1/auth/credential-reset/redeem`, pública. Cualquier fallo es el mismo `ResetInvalid`:
 
 1. **Sin bloqueo ni transacción larga:** el código normalizado se busca por hash (canjeable ahora) y se valida la
    política de la contraseña nueva. Si algo falla, nada de Argon2. Después se calcula el hash nuevo.
-2. **Una transacción**, en el orden de bloqueo N5: `FOR UPDATE` de las filas `app_user` del objetivo y del emisor
+2. **Una transacción**, en un orden de bloqueo fijo: `FOR UPDATE` de las filas `app_user` del objetivo y del emisor
    en orden de `id`, luego la fila del token, y el diario al final. Con todo bloqueado se revalida lo que la
-   emisión daba por bueno (A3): el token sigue vivo, el emisor sigue activo y con `users.manage`, el objetivo sigue
+   emisión daba por bueno: el token sigue vivo, el emisor sigue activo y con `users.manage`, el objetivo sigue
    activo, no es Owner y `can_act_on` lo permite con los roles de ahora. Si vale: se consume el token, se guarda el
    hash, se cierran **todas** las sesiones del objetivo con sus familias de refresh y se audita.
 
@@ -298,7 +298,7 @@ class CredentialResetRedeemService:
         try:
             async with self._engine.connect() as connection:
                 async with connection.begin():
-                    # N5: filas de `app_user` en orden de `id`, y después el token.
+                    # Filas de `app_user` en orden de `id`, y después el token.
                     locked = {}
                     for user_id in sorted({target_id, issuer_id}):
                         locked[user_id] = (
@@ -374,7 +374,7 @@ class CredentialResetRedeemService:
                             change_summary=ChangeSummary.empty(),
                         ),
                     )
-                    # Lo último que bloquea la transacción (N5).
+                    # Lo último que bloquea la transacción.
                     await stage(connection, _JOURNAL_KIND, _JOURNAL_PAYLOAD, user_id=target_id)
         except _RollBack:
             return ResetInvalid()

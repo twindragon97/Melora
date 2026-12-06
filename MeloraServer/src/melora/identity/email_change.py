@@ -1,4 +1,4 @@
-"""Cambio o borrado del propio email, `PATCH /api/v1/me/email` (M24a-1b S1, ADR-0039 §5).
+"""Cambio o borrado del propio email, `PATCH /api/v1/me/email`.
 
 Dos fases, como `password_change.py`:
 
@@ -7,7 +7,7 @@ Dos fases, como `password_change.py`:
 2. **Una transacción**: `FOR UPDATE` de la propia fila `app_user`, `UPDATE` del correo, `reauth_at` de la
    sesión actual y auditoría `users.email.changed` sin valores.
 
-No revoca sesiones (un correo no es una credencial: no hay login por email, D-75) y no va al diario de
+No revoca sesiones (un correo no es una credencial: no hay login por email) y no va al diario de
 seguridad. La unicidad la decide el índice `ux_app_user_email` (`lower(email)`), no una consulta previa: dos
 peticiones simultáneas con el mismo correo no pueden pasar las dos.
 

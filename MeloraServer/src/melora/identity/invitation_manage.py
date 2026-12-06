@@ -1,4 +1,4 @@
-"""Listar y revocar invitaciones (M24a-3 S3b, spec m24a-users §4.3, ADR-0039 §2).
+"""Listar y revocar invitaciones.
 
 `GET` y `DELETE /api/v1/admin/invitations`. Un Admin sólo ve y revoca las suyas; el Owner, todas. El rol de
 quien actúa se lee de base dentro de la transacción, no de la sesión.

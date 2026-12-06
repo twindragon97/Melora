@@ -1,4 +1,4 @@
-"""Barrido de ficheros de avatar huérfanos (M24a-1b S4, m24a-users §2.3).
+"""Barrido de ficheros de avatar huérfanos.
 
 Borrar un usuario (`ON DELETE CASCADE`) quita la fila de `user_avatar` pero no el fichero; una subida muerta a
 mitad deja un `.tmp-*`; un borrado post-commit que falló deja un fichero suelto. Este bucle los recoge. Vive en

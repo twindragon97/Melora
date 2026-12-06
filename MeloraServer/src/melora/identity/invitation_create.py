@@ -1,4 +1,4 @@
-"""Crear una invitación (M24a-3 S3a, spec m24a-users §4.3, ADR-0039 §2).
+"""Crear una invitación.
 
 `POST /api/v1/admin/invitations`. La ruta sólo traduce HTTP; aquí está la lógica:
 
@@ -6,7 +6,7 @@
 2. Diario: la creación es expansiva (concede una vía de entrada), así que con el diario caído no se empieza.
    Sólo `preflight`: no se escribe ningún `kind` en el diario, por eso no hay `stage` ni `flush`.
 3. Una transacción: se relee al emisor y sus permisos efectivos y se decide con `issuer_can_offer` (la misma
-   regla A4 que preview/register), se inserta la fila con el
+   regla de autoridad del emisor que preview/register), se inserta la fila con el
    hash del código y se escribe la auditoría.
 
 El código en claro sólo existe en la respuesta: ni la auditoría ni los registros lo reciben, ni su hash.
@@ -75,7 +75,7 @@ class BaseUrlInvalid:
 
 @dataclass(frozen=True, slots=True)
 class JournalUnavailableForInvitation:
-    """B1: crear es expansiva y el diario no está disponible; no se tocó nada."""
+    """Crear es expansiva y el diario no está disponible; no se tocó nada."""
 
 
 InvitationCreateResult = Union[
@@ -136,7 +136,7 @@ class InvitationCreateService:
                     if issuer is None:
                         return RoleNotOfferable()
                     issuer_role = Role(issuer["role"])
-                    # Bajo el `FOR SHARE`: un degradado o un permiso retirado que A4 ya procesó se ve aquí.
+                    # Bajo el `FOR SHARE`: un degradado o un permiso retirado que la revocación por pérdida de autoridad ya procesó se ve aquí.
                     permissions = await self._permission_store.load(
                         actor_id, issuer_role, connection=connection
                     )

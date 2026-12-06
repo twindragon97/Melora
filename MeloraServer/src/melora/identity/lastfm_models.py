@@ -1,4 +1,4 @@
-"""Estados del vínculo con Last.fm (M21, ADR-0033 punto 4).
+"""Estados del vínculo con Last.fm.
 
 Cada enum tiene su tupla literal gemela en la migración `0044`
 (`_LASTFM_LINK_STATUSES`, `_LASTFM_PENDING_OUTCOMES`), que fija el `CHECK`;
@@ -19,7 +19,7 @@ class LastFmLinkStatus(StrEnum):
 
 
 class LastFmPendingOutcome(StrEnum):
-    """Desenlace terminal de una vinculación en curso (DM-3); `NULL` en la base = viva."""
+    """Desenlace terminal de una vinculación en curso; `NULL` en la base = viva."""
 
     EXPIRED = "expired"
     ALREADY_LINKED_ELSEWHERE = "already_linked_elsewhere"
