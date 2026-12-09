@@ -174,7 +174,7 @@ ENTRYPOINT ["melora-entrypoint", "melora", "api"]
 # versiones nuevas desde PyPI (al arrancar y luego cada 24 h), con un enlace
 # `current` al activo. Una versión nueva solo pasa a `current` si supera la
 # prueba de humo; ante cualquier fallo `current` no se toca, y lo que se
-# instala o se retira queda auditado. Es estado de la instancia sin backup,
+# instala, se retira o falla queda auditado. Es estado de la instancia sin backup,
 # montado como volumen y por tanto fuera de la imagen. Se usa `current` si
 # existe y, si no, se cae a la versión de la imagen.
 # ---------------------------------------------------------------------------

@@ -1,7 +1,8 @@
 """`queue_position`, `queue_wait` y el orden por proyección contra PostgreSQL real.
 
-Cada peldaño de `queue_wait` (`read_instance_wait_state`, en store.py) se fija con el propietario sobre
-`acquisition_scheduler` y se lee por HTTP. Los estados raros (solicitud pausada
+Los peldaños de instancia de `queue_wait` (`read_instance_wait_state`, en store.py) se fijan con el
+propietario sobre `acquisition_scheduler`; `your_limit` además pone en curso un job propio. Todos se leen
+por HTTP. Los estados raros (solicitud pausada
 con el job en cola o en curso por otro usuario, diferido) se siembran con SQL del
 propietario.
 """

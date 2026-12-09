@@ -623,8 +623,8 @@ async def test_un_browse_id_con_formato_raro_no_llega_al_proveedor(
     Si todos los casos usaran `"MPREb_x"`, que es válido, borrar la validación
     dejaría la batería verde.
 
-    Si una ruta aceptara el identificador del cliente, sin esta validación
-    habría inyección de parámetro hacia el upstream.
+    Hay rutas que pasan a `get_album` el identificador que manda el cliente:
+    sin esta validación habría inyección de parámetro hacia el upstream.
     """
     client = _FakeClient(album_result={"title": "x", "tracks": []})
     provider = YouTubeMusicCatalogProvider(client)

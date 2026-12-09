@@ -397,7 +397,7 @@ services:
       MELORA_WORKER_BACKOFF_CAP_SECONDS: ${MELORA_WORKER_BACKOFF_CAP_SECONDS:-}
       MELORA_WORKER_BACKOFF_JITTER_FRACTION: ${MELORA_WORKER_BACKOFF_JITTER_FRACTION:-}
       # Mismas variables de clave que `api`: el worker descifra las claves de
-      # sesión de Last.fm para enviar los scrobbles.
+      # sesión de Last.fm para enviar scrobbles y loves.
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
       # Contacto del User-Agent de MusicBrainz. Vacio = capa

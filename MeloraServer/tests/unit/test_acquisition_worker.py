@@ -881,8 +881,8 @@ async def test_bytes_done_del_camino_de_exito_usa_el_tamano_publicado_no_un_stat
 # bien, el reaper ya reencoló el job, y este worker, que seguía bloqueado,
 # llega tarde a escribir su resultado). Con `fenced_writes_match=False` se
 # afirma la mitad "no escribe nada": ni `job_attempt` ni `job_event` de un
-# intento que ya no es nuestro, y tampoco se purga el temporal (puede ser ya
-# el de otro intento en marcha). Con `True` -- la contraprueba, para que lo
+# intento que ya no es nuestro. El temporal sí se purga en los dos casos,
+# porque es del intento (`<job_id>/<attempt_no>`). Con `True` -- la contraprueba, para que lo
 # anterior no se cumpla trivialmente por no escribir nunca -- el camino de
 # siempre sigue intacto: si las pruebas solo comprobaran el caso `False`, un
 # `_finish_*` que nunca escribiera nada (un bug mucho más grave) las pasaría
