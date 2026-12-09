@@ -1,8 +1,17 @@
-# No secretos ni estado local en el contexto de build.
-.env
-.env.*
-*.key
-*.key.*
+# No secretos ni estado local en el contexto de build. Los patrones de `.dockerignore`
+# se comparan desde la raíz del contexto, así que los de secretos llevan `**/` para
+# cubrir también subcarpetas.
+**/.env
+**/.env.*
+**/.envrc
+**/*.key
+**/*.key.*
+**/*.pem
+**/*.keystore
+**/keyring/
+**/secrets/
+**/*cookies*.txt
+**/*credentials*.json
 .backups-dev/
 .venv/
 __pycache__/
