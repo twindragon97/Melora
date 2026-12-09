@@ -7525,3 +7525,12 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   de `api` se lee una sola vez, en el instante en que el worker cae. Si el worker cae antes de que la comprobación de
   salud de `api` pase, la aserción `api == healthy` falla por carrera. No se ha visto fallar. Remedio: esperar la salud
   de `api` por separado antes de muestrear.
+- Y. (Re-auditoría de P28, baja/informativa.) Tres restos que no llegan a una capa de la imagen (el `Dockerfile`
+  copia rutas concretas):
+  - Un fichero para `MELORA_OWNER_PASSWORD_FILE` o `MELORA_SECRET_KEY_FILE` con un nombre libre, dejado dentro de
+    `MeloraServer/` y fuera de `secrets/`, entraría en el contexto de build. Remedio: `**/*password*` y `**/*.secret`
+    en `.dockerignore`, o decir en la documentación que esos ficheros van fuera de `MeloraServer/`.
+  - `.backups-dev/` sólo se excluye en la raíz del contexto.
+  - El `RuntimeError` de `ComposeStack.compose` en `tests/e2e/conftest.py` incluye `stdout[-2000:]`; si
+    `read_passwords` (`compose exec … cat …/password`) saliera con error tras escribir, la contraseña de prueba
+    aparecería en la traza. Improbable; remedio: `check=False` ahí y error sin `stdout`.
