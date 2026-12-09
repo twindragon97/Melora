@@ -11,7 +11,7 @@
 /// defecto porque la pregunta "¿es legítimo este final?" nunca llega a
 /// hacerse -- la decide el test directamente.
 ///
-/// Condición de entrega del encargo: la mutación natural (volver a
+/// La mutación natural (volver a
 /// `seek(Duration.zero)` + `resume()` en `PlaybackController._handleTrackEnded`)
 /// debe hacer que esta prueba falle mostrando el bucle -- el estado se queda
 /// en `playing` para siempre en vez de llegar a `error` -- sin colgar la

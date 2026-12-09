@@ -2,7 +2,7 @@
 // vive en `lib/app/theme/`, así que un literal `Color(0x…)` fuera de ahí es
 // deuda. Se migraron los 55 de
 // `desktop_shell.dart`; quedan 108 repartidos por otros 35 ficheros que no
-// entraban en el encargo — reescribirlos habría sido una refactorización
+// se migraron entonces — reescribirlos habría sido una refactorización
 // enorme sobre pantallas ya terminadas. Esta prueba impide que el
 // número vuelva a crecer mientras se pagan esos 108 poco a poco: la línea
 // base solo puede bajar, nunca subir.

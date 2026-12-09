@@ -1498,7 +1498,7 @@ void main() {
 
     test('dos secuencias load+seek+play solapadas: la obsoleta de A no calla '
         'a la de B que tomó el relevo, aunque A termine después', () async {
-      // Reproduce el caso del encargo: el ticket de A ya resolvió y su
+      // Reproduce el caso: el ticket de A ya resolvió y su
       // secuencia está en vuelo (bloqueada en `load()`) cuando llega
       // "siguiente" -- `stop()` seguido de `play(B)` -- y la cadena
       // obsoleta de A no termina hasta después de que B ya arrancó.

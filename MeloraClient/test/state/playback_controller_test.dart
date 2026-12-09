@@ -1677,7 +1677,7 @@ void main() {
       );
     });
 
-    // Prueba del tope (condición de entrega del encargo): con repetir-una,
+    // Prueba del tope: con repetir-una,
     // reintentar la misma pista no puede ser un bucle sin fondo. Tres fallos
     // consecutivos sin sonar agotan el mismo presupuesto que cualquier otro
     // camino y paran en `error`, sin girar una cuarta vez.

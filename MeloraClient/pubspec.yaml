@@ -35,7 +35,7 @@ dev_dependencies:
   mocktail: ^1.0.5
   flutter_launcher_icons: ^0.14.4
 
-# Icono de la app (ADR-0046 §6). Fuente única fuera de MeloraClient; el fondo
+# Icono de la app. Fuente única fuera de MeloraClient; el fondo
 # adaptativo es `AppPalette.app` del tema oscuro.
 flutter_launcher_icons:
   image_path: "../branding/melora-logo.png"

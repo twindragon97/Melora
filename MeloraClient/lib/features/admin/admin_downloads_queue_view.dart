@@ -713,7 +713,7 @@ class _AdminDownloadsQueueViewState
           );
     return <Widget>[
       // La de pausa va primero (el orden de las maquetas no define el caso
-      // de pausa y freno a la vez; es decisión del encargo).
+      // de pausa y freno a la vez; es decisión propia).
       if (isPausedShown) _PausedNote(isDesktop: isDesktop),
       if (queue.brake.state != AdminQueueBrakeState.none)
         _BrakeNote(brake: queue.brake),

@@ -1,7 +1,6 @@
 include: package:flutter_lints/flutter.yaml
 
-# Durante M0, un warning del analizador es un fallo de entrega.
-# Ver docs/specifications/m0-client-architecture.md §1.7 y §11.
+# Un warning del analizador es un fallo de entrega.
 analyzer:
   exclude:
     - third_party/**

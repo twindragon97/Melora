@@ -15,7 +15,7 @@
 /// reproducir "avanzó unos segundos y luego se congeló" como una secuencia
 /// de ticks reales.
 ///
-/// Condición de entrega del encargo: la mutación natural (volver a fijar la
+/// La mutación natural (volver a fijar la
 /// señal con cualquier avance, no solo al alcanzar `significantPlaybackProgress`)
 /// debe mostrar el bucle -- la cadena de fallos nunca llega a `error` dentro
 /// del número de ciclos que esta prueba ejecuta, porque cada fallo se lee

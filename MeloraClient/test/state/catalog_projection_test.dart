@@ -20,7 +20,7 @@ void main() {
   CatalogController controller() =>
       container.read(catalogControllerProvider.notifier);
 
-  group('proyección de privacidad ', () {
+  group('proyección de privacidad', () {
     test('track-fade-to-black (solicitada solo por marta) se ve notAvailable '
         'y SIN DownloadProgress desde joel', () {
       final List<TrackListItem> items = controller().buildTrackListItems(

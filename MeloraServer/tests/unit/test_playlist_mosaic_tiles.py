@@ -1,4 +1,4 @@
-"""U-S1: `pick_tiles` y la sentencia de teselas de playlist."""
+"""`pick_tiles` y la sentencia de teselas de playlist."""
 
 from __future__ import annotations
 

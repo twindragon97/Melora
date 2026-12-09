@@ -1,4 +1,4 @@
-; Instalador de Melora para Windows (ADR-0046). Se compila con Inno Setup 6.3 o posterior:
+; Instalador de Melora para Windows. Se compila con Inno Setup 6.3 o posterior:
 ;   iscc /DAppVersion=1.0.0 melora.iss
 ; Empaqueta la carpeta ENTERA de `flutter build windows --release` (el .exe, las DLL de los plugins y las de
 ; media_kit, y `data\`), así que ese build tiene que existir antes.

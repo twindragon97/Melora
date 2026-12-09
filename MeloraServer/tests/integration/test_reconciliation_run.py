@@ -86,7 +86,7 @@ def _write_journal(path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int,
 
 
 async def _closed_by_restore(owner: AsyncEngine, instance_directory: Path, *, marker: bool, journal_ahead: bool) -> None:
-    """Una base restaurada que llega en `idle`: la cierra el marcador o el diario por delante."""
+    """Una base restaurada que llega en `idle`: la cierra el marcador (S1) o el diario por delante (S2)."""
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
         mirror_rows = await read_mirror_rows(conn, state.journal_generation)
