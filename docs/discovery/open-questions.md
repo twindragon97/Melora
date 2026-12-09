@@ -4699,6 +4699,27 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-457 · M26 APROBADO y publicación de v1.0.0-rc.3 (2026-12-09, decidida)
+
+El owner da su **APROBADO** a M26 (endurecimiento y release) y pide publicar la versión. Elige, con la opción
+recomendada, **`v1.0.0-rc.3`**, una pre-release, y no la `v1.0.0` estable: ZimaOS y Linux aún no se han probado con
+las imágenes publicadas, y una estable pondría `latest`.
+
+Antes del APROBADO, todo verificado sobre `ff63d87a` (`docs/quality/m26-test-package.md`):
+
+- **Revisión y auditoría:** PASS sobre todo el milestone.
+- **Baterías:** unidad 10075, integración 3412, cliente 5678 y e2e 42.
+- **Ensayo de la release** en GitHub: verde.
+- **Descarga real** con las imágenes nuevas.
+- **Ensayo de la actualización** del stack de desarrollo.
+- **Stack real del owner:** lo actualizó él con `build` y `up -d`.
+- **Clientes del ensayo, recorridos por el orquestador contra ese servidor:**
+  - en el emulador Android: login, reproducción, descarga nueva, Administración y copia;
+  - en el PC del owner con Windows: reproducción, licencias de libmpv y FFmpeg y la cola de Administración.
+
+Lo bajo que no se arregló sigue en `docs/improvements.md` §120-§123. Siguiente paso: el owner prueba en ZimaOS, con
+las imágenes de `1.0.0-rc.3`, los dos fallos que originaron M26. Si van bien, se publica la `v1.0.0` estable.
+
 ### D-456 · M26 P22: la limpieza de referencias abarca producción y pruebas (2026-12-06, decidida)
 
 El piloto sobre `MeloraServer/src/melora/audit` midió el ritmo: el parche automático (D-434) quita alrededor de un
