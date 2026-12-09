@@ -10,7 +10,7 @@ quien llame se acuerde (el enmascaramiento de `cancel`; la ausencia de
 permiso nunca crea nada).
 
 La integración -- la misma ruta contra PostgreSQL real, con `AcquisitionService`
-de verdad -- es un encargo aparte.
+de verdad -- está en las pruebas de integración.
 """
 
 from __future__ import annotations
@@ -399,7 +399,7 @@ async def test_sin_permiso_403_y_jamas_llama_al_servicio() -> None:
 
     assert response.status_code == 403
     assert response.json()["code"] == "auth.permission_denied"
-    # La garantía dura del encargo: sin el permiso, el servicio de dominio no
+    # La garantía dura: sin el permiso, el servicio de dominio no
     # se llega a invocar -- no hay ninguna rama en la que "casi" se cree un job.
     assert service.ensure_playable_calls == []
 

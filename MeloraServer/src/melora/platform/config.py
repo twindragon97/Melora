@@ -111,7 +111,7 @@ _DEFAULT_SESSION_LAST_SEEN_THROTTLE_SECONDS = 60
 # Config del refresh rotatorio: ventana de gracia y TTL del
 # refresh token según `remember_device`. `MELORA_SESSION_ABSOLUTE_MAX_DAYS`
 # no está aquí: el tope absoluto se fija una sola vez, al iniciar
-# sesión (login, encargo aparte), y el refresh solo lo **lee** de
+# sesión (en el login), y el refresh solo lo **lee** de
 # `session.absolute_expires_at` -- nunca lo recalcula.
 REFRESH_REUSE_GRACE_SECONDS_ENV = f"{_ENV_PREFIX}REFRESH_REUSE_GRACE_SECONDS"
 # 60 s. La ventana existe

@@ -1,6 +1,6 @@
 """`melora break-glass` contra PostgreSQL real.
 
-Cada requisito del encargo tiene una prueba que fallaría sin su garantía. Lo que
+Cada requisito del comando tiene una prueba que fallaría sin su garantía. Lo que
 se comprueba es el estado de la base (el hash, las sesiones, el rastro), no lo
 que el comando dice de sí mismo.
 """

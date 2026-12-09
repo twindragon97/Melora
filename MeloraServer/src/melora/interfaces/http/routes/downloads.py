@@ -403,7 +403,7 @@ def ensure_playable_error_response(
       identificador que no corresponde a lo que debería.
     - **`TrackIdentityNotConfirmedError` -> `409 identity_not_confirmed`.**
       La pista existe, pero no está todavía en el estado que esta acción
-      exige (identidad confirmada, E1): mismo patrón que
+      exige (identidad confirmada): mismo patrón que
       `ResolutionNotPendingError` en `matching.py`, un conflicto entre la
       acción pedida y el estado actual del recurso, no un dato inválido.
     - **`ActiveRequestQuotaExceededError` -> `429`.** Se elige `429`

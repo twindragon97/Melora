@@ -1,4 +1,4 @@
-"""Mediciones M1-M12 y M14 contra la API real de Last.fm. Lo ejecuta el owner a mano.
+"""Mediciones M1-M12 y M14 contra la API real de Last.fm. Se ejecuta a mano.
 
 Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm.py).
 

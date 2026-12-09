@@ -252,7 +252,7 @@ async def _fetch_session(settings: Settings, session_id: uuid.UUID) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Rotación normal (requisito explícito del encargo).
+# Rotación normal.
 # ---------------------------------------------------------------------------
 
 

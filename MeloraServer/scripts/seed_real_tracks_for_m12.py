@@ -111,8 +111,8 @@ _TRACKS: tuple[RealTrack, ...] = (
         duration_s=200,
         porque="no se encuentra: Melora dice que no en vez de inventarse algo",
     ),
-    # --- Lote añadido para ampliar la cobertura de rock real (encargo aparte,
-    # no sustituye a las tres anteriores). Duraciones medidas contra YouTube
+    # --- Lote añadido para ampliar la cobertura de rock real (no
+    # sustituye a las tres anteriores). Duraciones medidas contra YouTube
     # Music real tomando el primer resultado del artista correcto; no son una
     # estimación, así que no se ajustan aquí si "parecen" raras.
     RealTrack(

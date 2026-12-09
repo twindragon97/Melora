@@ -22,7 +22,7 @@ from melora.library.rules import MOSAIC_SCAN_LIMIT
 from melora.media.artwork_refs import ArtworkRefs
 from melora.media.artwork_store import ArtworkStore
 from tests.integration.seed_playback import enlazar, insertar_asset
-from tests.integration.test_artwork_chain import (  # noqa: F401  (ayudas de T5 de M27)
+from tests.integration.test_artwork_chain import (  # noqa: F401  (ayudas compartidas)
     _album,
     _artist,
     _artwork,

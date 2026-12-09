@@ -4,7 +4,7 @@ Si a ese rol le faltara una concesion de columna (p. ej. sobre `personalization_
 propietario siembra usuarios, señales y estados; el store corre con el motor de la API.
 
 No se cubre `resolved` (exige una fila `track` real por el CHECK) ni `needs_pick` con `match_resolution`
-abierta/descartada (exige sembrar un caso de resolucion): queda anotado en el informe del encargo.
+abierta/descartada (exige sembrar un caso de resolucion).
 """
 
 from __future__ import annotations

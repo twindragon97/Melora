@@ -25,7 +25,7 @@ es que nada fuera de este módulo lo lee (hoy solo se pasa al construirlo en
 las pruebas) y que no aparece en ningún log ni `repr`.
 
 Formato del fichero de clave (hoy): **una línea, 32 bytes en base64**, que es
-la versión 1, activa. El formato de varias versiones lo fijará el encargo de
+la versión 1, activa. El formato de varias versiones queda por fijar con la
 rotación; se distinguirá sin ambigüedad porque base64 estándar no contiene `:`
 y un fichero con `:` se rechaza hoy en vez de interpretarse a medias.
 """

@@ -343,7 +343,7 @@ async def test_step_one_writes_the_blurhash_in_a_batch_and_notifies(
         in_memory = await _bounded(asyncio.shield(future))
         assert in_memory is not None
         before = await _artwork_row(owner_engine, artwork_id)
-        assert before["blurhash"] is None  # R-M1: no toca la base al terminar
+        assert before["blurhash"] is None  # no toca la base al terminar
 
         await _bounded(ingest._writer.flush())  # noqa: SLF001
     finally:

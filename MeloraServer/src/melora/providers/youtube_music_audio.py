@@ -406,8 +406,8 @@ class YouTubeMusicAudioSource:
     capabilities = AudioSourceCapabilities(
         remote_acquisition=True,
         local_scan=False,
-        # Ver el docstring de `AcquiredAudio`: la medición con ffprobe es la
-        # publicación atómica, un encargo aparte de éste.
+        # Ver el docstring de `AcquiredAudio`: la medición con ffprobe la hace
+        # la publicación atómica, no este proveedor.
         provides_technical_metadata=False,
     )
 

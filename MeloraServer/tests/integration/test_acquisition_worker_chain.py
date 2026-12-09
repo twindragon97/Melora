@@ -74,8 +74,8 @@ _TRUNCATE = (
     "track_artist, artist_provider_ref, album_provider_ref, album_track, track, album, artist"
 )
 
-#: La salida de `ffprobe` medida a mano sobre un fichero bueno (dada en el
-#: encargo), convertida al JSON que `_metadata_argv`/`_parse_metadata` esperan.
+#: La salida de `ffprobe` medida a mano sobre un fichero bueno,
+#: convertida al JSON que `_metadata_argv`/`_parse_metadata` esperan.
 _FFPROBE_METADATA_JSON = json.dumps(
     {
         "streams": [{"codec_name": "opus", "sample_rate": "48000", "channels": 2}],

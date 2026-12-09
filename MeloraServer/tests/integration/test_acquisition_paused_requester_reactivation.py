@@ -193,8 +193,8 @@ async def test_solicitante_pausado_que_vuelve_a_pedir_queda_reactivado_a_active(
     finally:
         await engine.dispose()
 
-    # Si el atajo tratara `paused` igual que `active` (la mutación medida por
-    # el encargo), se devolvería `ACCEPTED`/`created=False` sin escribir
+    # Si el atajo tratara `paused` igual que `active` (la mutación medida),
+    # se devolvería `ACCEPTED`/`created=False` sin escribir
     # nada, y el `assert` de más abajo sobre el estado en la base -- no este
     # -- es el que rompería. Se deja también este `assert` sobre el
     # resultado porque es lo primero que vería quien lea el fallo.

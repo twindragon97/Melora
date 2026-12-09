@@ -39,7 +39,7 @@ Este módulo **no** es el bucle del worker: no reclama jobs, no hace
 `heartbeat`, no decide reintentos. Recibe un fichero ya descargado en
 `/data/tmp/jobs/<job_id>/...` y una conexión ya abierta (la transacción es
 responsabilidad de quien llama, igual que en `matching/store.py`), y hace
-exactamente la publicación. El worker que orquesta jobs es un encargo aparte.
+exactamente la publicación. Orquestar los jobs es cosa del worker.
 """
 
 from __future__ import annotations

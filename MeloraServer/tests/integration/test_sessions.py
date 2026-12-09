@@ -5,8 +5,7 @@ estilo que `test_refresh.py` y `test_session_validation.py`: las filas de
 `app_user`/`session`/`refresh_token` se insertan directamente con SQL (rol
 `melora_owner`) para poder fijar con precisión el estado de cada escenario.
 
-Esta suite demuestra, en este orden, los cuatro requisitos explícitos del
-encargo:
+Esta suite demuestra, en este orden, cuatro requisitos:
 
 1. Cerrar sesión cierra de verdad: revoca el access token **y** el refresh
    token de la misma familia.

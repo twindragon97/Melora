@@ -4,8 +4,8 @@
 firma (no tiene valor por defecto) precisamente para que la comprobación de
 pertenencia no dependa de que quien llama se acuerde de hacerla aparte. Pero
 la firma obligatoria no demuestra que el `JOIN ... WHERE jr.user_id = :user_id
-AND jr.state IN ('active', 'paused')` haga de verdad el filtro: medido por el
-encargo, cambiando ese `WHERE` a `(jr.user_id = :user_id OR true)` -- es
+AND jr.state IN ('active', 'paused')` haga de verdad el filtro: medido
+cambiando ese `WHERE` a `(jr.user_id = :user_id OR true)` -- es
 decir, dejando que cualquiera lea el job de otro -- las 41 pruebas de
 acquisition existentes seguían en verde. Esta prueba es la que falta para que
 esa mutación concreta se vuelva roja.
@@ -168,7 +168,7 @@ async def test_usuario_sin_relacion_con_el_job_no_obtiene_su_estado(
     estado -- `None`.
 
     Una mutación que cambiara el `WHERE` de `_READ_OWN_DOWNLOAD_SQL` a
-    `(jr.user_id = :user_id OR true)` (lo medido por el encargo) dejaría a B
+    `(jr.user_id = :user_id OR true)` (la mutación medida) dejaría a B
     leer el job de A: este `assert` se volvería `None is not None` y la
     prueba rompería.
     """

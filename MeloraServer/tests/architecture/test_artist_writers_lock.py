@@ -1,4 +1,4 @@
-"""AT-M24d-S10b: solo los escritores conocidos de las columnas de artista que el merge reescribe.
+"""Solo los escritores conocidos de las columnas de artista que el merge reescribe.
 
 El merge de artistas reescribe `artist_provider_ref.artist_id`, `track.primary_artist_id`, `track_artist.artist_id`,
 `album.primary_artist_id`, `followed_artist.artist_id` y `artist.merged_into_id`. Son tablas de **catalogo

@@ -220,7 +220,7 @@ class E(Harness):
     async def count(self, table: str, guard: LinkGuard) -> int:
         return (await self.q(f"SELECT count(*) AS n FROM {table} WHERE user_id = :u", u=guard.user_id))[0]["n"]
 
-    # --- cuenta sana tipo owner ---------------------------------------------------------------------
+    # --- cuenta sana con historial ------------------------------------------------------------------
     async def full_account(self, guard: LinkGuard, *, artists: int = 21, recent: int = 487, loved: int = 61) -> None:
         keys = [self.key(f"Full{index:02}") for index in range(artists)]
         rows: list[tuple[str, str, str, str, int | None]] = []
@@ -717,7 +717,7 @@ async def test_un_turno_del_lector_con_evaluador_real_deja_la_fila_evaluada(e: E
     assert row["dimensions"] not in ({}, "{}"), "la evaluación escribió el desglose"
 
 
-# 13. Cuenta tipo owner ----------------------------------------------------------------------------------------------------
+# 13. Cuenta con historial -------------------------------------------------------------------------------------------------
 
 
 async def test_cuenta_tipo_owner_sin_forzar(e: E) -> None:
