@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import pytest
 
 from tests.e2e.conftest import ComposeStack
-from tests.e2e.test_db_secrets import Secret
+from tests.e2e.secret import Secret
 
 pytestmark = pytest.mark.e2e
 
@@ -86,8 +86,9 @@ def _post_json(url: str, body: dict, token: Secret | None = None) -> tuple[int, 
 
 
 def _find_token(payload: dict) -> Secret | None:
-    if isinstance(payload.get("access_token"), str):
-        return Secret(payload["access_token"])
+    access_token = payload.get("access_token")
+    if isinstance(access_token, str):
+        return Secret(access_token) if access_token else None
     for value in payload.values():
         if isinstance(value, dict):
             found = _find_token(value)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from .test_db_secrets import Secret
+from .secret import Secret
 
 pytestmark = pytest.mark.e2e
 

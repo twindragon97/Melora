@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from .test_db_secrets import POSTGRES_IMAGE, Secret, assert_app_login, read_passwords, service_health
+from .secret import Secret
+from .test_db_secrets import POSTGRES_IMAGE, assert_app_login, read_passwords, service_health
 
 pytestmark = pytest.mark.e2e
 

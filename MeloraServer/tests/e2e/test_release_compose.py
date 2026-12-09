@@ -19,7 +19,8 @@ from contextlib import closing
 
 import pytest
 
-from .test_restore_fresh_instance import Secret, http_json, owner_login
+from .secret import Secret
+from .test_restore_fresh_instance import http_json, owner_login
 
 pytestmark = pytest.mark.e2e
 

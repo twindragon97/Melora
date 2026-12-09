@@ -7,12 +7,12 @@ import os
 import re
 import secrets
 import subprocess
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
 from .conftest import OVERRIDE_COMPOSE, SERVER_ROOT, compose_subprocess_environment
+from .secret import Secret
 
 pytestmark = pytest.mark.e2e
 
@@ -26,21 +26,6 @@ DEPLOY_COMPOSE_PATH = "MeloraServer/deploy/docker-compose.yml"
 # Línea que sólo tenía el compose de despliegue que pedía las contraseñas de la base en el `.env`. Se busca
 # el commit que la retiró en vez de fijar un hash, que cambiaría si se reescribe el historial.
 LEGACY_PASSWORD_LINE = "MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?"
-
-
-@dataclass(frozen=True)
-class Secret:
-    """Token o contraseña que viaja entre helpers sin que ninguna traza de pytest lo imprima.
-
-    Pytest vuelca los argumentos de los marcos de una traza con `repr`; con un `str` saldría el valor en claro.
-    """
-
-    value: str
-
-    def __repr__(self) -> str:
-        return "<***>"
-
-    __str__ = __repr__
 
 
 def read_passwords(stack) -> dict[str, Secret]:
