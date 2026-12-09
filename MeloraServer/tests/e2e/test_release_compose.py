@@ -19,7 +19,7 @@ from contextlib import closing
 
 import pytest
 
-from .test_restore_fresh_instance import http_json, owner_login
+from .test_restore_fresh_instance import Secret, http_json, owner_login
 
 pytestmark = pytest.mark.e2e
 
@@ -27,24 +27,24 @@ SSE_FIRST_EVENT_TIMEOUT_SECONDS = 20
 PLAYLIST_NAME = "release-compose-smoke"
 
 
-def login_token(stack) -> str:
-    status, token = owner_login(stack, stack.owner_username, stack.owner_password)
+def login_token(stack) -> Secret:
+    status, token = owner_login(stack, stack.owner_username, Secret(stack.owner_password))
     assert status == 200, f"el login del Owner dio {status}"
     assert token, "el login no devolvió access_token"
     return token
 
 
-def playlist_names(stack, token: str) -> list[str]:
+def playlist_names(stack, token: Secret) -> list[str]:
     status, body = http_json(f"{stack.base_url}/api/v1/me/playlists", token=token)
     assert status == 200, f"listar playlists dio {status}"
     return [item["name"] for item in body["items"]]
 
 
-def first_sse_event(stack, token: str) -> tuple[str, str]:
+def first_sse_event(stack, token: Secret) -> tuple[str, str]:
     """(tipo, datos) del primer evento del flujo; cierra la conexión siempre."""
     request = urllib.request.Request(
         f"{stack.base_url}/api/v1/events",
-        headers={"Authorization": f"Bearer {token}", "Accept": "text/event-stream"},
+        headers={"Authorization": f"Bearer {token.value}", "Accept": "text/event-stream"},
     )
     event_type = ""
     deadline = time.monotonic() + SSE_FIRST_EVENT_TIMEOUT_SECONDS

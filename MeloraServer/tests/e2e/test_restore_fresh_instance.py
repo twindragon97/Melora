@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 import warnings
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -21,11 +22,26 @@ BACKUP_TIMEOUT_SECONDS = 240
 RESTORE_TIMEOUT_SECONDS = 600
 
 
-def http_json(url: str, *, method: str = "GET", body: dict | None = None, token: str | None = None):
+@dataclass(frozen=True)
+class Secret:
+    """Token o contraseña que viaja entre helpers sin que ninguna traza de pytest lo imprima.
+
+    Pytest vuelca los argumentos de los marcos de una traza con `repr`; con un `str` saldría el valor en claro.
+    """
+
+    value: str
+
+    def __repr__(self) -> str:
+        return "<***>"
+
+    __str__ = __repr__
+
+
+def http_json(url: str, *, method: str = "GET", body: dict | None = None, token: Secret | None = None):
     """Devuelve (código, cuerpo JSON o None); un 4xx/5xx no lanza."""
     headers = {"Content-Type": "application/json"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        headers["Authorization"] = f"Bearer {token.value}"
     data = json.dumps(body).encode() if body is not None else None
     request = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
@@ -40,12 +56,13 @@ def http_json(url: str, *, method: str = "GET", body: dict | None = None, token:
             return error.code, None
 
 
-def owner_login(stack, username: str, password: str) -> tuple[int, str | None]:
+def owner_login(stack, username: str, password: Secret) -> tuple[int, Secret | None]:
     status, body = http_json(
         f"{stack.base_url}/api/v1/auth/login", method="POST",
-        body={"username": username, "password": password},
+        body={"username": username, "password": password.value},
     )
-    return status, (body or {}).get("access_token")
+    access_token = (body or {}).get("access_token")
+    return status, Secret(access_token) if access_token else None
 
 
 def make_real_backup(stack) -> None:
@@ -53,7 +70,7 @@ def make_real_backup(stack) -> None:
 
     `api` hace una copia al arrancar, y por eso la manual sale `too_recent`: no hace falta pedir otra.
     """
-    status, token = owner_login(stack, stack.owner_username, stack.owner_password)
+    status, token = owner_login(stack, stack.owner_username, Secret(stack.owner_password))
     assert status == 200 and token
 
     deadline = time.monotonic() + BACKUP_TIMEOUT_SECONDS
@@ -193,8 +210,10 @@ def test_backup_of_one_instance_restores_into_a_fresh_one(source, compose_stack_
 
     old_passwords = read_passwords(source)
     new_passwords = read_passwords(fresh)
-    assert new_passwords["app"] != old_passwords["app"]
+    # Booleano fuera del assert: la introspección de pytest imprimiría las dos contraseñas si fallara.
+    app_password_changed = new_passwords["app"] != old_passwords["app"]
+    assert app_password_changed, "la contraseña de app no cambió tras restaurar en la instancia nueva"
     assert_app_login(fresh, accepted=new_passwords["app"], rejected=old_passwords["app"])
 
-    status, token = owner_login(fresh, source.owner_username, source.owner_password)
+    status, token = owner_login(fresh, source.owner_username, Secret(source.owner_password))
     assert (status, bool(token)) == (200, True)
