@@ -7534,3 +7534,9 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   - El `RuntimeError` de `ComposeStack.compose` en `tests/e2e/conftest.py` incluye `stdout[-2000:]`; si
     `read_passwords` (`compose exec … cat …/password`) saliera con error tras escribir, la contraseña de prueba
     aparecería en la traza. Improbable; remedio: `check=False` ahí y error sin `stdout`.
+  - (Re-revisión de P28.) A `.dockerignore` le faltan `**/*.p12`, `**/*.pfx`, `**/*.jks` y `**/key.properties`, que
+    sí están en el `.gitignore` raíz.
+- Z. (Re-revisión de P28, baja.) En `MeloraServer/tests/e2e/repro_zimaos/media_host_folder_test.py`, el
+  `docker volume rm` del `finally` lleva `timeout`: si salta `TimeoutExpired`, tapa la excepción original de la prueba
+  y se salta el `rm -rf` de la carpeta del anfitrión que va detrás. Remedio: capturar `TimeoutExpired` ahí o mover el
+  `rm -rf` antes.
