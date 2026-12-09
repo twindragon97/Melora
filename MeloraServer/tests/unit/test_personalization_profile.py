@@ -1,4 +1,4 @@
-"""M23b S4: perfil puro (spec m23b-generation §3.1)."""
+"""Perfil puro."""
 
 from __future__ import annotations
 

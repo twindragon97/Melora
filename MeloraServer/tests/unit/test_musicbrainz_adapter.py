@@ -1,4 +1,4 @@
-"""Adaptador de MusicBrainz (M10 S26) con transporte falso: nunca sale a la red."""
+"""Adaptador de MusicBrainz con transporte falso: nunca sale a la red."""
 
 from __future__ import annotations
 

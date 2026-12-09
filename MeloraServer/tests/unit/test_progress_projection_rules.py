@@ -1,4 +1,4 @@
-"""Reglas SA-1 de `project_job_progress` ante avisos hostiles (M19 S7a3, A8-F1/F2).
+"""Reglas de `project_job_progress` ante avisos hostiles.
 
 `NOTIFY` no está autenticado: el aviso nunca puede hacer mentir al porcentaje.
 """

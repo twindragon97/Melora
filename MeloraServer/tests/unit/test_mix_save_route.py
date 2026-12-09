@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/mixes/{id}/save` y `saved_from_mix` en el resumen de playlist (M23c S9, m23c §6)."""
+"""`POST /api/v1/me/mixes/{id}/save` y `saved_from_mix` en el resumen de playlist."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Trabajo del worker que vacia `musicbrainz_lookup` (M10 S27), con adaptador y conexion falsos."""
+"""Trabajo del worker que vacia `musicbrainz_lookup`, con adaptador y conexion falsos."""
 
 from __future__ import annotations
 

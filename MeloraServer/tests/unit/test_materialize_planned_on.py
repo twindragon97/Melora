@@ -1,4 +1,4 @@
-"""`materialize_planned_on` (M14 S4): el núcleo sobre la conexión del llamante. Conexión simulada."""
+"""`materialize_planned_on`: el núcleo sobre la conexión del llamante. Conexión simulada."""
 
 from __future__ import annotations
 

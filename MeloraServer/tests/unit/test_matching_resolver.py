@@ -1,6 +1,6 @@
 """El resolvedor: etapas, decisión y la etapa E endurecida.
 
-Banco de regresión determinista (`matching-baseline.md` §15.2), sin red: el
+Banco de regresión determinista, sin red: el
 proveedor es una lista en memoria. Eso lo permite la invariante 6 -- el
 resolvedor no conoce YouTube Music --, y es la única forma honesta de fijar una
 heurística sin corpus.
@@ -52,13 +52,13 @@ class _FakeProvider:
         self._tracks = tracks
         # Qué devuelve cada estante. Sin esto el doble no podía ejercitar la
         # fusión de etapas, porque todo salía de la misma lista -- y por
-        # eso la prueba que decía comprobarla no comprobaba nada (CR-8).
+        # eso la prueba que decía comprobarla no comprobaba nada.
         self._by_kind = by_kind or {}
         self._albums = albums
         self._album_detail = album_detail
         self._raises = raises
         self.calls: list[str] = []
-        #: D-112: lo que `duration_of` devuelve, por video, y a quien se le pidio.
+        #: Lo que `duration_of` devuelve, por video, y a quien se le pidio.
         self.durations: dict[str, int | None] = dict(durations or {})
         self.duration_lookups: list[str] = []
 
@@ -80,7 +80,7 @@ class _FakeProvider:
         return self._tracks[:limit] if kind is SearchKind.SONGS else ()
 
     async def duration_of(self, video_id: str) -> int | None:
-        """D-112. Por defecto no la sabe, que es el caso del estante destacado.
+        """Por defecto no la sabe, que es el caso del estante destacado.
 
         Se cuentan las llamadas porque lo que hay que poder afirmar de esto es
         el **coste**: una por candidato sin duracion, y solo despues de los
@@ -237,14 +237,14 @@ async def test_un_directo_no_llega_a_competir_porque_el_filtro_de_titulo_lo_para
 async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa() -> None:
     """Y conviene saberlo, porque de lejos parece código muerto.
 
-    §13.2 pide no dar por buena una elección si hay un segundo candidato a menos
-    de cinco puntos **con etiqueta sustantiva distinta**. Esa situación no se da
-    hoy: el filtro duro de título ya rechaza cualquier candidato cuyas
+    La guarda pide no dar por buena una elección si hay un segundo candidato a
+    menos de cinco puntos **con etiqueta sustantiva distinta**. Esa situación no
+    se da hoy: el filtro duro de título ya rechaza cualquier candidato cuyas
     etiquetas sustantivas no coincidan con las del objetivo, así que todos los
     supervivientes llegan con las mismas.
 
     La guarda se queda igualmente: si algún día el filtro de título se relajara
-    -- y §5.3 ya contempla no aplicarlo con metadatos degradados --, sería lo
+    -- por ejemplo, con metadatos degradados --, sería lo
     único que impediría elegir en silencio entre un estudio y un directo.
 
     Esto lo fija por si alguien «limpia» la guarda viéndola inalcanzable.
@@ -278,7 +278,7 @@ async def test_la_guarda_del_segundo_candidato_es_una_segunda_linea_de_defensa()
 async def test_lo_que_busca_el_usuario_no_llega_a_ningun_log(
     fallo: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """**M11-4**: lo que alguien busca dice qué música le interesa.
+    """Lo que alguien busca dice qué música le interesa.
 
     Es un dato personal, y acaba en una consulta que viaja a un tercero. La
     auditoría de seguridad lo dejó como hipótesis: el `raise ... from exc` de la
@@ -327,12 +327,10 @@ async def test_el_expediente_guarda_el_tipo_del_fallo_y_no_su_mensaje() -> None:
 
 
 async def test_gana_el_mejor_de_la_lista_y_no_el_primero() -> None:
-    """Se llamaba «se fusionan los candidatos» y no fusionaba nada (CR-8).
+    """Los dos candidatos llegan en **una sola** respuesta, así que no hay dos etapas.
 
-    Los dos candidatos llegaban en **una sola** respuesta, así que nunca había
-    dos etapas: lo que comprobaba es que el mejor de una lista gana, que es algo
-    que el propio Downtify hace. La fusión de §4.3 está en §9.4 del plan como
-    divergencia declarada, no implementada.
+    Lo que comprueba es que el mejor de una lista gana y no el primero; la
+    fusión de etapas la prueba `test_se_consultan_las_dos_estanterias_y_se_fusionan`.
     """
     peor = _track("aaaaaaaaaaa", duration_s=290, video_type=None)
     mejor = _track("bbbbbbbbbbb", duration_s=303, video_type=_OFFICIAL)
@@ -347,7 +345,7 @@ async def test_gana_el_mejor_de_la_lista_y_no_el_primero() -> None:
 
 
 async def test_el_desempate_es_determinista_y_no_el_orden_del_buscador() -> None:
-    """§7.2: el baseline desempata por relevancia de YouTube Music, que es opaca
+    """El baseline desempata por relevancia de YouTube Music, que es opaca
     y cambia. Su propio documento dice que por eso no es determinista entre
     ejecuciones.
     """
@@ -365,9 +363,9 @@ async def test_el_desempate_es_determinista_y_no_el_orden_del_buscador() -> None
 
 
 async def test_lo_descartado_se_guarda_con_su_motivo_y_no_se_tira() -> None:
-    """§5.2 lo pide expresamente para las palabras negativas: un candidato
-    bloqueado debe seguir disponible como opción manual, marcado con el motivo.
-    Descartar en silencio es lo que hace Downtify y lo que D-33 invierte.
+    """Para las palabras negativas, un candidato bloqueado debe seguir
+    disponible como opción manual, marcado con el motivo. Descartar en silencio
+    es lo que hace Downtify y aquí se invierte.
     """
     proveedor = _FakeProvider(
         tracks=(
@@ -384,7 +382,7 @@ async def test_lo_descartado_se_guarda_con_su_motivo_y_no_se_tira() -> None:
 
 
 async def test_el_lexico_negativo_es_condicional_y_no_destroza_un_instrumental() -> None:
-    """§5.2: solo descarta si el término está en el candidato **y no** en el
+    """Solo descarta si el término está en el candidato **y no** en el
     origen. Sin esa condicionalidad, pedir un álbum instrumental no devolvería
     nada.
     """
@@ -399,7 +397,7 @@ async def test_el_lexico_negativo_es_condicional_y_no_destroza_un_instrumental()
 
 
 async def test_la_etapa_E_rechaza_un_album_homonimo_de_otro_artista() -> None:
-    """**El agujero que D-108 cierra.**
+    """**El agujero del álbum aceptado solo por título.**
 
     El baseline acepta el álbum comparando solo el título; el artista va en la
     consulta pero nunca se comprueba en el resultado. Un disco de versiones o un
@@ -441,7 +439,7 @@ async def test_la_etapa_E_acepta_el_album_del_artista_correcto() -> None:
 
 
 async def test_la_etapa_E_aplica_duracion_y_disponibilidad_a_sus_pistas() -> None:
-    """Salto 2 de D-108: el baseline devuelve la primera cuyo título encaje."""
+    """El baseline devuelve la primera cuyo título encaje."""
     bueno = AlbumRef(browse_id="MPREb_r", title="Revival", artists=("Eminem",))
     proveedor = _FakeProvider(
         tracks=(),
@@ -476,10 +474,10 @@ async def test_la_etapa_E_es_el_ultimo_recurso_y_no_se_paga_si_no_hace_falta() -
 
 
 async def test_el_modo_sin_verificacion_vuelve_al_comportamiento_del_baseline() -> None:
-    """D-60: todo añadido debe poder apagarse para comparar.
+    """Todo añadido debe poder apagarse para comparar.
 
     Con la verificación apagada, el álbum del tributo entra -- como en el
-    baseline -- pero el candidato queda **degradado** por §13.2, así que se
+    baseline -- pero el candidato queda **degradado**, así que se
     pregunta en vez de asociarse solo.
     """
     tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artists=("Tribute Band",))
@@ -503,8 +501,8 @@ async def test_la_etapa_E_rechaza_un_album_del_que_no_sabe_el_artista() -> None:
     """La rama que se tragaba la etapa entera, ahora fijada a propósito.
 
     Rechazar es lo correcto -- sin artista no se puede distinguir el álbum del
-    objetivo de un homónimo --, pero durante todo M11 **todos** los álbumes
-    llegaban aquí: el adaptador leía un campo que el proveedor no manda, así que
+    objetivo de un homónimo --, pero **todos** los álbumes llegaban
+    aquí en su día: el adaptador leía un campo que el proveedor no manda, así que
     la lista venía siempre vacía y la etapa E no aceptaba ninguno. Ninguna
     prueba lo vio porque todas construyen `AlbumRef` con el artista ya puesto, y
     la de la traducción pasaba en verde con una fila inventada.
@@ -531,8 +529,8 @@ async def test_la_etapa_E_rechaza_un_album_del_que_no_sabe_el_artista() -> None:
 
 async def test_el_modo_baseline_apaga_los_anadidos_para_poder_comparar() -> None:
     """Sin esta marcha atrás, el día que haya corpus no habría con qué comparar,
-    y la regla de D-60 -- no cambiar el comportamiento base sin datos -- se
-    quedaría sin forma de comprobarse.
+    y la regla de no cambiar el comportamiento base sin datos se quedaría sin
+    forma de comprobarse.
     """
     nueve_minutos = _track(duration_s=540)
     objetivo = _target()
@@ -549,7 +547,7 @@ async def test_el_modo_baseline_apaga_los_anadidos_para_poder_comparar() -> None
 
 
 async def test_una_duracion_desconocida_contribuye_cero_y_no_una_puntuacion_media() -> None:
-    """§13.1 corrige aquí al baseline, que da 5 puntos cuando el dato falta.
+    """Aquí se corrige al baseline, que da 5 puntos cuando el dato falta.
 
     Parece un matiz y no lo es: con 5 puntos, un candidato sin duración compite
     casi igual que uno que la tiene y encaja. La degradación de banda lo salva
@@ -565,7 +563,7 @@ async def test_una_duracion_desconocida_contribuye_cero_y_no_una_puntuacion_medi
     assert desglose.duration == 0
 
 
-# --- Estados que no significan nada (CR-12) ---------------------------------
+# --- Estados que no significan nada -----------------------------------------
 
 
 def test_un_resuelto_sin_elegido_no_se_puede_construir() -> None:
@@ -601,7 +599,7 @@ def test_un_tipo_de_fallo_fuera_de_un_fallo_no_se_puede_construir() -> None:
 
 
 async def test_se_consultan_las_dos_estanterias_y_se_fusionan() -> None:
-    """**CR-3**: esto estaba escrito en el docstring antes de ser verdad.
+    """Las dos estanterías se consultan y se fusionan.
 
     El baseline para en la etapa A y **nunca mira B**, con la consecuencia que él
     mismo documenta: puede ganar un candidato peor que uno que existía y
@@ -626,7 +624,7 @@ async def test_se_consultan_las_dos_estanterias_y_se_fusionan() -> None:
 
 
 async def test_la_etapa_A_es_sin_filtro_porque_es_la_unica_con_top_result() -> None:
-    """§3.2: el baseline lo documenta como hallazgo empírico.
+    """El baseline lo documenta como hallazgo empírico.
 
     La búsqueda sin filtro es la única que incluye la tarjeta *Top result*, y a
     veces resuelve pistas que el estante de canciones **omite por completo**.
@@ -640,7 +638,7 @@ async def test_la_etapa_A_es_sin_filtro_porque_es_la_unica_con_top_result() -> N
 
 
 async def test_el_estante_de_videos_solo_se_consulta_si_el_de_canciones_vino_vacio() -> None:
-    """§3.2: la condición es «no devolvió nada», no «nada que pasara los filtros».
+    """La condición es «no devolvió nada», no «nada que pasara los filtros».
 
     La diferencia importa: un estante que devuelve diez candidatos y los diez
     fallan los filtros **no** dispara la etapa C en el baseline.
@@ -661,7 +659,7 @@ async def test_el_estante_de_videos_solo_se_consulta_si_el_de_canciones_vino_vac
 
 
 async def test_un_video_no_se_asocia_solo_por_mucho_que_encaje() -> None:
-    """§13.2, degradación obligatoria.
+    """Degradación obligatoria.
 
     El candidato encaja en **todo** -- título, artista, álbum, duración,
     explicit -- y aun así se pregunta, porque no es el audio oficial. Es el
@@ -681,11 +679,11 @@ async def test_un_video_no_se_asocia_solo_por_mucho_que_encaje() -> None:
 
 
 async def test_el_mismo_video_degrada_igual_por_cualquier_estante() -> None:
-    """**Hallazgo S1**, y lo abrió mi propia corrección de CR-3.
+    """La degradación no depende del estante que trajo el candidato.
 
     Añadir el estante sin filtro fue lo correcto -- es el único con la tarjeta
     *Top result* --, pero ese estante devuelve vídeos mezclados con canciones, y
-    la degradación de §13.2 miraba **el estante que trajo el candidato** en vez
+    la degradación miraba **el estante que trajo el candidato** en vez
     de **qué era el candidato**. Así que la misma subida no oficial se degradaba
     por el estante de vídeos y se asociaba **sola, en banda Alta**, por el
     estante sin filtro.
@@ -747,7 +745,7 @@ async def test_un_candidato_sin_tipo_declarado_no_se_degrada_por_eso() -> None:
 
 
 async def test_la_fila_pobre_de_un_estante_se_completa_con_la_rica_del_otro() -> None:
-    """**Hallazgo S5**, medido contra YouTube Music real.
+    """Medido contra YouTube Music real.
 
     El estante `top` devuelve los mismos `video_id` **sin duración y sin
     álbum**:
@@ -758,8 +756,7 @@ async def test_la_fila_pobre_de_un_estante_se_completa_con_la_rica_del_otro() ->
     La etapa A corre primero y la deduplicación se quedaba con la primera
     aparición, así que el candidato canónico era el empobrecido: la duración
     puntuaba 0 y degradaba la banda. Medido: «Bohemian Rhapsody» dejó de
-    resolver sola y pasó a preguntar con 75, por una regresión que introduje
-    arreglando CR-3.
+    resolver sola y pasó a preguntar con 75.
 
     La batería no podía verlo porque este doble devolvía filas completas en
     todos los estantes. Ahora imita al proveedor de verdad.
@@ -785,7 +782,7 @@ async def test_la_fusion_vuelve_a_pasar_los_filtros_duros() -> None:
     """Completar sin re-filtrar sería cambiar un fallo de precisión por un
     agujero.
 
-    La fila del estante `top` no trae duración, así que pasa el filtro de §13.1
+    La fila del estante `top` no trae duración, así que pasa el filtro de duración
     **por vacuidad**. Cuando el estante de canciones trae los 600 s reales, el
     candidato tiene que caer: es otra grabación, y la pool de audio es
     compartida.
@@ -841,7 +838,7 @@ async def test_la_fusion_no_reescribe_lo_que_la_primera_aparicion_ya_dijo() -> N
     """Rellena ausencias, no corrige valores.
 
     Si un estante posterior pudiera sobrescribir, el resultado dependería del
-    orden de las etapas -- que es exactamente lo que §7.2 señala como el
+    orden de las etapas -- que es exactamente el
     problema del baseline, y lo que `_sort_key` existe para quitar.
     """
     proveedor = _FakeProvider(
@@ -883,8 +880,8 @@ def test_la_fusion_cubre_todos_los_campos_opcionales_del_candidato() -> None:
 
     `_OPTIONAL_FIELDS` es una lista escrita a mano, y lo es a propósito: es
     explícita y se lee. El precio es que un campo nuevo en `CandidateTrack`
-    no entraría solo, y el síntoma sería el de S5 otra vez -- la copia pobre
-    gana en ese campo -- sin nada que lo delate. Esto es lo que lo delata.
+    no entraría solo, y el síntoma sería otra vez el de la copia pobre
+    que gana en ese campo -- sin nada que lo delate. Esto es lo que lo delata.
     """
     import dataclasses
 
@@ -903,12 +900,11 @@ def test_la_fusion_cubre_todos_los_campos_opcionales_del_candidato() -> None:
 
 
 async def test_los_descartados_no_se_repiten_entre_etapas() -> None:
-    """**CR-13**: las mismas filas volvían en varias etapas y se añadían otra vez.
+    """Las mismas filas volvían en varias etapas y se añadían otra vez.
 
     Medido: 7 candidatos malos producían 12 entradas descartadas. `store.save`
     deduplicaba al escribir, así que la base quedaba bien -- pero el expediente
-    que M12 va a enseñar llevaba repetidos, y los contadores de §15.5 contarían
-    doble.
+    que se enseña llevaba repetidos, y los contadores contarían doble.
     """
     malos = tuple(
         _track(f"id{i:09d}", title="Nada Que Ver") for i in range(4)
@@ -928,11 +924,11 @@ async def test_los_descartados_no_se_repiten_entre_etapas() -> None:
 
 
 async def test_sin_artistas_en_el_objetivo_no_se_asocia_solo() -> None:
-    """**CR-1**, confirmado ejecutando por la revisión.
+    """Sin artistas en el objetivo, la degradación por artista tiene que entrar.
 
     El filtro duro de artista se satisface por vacuidad cuando el objetivo no
-    trae artistas (§5.4, del baseline, y se conserva). Lo que faltaba era la otra
-    mitad: §13.2 exige degradar precisamente los casos **sin verificación de
+    trae artistas (viene del baseline y se conserva). Lo que faltaba era la otra
+    mitad: hay que degradar precisamente los casos **sin verificación de
     artista**, y nada lo hacía.
 
     Medido antes del arreglo: un objetivo sin artistas asociaba **solo**, en
@@ -951,7 +947,7 @@ async def test_sin_artistas_en_el_objetivo_no_se_asocia_solo() -> None:
 
 
 async def test_un_candidato_sin_solape_de_artista_cae_en_el_filtro_duro() -> None:
-    """**CR-6**: la mitad «artista» de la invariante 1 no tenía prueba directa.
+    """La mitad «artista» de la invariante 1 no tenía prueba directa.
 
     `grep` sobre las pruebas no encontraba ni una aparición de
     `ARTIST_MISMATCH`: estaba cubierta de refilón por las de `artist_set`, que
@@ -967,7 +963,7 @@ async def test_un_candidato_sin_solape_de_artista_cae_en_el_filtro_duro() -> Non
 
 
 async def test_un_candidato_sin_video_se_descarta() -> None:
-    """**CR-6**, la otra mitad: `NO_VIDEO_ID` tampoco aparecía en ninguna prueba."""
+    """La otra mitad: `NO_VIDEO_ID` tampoco aparecía en ninguna prueba."""
     sin_video = _track(video_id="")
 
     resultado = await resolve(_target(album=None), _FakeProvider(tracks=(sin_video,)))
@@ -977,16 +973,16 @@ async def test_un_candidato_sin_video_se_descarta() -> None:
 
 
 async def test_la_etapa_E_sin_artistas_que_comparar_no_resuelve_sola() -> None:
-    """**CR-2**: D-108 se desactivaba solo, y sin dejar rastro.
+    """La verificación de artista del álbum se desactivaba sola, sin dejar rastro.
 
     `_pick_album` verificaba el artista solo `if verify_album_rescue and
     target_artists`. Con un objetivo sin artistas no hay contra qué comparar, así
-    que el álbum se aceptaba **por título solo** -- el agujero exacto que D-108
-    cierra -- y la degradación no se añadía, porque miraba la *bandera* en vez de
+    que el álbum se aceptaba **por título solo** -- el agujero que la
+    verificación cierra -- y la degradación no se añadía, porque miraba la *bandera* en vez de
     si la verificación había ocurrido.
 
     Medido: un álbum de tributo homónimo resolvía solo, en banda Alta, por la vía
-    que D-108 declaraba endurecida.
+    que se declaraba endurecida.
     """
     tributo = AlbumRef(browse_id="MPREb_t", title="Revival", artists=("Tribute Band",))
     proveedor = _FakeProvider(
@@ -1007,9 +1003,6 @@ async def test_la_etapa_E_sin_artistas_que_comparar_no_resuelve_sola() -> None:
     assert "album_rescue_unverified" in degradaciones
 
 
-# --- CR-7: la prueba de la invariante 4 no comprobaba el total --------------
-
-
 # --- Explicabilidad (invariante 4) -------------------------------------------
 
 
@@ -1024,7 +1017,7 @@ async def test_la_decision_lleva_su_desglose_y_se_puede_reproducir() -> None:
     desglose = resultado.chosen.breakdown.as_dict()
 
     # Componente a componente, no «la suma es mayor o igual que el total»
-    # (hallazgo CR-7). Aquella desigualdad se cumplía con el cálculo del total
+    # Aquella desigualdad se cumplía con el cálculo del total
     # completamente roto: la suma real es 105 y el recorte la deja en 100, así
     # que cualquier total ≤ 105 la satisfacía. Y comparar `desglose["total"]`
     # con `chosen.score` era una tautología: son la misma propiedad.
@@ -1046,11 +1039,11 @@ async def test_la_decision_lleva_su_desglose_y_se_puede_reproducir() -> None:
     assert desglose["total"] == min(100, partes), "el total sale de las partes"
 
 
-# --- D-112: la duracion que el estante destacado nunca da -------------------
+# --- La duracion que el estante destacado nunca da --------------------------
 
 
 async def test_una_duracion_que_falta_se_pide_y_cambia_la_decision() -> None:
-    """**D-112**, y lo que esta en juego no es el dato: es la banda.
+    """Lo que esta en juego no es el dato: es la banda.
 
     El estante del *Top result* no devuelve duracion nunca -- medido, 11 de 11
     filas en tres consultas --, y sin ella «duracion desconocida» degrada
@@ -1094,7 +1087,7 @@ async def test_no_se_pide_la_duracion_de_quien_ya_la_trae() -> None:
 async def test_no_se_pide_la_duracion_de_los_descartados() -> None:
     """Y la otra mitad: **despues** de los filtros, nunca antes.
 
-    D-112 lo deja escrito: pedirla para los treinta candidatos crudos serian
+    Pedirla para los treinta candidatos crudos serian
     treinta llamadas para tirar veinticinco. Aqui hay cuatro que el filtro de
     titulo rechaza y uno que sobrevive; solo se pregunta por ese.
     """
@@ -1132,7 +1125,7 @@ async def test_un_fallo_al_pedirla_no_tumba_la_resolucion() -> None:
 
     Es una mejora opcional sobre un candidato que ya habia pasado los filtros:
     si la llamada falla, lo peor que debe pasar es quedarse como se estaba, que
-    es exactamente como se estaba sin D-112. Dejar subir el `ProviderError`
+    es exactamente como se estaba sin pedirla. Dejar subir el `ProviderError`
     convertiria una mejora en un modo de fallo nuevo.
     """
 
@@ -1153,18 +1146,17 @@ async def test_un_fallo_al_pedirla_no_tumba_la_resolucion() -> None:
 
 
 async def test_la_duracion_completada_vuelve_a_pasar_el_filtro_duro() -> None:
-    """La otra mitad de D-112, y la que faltaba.
+    """La otra mitad de pedir la duración, y la que faltaba.
 
     Medido contra YouTube Music real: `Clandestino` llegaba del estante
     destacado sin duracion, se completaba en 149 s contra los 185 pedidos --36
     de diferencia, muy fuera del limite de 15-- y **seguia siendo candidato**,
     solo que con otra degradacion. Tenia que quedar rechazado.
 
-    Es el mismo error que S5 y la misma correccion, escrita en esta misma
-    sesion: completar un dato obliga a reevaluar lo que dependia de no tenerlo.
-    Alli lo encontro una prueba; aqui, volver a medir.
+    Es el mismo error que el de la fila pobre completada con la rica:
+    completar un dato obliga a reevaluar lo que dependia de no tenerlo.
 
-    Sin esto, D-112 cambiaba un fallo de precision --preguntar de mas-- por un
+    Sin esto, pedir la duración cambiaba un fallo de precision --preguntar de mas-- por un
     agujero: un candidato que el filtro habria tumbado sobreviviendo porque
     nadie volvio a mirarlo.
     """

@@ -1,4 +1,4 @@
-"""Guion S0 de M23b: lógica pura, recuentos y redacción de la salida. Sin red ni base de datos."""
+"""Guion de medición: lógica pura, recuentos y redacción de la salida. Sin red ni base de datos."""
 
 from __future__ import annotations
 

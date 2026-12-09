@@ -1,4 +1,4 @@
-"""El MediaTicket de la URL no llega al log de acceso (ADR-0006 §9, regla de seguridad)."""
+"""El MediaTicket de la URL no llega al log de acceso."""
 
 from __future__ import annotations
 

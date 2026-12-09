@@ -70,7 +70,7 @@ def test_cap_of_three_per_artist_sums_both_parts():
 
 
 def test_discards_when_merging_are_replaced_so_the_target_is_reached():
-    """R1-4: el tope de compartidas vale sobre el Daily entero; lo que descarta se repone con el siguiente."""
+    """El tope de compartidas vale sobre el Daily entero; lo que descarta se repone con el siguiente."""
     seeds = [_seed("a0", 10), _seed("a1", 9), _seed("a2", 8)]
     familiarity = {
         ("a0", "k0"): 100, ("a0", "k1"): 99, ("a0", "k2"): 98,

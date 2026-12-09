@@ -1,4 +1,4 @@
-"""La materializacion fija `track.artwork_id` (M27 S-bf1). Sin base de datos: conexion y almacen simulados."""
+"""La materializacion fija `track.artwork_id`. Sin base de datos: conexion y almacen simulados."""
 
 from __future__ import annotations
 

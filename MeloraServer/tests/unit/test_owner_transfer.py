@@ -1,4 +1,4 @@
-"""M24a-6 S1a: `OwnerTransferService` sin base (motor doble que registra el orden de las operaciones).
+"""`OwnerTransferService` sin base (motor doble que registra el orden de las operaciones).
 
 La integración (índice único real, sesiones, diario) es una pieza aparte.
 """

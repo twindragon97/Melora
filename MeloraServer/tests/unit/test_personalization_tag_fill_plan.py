@@ -1,4 +1,4 @@
-"""Relleno por etiquetas dentro del turno, con dobles en memoria (M23b S7g, DM-57)."""
+"""Relleno por etiquetas dentro del turno, con dobles en memoria."""
 
 from __future__ import annotations
 
@@ -115,7 +115,7 @@ async def test_deep_cuts_never_gets_fill() -> None:
 
 
 async def test_fill_may_add_an_artist_whose_normal_candidates_were_rejected() -> None:
-    """R1-5: el tope por artista cuenta lo resuelto del mix, no los 40 candidatos."""
+    """El tope por artista cuenta lo resuelto del mix, no los 40 candidatos."""
     rejected = tuple(("fa0", f"rejected{n}") for n in range(4))  # sin catalogo ni memoria: no resueltos
     resolved_keys = normal_keys(3)
     mix = PlannedMix((DAILY, 1), (*resolved_keys, *rejected), ("seed",))

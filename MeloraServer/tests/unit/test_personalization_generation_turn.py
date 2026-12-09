@@ -1,4 +1,4 @@
-"""Ejecutor de un turno de generación, con dobles en memoria (M23b S12e)."""
+"""Ejecutor de un turno de generación, con dobles en memoria."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ class FakeProfile:
         return True
 
     async def load_profile(self, user_id):
-        # Con alguna semilla el plan es fiable y el borrado de sembrados vencidos corre (D-325.2).
+        # Con alguna semilla el plan es fiable y el borrado de sembrados vencidos corre.
         return Profile(seeds=(Seed("a", "Artist a", 10, True),), known_tracks=frozenset(), track_familiarity={})
 
 
@@ -187,7 +187,7 @@ async def test_happy_turn_publishes_initial_with_twelve_or_more(monkeypatch: pyt
 
     assert await runner.run_once() is True
 
-    assert len(seen) == 10  # DM-42: tope de resoluciones por turno
+    assert len(seen) == 10  # tope de resoluciones por turno
     assert seen[0].artist_name == "Artist a" and seen[0].title == "Title t4"
     (op, ref, track_ids), = publisher.calls
     assert (op, ref) == ("initial", REF) and len(track_ids) >= 12
@@ -294,7 +294,7 @@ async def test_changed_guard_does_not_record_published_nor_keep_publishing(monke
 
 
 async def test_deleted_mix_is_not_taken_for_a_changed_link(monkeypatch: pytest.MonkeyPatch) -> None:
-    """H6: `published=False` sin `mix_id` y sin `link_lost` es un mix borrado; el turno sigue."""
+    """`published=False` sin `mix_id` y sin `link_lost` es un mix borrado; el turno sigue."""
     runner, state, publisher, _ = build(
         monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False)
     )
@@ -306,7 +306,7 @@ async def test_deleted_mix_is_not_taken_for_a_changed_link(monkeypatch: pytest.M
 
 
 async def test_publish_that_added_nothing_is_not_recorded_as_published(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R2-H3: había acciones planificadas pero el publicador no escribió nada nuevo."""
+    """Había acciones planificadas pero el publicador no escribió nada nuevo."""
     runner, state, publisher, _ = build(
         monkeypatch, keys=keys_of("a", 12), in_catalog=12, publish_result=PublishResult(False)
     )
@@ -318,7 +318,7 @@ async def test_publish_that_added_nothing_is_not_recorded_as_published(monkeypat
 
 
 async def test_ten_attempts_without_publishing_record_attempt_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    """R2-H4: agotar los 10 intentos (aquí todos `TRANSIENT`) no es `no_candidates`."""
+    """Agotar los 10 intentos (aquí todos `TRANSIENT`) no es `no_candidates`."""
 
     async def transient(candidate, *, jitter_fraction):
         return CandidateOutcome(Kind.TRANSIENT)
@@ -340,7 +340,7 @@ class FakeRecommendations:
 async def test_failure_renewing_recommendations_after_publishing_does_not_become_provider_down(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """H7: la publicación ya está confirmada; el fallo posterior se registra y el turno cuenta lo publicado."""
+    """La publicación ya está confirmada; el fallo posterior se registra y el turno cuenta lo publicado."""
     runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12)
     runner._recommendation_store = FakeRecommendations()
 
@@ -372,7 +372,7 @@ def spacing_then_resolved(waits: list[float], spacing_times: int):
 async def test_spacing_waits_inside_the_turn_and_resolves_every_candidate(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """H1: dos resoluciones seguidas con espaciado esperan y resuelven las dos; no es `budget_exhausted`."""
+    """Dos resoluciones seguidas con espaciado esperan y resuelven las dos; no es `budget_exhausted`."""
     runner, state, _, seen = build(
         monkeypatch, keys=keys_of("a", 16), in_catalog=4, resolve=spacing_then_resolved([2.5], spacing_times=1)
     )
@@ -448,7 +448,7 @@ async def test_no_budget_stops_without_waiting(monkeypatch: pytest.MonkeyPatch) 
 async def test_exhausted_regeneration_defers_overdue_mixes_by_the_retry_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """F7-2: sin aplazar `next_due_at`, `promote_due_regenerations` la vuelve a promover al instante."""
+    """Sin aplazar `next_due_at`, `promote_due_regenerations` la vuelve a promover al instante."""
     runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12)
     state.state = GenerationState(DEMAND_REGENERATION, 0, False)
 
@@ -467,7 +467,7 @@ async def test_initial_demand_ending_does_not_defer_anything(monkeypatch: pytest
 
 
 async def test_turn_stops_at_the_time_budget_and_records_what_it_has(monkeypatch: pytest.MonkeyPatch) -> None:
-    """F7-4: 10 x 25 s de espera pasaria del arriendo de 5 min; el tope corta el turno."""
+    """10 x 25 s de espera pasaria del arriendo de 5 min; el tope corta el turno."""
     runner, state, _, seen = build(
         monkeypatch, keys=keys_of("a", 16), resolve=spacing_then_resolved([999.0], spacing_times=1)
     )

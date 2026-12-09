@@ -1,4 +1,4 @@
-"""Selección pura de «Because you played X» (M23b S13b)."""
+"""Selección pura de «Because you played X»."""
 
 from __future__ import annotations
 

@@ -1,12 +1,12 @@
 """`normalize_v1` está congelada, y aquí es donde eso deja de ser una promesa.
 
 Su docstring dice "congelada para siempre ... un punto fijo y no un alias", y
-hasta ahora **la batería no sostenía esa afirmación**. AT-8 inspecciona
+esa afirmación necesita una prueba que la sostenga. AT-8 inspecciona
 `variant.py`, no `normalization.py`, así que lo único que fijaba el
 comportamiento eran los siete vectores de `variant_key` -- cuyos
 `version_label` son `""`, `""`, `"Kygo Remix"`,
 `"En Vivo — Ciudad de México"`, `"Straße"`, `""` y `""`. Consecuencias que
-encontró la auditoría de seguridad de M6:
+se siguen de ello:
 
 - **Ninguna** entrada de `_QUOTE_TRANSLATION` estaba ejercitada. Borrar la
   tabla entera dejaba toda la batería en verde y cambiaba las claves ya
@@ -44,7 +44,7 @@ def test_la_version_es_1() -> None:
 @pytest.mark.parametrize(
     ("entrada", "esperado"),
     [
-        # --- Comillas: toda variante de "la misma comilla" colapsa (§4 paso 1).
+        # --- Comillas: toda variante de "la misma comilla" colapsa.
         ("‘live’", "'live'"),
         ("‚live‛", "'live'"),
         ("“live”", '"live"'),

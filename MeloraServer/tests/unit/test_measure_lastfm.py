@@ -1,4 +1,4 @@
-"""Guion de mediciones de Last.fm (M22 A-2): formas, paradas, avisos y que no imprime secretos. Sin red."""
+"""Guion de mediciones de Last.fm: formas, paradas, avisos y que no imprime secretos. Sin red."""
 
 from __future__ import annotations
 

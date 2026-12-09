@@ -1,4 +1,4 @@
-"""M20 S6: `melora_imports` -> `playlist_import.changed`, y picks de importación en Descargas.
+"""`melora_imports` -> `playlist_import.changed`, y picks de importación en Descargas.
 
 Cubre el listener (parseo estricto y relectura), el hub (sólo el dueño), la cola del stream y la
 forma de las filas y de los `removed` de un pick sin pista.

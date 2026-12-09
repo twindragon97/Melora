@@ -1,4 +1,4 @@
-"""`PlaylistImportRunner` (M20 S5a), sin base real.
+"""`PlaylistImportRunner`, sin base real.
 
 La clave 12, el SQL de `playlist_import_store` y `ResolutionService.resolve_queued` se sustituyen
 por dobles que anotan las llamadas. Que el SQL y `resolve_queued` hagan lo que dicen se prueba

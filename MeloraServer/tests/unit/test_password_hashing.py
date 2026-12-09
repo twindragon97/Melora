@@ -1,6 +1,6 @@
 """`identity/passwords.py`: Argon2id, mínimo duro, semáforo, hilo y denylist.
 
-Independientes del HTTP (M3 §7 paso 3): ninguna de estas pruebas levanta la
+Independientes del HTTP: ninguna de estas pruebas levanta la
 aplicación FastAPI ni pasa por `interfaces/http/`.
 """
 
@@ -71,7 +71,7 @@ def test_load_password_hashing_settings_rechaza_valores_por_debajo_del_minimo_du
 def test_load_password_hashing_settings_rechaza_un_valor_no_numerico(
     monkeypatch: pytest.MonkeyPatch, env_name: str
 ) -> None:
-    """Revisión de código de M3, A4: antes era `int(...)` crudo -> `ValueError` pelado."""
+    """Un valor no numérico da `ConfigurationError`, no un `ValueError` pelado."""
     monkeypatch.setenv(env_name, "no-es-un-numero")
 
     with pytest.raises(ConfigurationError, match=env_name):
@@ -97,7 +97,7 @@ async def test_verify_acepta_la_contraseña_correcta_y_rechaza_la_incorrecta() -
 async def test_verify_trata_un_hash_corrupto_o_de_otro_algoritmo_como_no_coincide(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Revisión de código de M3, A3: antes solo se atrapaba `VerifyMismatchError`.
+    """No basta con atrapar `VerifyMismatchError`.
 
     Un `password_hash` corrupto o de otro algoritmo hace que `argon2` lance
     `InvalidHashError` (subclase de `ValueError`, no de `VerificationError`
@@ -183,7 +183,7 @@ def test_validate_password_policy_acepta_una_contraseña_valida() -> None:
 def test_validate_password_policy_rechaza_el_nombre_del_producto_como_subcadena(
     password: str,
 ) -> None:
-    """Auditoría de seguridad de M3, A6: `melora2077` no está en la lista de
+    """`melora2077` no está en la lista de
     contraseñas comunes y pasaría el resto de la política sin este rechazo."""
     with pytest.raises(WeakPasswordError, match="nombre del producto"):
         validate_password_policy(password)

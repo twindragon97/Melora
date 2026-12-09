@@ -1,4 +1,4 @@
-"""Rutas de la foto de perfil (M24a-1b S4) sin base: motor doble y disco real en `tmp_path`.
+"""Rutas de la foto de perfil sin base: motor doble y disco real en `tmp_path`.
 
 La integración (filas reales, auditoría en la base) es una pieza aparte.
 """

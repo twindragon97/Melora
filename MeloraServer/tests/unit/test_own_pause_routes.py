@@ -1,4 +1,4 @@
-"""`routes/own_pause.py` (M15 S7a2), sin base real: traducción HTTP del servicio."""
+"""`routes/own_pause.py`, sin base real: traducción HTTP del servicio."""
 
 from __future__ import annotations
 

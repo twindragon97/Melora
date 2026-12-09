@@ -1,4 +1,4 @@
-"""La caché de progreso en memoria (M19 S6b, spec §1.4)."""
+"""La caché de progreso en memoria."""
 
 from __future__ import annotations
 

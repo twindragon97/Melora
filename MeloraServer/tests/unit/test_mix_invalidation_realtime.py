@@ -1,4 +1,4 @@
-"""M23b S11b: `melora_personalization_mixes` -> `personalization.invalidated` (spec m23b DM-23, DM-24).
+"""`melora_personalization_mixes` -> `personalization.invalidated`.
 
 El SQL de la relectura y el NOTIFY real se prueban en la integración.
 """

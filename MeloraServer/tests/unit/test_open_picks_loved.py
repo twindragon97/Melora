@@ -1,4 +1,4 @@
-"""M22b S4e: `list_own_open_picks` suma los `loved_sync` abiertos. Conexión simulada."""
+"""`list_own_open_picks` suma los `loved_sync` abiertos. Conexión simulada."""
 
 from __future__ import annotations
 

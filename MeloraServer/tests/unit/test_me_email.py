@@ -1,4 +1,4 @@
-"""`PATCH /me/email` (M24a-1b S1) sin base: motor doble que registra sentencias y colaboradores falsos.
+"""`PATCH /me/email` sin base: motor doble que registra sentencias y colaboradores falsos.
 
 La integración (índice único real, sesiones, auditoría en la base) es una pieza aparte.
 """

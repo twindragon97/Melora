@@ -1,4 +1,4 @@
-"""Ticket de carátula y `authorize_artwork_request` (M27 S6a, §1.8).
+"""Ticket de carátula y `authorize_artwork_request`.
 
 El ticket y el verificador son reales; la sesión viva es el `MediaSessionLiveness`
 real sobre un motor falso (para ver que `playback.use` no se exige y que la
@@ -76,7 +76,7 @@ def _verify(ticket: str, resource: MediaResource, profile: str = "original"):
     )
 
 
-# --- Emisión y verificación (Aud-C8) -------------------------------------------
+# --- Emisión y verificación ----------------------------------------------------
 
 
 def test_an_artwork_ticket_has_24h_ttl_and_the_wildcard_profile() -> None:
@@ -367,7 +367,7 @@ async def test_a_route_without_artwork_id_or_profile_in_its_path_fails_closed() 
             params={"ticket": _artwork_ticket(), "artwork_id": str(_ARTWORK_ID), "profile": "x"},
         )
 
-    # Desde S7a la validación del camino va antes que la guarda y cierra primero (404);
+    # La validación del camino va antes que la guarda y cierra primero (404);
     # la guarda sigue cerrando con RESOURCE_ID_MISMATCH si se usa sin ella.
     assert response.status_code == 404
     assert engine.queries == 0

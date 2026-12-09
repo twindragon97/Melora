@@ -1,4 +1,4 @@
-"""`GET/PUT /me/personalization/settings` (M23a S11) sin base: motor doble que registra sentencias.
+"""`GET/PUT /me/personalization/settings` sin base: motor doble que registra sentencias.
 
 La integración (permisos reales de `api`, aislamiento entre usuarios, fila de readiness) es otra pieza.
 """

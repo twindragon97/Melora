@@ -1,4 +1,4 @@
-"""M22b: materializar como actor de sistema y sin tope (D-316 Q2).
+"""Materializar como actor de sistema y sin tope.
 
 `materialize_planned_for_loved` y el parámetro `system_actor` de `resolve_queued`, con dobles.
 """

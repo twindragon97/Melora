@@ -1,4 +1,4 @@
-"""`PATCH /me/profile` (M24a-1b S2) sin base: motor doble que registra sentencias.
+"""`PATCH /me/profile` sin base: motor doble que registra sentencias.
 
 La integración (fila real, auditoría en la base) es una pieza aparte.
 """

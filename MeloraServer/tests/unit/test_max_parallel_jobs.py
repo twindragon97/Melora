@@ -1,4 +1,4 @@
-"""M24c-3 S4a: `MaxParallelJobs` con un motor falso.
+"""`MaxParallelJobs` con un motor falso.
 
 Lo que depende de Postgres de verdad (el `CHECK` 1..4, el lock contra la reclamación del worker,
 el aviso del disparador) es la integración. Aquí: que el mismo valor ni escribe ni audita, que un

@@ -264,7 +264,7 @@ async def test_el_ticket_nunca_se_registra_en_un_log(caplog: pytest.LogCaptureFi
     assert ticket not in caplog.text
 
 
-# --- Carátulas (M27 S6b) --------------------------------------------------
+# --- Carátulas ------------------------------------------------------------
 
 _ART_A = uuid.uuid4()
 _ART_B = uuid.uuid4()

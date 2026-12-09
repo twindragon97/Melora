@@ -1,4 +1,4 @@
-"""M15 S7b3: solicitud `paused` sobre un job `failed` y cancelar «Paused by you» (D3-A-H.1).
+"""Solicitud `paused` sobre un job `failed` y cancelar «Paused by you».
 
 Sin base real. Que `attach_requester` deje la solicitud en `active` lo hace el
 SQL (`DO UPDATE SET state = 'active'`); aquí se fija que el camino de «Try
@@ -175,7 +175,7 @@ def test_los_sql_de_fallo_previo_cuentan_las_solicitudes_pausadas() -> None:
         assert "jr.state <> 'cancelled'" in str(statement)
 
 
-# --- Prioridad 2 (D3-A-H.1): cancelar es idéntico en los dos casos --------------
+# --- Cancelar es idéntico en los dos casos --------------------------------------
 
 
 class _FakeTransaction:

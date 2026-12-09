@@ -1,4 +1,4 @@
-"""M24a-1a S6: el break-glass escribe `credential_changed` en el diario (sin base, con dobles)."""
+"""El break-glass escribe `credential_changed` en el diario (sin base, con dobles)."""
 
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def test_sin_llavero_verificable_la_orden_se_niega_sin_tocar_nada(
 def test_un_fallo_de_base_al_verificar_el_llavero_da_2_sin_traceback_ni_secretos(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """I-1: solo el tipo de la excepcion; el texto de una OperationalError puede llevar la URL con clave."""
+    """Solo el tipo de la excepcion; el texto de una OperationalError puede llevar la URL con clave."""
     from sqlalchemy.exc import OperationalError
 
     async def fake_find_owner(_settings) -> OwnerAccount:

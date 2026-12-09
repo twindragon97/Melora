@@ -107,9 +107,9 @@ def test_una_variable_vacia_cuenta_como_ausente_y_no_choca_con_su_file(
 ) -> None:
     """Compose pasa SIEMPRE lo que declara: sin definir, llega `""`.
 
-    Es la trampa que dejo la API del owner en bucle de reinicio en M6 (un ajuste
+    Es la trampa que dejo la API del owner en bucle de reinicio (un ajuste
     numerico opcional enviado como `""` se leia como presente). Desde que las
-    tres variantes `_FILE` estan en `docker-compose.yml` (CR-F2), en un
+    tres variantes `_FILE` estan en `docker-compose.yml`, en un
     despliegue normal llegan vacias las seis, y el error de "estan definidas a la
     vez" no debe dispararse con dos cadenas vacias.
     """

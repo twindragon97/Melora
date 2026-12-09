@@ -1,4 +1,4 @@
-"""La preselección de superviviente de la vista previa de artistas (spec m24d §5.3, D-365)."""
+"""La preselección de superviviente de la vista previa de artistas."""
 
 from datetime import UTC, datetime, timedelta
 from uuid import UUID

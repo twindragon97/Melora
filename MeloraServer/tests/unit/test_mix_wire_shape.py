@@ -1,4 +1,4 @@
-"""Forma de cable de un mix (M23c S7, `m23c-mixes.md` §5.1): los cuatro campos siempre presentes."""
+"""Forma de cable de un mix: los cuatro campos siempre presentes."""
 
 from __future__ import annotations
 

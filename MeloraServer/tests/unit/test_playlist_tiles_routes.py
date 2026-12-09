@@ -1,4 +1,4 @@
-"""Teselas de playlist cableadas en los cuatro productores del resumen (M28 S2b)."""
+"""Teselas de playlist cableadas en los cuatro productores del resumen."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Selección pura de las Quick picks (M23b S13a)."""
+"""Selección pura de las Quick picks."""
 
 from __future__ import annotations
 

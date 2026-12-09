@@ -1,4 +1,4 @@
-"""Parte pura de la memoria de candidatos (M23b S9b): vigencia y estados de duración."""
+"""Parte pura de la memoria de candidatos: vigencia y estados de duración."""
 
 from __future__ import annotations
 

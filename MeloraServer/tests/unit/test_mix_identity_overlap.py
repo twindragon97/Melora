@@ -1,4 +1,4 @@
-"""Identidad por semilla, familias de solape y presentación del mix (M23c S2, m23c §2.1, §4.6, §4.7)."""
+"""Identidad por semilla, familias de solape y presentación del mix."""
 
 from __future__ import annotations
 

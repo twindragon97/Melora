@@ -1,4 +1,4 @@
-"""`platform/pagination.py` (M10 S2): el cursor no cambió de formato al mudarse.
+"""`platform/pagination.py`: el cursor no cambió de formato al mudarse.
 
 Los valores esperados están **congelados**: salieron de `encode_cursor` tal como
 estaba en `playback/history_store.py` antes de moverlo. Si alguien cambia el

@@ -1,6 +1,6 @@
-"""`POST /me/password` (M24a S7) sin base: motor doble que registra sentencias y colaboradores falsos.
+"""`POST /me/password` sin base: motor doble que registra sentencias y colaboradores falsos.
 
-La integración extremo a extremo (sesiones reales, `reauth_at`, auditoría, línea del diario) es I3.
+La integración extremo a extremo (sesiones reales, `reauth_at`, auditoría, diario) es otra pieza.
 """
 
 from __future__ import annotations

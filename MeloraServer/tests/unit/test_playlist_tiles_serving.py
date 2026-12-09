@@ -1,4 +1,4 @@
-"""Teselas de playlist en `ArtworkServing` y `playlist_summary_body` (M28 S2a, U-S2)."""
+"""Teselas de playlist en `ArtworkServing` y `playlist_summary_body`."""
 
 from __future__ import annotations
 

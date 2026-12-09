@@ -1,4 +1,4 @@
-"""Agrupación pura de los Daily (M23b S5, spec m23b-generation §3.3)."""
+"""Agrupación pura de los Daily."""
 
 from __future__ import annotations
 
@@ -126,7 +126,7 @@ def test_affinity_uses_jaccard_when_there_is_no_direct_match() -> None:
 
 @pytest.mark.parametrize("bad", [float("nan"), float("inf"), -0.5, 1.5])
 def test_affinity_ignores_a_match_that_is_not_finite_or_outside_zero_to_one(bad: float) -> None:
-    """R1-8: con un `match` NaN `max` dependía del orden de los argumentos."""
+    """Con un `match` NaN `max` dependía del orden de los argumentos."""
     graph = {"a": {"b": bad}, "b": {"a": bad}}
     # Sin match válido queda Jaccard: {a,b} frente a {b,a}.
     assert affinity("a", "b", graph) == affinity("b", "a", graph) == 1.0

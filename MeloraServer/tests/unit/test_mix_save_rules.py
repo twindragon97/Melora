@@ -1,4 +1,4 @@
-"""Lógica pura de guardar un mix como playlist (M23c S8)."""
+"""Lógica pura de guardar un mix como playlist."""
 
 import uuid
 from datetime import date

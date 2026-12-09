@@ -1,4 +1,4 @@
-"""Planificador puro de la tanda (M23b S7e, spec m23b-generation §3.2 a §3.5)."""
+"""Planificador puro de la tanda."""
 
 from __future__ import annotations
 

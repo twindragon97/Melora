@@ -1,4 +1,4 @@
-"""Proyección D-233 «Paused by you» en filas y `reprioritize_own` (M15 S7b1)."""
+"""Proyección «Paused by you» en filas y `reprioritize_own`."""
 
 from __future__ import annotations
 

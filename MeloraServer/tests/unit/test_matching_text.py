@@ -1,9 +1,8 @@
-"""Normalización, etiquetas y equivalencia de nombres (baseline §2).
+"""Normalización, etiquetas y equivalencia de nombres.
 
-Primera parte del banco de regresión determinista que pide
-`matching-baseline.md` §15.2: sin red, sin corpus, fijando cada regla. Los casos
-llevan el identificador del falso negativo o positivo del baseline que
-corresponden (FN-n, FP-n) para poder volver a §12 desde aquí.
+Primera parte del banco de regresión determinista: sin red, sin corpus,
+fijando cada regla. Los casos llevan en su descripción el falso negativo o
+positivo del baseline que ilustran.
 """
 
 from __future__ import annotations
@@ -29,8 +28,8 @@ from melora.matching.text import (
 def test_el_nivel_estricto_es_la_normalizacion_congelada_y_no_una_copia() -> None:
     """Dos copias de la misma regla divergen, y ésta la vigila AT-8.
 
-    `variant_key` depende de `normalize_v1` y no puede cambiar nunca
-    (ADR-0001 §3). Si el matching tuviera su propia versión «igual pero aparte»,
+    `variant_key` depende de `normalize_v1` y no puede cambiar nunca.
+    Si el matching tuviera su propia versión «igual pero aparte»,
     el día que una de las dos ganara una regla la otra no se enteraría.
     """
     for value in ["Café", "Don’t", "A — B", "  dos   espacios  ", "Straße"]:
@@ -58,7 +57,7 @@ def test_el_nivel_estricto_es_la_normalizacion_congelada_y_no_una_copia() -> Non
 def test_el_nivel_laxo_cierra_los_falsos_negativos_del_baseline(
     izquierda: str, derecha: str, caso: str
 ) -> None:
-    """§12.2: estos pares son distintos para el baseline y son la misma canción."""
+    """Estos pares son distintos para el baseline y son la misma canción."""
     assert lax(izquierda) == lax(derecha), caso
 
 
@@ -93,7 +92,7 @@ def test_las_tres_sintaxis_de_etiqueta_se_reconocen_igual(titulo: str) -> None:
 
 
 def test_una_palabra_que_contiene_una_etiqueta_no_la_activa() -> None:
-    """§2.4: el falso positivo clásico. «Olive» no es «live»."""
+    """El falso positivo clásico. «Olive» no es «live»."""
     parsed = parse_title("Storm (Olive Edition)")
 
     assert parsed.core == "storm"
@@ -112,7 +111,7 @@ def test_una_palabra_que_contiene_una_etiqueta_no_la_activa() -> None:
 def test_las_cosmeticas_se_extraen_pero_no_son_sustantivas(
     titulo: str, etiqueta: TagKind
 ) -> None:
-    """ADR-0001 §106: se extraen para poder cambiar de política sin reimplementar,
+    """Se extraen para poder cambiar de política sin reimplementar,
     y por defecto se toleran como hace el baseline.
     """
     parsed = parse_title(titulo)
@@ -150,7 +149,7 @@ def test_el_invitado_sale_del_titulo_y_no_contamina_el_nucleo(titulo: str) -> No
 
 
 def test_los_invitados_se_parten_siempre_y_no_solo_en_la_ruta_de_album() -> None:
-    """§2.5, y es un falso negativo real del baseline.
+    """Es un falso negativo real del baseline.
 
     Allí los invitados se parten al **construir** objetos de pista, nunca al
     filtrar candidatos. Así que si YouTube Music entrega «A & B» como un solo
@@ -161,7 +160,7 @@ def test_los_invitados_se_parten_siempre_y_no_solo_en_la_ruta_de_album() -> None
 
 
 def test_un_nombre_con_coma_sigue_casando_con_su_grafia_sin_coma() -> None:
-    """«Tyler, The Creator» contra «Tyler The Creator» (FN del §2.2).
+    """«Tyler, The Creator» contra «Tyler The Creator» (falso negativo del baseline).
 
     La coma separa artistas **y** forma parte de algunos nombres. Partir
     siempre arregla «A, B» y rompe a Tyler; conservar las dos granularidades
@@ -201,7 +200,7 @@ def test_el_conjunto_acepta_cadena_y_lista_porque_el_proveedor_da_las_dos() -> N
 def test_la_regla_de_equivalencia_conserva_la_semantica_del_baseline(
     origen: str, candidato: str, casan: bool, caso: str
 ) -> None:
-    """Se conserva **tal cual**: es el filtro duro de título y D-60 dice
+    """Se conserva **tal cual**: es el filtro duro de título y la regla es
     no cambiar el comportamiento base sin datos. Lo que Melora añade va al score.
     """
     assert names_equivalent(origen, candidato) is casan, caso

@@ -1,6 +1,6 @@
-"""M19 S5: el worker publica el progreso con `pg_notify('melora_progress', ...)`.
+"""El worker publica el progreso con `pg_notify('melora_progress', ...)`.
 
-Las pruebas de integración contra Postgres real (20 puntos en 5 s) son S5-IT.
+Las pruebas contra Postgres real (20 puntos en 5 s) son de integración.
 """
 
 from __future__ import annotations
@@ -169,7 +169,7 @@ def _worker(tmp_path: Path, impl: Any) -> tuple[AcquisitionWorker, _RecordingEng
 async def test_el_worker_avisa_por_cada_punto_y_no_escribe_la_fila(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """D-224. Mutaciones: quitar `notifier.notify(...)` de `write_current`
+    """Mutaciones: quitar `notifier.notify(...)` de `write_current`
     (el aviso desaparece) o volver a escribir la fila por tick (aparece el
     `UPDATE` de progreso).
     """

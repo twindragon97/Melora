@@ -275,8 +275,7 @@ async def test_authorization_bearer_es_equivalente_al_ticket(tmp_path: Path) -> 
 async def test_un_ticket_vacio_en_la_query_no_desactiva_el_camino_por_bearer(
     tmp_path: Path,
 ) -> None:
-    """H5 (auditoría de seguridad M17): FastAPI entrega `""`, no `None`, para
-    `?ticket=` vacío. Antes del arreglo, eso bastaba para que la guarda tomara
+    """FastAPI entrega `""`, no `None`, para `?ticket=` vacío. Eso bastaba para que la guarda tomara
     el camino del ticket (y lo rechazara con `media_ticket.invalid_signature`)
     en vez de mirar el `Bearer` válido que también llegó.
     """
@@ -327,9 +326,7 @@ async def test_un_id_que_no_es_uuid_es_404_si_se_esta_autorizado(tmp_path: Path)
 async def test_la_guarda_liga_el_ticket_al_parametro_de_ruta_no_al_de_query(
     tmp_path: Path,
 ) -> None:
-    """H1 (auditoría de seguridad M17, ADR-0008 §5.2).
-
-    Monta una ruta cuyo parámetro de camino se llama `resource_id` (no
+    """Monta una ruta cuyo parámetro de camino se llama `resource_id` (no
     `asset_id`) y le engancha la misma guarda. Si la guarda tomara `asset_id`
     como parámetro propio, FastAPI lo resolvería por nombre contra la
     *query* -- un valor que elige quien llama -- y un ticket válido para

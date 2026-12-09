@@ -1,4 +1,4 @@
-"""`POST /me/now-playing` (M22 S10, spec m22 §2.4) sin base ni Last.fm: dobles de conexión, puerta y cliente."""
+"""`POST /me/now-playing` sin base ni Last.fm: dobles de conexión, puerta y cliente."""
 
 from __future__ import annotations
 

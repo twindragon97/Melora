@@ -1,4 +1,4 @@
-"""Órdenes `melora personalization show|evaluate` (M23a S15): forma, formato y que no sale ningún nombre."""
+"""Órdenes `melora personalization show|evaluate`: forma, formato y que no sale ningún nombre."""
 
 from __future__ import annotations
 

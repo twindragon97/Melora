@@ -1,7 +1,8 @@
-"""`GET /api/v1/media/artwork/{artwork_id}/{profile}` (M27 S7a, spec §1.7), sin base real.
+"""`GET /api/v1/media/artwork/{artwork_id}/{profile}`, sin base real.
 
 El lector de carátulas y la comprobación de sesión viva son dobles; el llavero, el
-ticket, la guarda y la ruta HTTP son de verdad. Los derivados y el fetch-through son dobles (S7b); la integración es T2.
+ticket, la guarda y la ruta HTTP son de verdad. Los derivados y el fetch-through son dobles;
+la integración es otra pieza.
 """
 
 from __future__ import annotations
@@ -202,7 +203,7 @@ async def _get(
         )
 
 
-# --- Orden: perfil e id antes que el ticket (Aud-C8) ---------------------------
+# --- Orden: perfil e id antes que el ticket ------------------------------------
 
 
 async def test_un_perfil_ajeno_es_404_sin_leer_el_ticket() -> None:
@@ -233,7 +234,7 @@ async def test_un_perfil_valido_con_ticket_malo_si_llega_al_ticket_y_es_401() ->
     assert response.json()["code"] == "media_ticket.invalid_signature"
 
 
-# --- Sesión viva en cada petición (Aud-C7) -------------------------------------
+# --- Sesión viva en cada petición ----------------------------------------------
 
 
 async def test_un_ticket_vivo_con_la_sesion_cerrada_es_401() -> None:
@@ -315,7 +316,7 @@ async def test_un_etag_de_otro_perfil_no_da_304() -> None:
     assert harness.derivatives.calls == [(_HASH, "p4")]
 
 
-# --- Bytes (S7b): derivado, nunca el original -----------------------------------
+# --- Bytes: derivado, nunca el original -----------------------------------------
 
 
 async def test_available_sirve_el_derivado_webp_con_etag_y_cache() -> None:
@@ -361,7 +362,7 @@ async def test_un_original_ilegible_es_404_pending_y_no_un_500() -> None:
     assert response.headers["retry-after"] == "5"
 
 
-# --- Autocuración: available sin original en disco (R-M1) ------------------------
+# --- Autocuración: available sin original en disco ---------------------------------
 
 
 async def test_available_sin_original_es_404_pending_y_la_fila_vuelve_a_pending() -> None:
@@ -407,7 +408,7 @@ def test_la_transicion_es_condicional_y_la_deja_reclamable_por_el_paso_de_fondo(
     assert "last_accessed_at = now() + interval '1 microsecond'" in sql
 
 
-# --- Fetch-through (R-M3) -------------------------------------------------------
+# --- Fetch-through --------------------------------------------------------------
 
 
 async def test_pending_dispara_el_fetch_through_de_la_superviviente_y_sirve_si_llega() -> None:
@@ -491,7 +492,7 @@ async def test_un_content_hash_invalido_no_se_usa_para_el_etag() -> None:
     assert response.json()["code"] == "artwork.pending"
 
 
-# --- Alias: un salto, y la superviviente no puede ser alias (L5) ---------------
+# --- Alias: un salto, y la superviviente no puede ser alias --------------------
 
 
 async def test_se_autoriza_el_id_pedido_y_se_sirve_la_superviviente() -> None:
@@ -534,7 +535,7 @@ async def test_el_lector_sigue_un_solo_salto_de_alias_en_la_consulta() -> None:
     assert ServableArtworkReader is not None
 
 
-# --- Límites por sesión y por usuario (L2) --------------------------------------
+# --- Límites por sesión y por usuario -------------------------------------------
 
 
 async def test_el_limite_por_sesion_da_429_con_retry_after() -> None:

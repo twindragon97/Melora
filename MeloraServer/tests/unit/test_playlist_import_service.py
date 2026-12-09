@@ -1,7 +1,7 @@
-"""`library/playlist_import_service.py` (M20 S4) sin base: motor y store falsos.
+"""`library/playlist_import_service.py` sin base: motor y store falsos.
 
 Lo que importa aquí es el ORDEN: la lectura de Spotify va antes de abrir la transacción de
-creación, de modo que una lectura fallida no puede dejar nada (D-283.5) ni mantener una
+creación, de modo que una lectura fallida no puede dejar nada ni mantener una
 transacción abierta durante la red. El SQL real lo ejecuta el humo de integración.
 """
 

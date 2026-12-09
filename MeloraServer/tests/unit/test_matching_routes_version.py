@@ -1,5 +1,5 @@
 """`version` en la raíz de las respuestas de acción de `routes/matching.py`
-(M19 S4), sin base real: servicio doble. La integración está en
+sin base real: servicio doble. La integración está en
 `tests/integration/test_matching_routes.py`.
 """
 

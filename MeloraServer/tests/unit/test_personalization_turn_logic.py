@@ -1,4 +1,4 @@
-"""Decisiones puras de un turno de generación (M23b S12d)."""
+"""Decisiones puras de un turno de generación."""
 
 from __future__ import annotations
 
@@ -99,7 +99,7 @@ def test_publish_missing_progress_row_is_initial():
 
 
 def test_regeneration_only_for_due_mixes_and_the_rest_fill_at_the_end():
-    """H2: con tres mixes vencidos, el ya regenerado (plazo en el futuro) crece por el final y los otros dos se regeneran."""
+    """Con tres mixes vencidos, el ya regenerado (plazo en el futuro) crece por el final y los otros dos se regeneran."""
     planned = [PlannedMix((DAILY, slot), ()) for slot in (1, 2, 3)]
     tracks = {mix.ref: ids(12) for mix in planned}
     progress = {
@@ -155,7 +155,7 @@ def end(planned, tracks, progress, durations, decided, demand="initial", **kwarg
         "tag_fill_requested": False,
     }
     options.update(kwargs)
-    # Por defecto, lo planificado se da por publicado; las pruebas de R2-H3 lo fijan a mano.
+    # Por defecto, lo planificado se da por publicado; las pruebas que lo necesitan lo fijan a mano.
     options.setdefault("published", bool(publish_actions(planned, tracks, progress, demand, NOW)))
     return decide_turn_end(planned, tracks, progress, durations, decided, demand, NOW, **options)
 
@@ -248,7 +248,7 @@ def test_short_mix_exhausts_at_six_turns_even_if_another_mix_has_twelve():
     planned = [daily, discovery]
     tracks = {DAILY1: ids(12), DISC: ids(4)}
     decided = set(discovery.candidates) | set(daily.candidates)
-    durations = {key(9001): Seconds(100)}  # con el relleno por duración el turno no sería «awaiting» (DM-63)
+    durations = {key(9001): Seconds(100)}  # con el relleno por duración el turno no sería «awaiting»
     early = end(planned, tracks, {}, durations, decided, cycle_turns_before=3, tag_fill_requested=True)
     late = end(planned, tracks, {}, durations, decided, cycle_turns_before=5, tag_fill_requested=True)
     assert (early.demand_after, early.needs_tag_fill) == ("initial", True)
@@ -357,7 +357,7 @@ def test_published_full_mixes_are_done_even_if_this_turn_plan_is_short_and_undec
 
 def test_dm63_ignores_settled_mixes_that_the_queue_leaves_out():
     # Un Daily vencido con todo `Unqueried` y un Discovery asentado con una clave con duración: la cola sólo
-    # ofrece el primero, así que el turno vacío es DM-63 y no cuenta para el ciclo.
+    # ofrece el primero, así que el turno queda vacío y no cuenta para el ciclo.
     planned = [mix(DAILY, 1, 5), mix(DISCOVERY, 0, 5)]
     tracks = {DAILY1: (), DISC: ids(10)}
     progress = {DISC: _full_progress(NOW + timedelta(days=1))}

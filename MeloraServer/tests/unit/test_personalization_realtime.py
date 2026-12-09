@@ -1,6 +1,6 @@
-"""M23a S13: `melora_personalization` -> `personalization.status_changed` (spec m23a-signals §2.1).
+"""`melora_personalization` -> `personalization.status_changed`.
 
-El SQL de la relectura y el NOTIFY real se prueban en la integración (S11i).
+El SQL de la relectura y el NOTIFY real se prueban en la integración.
 """
 
 from __future__ import annotations

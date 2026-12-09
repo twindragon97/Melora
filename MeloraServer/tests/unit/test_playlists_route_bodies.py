@@ -1,4 +1,4 @@
-"""Forma de las respuestas de lectura de playlists (M9 S3, `m9-playlists.md` §2.2)."""
+"""Forma de las respuestas de lectura de playlists."""
 
 from __future__ import annotations
 

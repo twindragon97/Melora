@@ -1,4 +1,4 @@
-"""`wanted_durations_for` con dobles en memoria (M23b S3c-1)."""
+"""`wanted_durations_for` con dobles en memoria."""
 
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ async def test_without_demand_saved_or_effective_returns_nothing(monkeypatch) ->
 
 
 async def test_saved_none_but_effective_filling_requests_durations(monkeypatch) -> None:
-    """S11b: una radio sin construir hace `filling` la demanda efectiva aunque la guardada sea `none`."""
+    """Una radio sin construir hace `filling` la demanda efectiva aunque la guardada sea `none`."""
     keys, calls = install(monkeypatch, count=3, durations={}, effective=DEMAND_FILLING)
     result = await ask(DEMAND_NONE)
     assert [request.key for request in result] == keys
@@ -149,7 +149,7 @@ async def test_pool_with_demand_returns_snapshot_pool() -> None:
 
 
 async def test_pool_saved_none_but_unbuilt_radio_returns_snapshot_pool() -> None:
-    """S11b: con una radio `on_demand` sin construir la demanda efectiva es `filling` y el pool se pide."""
+    """Con una radio `on_demand` sin construir la demanda efectiva es `filling` y el pool se pide."""
     unbuilt = {("radio", 1, "on_demand", "queen"): MixProgress(published=False, filled=0)}
     result = await duration_demand.discovery_pool_for(
         USER, state_store=FakeState(DEMAND_NONE), profile_store=_Profiles(), snapshot_store=_Snapshots(unbuilt)

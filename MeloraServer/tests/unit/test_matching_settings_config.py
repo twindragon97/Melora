@@ -4,7 +4,7 @@ Dos cosas se fijan aquí, y las dos vienen de fallos que ya ocurrieron:
 
 - **El vacío cuenta como ausente.** `docker-compose.yml` pasa toda variable que
   declara, así que una sin configurar llega como `""`. Tratarla como un valor
-  presente dejó la API del owner en bucle de reinicio en M6.
+  presente dejó la API del owner en bucle de reinicio.
 - **Un ajuste incoherente se rechaza al leerlo**, no al usarlo. Una banda Media
   por encima de la Alta no es un número raro: es una configuración en la que
   ningún candidato puede caer en Media, y descubrirlo resolviendo pistas es
@@ -50,7 +50,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sin heredar el entorno de la máquina.
 
     Una prueba que dependa del `.env` del owner pasa en su portátil y falla en
-    cualquier otro sitio -- ya ocurrió en M6 con `is_development`.
+    cualquier otro sitio -- ya ocurrió con `is_development`.
     """
     for name in _ALL:
         monkeypatch.delenv(name, raising=False)
@@ -71,7 +71,7 @@ def test_sin_nada_configurado_manda_el_codigo() -> None:
 def test_una_variable_vacia_cuenta_como_ausente(
     name: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """La trampa de M6: compose pasa `${VAR:-}`, así que «sin configurar» es `""`.
+    """Compose pasa `${VAR:-}`, así que «sin configurar» es `""`.
 
     Se comprueba **una por una** y no solo en conjunto: basta que a una se le
     olvide para que el servidor no arranque, y el fallo aparecería como un
@@ -105,7 +105,7 @@ def test_los_umbrales_se_pueden_mover_sin_tocar_codigo() -> None:
 def test_los_interruptores_de_marcha_atras_se_leen(
     valor: str, esperado: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """D-60: sin marcha atrás, el día que haya corpus no habría con qué comparar."""
+    """Sin marcha atrás, el día que haya corpus no habría con qué comparar."""
     monkeypatch.setenv(MATCHING_BASELINE_MODE_ENV, valor)
 
     assert load_matching_settings().baseline_mode is esperado
@@ -156,7 +156,7 @@ def test_una_banda_media_igual_a_la_alta_tampoco_vale(
 def test_el_corte_de_banda_alta_tiene_un_suelo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Hallazgo M11-8 de la auditoria de seguridad.
+    """Un corte de banda Alta en cero asociaría solo cualquier candidato.
 
     Con el corte de banda Alta en cero, **cualquier** candidato con score 0
     seria banda Alta y se asociaria solo: una variable de entorno apagaba la
@@ -178,17 +178,17 @@ def test_un_valor_que_no_es_un_numero_se_rechaza_con_contexto(
         load_matching_settings()
 
 
-# --- Los pesos del score (CR-4) ---------------------------------------------
+# --- Los pesos del score ----------------------------------------------------
 
 
 def test_los_pesos_del_score_se_pueden_mover_sin_tocar_codigo(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """**CR-4**: la invariante 5 los lista y no lo eran.
+    """La invariante 5 los lista como configurables.
 
     Calibrarlos cuando llegue el corpus habría exigido editar código y
-    reconstruir la imagen, que es justo lo que §15.4 -- «barrer los umbrales
-    offline» -- necesita no hacer.
+    reconstruir la imagen, que es justo lo que barrer los umbrales offline
+    necesita no hacer.
     """
     monkeypatch.setenv(MATCHING_SCORE_WEIGHTS_ENV, '{"artists_full": 30}')
 
@@ -229,7 +229,7 @@ def test_unos_pesos_mal_formados_se_rechazan(
 def test_los_umbrales_que_faltaban_tambien_llegan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """§13.1 nombra expresamente «su excepción», y no era configurable."""
+    """La excepción del filtro de duración tiene que ser configurable."""
     monkeypatch.setenv(MATCHING_DURATION_EXACT_SECONDS_ENV, "5")
     monkeypatch.setenv(MATCHING_DURATION_SAME_TAG_SECONDS_ENV, "90")
     monkeypatch.setenv(MATCHING_RUNNER_UP_MARGIN_ENV, "8")
@@ -241,19 +241,19 @@ def test_los_umbrales_que_faltaban_tambien_llegan(
     assert cargado.runner_up_margin == 8
 
 
-# --- La cadena de umbrales de duración (S2) ---------------------------------
+# --- La cadena de umbrales de duración --------------------------------------
 
 
 def test_el_margen_exacto_por_encima_del_tolerado_se_rechaza(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Hallazgo S2. No es un número raro: es la degradación por duración apagada.
+    """No es un número raro: es la degradación por duración apagada.
 
     `exact_s` es el único umbral que decide «la duración no coincide con
     exactitud». Puesto por encima de `tolerated_s`, **ningún** candidato que
     pase el filtro duro se degrada nunca por duración, así que todos quedan
     elegibles para banda Alta y asociación automática. Es el mismo pie de
-    rastrillo que M11-8, y la pool de audio es compartida.
+    rastrillo que el corte de banda en cero, y la pool de audio es compartida.
     """
     monkeypatch.setenv(MATCHING_DURATION_TOLERATED_SECONDS_ENV, "15")
     monkeypatch.setenv(MATCHING_DURATION_EXACT_SECONDS_ENV, "30")
@@ -265,7 +265,7 @@ def test_el_margen_exacto_por_encima_del_tolerado_se_rechaza(
 def test_la_excepcion_por_etiqueta_por_debajo_del_tolerado_se_rechaza(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """La otra punta de la cadena, y además invierte §13.1.
+    """La otra punta de la cadena, y además invierte la excepción de duración.
 
     La excepción existe para ser **más** permisiva cuando los dos lados declaran
     la misma etiqueta sustantiva. Por debajo de `tolerated_s` hace lo contrario:
@@ -282,7 +282,7 @@ def test_la_excepcion_por_etiqueta_por_debajo_del_tolerado_se_rechaza(
 def test_una_cadena_de_duracion_coherente_si_se_acepta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control positivo: la validación de S2 no puede cerrar la invariante 5.
+    """Control positivo: la validación de duración no puede cerrar la invariante 5.
 
     Sin esto, una validación que rechazara *cualquier* ajuste pasaría las dos
     pruebas de arriba y nadie lo notaría hasta intentar calibrar.
@@ -298,13 +298,13 @@ def test_una_cadena_de_duracion_coherente_si_se_acepta(
     assert cargado.duration.same_version_tag_s == 20, "la igualdad vale, el orden no"
 
 
-# --- Los pesos son el otro operando del suelo de banda (S3) -----------------
+# --- Los pesos son el otro operando del suelo de banda ----------------------
 
 
 def test_un_peso_de_artista_secundario_que_alcanza_al_principal_se_rechaza(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Hallazgo S3, y es el caso que se midió.
+    """Es el caso que se midió.
 
     Con `artists_secondary: 20` -- que no es un valor hostil, el defecto es 10 y
     `artists_primary` es 18 -- un candidato acreditado **solo al artista
@@ -334,7 +334,7 @@ def test_ninguna_coincidencia_parcial_puede_puntuar_como_la_verificada(
 ) -> None:
     """Se comprueban las cuatro cadenas, no solo la que se midió.
 
-    La lección de S3 no es «`artists_secondary` era peligroso», es que cualquier
+    La lección no es «`artists_secondary` era peligroso», es que cualquier
     peso parcial que alcance al completo de su componente convierte evidencia a
     medias en certeza. Igual cuenta: con el mismo valor ya empatan.
     """
@@ -347,10 +347,10 @@ def test_ninguna_coincidencia_parcial_puede_puntuar_como_la_verificada(
 def test_una_calibracion_que_respeta_el_orden_si_se_acepta(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Control positivo de S3: se acota el orden, no la calibración.
+    """Control positivo: se acota el orden, no la calibración.
 
-    §15.4 necesita barrer los pesos sin tocar código el día que haya corpus
-    (D-60). Una validación que rechazara todo pasaría las pruebas de arriba.
+    Hay que poder barrer los pesos sin tocar código el día que haya corpus.
+    Una validación que rechazara todo pasaría las pruebas de arriba.
     """
     monkeypatch.setenv(
         MATCHING_SCORE_WEIGHTS_ENV,
@@ -420,15 +420,15 @@ def test_sin_pesos_ajustados_no_se_avisa_de_nada(
     assert "PESOS DEL SCORE" not in caplog.text
 
 
-# --- El margen del segundo candidato (S4) -----------------------------------
+# --- El margen del segundo candidato ----------------------------------------
 
 
 def test_un_margen_de_segundo_candidato_en_cero_se_rechaza(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Hallazgo S4. Con el margen en cero, un punto de ventaja cuenta como «gana
-    con claridad» y la guarda de §13.2 deja de preguntar justo en el caso para
-    el que existe: un empate real entre un estudio y un directo.
+    """Con el margen en cero, un punto de ventaja cuenta como «gana
+    con claridad» y la guarda del segundo candidato deja de preguntar justo en
+    el caso para el que existe: un empate real entre un estudio y un directo.
     """
     monkeypatch.setenv(MATCHING_RUNNER_UP_MARGIN_ENV, "0")
 

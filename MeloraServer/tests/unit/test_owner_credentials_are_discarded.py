@@ -1,9 +1,9 @@
 """Tras migrar, el proceso que sirve no conserva la contraseña del propietario.
 
-ADR-0010 §3.3.1 paso 1 lo exige. El log lo anunciaba antes de que fuera
-cierto: la contraseña seguía en `os.environ` y dentro de `Settings` mientras
-el proceso atendía peticiones. Esta prueba existe para que el mensaje y el
-comportamiento no vuelvan a separarse.
+Descartarla tras migrar es un requisito del arranque. El log lo anunciaba antes
+de que fuera cierto: la contraseña seguía en `os.environ` y dentro de `Settings`
+mientras el proceso atendía peticiones. Esta prueba existe para que el mensaje
+y el comportamiento no vuelvan a separarse.
 """
 
 from __future__ import annotations
@@ -90,13 +90,13 @@ def test_el_descarte_tambien_cubre_la_lectura_desde_fichero(
 def test_el_descarte_sobrevive_a_una_recarga_desde_un_env_real_en_disco(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """F5: sin el registro de descarte, un `.env` en disco reinyecta la contraseña.
+    """Sin el registro de descarte, un `.env` en disco reinyecta la contraseña.
 
     `_without_owner_credentials`/`discard_env_variable` escriben en un
     registro de módulo (`_discarded_env_variables`) para que sea
     irreversible dentro del proceso. El descarte que hace esta prueba se
     restaura al terminar mediante la fixture `autouse` de
-    `tests/conftest.py` (S6 de la re-auditoría de seguridad): sin ella, el
+    `tests/conftest.py`: sin ella, el
     descarte "de verdad" contaminaría cualquier prueba posterior en el mismo
     proceso de pytest que necesite `MELORA_DB_OWNER_PASSWORD` a través de
     `load_settings()`.

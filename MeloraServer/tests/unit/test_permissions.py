@@ -25,10 +25,10 @@ from melora.identity.permissions import (
     resolve_permissions,
 )
 
-# El catálogo de ADR-0006 §1, escrito a mano y **no derivado del enum**: si se
+# El catálogo de permisos, escrito a mano y **no derivado del enum**: si se
 # derivara, la prueba aprobaría cualquier cambio que alguien hiciera en el
 # enum, que es exactamente lo que no debe poder pasar sin que nadie lo note.
-# Estos 25 nombres viajan en `permissions[]` y renombrar uno cuesta /api/v2.
+# Estos 26 nombres viajan en `permissions[]` y renombrar uno cuesta /api/v2.
 _CATALOGO_CONGELADO = {
     "library.read",
     "library.manage.own",
@@ -65,11 +65,11 @@ def test_el_catalogo_es_exactamente_el_de_adr_0006() -> None:
 
 
 def test_ningun_identificador_nombra_una_pantalla() -> None:
-    """Criterio 3 de D-77: un permiso describe qué se hace con los datos.
+    """Un permiso describe qué se hace con los datos.
 
-    No es una prueba de estilo. El catálogo anterior a D-77 mezclaba
-    separadores y nombres de interfaz, y el coste de arreglarlo después de
-    publicarlo habría sido una mayor de API entera.
+    No es una prueba de estilo. Un catálogo que mezclara separadores y nombres
+    de interfaz costaría una mayor de API entera arreglarlo después de
+    publicarlo.
     """
     prohibidos = ("screen", "tab", "button", "view", "panel", "_")
     for permiso in Permission:
@@ -121,7 +121,7 @@ def test_una_concesion_individual_anade_un_permiso_que_el_rol_no_da() -> None:
 
 
 def test_una_revocacion_individual_gana_al_paquete_del_rol() -> None:
-    """D-35: `downloads.request` es concedible y **retirable** individualmente.
+    """`downloads.request` es concedible y **retirable** individualmente.
 
     Es la mitad que se olvida. Resolver al revés -- que el rol gane -- dejaría
     toda revocación sin efecto en cuanto el rol la contradijera, que es
@@ -244,7 +244,7 @@ def test_un_admin_si_concede_listener() -> None:
 
 
 def test_el_rol_owner_no_se_asigna_ni_siquiera_por_el_owner() -> None:
-    """Promover a Owner es la transferencia de propiedad de §2: transacción
+    """Promover a Owner es la transferencia de propiedad: transacción
     propia, reautenticación reciente y revocación de sesiones. Colarla por la
     asignación de rol se saltaría las tres.
     """
@@ -267,9 +267,9 @@ def test_asignar_rol_sin_decir_cual_es_un_error_de_programacion() -> None:
 
 
 def test_una_denegacion_trae_motivo_y_una_autorizacion_no() -> None:
-    """El motivo es para el log y para la auditoría de M5b, nunca para el
-    cuerpo de la respuesta: ADR-0006 §2 exige que una denegación no revele si
-    el objetivo existe cuando el actor no podría verlo.
+    """El motivo es para el log y para la auditoría, nunca para el cuerpo de
+    la respuesta: una denegación no debe revelar si el objetivo existe cuando
+    el actor no podría verlo.
     """
     permitido: ActOnDecision = can_act_on(
         _usuario(Role.OWNER), _usuario(Role.LISTENER), UserAction.MANAGE
@@ -280,17 +280,16 @@ def test_una_denegacion_trae_motivo_y_una_autorizacion_no() -> None:
 
 
 def test_una_concesion_no_puede_dar_un_permiso_exclusivo_del_owner() -> None:
-    """El hallazgo de la auditoría de M5, reproducido y cerrado.
+    """Una concesión suelta no debe poder subir a nadie a dueño del servidor.
 
     Una sola fila en `user_permission_grant` convertía a un Listener en dueño
     del servidor: `owner.transfer` y `users.roles.assign.admin` son
-    exactamente las dos llaves que ADR-0006 §1 y §2 reservan al Owner.
+    exactamente las dos llaves que se reservan al Owner.
     `OWNER_ONLY_PERMISSIONS` existía desde el principio y **nadie la
     consultaba**.
 
-    Hacía falta ya acceso de escritura a la base para llegar ahí -- en M5 no
-    hay ningún escritor y `melora_app` solo tiene `SELECT` --, pero la
-    palanca estaba puesta esperando al primer `INSERT` de M24a.
+    Hacía falta acceso de escritura a la base para llegar ahí, pero la
+    palanca estaba puesta esperando al primer `INSERT` sobre esa tabla.
     """
     efectivos = resolve_permissions(
         Role.LISTENER,

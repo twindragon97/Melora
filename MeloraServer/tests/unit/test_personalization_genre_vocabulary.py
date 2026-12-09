@@ -1,4 +1,4 @@
-"""genre_vocabulary (M23c S4): las 60 etiquetas de más peso medidas en INV §6 como casos."""
+"""genre_vocabulary: las 60 etiquetas de más peso medidas, como casos."""
 
 import pytest
 

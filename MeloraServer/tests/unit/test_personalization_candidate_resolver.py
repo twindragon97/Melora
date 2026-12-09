@@ -1,4 +1,4 @@
-"""Resolver un candidato de mix (M23b S9d), con dobles. La transacción real es de S9i."""
+"""Resolver un candidato de mix, con dobles. La transacción real es de la integración."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Filas de playlist sin pista y contrato §1.5 del detalle (M20 S2, U-S)."""
+"""Filas de playlist sin pista y contrato del detalle."""
 
 from __future__ import annotations
 

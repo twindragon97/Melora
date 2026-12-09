@@ -1,4 +1,4 @@
-"""Pausa propia (M15 S7a1), sin base real: el servicio con el SQL sustituido por dobles."""
+"""Pausa propia, sin base real: el servicio con el SQL sustituido por dobles."""
 
 from __future__ import annotations
 
