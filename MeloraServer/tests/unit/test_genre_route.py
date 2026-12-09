@@ -1,8 +1,8 @@
-"""`GET /api/v1/genres/{genre}` (M7 S15), sin base ni red.
+"""`GET /api/v1/genres/{genre}` sin base ni red.
 
 Mismo andamiaje que `test_external_album_route.py`: dobles del proveedor, del
 cruce con el catálogo y de la conexión. Las consultas SQL reales son la
-integración (T8).
+integración.
 """
 
 from __future__ import annotations
@@ -301,7 +301,7 @@ async def test_no_hay_conexion_abierta_mientras_se_espera_al_proveedor(
 async def test_el_genero_pasa_la_cache_de_progreso_a_la_proyeccion(
     engine: _CountingEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M19 S7a3 (R8-2): sin esto las filas de género no ven el progreso en memoria."""
+    """Sin esto las filas de género no ven el progreso en memoria."""
     sentinel = object()
     received: list[object] = []
 

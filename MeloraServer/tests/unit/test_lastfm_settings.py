@@ -1,4 +1,4 @@
-"""Configuración de Last.fm (M21 S2, U-K): credenciales, secreto fuera del entorno y URL pública."""
+"""Configuración de Last.fm: credenciales, secreto fuera del entorno y URL pública."""
 
 from __future__ import annotations
 

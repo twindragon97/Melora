@@ -1,4 +1,4 @@
-"""M22b S7-3b: el runner de loved arranca y se para con el `lifespan` del `api`, y sólo si está activado."""
+"""El runner de loved arranca y se para con el `lifespan` del `api`, y sólo si está activado."""
 
 from __future__ import annotations
 

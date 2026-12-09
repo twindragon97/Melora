@@ -1,5 +1,5 @@
 """`LazyCatalogProvider` delega a mano cada método del protocolo; que falte uno
-solo rompe el worker en producción (M23b: faltaba `duration_of`)."""
+solo rompe el worker en producción."""
 
 from __future__ import annotations
 

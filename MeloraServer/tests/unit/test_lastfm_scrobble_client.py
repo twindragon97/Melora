@@ -1,7 +1,6 @@
-"""U-T, U-F, P-1..P-7: métodos de escritura del cliente de Last.fm (M22 S2, ADR-0034 §5-§6, §8).
+"""Métodos de escritura del cliente de Last.fm.
 
-Sin red de Last.fm: `httpx.MockTransport`. Los *fixtures* son los de la spec §7.3, reconstruidos de
-lo medido.
+Sin red de Last.fm: `httpx.MockTransport`. Los *fixtures* están reconstruidos de lo medido.
 """
 
 from __future__ import annotations
@@ -78,7 +77,7 @@ def _body(entries: object, accepted: object, ignored: object) -> dict[str, objec
     return {"scrobbles": {"@attr": {"accepted": accepted, "ignored": ignored}, "scrobble": entries}}
 
 
-# M2: una pista filtrada, `scrobble` es un objeto.
+# Una pista filtrada, `scrobble` es un objeto.
 FIXTURE_M2 = {
     "scrobbles": {
         "@attr": {"ignored": 1, "accepted": 0},
@@ -93,7 +92,7 @@ FIXTURE_M2 = {
     }
 }
 
-# M5: enviadas 3, 4, 5; devueltas 3, 5, 4 (las aceptadas primero).
+# Enviadas 3, 4, 5; devueltas 3, 5, 4 (las aceptadas primero).
 FIXTURE_M5 = {
     "scrobbles": {
         "@attr": {"ignored": 1, "accepted": 2},
@@ -276,7 +275,7 @@ def test_plazo_agotado_al_leer_pudo_llegar(monkeypatch: pytest.MonkeyPatch) -> N
 def test_un_fallo_de_tls_real_llega_como_connect_error_y_es_not_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # ADR-0034 «Queda abierto»: el transporte real de httpx envuelve el fallo del apretón TLS en
+    # El transporte real de httpx envuelve el fallo del apretón TLS en
     # `ConnectError`. Servidor local en claro que contesta texto a un ClientHello.
     from melora.providers import lastfm_client
 
@@ -309,7 +308,7 @@ def test_un_fallo_de_tls_real_llega_como_connect_error_y_es_not_sent(
         thread.join(timeout=5)
 
 
-# ---------------------------------------------------------------- error_code (P-6, P-7)
+# ---------------------------------------------------------------- error_code
 
 
 @pytest.mark.parametrize(
@@ -383,7 +382,7 @@ def test_un_ignored_code_en_el_limite_del_rango_es_ignorada() -> None:
     assert result.status is ScrobbleStatus.IGNORED and result.ignored_code == 2**31 - 1
 
 
-# ---------------------------------------------------------------- parser (P-1..P-4)
+# ---------------------------------------------------------------- parser
 
 
 def test_p1_fixture_m2_objeto_unico() -> None:

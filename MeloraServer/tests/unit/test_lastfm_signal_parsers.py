@@ -1,4 +1,4 @@
-"""M23a S3: parsers puros de Last.fm con las formas literales de R8 (sin red ni base)."""
+"""Parsers puros de Last.fm con formas literales de respuestas (sin red ni base)."""
 
 from __future__ import annotations
 
@@ -47,7 +47,7 @@ def test_parse_track_duration_milisegundos_a_segundos(duration: object, expected
 
 
 def test_parse_track_duration_entero_de_400_digitos_es_none_sin_lanzar() -> None:
-    # A-B1: `int / 1000` lanza OverflowError a partir de 309 dígitos.
+    # `int / 1000` lanza OverflowError a partir de 309 dígitos.
     assert parse_track_duration({"track": {"name": "x", "duration": 10**399}}) is None
     assert parse_track_duration({"track": {"name": "x", "duration": "9" * 400}}) is None
 
@@ -315,7 +315,7 @@ def test_attr_con_total_no_numerico_es_malformado() -> None:
     _malformed(parse_top_artists, {"topartists": {"artist": [], "@attr": "x"}})
 
 
-# --- M23a CF1: filas hostiles y respuestas sin datos útiles ---------------------------------------------------
+# --- filas hostiles y respuestas sin datos útiles ---------------------------------------------------
 
 INT4_MAX = 2**31 - 1
 _HOSTILE_NAMES = ["Av\x00antasia", "Av\ud800antasia", "A" * 900_000, "A" * 513]

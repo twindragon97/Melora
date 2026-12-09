@@ -1,7 +1,7 @@
-"""El lector de la página de género (M7 S9, D-151). Sin red.
+"""El lector de la página de género Sin red.
 
 La fixture `fixtures/genre_rock_es.json` sale de una respuesta real (Rock,
-`YTMusic(language="es", location="ES")`, 2026-10-15), recortada a tres canciones
+`YTMusic(language="es", location="ES")`), recortada a tres canciones
 y a un elemento por estante y sin los menús ni las miniaturas.
 """
 

@@ -1,4 +1,4 @@
-"""U-L: cliente de Last.fm sin red (`httpx.MockTransport`), M21 §2.4."""
+"""Cliente de Last.fm sin red (`httpx.MockTransport`)."""
 
 from __future__ import annotations
 
@@ -340,7 +340,7 @@ def test_escritura_fallida_registra_el_mensaje_sin_caracteres_de_control(caplog:
 
 
 def test_los_plazos_del_cliente_caben_en_el_tope_duro_del_servicio() -> None:
-    # R3-2: antes de las cabeceras rigen las fases (conexión + TLS + escritura + lectura);
+    # Antes de las cabeceras rigen las fases (conexión + TLS + escritura + lectura);
     # con cuerpo, el plazo total + un trozo bloqueado. Ambos deben quedar bajo el tope del servicio.
     fases = (REQUEST_TIMEOUT.connect, REQUEST_TIMEOUT.read, REQUEST_TIMEOUT.write, REQUEST_TIMEOUT.pool)
     assert all(fase is not None for fase in fases)

@@ -1,4 +1,4 @@
-"""Decodificador seguro (m27-artwork §1.4, S4a; auditoria M4)."""
+"""Decodificador seguro de imágenes."""
 
 from __future__ import annotations
 

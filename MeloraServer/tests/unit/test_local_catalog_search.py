@@ -1,7 +1,7 @@
-"""`interfaces/http/local_catalog_search.py`: lo que se puede fijar sin base (M7 S12).
+"""`interfaces/http/local_catalog_search.py`: lo que se puede fijar sin base.
 
 Que el predicado y el orden den el resultado correcto contra datos reales lo
-prueban las de integración (T1).
+prueban las de integración.
 """
 
 from __future__ import annotations

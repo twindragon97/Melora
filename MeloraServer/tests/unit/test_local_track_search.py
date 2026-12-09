@@ -1,7 +1,7 @@
-"""`interfaces/http/local_track_search.py`: lo que se puede fijar sin base (M7 S11).
+"""`interfaces/http/local_track_search.py`: lo que se puede fijar sin base.
 
 Que el filtro y el orden den el resultado correcto contra datos reales lo prueban
-las de integración (T1); aquí se fija la forma de la consulta y el manejo de la
+las de integración; aquí se fija la forma de la consulta y el manejo de la
 entrada.
 """
 

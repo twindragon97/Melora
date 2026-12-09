@@ -1,4 +1,4 @@
-"""Fase B del `LovedSyncRunner` (M22b S7-2a) con dobles en memoria."""
+"""Fase B del `LovedSyncRunner` con dobles en memoria."""
 
 from __future__ import annotations
 

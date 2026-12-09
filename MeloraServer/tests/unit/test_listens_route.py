@@ -1,4 +1,4 @@
-"""`routes/listens.py` (M8 S3) sin base: composición HTTP de `POST /me/listens`."""
+"""`routes/listens.py` sin base: composición HTTP de `POST /me/listens`."""
 
 from __future__ import annotations
 
@@ -265,7 +265,7 @@ async def test_contexto_liked_songs_sin_id_se_guarda_y_con_id_es_invalid_context
     liked_with_id["context"] = {"kind": "liked_songs", "id": str(uuid.uuid4())}
     async with _client() as client:
         response = await client.post(_PATH, json={"items": [liked, liked_with_id, _item()]})
-    # Un 200 con resultado por ítem: el ítem malo no tira el lote (D-196, S12).
+    # Un 200 con resultado por ítem: el ítem malo no tira el lote.
     assert response.status_code == 200
     assert [(r["status"], r.get("reason")) for r in response.json()["results"]] == [
         ("recorded", None),

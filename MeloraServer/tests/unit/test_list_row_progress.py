@@ -1,6 +1,6 @@
-"""Progreso de memoria y fase en las filas de las listas (M19 S7a2).
+"""Progreso de memoria y fase en las filas de las listas.
 
-Las reglas SA-1 son las de `view=rows` (`test_download_row_progress_projection`);
+Las reglas son las de `view=rows` (`test_download_row_progress_projection`);
 aquí sólo se comprueba que las filas de las listas pasan por ellas.
 """
 

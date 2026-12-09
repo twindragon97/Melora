@@ -1,4 +1,4 @@
-"""`GET /me/library/summary` (M10 S11) sin base: cinco contadores, una conexión."""
+"""`GET /me/library/summary` sin base: cinco contadores, una conexión."""
 
 from __future__ import annotations
 

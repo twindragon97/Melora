@@ -1,9 +1,9 @@
-"""`identity/login.py`: lógica pura del login, sin HTTP ni base de datos (M3 §7 paso 5).
+"""`identity/login.py`: lógica pura del login, sin HTTP ni base de datos.
 
 Cubre las piezas de dominio que no necesitan una base real: normalización de
 `device_name`/`platform`, el token opaco, y `FailedLoginTracker` /
-`progressive_delay_seconds` -- el corazón de R5 y de la tabla de
-retardo de §3.5.
+`progressive_delay_seconds` -- el corazón de la clave de fallos y de la tabla de
+retardo.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def test_normalize_platform_acepta_el_conjunto_cerrado_en_minusculas() -> None:
 
 
 def test_normalize_platform_nunca_rechaza_un_valor_desconocido() -> None:
-    """ADR-0011 §1: evolución aditiva, un cliente futuro no debe romperse."""
+    """Evolución aditiva, un cliente futuro no debe romperse."""
     assert normalize_platform("playstation") == "unknown"
     assert normalize_platform(None) == "unknown"
     assert normalize_platform("") == "unknown"
@@ -74,7 +74,7 @@ def test_hash_access_token_es_sha256_del_token_en_claro() -> None:
 
 
 def test_progressive_delay_sigue_la_tabla_literal_de_la_especificacion() -> None:
-    """§3.5: fallo 11 -> 0,5 s; 12 -> 1 s; 13 -> 2 s; 15 -> 8 s; 16+ -> 10 s."""
+    """Fallo 11 -> 0,5 s; 12 -> 1 s; 13 -> 2 s; 15 -> 8 s; 16+ -> 10 s."""
     assert progressive_delay_seconds(1) == 0.0
     assert progressive_delay_seconds(10) == 0.0
     assert progressive_delay_seconds(11) == 0.5
@@ -95,7 +95,7 @@ def test_failed_login_tracker_cuenta_por_identificador_normalizado() -> None:
 
 
 def test_failed_login_tracker_cuenta_exista_o_no_la_cuenta() -> None:
-    """R5: la clave es el identificador enviado, no una comprobación contra la base."""
+    """La clave es el identificador enviado, no una comprobación contra la base."""
     tracker = FailedLoginTracker()
 
     for _ in range(11):
@@ -149,7 +149,7 @@ def test_failed_login_tracker_expulsa_la_cuenta_menos_usada_al_superar_el_tope()
 
 
 # ---------------------------------------------------------------------------
-# R3: coste de verificación equivalente, mecánicamente (sin base de datos).
+# Coste de verificación equivalente, mecánicamente (sin base de datos).
 # ---------------------------------------------------------------------------
 
 
@@ -212,7 +212,7 @@ class _VerifyCountingHasher:
 
 
 async def test_R3_verifies_against_a_decoy_hash_when_the_user_does_not_exist() -> None:
-    """R3: sin fila que comparar, se hashea igual contra una referencia.
+    """Sin fila que comparar, se hashea igual contra una referencia.
 
     Con `_FakeEngine` nunca hay fila -- todo intento de login "existe" es
     imposible -- así que si `LoginService` alguna vez decidiera por la

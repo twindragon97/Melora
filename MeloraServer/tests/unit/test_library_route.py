@@ -1,4 +1,4 @@
-"""`routes/library.py` (M10 S5) sin base: composición HTTP de `PUT`/`DELETE` de likes."""
+"""`routes/library.py` sin base: composición HTTP de `PUT`/`DELETE` de likes."""
 
 from __future__ import annotations
 

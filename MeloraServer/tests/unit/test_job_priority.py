@@ -1,4 +1,4 @@
-"""M24c-7 S8c: `JobPriority` con un motor falso.
+"""`JobPriority` con un motor falso.
 
 Lo que depende de Postgres (el lock real, el grant de la 0068, que las versiones de descarga no se
 muevan) es la integración. Aquí: el orden de las sentencias, el 404 sin filtrar la pausa privada,
@@ -209,7 +209,7 @@ async def test_a_job_without_a_live_requester_is_not_found_for_set_and_clear(aud
 
 
 async def test_a_job_whose_only_requesters_are_paused_is_not_not_found(audited: list) -> None:
-    # Contar sólo 'active' filtraría la pausa privada de un usuario (D-345 Q5).
+    # Contar sólo 'active' filtraría la pausa privada de un usuario.
     service, connection = _service(("queued", None), requesters=("paused",))
 
     result = await _set(service)

@@ -1,4 +1,4 @@
-"""Derivación pura del bloque `loved_sync` (M22b S9, spec §4.1, DM-14, D-320)."""
+"""Derivación pura del bloque `loved_sync`."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Etapas gratuitas de loved (M22b S4a): referencia, orden de etapas y forma del SQL de R0."""
+"""Etapas gratuitas de loved: referencia, orden de etapas y forma del SQL de R0."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""El turno del runner de loved (M22b S7-3a): lock 13, orden fase A -> fase B y el bucle."""
+"""El turno del runner de loved: lock 13, orden fase A -> fase B y el bucle."""
 
 from __future__ import annotations
 

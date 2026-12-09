@@ -1,4 +1,4 @@
-"""Fase A del `LovedSyncRunner` (M22b S7-1) con dobles en memoria que anotan las llamadas."""
+"""Fase A del `LovedSyncRunner` con dobles en memoria que anotan las llamadas."""
 
 from __future__ import annotations
 

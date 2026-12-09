@@ -1,4 +1,4 @@
-"""Guarda A51: la batería de integración no corre contra la base de producción."""
+"""Guarda: la batería de integración no corre contra la base de producción."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def test_accepts_distinct_test_database() -> None:
 
 
 def test_refuses_test_database_without_test_suffix_even_if_production_name_differs() -> None:
-    # R128: MELORA_DB_NAME=melora_ci exportado y MELORA_TEST_DB_NAME=melora.
+    # MELORA_DB_NAME=melora_ci exportado y MELORA_TEST_DB_NAME=melora.
     with pytest.raises(_FAILED, match="_ci ni en _test"):
         integration_conftest._refuse_production_database("melora", "melora_ci")
 

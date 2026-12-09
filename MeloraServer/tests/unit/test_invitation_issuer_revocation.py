@@ -1,4 +1,4 @@
-"""M24a-3 S8a: la función común de revocación por pérdida de autoridad del emisor (sin base)."""
+"""La función común de revocación por pérdida de autoridad del emisor (sin base)."""
 
 from __future__ import annotations
 

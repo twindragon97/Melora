@@ -1,4 +1,4 @@
-"""U-L: camino de lectura de `LastFmClient` (M23a S2, DM-5, DM-6, DM-18), sin red."""
+"""Camino de lectura de `LastFmClient`, sin red."""
 
 from __future__ import annotations
 

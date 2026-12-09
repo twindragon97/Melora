@@ -1,4 +1,4 @@
-"""`lock_live_artist_ids` (M24d-2 S10b-1) sin base de datos: cadenas, tope y vencimiento del bloqueo."""
+"""`lock_live_artist_ids` sin base de datos: cadenas, tope y vencimiento del bloqueo."""
 
 from __future__ import annotations
 

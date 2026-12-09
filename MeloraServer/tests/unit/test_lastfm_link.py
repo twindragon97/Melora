@@ -1,4 +1,4 @@
-"""U-S de M21: servicio y rutas de vinculación con Last.fm, con dobles del cliente y del almacén.
+"""Servicio y rutas de vinculación con Last.fm, con dobles del cliente y del almacén.
 
 El SQL (bloqueo `FOR UPDATE SKIP LOCKED`, el UNIQUE de la cuenta, el `INSERT ... WHERE NOT EXISTS`)
 no se ejerce aquí: lo cubre la integración T-b contra `melora_ci`. Aquí se comprueba la lógica del
@@ -350,7 +350,7 @@ async def test_personalization_con_fila_publica_exactamente_tres_claves_y_nada_m
 
 
 async def test_personalization_sirve_ready_tal_cual() -> None:
-    """DM-22: `ready` sólo lo publica `publish_state` con un mix; la lectura no lo rehace."""
+    """`ready` sólo lo publica `publish_state` con un mix; la lectura no lo rehace."""
     world = _World()
     _store_link(world, _USER, _LASTFM_NAME)
     world.store.readiness[_USER] = PublishedReadiness("ready", "ready", _NOW)
@@ -573,7 +573,7 @@ async def test_store_sync_now_limitada_dentro_de_cinco_minutos_no_escribe() -> N
     store, connection = _store_with("linked", (_NOW - timedelta(minutes=2), _NOW))
     result = await store.request_loved_sync_now(_USER)
     assert result == SyncNowResult(SyncNowRefusal.LIMITED, 180)
-    # Sólo asegura la fila (R91, inocuo); no sella ni adelanta nada.
+    # Sólo asegura la fila (inocuo); no sella ni adelanta nada.
     assert len(_writes(connection)) == 1 and "ON CONFLICT DO NOTHING" in _writes(connection)[0]
 
 
@@ -761,7 +761,7 @@ async def test_iniciar_respeta_el_tope_por_usuario() -> None:
     assert int(second.headers["Retry-After"]) >= 1
 
 
-# --- Confirmar (§1.3, DM-2) --------------------------------------------------------------------
+# --- Confirmar --------------------------------------------------------------------
 
 
 async def test_confirmar_sin_pendiente_es_404() -> None:

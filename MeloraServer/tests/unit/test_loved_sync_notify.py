@@ -1,4 +1,4 @@
-"""El emisor de `melora_loved_sync` (M22b S7-4): canal, carga mínima, transacción propia, fallo propagado."""
+"""El emisor de `melora_loved_sync`: canal, carga mínima, transacción propia, fallo propagado."""
 
 from __future__ import annotations
 

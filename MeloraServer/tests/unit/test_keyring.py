@@ -1,11 +1,11 @@
-"""Clave maestra, llavero y derivación por propósito (ADR-0006 §10, M5b §6 paso 1).
+"""Clave maestra, llavero y derivación por propósito.
 
 Sin base de datos: `load_keyring` recibe como argumento lo que en producción
 leerá de PostgreSQL (`key_versions_in_use`), justo para poder probarlo aquí.
 
 Los dos grupos que más importan:
 
-- `test_sin_llavero_y_con_estado_guardado_...`: el fallo cerrado de D-91. Un
+- `test_sin_llavero_y_con_estado_guardado_...`: el fallo cerrado. Un
   arranque que no es el primero, sin llavero, **no** debe generar una clave.
 - `test_vectores_fijos_...`: los valores derivados de una clave conocida están
   congelados.
@@ -276,7 +276,7 @@ def test_un_fallo_de_escritura_es_un_configuration_error_y_no_un_fallo_cerrado(
 def test_sin_llavero_y_con_estado_guardado_el_arranque_falla_y_no_genera_clave(
     tmp_path: Path,
 ) -> None:
-    """D-91, ADR-0004 §6.1 punto 4.
+    """Un arranque que no es el primero y no tiene llavero falla en vez de generar una clave.
 
     Hay estado que depende de la versión 1 (un ciphertext o un tombstone) y no
     hay llavero: no es un primer arranque. Tiene que **fallar**, y ningún
@@ -552,7 +552,7 @@ def test_los_ajustes_leen_ambas_variables(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_la_ruta_por_defecto_esta_fuera_de_data() -> None:
-    """D-91: lo que un backup ingenuo de `/data` recoge no puede incluir la clave."""
+    """Lo que un backup ingenuo de `/data` recoge no puede incluir la clave."""
     default = Path(DEFAULT_SECRET_KEY_FILE)
 
     assert "data" not in default.parts

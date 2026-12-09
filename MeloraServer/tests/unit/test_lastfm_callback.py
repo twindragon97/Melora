@@ -1,6 +1,6 @@
-"""U de M21 S6: el callback público de Last.fm (spec §1.6/§2.6, ADR-0033 punto 7).
+"""El callback público de Last.fm.
 
-El SQL de `find_live_pending_user` no se ejerce aquí (lo cubre la integración T-c contra `melora_ci`).
+El SQL de `find_live_pending_user` no se ejerce aquí (lo cubre la integración contra `melora_ci`).
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""S5a: `InvitationRegisterService` con dobles (M24a-3, ADR-0039 §2, N2/N4/N5)."""
+"""`InvitationRegisterService` con dobles."""
 
 from __future__ import annotations
 
@@ -116,7 +116,7 @@ class _Engine:
                     engine.insert_params = params
                     return _Result(None)
                 if sql.startswith("UPDATE invitation SET failed_attempts") and "failed_attempts <" in sql:
-                    # R1a: la reserva; como PostgreSQL, sin fila cuando el contador ya está en el tope.
+                    # La reserva; como PostgreSQL, sin fila cuando el contador ya está en el tope.
                     if engine.reserve_error:
                         raise OperationalError("UPDATE", {"code_hash": "x"}, Exception("caida"))
                     engine.reserve_params = params
@@ -269,7 +269,7 @@ async def test_diario_que_lanza_cuenta_como_caido(audit_entries: list) -> None:
     assert engine.connected == 0
 
 
-# --- código no canjeable: sin Argon2 (N2) ----------------------------------------------------------------------
+# --- código no canjeable: sin Argon2 ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -448,15 +448,15 @@ async def test_exito_crea_con_rol_ofrecido_digest_y_auditoria(audit_entries: lis
     assert result.role is Role.LISTENER
     assert hasher.calls == 1
     assert engine.outcome == "commit"
-    # Orden de bloqueo N5: emisor primero, invitación después; alta antes del UPDATE.
-    # Los dos primeros son la lectura sin bloqueo (invitación y emisor para A4); el tercero, la reserva R1a.
+    # Orden de bloqueo: emisor primero, invitación después; alta antes del UPDATE.
+    # Los dos primeros son la lectura sin bloqueo (invitación y emisor); el tercero, la reserva.
     assert "FOR UPDATE" not in engine.statements[1]
     assert engine.statements[2].startswith("UPDATE invitation SET failed_attempts = failed_attempts + 1")
     assert "app_user" in engine.statements[3] and "FOR UPDATE" in engine.statements[3]
     assert "FROM invitation WHERE id" in engine.statements[4]
     assert engine.statements[5].startswith("INSERT INTO app_user")
     assert engine.statements[6].startswith("UPDATE invitation")
-    # R1a: el canje devuelve la reserva en la misma sentencia que lo consume.
+    # El canje devuelve la reserva en la misma sentencia que lo consume.
     assert "failed_attempts = failed_attempts - 1" in engine.statements[6]
     assert engine.failed_attempts == 0
     assert engine.outcomes == ["commit", "commit"]  # reserva, canje
@@ -505,7 +505,7 @@ async def test_codigo_con_guiones_y_minusculas_vale(audit_entries: list) -> None
     assert isinstance(result, Registered)
 
 
-# --- cupo por IP (N2, S6a) ---------------------------------------------------------------------------------
+# --- cupo por IP ---------------------------------------------------------------------------------
 
 
 def _limiter(limit: int) -> RefreshSessionRateLimiter:
@@ -587,7 +587,7 @@ async def test_el_diario_caido_va_antes_del_cupo(audit_entries: list) -> None:
     assert limiter.hit("10.0.0.1")[0] is True  # el cupo sigue intacto
 
 
-# --- tope de fallos por código (N2, S6b) ---------------------------------------------------------------------
+# --- tope de fallos por código ---------------------------------------------------------------------
 
 
 async def test_politica_rechazada_incrementa_en_transaccion_propia(audit_entries: list) -> None:
@@ -604,7 +604,7 @@ async def test_nombre_repetido_incrementa_despues_del_rollback(audit_entries: li
     service, _, _ = _service(engine)
     assert await _register(service) == UsernameTaken()
     assert engine.failed_attempts == 1  # sólo el de la reserva: no se suma un segundo
-    # reserva, canje deshecho y el intento de autorrevocación (R5: relee el contador real, sin fila: no llega al tope)
+    # reserva, canje deshecho y el intento de autorrevocación (relee el contador real, sin fila: no llega al tope)
     assert engine.outcomes == ["commit", "rollback", "commit"]
     assert engine.revoked is False
     assert sum("failed_attempts + 1" in s for s in engine.statements) == 1
@@ -684,7 +684,7 @@ async def test_fallo_de_la_base_al_revocar_devuelve_nombre_repetido(
     assert audit_entries == []
 
 
-# --- reserva antes de Argon2 (R1a) ---------------------------------------------------------------------------
+# --- reserva antes de Argon2 ---------------------------------------------------------------------------
 
 
 class _OrderedHasher(_Hasher):

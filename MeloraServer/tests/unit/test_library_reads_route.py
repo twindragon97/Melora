@@ -1,4 +1,4 @@
-"""`routes/library.py` (M10 S6) sin base: Liked Songs y `contains`."""
+"""`routes/library.py` sin base: Liked Songs y `contains`."""
 
 from __future__ import annotations
 

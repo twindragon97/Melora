@@ -1,4 +1,4 @@
-"""M23a S4: reparto 20/80, umbrales de fondo y AIMD del pacer, sin base de datos ni reloj real.
+"""Reparto 20/80, umbrales de fondo y AIMD del pacer, sin base de datos ni reloj real.
 
 El SQL de `PostgresPacerStore` (incrementos atómicos) lo prueba la integración.
 """

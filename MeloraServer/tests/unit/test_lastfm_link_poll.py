@@ -1,7 +1,7 @@
-"""U de M21 S7: sondeo y purga de vinculaciones pendientes en el worker (spec §2.7, ADR-0033 punto 9).
+"""Sondeo y purga de vinculaciones pendientes en el worker.
 
 El SQL (`due_pending_users`, `expire_overdue`, `purge_finished_before`, los permisos de `melora_worker`)
-no se ejerce aquí: lo cubre la integración T-c contra `melora_ci`.
+no se ejerce aquí: lo cubre la integración contra `melora_ci`.
 """
 
 from __future__ import annotations
@@ -390,12 +390,12 @@ async def test_con_credenciales_el_worker_arranca_un_bucle(monkeypatch: pytest.M
     stop.set()
 
     loops = worker_main._lastfm_poll_loops(object(), stop, object())  # type: ignore[arg-type]
-    # Sondeo y purga del outbox (M22 S7); la purga no necesita la puerta.
+    # Sondeo y purga del outbox; la purga no necesita la puerta.
     assert len(loops) == 2
     for loop in loops:
         await loop
 
-    # Con la puerta, además, el que envía scrobbles (M22 S6c), el que lee señales (M23a S7) y la contabilidad horaria (M23b S16).
+    # Con la puerta, además, el que envía scrobbles, el que lee señales y la contabilidad horaria.
     loops = worker_main._lastfm_poll_loops(object(), stop, object(), None, object())  # type: ignore[arg-type]
     assert len(loops) == 5
     for loop in loops:

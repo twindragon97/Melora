@@ -1,4 +1,4 @@
-"""Reglas puras de playlists (M9 S2): fronteras de texto, mover y topes."""
+"""Reglas puras de playlists: fronteras de texto, mover y topes."""
 
 from __future__ import annotations
 

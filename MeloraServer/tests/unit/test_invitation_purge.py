@@ -1,4 +1,4 @@
-"""Purga de invitaciones terminales viejas (M24a-3 S8b, D-92)."""
+"""Purga de invitaciones terminales viejas."""
 
 from __future__ import annotations
 

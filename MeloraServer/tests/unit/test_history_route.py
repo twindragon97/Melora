@@ -1,4 +1,4 @@
-"""`routes/history.py` (M8 S4) sin base: composición HTTP, ventana, orden y cursor."""
+"""`routes/history.py` sin base: composición HTTP, ventana, orden y cursor."""
 
 from __future__ import annotations
 
@@ -318,7 +318,7 @@ def test_context_id_de_external_album_es_su_browse_id() -> None:
     assert _context_id(row) == "MPREb_abc"  # type: ignore[arg-type]
 
 
-# --- M19 S3c: `version` en la raíz ----------------------------------------------
+# --- `version` en la raíz ----------------------------------------------
 
 
 def _keys_below_root(node: object) -> list[str]:

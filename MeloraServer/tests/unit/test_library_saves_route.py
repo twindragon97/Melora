@@ -1,4 +1,4 @@
-"""`routes/library.py` (M10 S9) sin base: álbumes guardados y artistas seguidos."""
+"""`routes/library.py` sin base: álbumes guardados y artistas seguidos."""
 
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def saves(monkeypatch: pytest.MonkeyPatch) -> _Saves:
         fake.locked_artists.append(artist_id)
         return fake.merged_into.get(artist_id, artist_id)
 
-    # La ruta escribe: tiene que usar el resolvedor que bloquea (S10b-2b), no el de lectura.
+    # La ruta escribe: tiene que usar el resolvedor que bloquea, no el de lectura.
     monkeypatch.setattr(module, "lock_live_artist_id", lock_resolver)
     monkeypatch.setattr(module, "list_saved_albums", fake.list_albums)
     monkeypatch.setattr(module, "browse_ids_by_album_id", fake.browse_ids)

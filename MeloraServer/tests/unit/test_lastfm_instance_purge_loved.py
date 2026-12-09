@@ -1,4 +1,4 @@
-"""Purga de instancia de Last.fm y loved (M22b S8-3): sentencias, recuentos, resumen de auditoría y explicación."""
+"""Purga de instancia de Last.fm y loved: sentencias, recuentos, resumen de auditoría y explicación."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ async def test_purga_borra_loved_y_caduca_expedientes_en_ese_orden(audited):
 
     order = connection.executed
     assert order.index(_DELETE_LOVE_SENT) < order.index(_DELETE_LOVED_ITEMS)
-    # Ítems antes que expedientes (spec m22b-s8 §2): un `open_case` en vuelo no deja un expediente abierto sin ítem.
+    # Ítems antes que expedientes: un `open_case` en vuelo no deja un expediente abierto sin ítem.
     assert order.index(_DELETE_LOVED_ITEMS) < order.index(_DELETE_LOVED_SYNC) < order.index(_EXPIRE_LOVED_CASES)
 
 

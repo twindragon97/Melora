@@ -1,4 +1,4 @@
-"""M16 S2: velocidad y ETA en la proyección, la caché y las salidas de lista."""
+"""Velocidad y ETA en la proyección, la caché y las salidas de lista."""
 
 from __future__ import annotations
 

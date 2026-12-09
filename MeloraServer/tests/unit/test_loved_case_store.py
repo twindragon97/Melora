@@ -1,4 +1,4 @@
-"""Abrir el expediente de una loved (M22b S4c): parámetros del SQL, reutilización, carrera y recheck del ítem."""
+"""Abrir el expediente de una loved: parámetros del SQL, reutilización, carrera y recheck del ítem."""
 
 from __future__ import annotations
 

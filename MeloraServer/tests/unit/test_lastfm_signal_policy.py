@@ -1,4 +1,4 @@
-"""M23a S6: la decisión de reemplazo (DM-7) y la conversión de filas, sin base de datos.
+"""La decisión de reemplazo y la conversión de filas, sin base de datos.
 
 El SQL de `PostgresSignalStore` (atomicidad, `seen_pass`, guardia `FOR SHARE`) lo prueba la integración.
 """

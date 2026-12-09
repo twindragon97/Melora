@@ -1,4 +1,4 @@
-"""`melora journal rebuild-from-db` (M25 P9 S4): guardas, declaracion tecleada, mensajes y auditoria.
+"""`melora journal rebuild-from-db`: guardas, declaracion tecleada, mensajes y auditoria.
 
 El motor (`security_journal/rebuild.py`) esta probado aparte. Aqui se prueba la consola; la unica prueba que ejecuta el
 motor real es la del punto de control que no cuadra, porque el texto de las dos causas depende del mensaje del motor.
@@ -135,7 +135,7 @@ def test_si_no_se_pueden_contar_las_conexiones_tras_las_preguntas_sale_1(
 def test_sin_terminal_rechaza_sin_preguntar_ni_tocar_nada(
     settings: Settings, seams: SimpleNamespace, typed: Callable[..., list[str]], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """D-404: `printf 'id\\nLA BASE NO SE HA RESTAURADO\\n' | melora journal rebuild-from-db` no cumple la ceremonia."""
+    """`printf 'id\\nLA BASE NO SE HA RESTAURADO\\n' | melora journal rebuild-from-db` no cumple la ceremonia."""
     seams.terminal.return_value = False
     prompts = typed(INSTANCE_ID, PHRASE)
 
@@ -653,7 +653,7 @@ def test_la_bandera_llega_a_la_orden_desde_main(settings: Settings, monkeypatch:
     called.assert_called_once_with(settings, database_was_restored=True)
 
 
-# --- La declaracion INVERSA (`--database-was-restored`, la otra mitad de D-403) -----------------------------------
+# --- La declaracion INVERSA (`--database-was-restored`) -----------------------------------
 
 RESTORED_PHRASE = "LA BASE SI SE HA RESTAURADO"
 

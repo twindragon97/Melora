@@ -1,4 +1,4 @@
-"""M27 F5: ciclo de vida de `image_cpu`, apagado y retraso de desarrollo (R-L4, R-L5, R-L6, R-L8)."""
+"""Ciclo de vida de `image_cpu`, apagado y retraso de desarrollo."""
 
 from __future__ import annotations
 

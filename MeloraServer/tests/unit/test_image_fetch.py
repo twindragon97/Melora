@@ -1,4 +1,4 @@
-"""S3: cliente HTTP de imágenes anti-SSRF. Sin red: DNS y transporte simulados."""
+"""Cliente HTTP de imágenes anti-SSRF. Sin red: DNS y transporte simulados."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def fetcher(
     )
 
 
-# --- M2: direcciones -------------------------------------------------------
+# --- direcciones -------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ async def test_urls_outside_the_allowlist_never_resolve_or_connect(url: str) -> 
     assert resolver.calls == [] and seen == []
 
 
-# --- L4: conexión fijada ---------------------------------------------------
+# --- conexión fijada ---------------------------------------------------
 
 
 async def test_connects_to_the_checked_ip_with_host_and_sni() -> None:
@@ -273,7 +273,7 @@ async def test_three_redirects_then_success_is_allowed() -> None:
     assert len(seen) == 4
 
 
-# --- M1: topes y codificación ----------------------------------------------
+# --- topes y codificación ----------------------------------------------
 
 
 async def test_gzip_bomb_is_rejected_by_content_encoding() -> None:

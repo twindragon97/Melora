@@ -1,4 +1,4 @@
-"""M23a CF4b: el cerrojo del pacer respeta la prioridad (P0-P2 esperan con tope; P3-P5 ceden).
+"""El cerrojo del pacer respeta la prioridad (P0-P2 esperan con tope; P3-P5 ceden).
 
 Asyncio real; la sincronización es con eventos y `sleep(0)`, nunca dormir de verdad.
 Cada prueba va con `wait_for` para que un bloqueo falle en vez de colgar.

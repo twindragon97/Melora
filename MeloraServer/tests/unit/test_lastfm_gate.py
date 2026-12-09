@@ -1,4 +1,4 @@
-"""G-1 y G-2 de M22 §10: la puerta y el disyuntor, sin red ni base de datos.
+"""La puerta y el disyuntor, sin red ni base de datos.
 
 La carrera real de dos sondas y el SQL (`RETURNING`, `GREATEST`) los prueba la integración; aquí
 el predicado sin reloj, la tabla de resultados de la sonda y el reparto de paradas.
@@ -80,7 +80,7 @@ def probe_raising(failure: LastFmError | None):
     return call
 
 
-# --- G-1: el disyuntor ------------------------------------------------------------------
+# --- el disyuntor ------------------------------------------------------------------
 
 
 async def test_g1_un_29_abre_y_vencido_el_plazo_sigue_cerrado() -> None:
@@ -210,7 +210,7 @@ def test_g1_espera_min_tope_base_por_potencia_con_jitter() -> None:
     assert wait(1, 5.0) == pytest.approx(72)  # el jitter nunca pasa de +20 %
 
 
-# --- G-2: paradas, arranque y auth ------------------------------------------------------
+# --- paradas, arranque y auth ------------------------------------------------------
 
 
 async def test_g2_26_deja_suspended_y_10_con_13_las_repuestas_se_limpian_al_arrancar() -> None:
@@ -220,7 +220,7 @@ async def test_g2_26_deja_suspended_y_10_con_13_las_repuestas_se_limpian_al_arra
     assert await gate.clear_startup_stops()
     assert store.stop_reason is None
 
-    # Un 13 de auth no para (ADR-0034: «13 con sonda en 13»); solo la sonda del worker.
+    # Un 13 de auth no registra parada; solo la sonda del worker.
     await gate.record_auth_failure(error(13, LastFmErrorKind.INSTANCE_REJECTED))
     assert store.stop_reason is None
     await gate.record_signature_stop()

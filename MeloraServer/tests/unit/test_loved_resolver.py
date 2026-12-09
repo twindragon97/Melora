@@ -1,4 +1,4 @@
-"""Orquestador de loved (M22b S4d-2): una prueba por rama, con dobles."""
+"""Orquestador de loved: una prueba por rama, con dobles."""
 
 from __future__ import annotations
 

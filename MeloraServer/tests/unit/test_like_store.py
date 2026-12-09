@@ -1,4 +1,4 @@
-"""`library/like_store.py` (M10 S3) sin base: la lógica que no depende de Postgres.
+"""`library/like_store.py` sin base: la lógica que no depende de Postgres.
 
 El orden `(liked_at, track_id)`, `ON CONFLICT` y la consulta de `user_state`
 contra datos reales son de `tests/integration/test_like_store.py`.
@@ -161,7 +161,7 @@ async def test_liked_among_devuelve_el_conjunto_de_likes() -> None:
 
 @pytest.fixture(autouse=True)
 def _lock_live_track_without_database(monkeypatch):
-    # M24d S5: el `FOR KEY SHARE` se prueba contra la base real en integracion; aqui la conexion es de
+    # El `FOR KEY SHARE` se prueba contra la base real en integracion; aqui la conexion es de
     # mentira y el orden de sus resultados es lo que se mide.
     async def identity(connection, track_id):
         return track_id

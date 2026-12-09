@@ -1,4 +1,4 @@
-"""F5 R1c-M3: los cargadores de la ruta de Liked mandan UN parámetro array.
+"""Los cargadores de la ruta de Liked mandan UN parámetro array.
 
 `IN :ids` con `expanding=True` manda un parámetro por id, y Liked pide la
 proyección de *todos* los likes: con decenas de miles se topa con el límite de

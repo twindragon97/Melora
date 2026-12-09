@@ -1,4 +1,4 @@
-"""M8 S2: regla D-167 y validaciones de §2.3.2, sin base de datos."""
+"""Reglas de escucha y sus validaciones, sin base de datos."""
 
 from __future__ import annotations
 

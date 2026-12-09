@@ -1,4 +1,4 @@
-"""U de M21 SF2: `PendingTurn.complete` ante `IntegrityError` (S-M1, S-M2), con una conexión de doble.
+"""`PendingTurn.complete` ante `IntegrityError`, con una conexión de doble.
 
 El SQL real no se ejerce aquí: lo cubre la integración contra `melora_ci`.
 """

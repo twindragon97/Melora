@@ -1,4 +1,4 @@
-"""Escritor del like de una loved (M22b S5): caminos, abortos sin escritura, pista viva y aislamiento por usuario."""
+"""Escritor del like de una loved: caminos, abortos sin escritura, pista viva y aislamiento por usuario."""
 
 from __future__ import annotations
 
@@ -227,7 +227,7 @@ def test_only_imported_already_liked_and_signal_gone_change_the_card():
 
 @pytest.fixture(autouse=True)
 def _lock_live_track_without_database(monkeypatch):
-    # M24d S5: el bloqueo `FOR KEY SHARE` contra la base real lo prueban los de integracion
+    # El bloqueo `FOR KEY SHARE` contra la base real lo prueban los de integracion
     # (`test_merged_track_writers_lock.py`); aqui solo importa que se use el id que devuelve.
     async def fake_lock(connection, track_id):
         return connection.merges.get(track_id, track_id)

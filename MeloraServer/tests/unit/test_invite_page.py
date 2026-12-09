@@ -1,4 +1,4 @@
-"""`GET /invite/{code}` (M24a-3 S7): página pública sin base y redacción de la ruta en los registros."""
+"""`GET /invite/{code}`: página pública sin base y redacción de la ruta en los registros."""
 
 from __future__ import annotations
 

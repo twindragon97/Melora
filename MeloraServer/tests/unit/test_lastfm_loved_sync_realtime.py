@@ -1,4 +1,4 @@
-"""M22b S7-5: `melora_loved_sync` -> `lastfm.loved_sync.changed {state}` (spec m22b-s7-runner §6, A26).
+"""`melora_loved_sync` -> `lastfm.loved_sync.changed {state}`.
 
 El NOTIFY real de extremo a extremo y la relectura contra la base son de integración.
 """

@@ -1,4 +1,4 @@
-"""Cuerpos de lista de M14 S7b: playlist y álbum de catálogo (`active_bulk`, resumen)."""
+"""Cuerpos de lista: playlist y álbum de catálogo (`active_bulk`, resumen)."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def test_count_cancelled_cuenta_por_pista_o_por_video() -> None:
 
 
 def test_count_cancelled_no_se_solapa_con_otro_contador() -> None:
-    """F5 R1c-M2: una fila cancelada que ya no es `not_available` cuenta en su
+    """Una fila cancelada que ya no es `not_available` cuenta en su
     contador, no otra vez en `cancelled`."""
     track_id = uuid.uuid4()
     info = ListBulkInfo(None, frozenset({track_id}), frozenset({"vid"}))
@@ -122,10 +122,10 @@ def test_la_playlist_lleva_active_bulk_y_resumen_con_una_fila_por_item() -> None
     assert set(body["download_summary"]) == _SUMMARY_KEYS
     assert body["download_summary"]["total"] == 2
     assert body["download_summary"]["queued"] == 2
-    # F5 R1c-M2: las dos filas cancelaron un item pero hoy están `queued`: cuentan en
-    # `queued` y no otra vez en `cancelled` (antes: 2).
+    # Las dos filas cancelaron un item pero hoy están `queued`: cuentan en
+    # `queued` y no otra vez en `cancelled`.
     assert body["download_summary"]["cancelled"] == 0
-    # §19.1: estado sólo de lote, sin job propio: la fila no anuncia cancelar.
+    # Estado sólo de lote, sin job propio: la fila no anuncia cancelar.
     assert "cancel_own_request" not in body["items"][0]["row"]["available_actions"]
 
 
@@ -182,5 +182,5 @@ def test_el_album_de_catalogo_usa_pick_e_item_de_lote_y_conserva_track_list() ->
         "failed": 0,
         "cancelled": 1,
     }
-    # §19.1: la fila `queued` viene sólo del item de lote.
+    # La fila `queued` viene sólo del item de lote.
     assert "cancel_own_request" not in body["items"][1]["available_actions"]

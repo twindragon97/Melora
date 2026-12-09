@@ -1,4 +1,4 @@
-"""U de M22b S4f-2: fusión de demanda de duraciones y SQL de loved esperando duración, con un motor de doble."""
+"""Fusión de demanda de duraciones y SQL de loved esperando duración, con un motor de doble."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Tabla de casos de la readiness (M23a S9, spec m23a-signals §7, DM-2, DM-3, DM-8, DM-11)."""
+"""Tabla de casos de la readiness."""
 
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ def _dimension(result, name):
     return next(d for d in result.dimensions if d.name == name)
 
 
-# --- publicación: DM-22 (retira DM-2 y DM-3) -------------------------------------------------------------------
+# --- publicación -------------------------------------------------------------------
 
 
 def test_ready_engine_is_published_as_warming_initial_generation_pending():
@@ -108,7 +108,7 @@ def test_published_reason_codes_exist_in_migration_tuple():
     assert produced <= set(reasons)
 
 
-# --- DM-11, D-14 -------------------------------------------------------------------------------
+# --- sin señal de Last.fm -------------------------------------------------------------------------------
 
 
 def test_without_a_lastfm_signal_it_is_insufficient_even_with_lots_of_local_data():
@@ -122,7 +122,7 @@ def test_without_a_lastfm_signal_it_is_insufficient_even_with_lots_of_local_data
     assert result.reason_code == "insufficient_signals"
 
 
-# --- DM-8: max, no suma ------------------------------------------------------------------------
+# --- max, no suma ------------------------------------------------------------------------
 
 
 def test_artist_weight_is_max_of_sources_plus_explicit_plus_follow():
@@ -147,7 +147,7 @@ def test_local_ahead_of_lastfm_wins_instead_of_adding():
     assert artist_weight(ArtistCounts(lastfm_overall_playcount=3, local_listens=9), True) == 9
 
 
-# --- D-304.2: el interruptor ------------------------------------------------------------------
+# --- el interruptor ------------------------------------------------------------------
 
 
 def test_history_switch_off_ignores_only_listens_and_keeps_likes_and_follows():
@@ -270,7 +270,7 @@ def test_first_evaluation_takes_the_raw_state():
     assert evaluate_readiness(_strong(has_lastfm_signal=False)).engine_state == INSUFFICIENT
 
 
-# --- la cuenta del owner (a ojo; S0 R6) --------------------------------------------------------
+# --- la cuenta del owner (a ojo) --------------------------------------------------------
 
 
 def _owner_account(**overrides) -> ReadinessInputs:

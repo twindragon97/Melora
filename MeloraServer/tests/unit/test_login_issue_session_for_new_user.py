@@ -1,4 +1,4 @@
-"""`LoginService.issue_session_for_new_user` (M24a-3 S5b): reutiliza la emisión del login, con dobles."""
+"""`LoginService.issue_session_for_new_user`: reutiliza la emisión del login, con dobles."""
 
 from __future__ import annotations
 

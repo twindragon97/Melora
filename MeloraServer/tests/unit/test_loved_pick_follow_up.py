@@ -1,4 +1,4 @@
-"""U de M22b S7-c1: `LovedPickFollowUp.after_choice` con dobles."""
+"""`LovedPickFollowUp.after_choice` con dobles."""
 
 from __future__ import annotations
 

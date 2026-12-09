@@ -1,4 +1,4 @@
-"""M22 S13: `melora_lastfm_scrobbling` -> `lastfm.scrobbling_changed` (spec m22 §2.6, S-1).
+"""`melora_lastfm_scrobbling` -> `lastfm.scrobbling_changed`.
 
 El NOTIFY real de extremo a extremo está en `tests/integration/test_lastfm_scrobbling_event.py`.
 """

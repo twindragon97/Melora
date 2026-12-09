@@ -1,4 +1,4 @@
-"""U de M22b S9-2: el lector de `LovedSyncInputs`, con una conexión de doble.
+"""El lector de `LovedSyncInputs`, con una conexión de doble.
 
 El SQL real contra `melora_ci` lo cubre la integración (pieza aparte).
 """

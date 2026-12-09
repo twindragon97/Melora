@@ -1,6 +1,6 @@
 """`decide`: el mejor elegible y la guarda del segundo candidato con ocupados.
 
-ADR-0020 §4.1.3. Pura: los candidatos se construyen a mano, sin base ni red. Las
+Pura: los candidatos se construyen a mano, sin base ni red. Las
 etiquetas distintas se fabrican en el titulo (`(Live)`), porque el filtro duro
 que normalmente las separa no interviene aqui.
 """
@@ -164,7 +164,7 @@ def test_una_sola_candidata_no_tiene_guarda() -> None:
 
 
 def test_recalculo_con_el_ocupado_nuevo_sobre_los_mismos_candidatos() -> None:
-    """S4: el elegido choca, se decide otra vez con `occupied | {v}` sin proveedor."""
+    """El elegido choca, se decide otra vez con `occupied | {v}` sin proveedor."""
     ranking = _ranking(_scored("a", 90), _scored("b", 60), _scored("c", 50))
     first = decide(ranking, _SETTINGS)
     assert first.chosen is not None and first.chosen.candidate.video_id == "a"

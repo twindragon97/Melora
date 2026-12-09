@@ -1,9 +1,8 @@
-"""Las degradaciones obligatorias de §13.2, una por una.
+"""Las degradaciones obligatorias, una por una.
 
-Nacen de un hueco encontrado al medir: de las cinco que §13.2 lista, **solo dos
+Nacen de un hueco encontrado al medir: de las cinco que hay, **solo dos
 tenían prueba** -- «no se ha verificado el artista» y «no es el audio oficial»
---, y las dos existen porque una auditoría obligó a escribirlas (CR-1 y S1). Las
-otras tres se podían borrar del código y la batería seguía verde.
+--. Las otras tres se podían borrar del código y la batería seguía verde.
 
 Se descubrió retirando la del álbum a propósito: no falló ni una prueba.
 
@@ -11,7 +10,7 @@ La forma importa. Cada caso deja **todo lo demás en coincidencia exacta** y
 estropea una sola señal, porque una degradación que se comprueba con un
 candidato malo en varias cosas no demuestra cuál de ellas la produjo -- es el
 mismo error que dejó ciega la contraprueba de los cinco `CHECK` de
-`match_candidate` (`m11-matching.md` §13.3).
+`match_candidate`.
 """
 
 from __future__ import annotations
@@ -118,7 +117,7 @@ def test_cada_degradacion_obligatoria_baja_de_banda_alta(
     cambios_objetivo: dict[str, object],
     esperado: str,
 ) -> None:
-    """§13.2: bajan de Alta **sea cual sea el score**.
+    """Bajan de Alta **sea cual sea el score**.
 
     Cada caso estropea **una sola** señal y deja el resto exacto, así que la
     degradación que aparece solo puede venir de ésa.
@@ -136,7 +135,7 @@ def test_cada_degradacion_obligatoria_baja_de_banda_alta(
 
 
 def test_un_album_distinto_ya_no_degrada_por_si_solo() -> None:
-    """**D-111**, y es la decisión que esta prueba fija.
+    """Es la decisión que esta prueba fija.
 
     Medido sobre 30 canciones reales: 7 preguntaban y **4 eran solo por el
     álbum**, las cuatro con 95 de 100 -- título exacto, artista exacto, duración
@@ -160,7 +159,7 @@ def test_un_album_distinto_ya_no_degrada_por_si_solo() -> None:
 
 
 def test_el_album_sigue_puntuando_aunque_no_degrade() -> None:
-    """La otra mitad de D-111, y sin esto la decisión quedaría a medias.
+    """La otra mitad de esa decisión, y sin esto la decisión quedaría a medias.
 
     Si quitar la degradación hubiera venido con quitar el componente del score,
     el candidato del disco correcto dejaría de ganar al del recopilatorio, y lo

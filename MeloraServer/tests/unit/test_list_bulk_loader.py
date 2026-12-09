@@ -1,4 +1,4 @@
-"""`load_list_bulk_info` (M14 S7b): cuándo hay `active_bulk` y qué lote cuenta."""
+"""`load_list_bulk_info`: cuándo hay `active_bulk` y qué lote cuenta."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ async def test_lote_activo_con_pick_pendiente_espera_elecciones(monkeypatch) -> 
 
 
 async def test_lote_guardado_finished_no_se_anuncia_aunque_tenga_picks_pendientes(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    # F6b (R1'b-M1): sustituye a la regla de F1. `cancel_bulk` y `create_bulk`
+    # `cancel_bulk` y `create_bulk`
     # solo ven lotes guardados `active`; anunciar uno `finished` ofrecería algo
     # que no se puede cancelar. El drenador reabre el lote al admitir el pick.
     bulk = _bulk(BulkState.FINISHED)

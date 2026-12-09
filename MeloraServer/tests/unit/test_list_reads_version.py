@@ -1,4 +1,4 @@
-"""`version` en la raíz de `GET` playlist, Liked y álbum de catálogo (M19 S3a1).
+"""`version` en la raíz de `GET` playlist, Liked y álbum de catálogo.
 
 La versión y la proyección de descargas salen de una transacción `versioned_read`
 abierta **después** de cerrar la conexión de las lecturas con `FOR SHARE` (playlist)
@@ -291,7 +291,7 @@ async def test_get_album_lleva_version_y_lee_el_estado_de_descarga_en_su_transac
 async def test_get_playlist_pasa_la_cache_de_progreso_de_la_app_a_las_proyecciones(
     monkeypatch: pytest.MonkeyPatch, trace: _Trace
 ) -> None:
-    """M19 S7a2: la cache sale de `app.state.realtime` (la misma del listener)."""
+    """La cache sale de `app.state.realtime` (la misma del listener)."""
     _install(monkeypatch, playlists_module, trace, with_projections=True)
     cache = object()
     received: list[object] = []

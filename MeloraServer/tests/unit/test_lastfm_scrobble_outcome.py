@@ -1,6 +1,6 @@
-"""B-1 y la parte pura de B-4: transiciones del outbox tras `track.scrobble` (spec M22 §5, DM-7, DM-13).
+"""Transiciones del outbox tras `track.scrobble`.
 
-Sin SQL ni red. Los cuerpos son los *fixtures* de §7.3, reconstruidos de lo medido.
+Sin SQL ni red. Los cuerpos son *fixtures* reconstruidos de lo medido.
 """
 
 from __future__ import annotations

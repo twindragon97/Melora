@@ -1,4 +1,4 @@
-"""U de M22b S3a: el SQL de siembra de `lastfm_loved_item`, con un motor de doble.
+"""El SQL de siembra de `lastfm_loved_item`, con un motor de doble.
 
 El SQL real contra `melora_ci` lo cubre la integración (pieza aparte).
 """
@@ -173,7 +173,7 @@ def test_cleanup_treats_null_resolution_id_as_closed_case() -> None:
 
 
 def test_cleanup_treats_foreign_resolution_as_closed_case() -> None:
-    # A24: un expediente que no es del usuario cuenta como cerrado, y el criterio dismissed/expired solo mira los suyos.
+    # Un expediente que no es del usuario cuenta como cerrado, y el criterio dismissed/expired solo mira los suyos.
     _, sql, _ = _run("remove_unloved_without_like")
     assert sql.count("resolution.requested_by_user_id = :user_id") == 2
     assert (
@@ -206,7 +206,7 @@ def test_close_abandoned_picks_moves_only_orphan_or_dead_cases_to_no_match() -> 
     assert "item.resolution_state = 'needs_pick'" in sql
     assert "item.resolution_id IS NULL" in sql
     assert "resolution.state IN (:dismissed_state, :expired_state)" in sql
-    # R48: lleve pista o no. A22: un expediente que no es del usuario también cierra.
+    # Lleve pista o no. Un expediente que no es del usuario también cierra.
     assert "track_id" not in sql
     assert "NOT EXISTS (SELECT 1 FROM match_resolution resolution WHERE resolution.id = item.resolution_id" in sql
     assert "resolution.requested_by_user_id = :user_id" in sql
@@ -215,7 +215,7 @@ def test_close_abandoned_picks_moves_only_orphan_or_dead_cases_to_no_match() -> 
 def test_open_cases_match_neither_pick_transition() -> None:
     _, settle_sql, settle_params = _run("settle_resolved_picks")
     _, close_sql, close_params = _run("close_abandoned_picks")
-    # R46: settle solo liquida expedientes en estado resolved_*; un abierto (`needs_choice`) no entra en ninguno.
+    # settle solo liquida expedientes en estado resolved_*; un abierto (`needs_choice`) no entra en ninguno.
     assert "resolution.state IN (:resolved_manual_state, :resolved_auto_state)" in settle_sql
     assert (settle_params["resolved_manual_state"], settle_params["resolved_auto_state"]) == (
         "resolved_manual",
