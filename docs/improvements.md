@@ -7495,3 +7495,7 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   justifica guardar las claves no secretas en el almacén seguro razona con «Linux no es plataforma de v1» y con que
   `path_provider` sería una dependencia nueva. Las dos premisas han envejecido: `release.yml` compila un cliente de
   Linux y el cliente ya usa `path_provider` para la caché de carátulas. Hay que revisar la decisión o el comentario.
+- S. (Visto en la limpieza de P22, ya existía.) `MeloraClient/test_live/catalog_live_test.dart` afirma que toda fila
+  del catálogo llega no disponible y sin acciones, que era el estado del servidor cuando aún no había audio ni
+  descargas. Contra un servidor actual falla. Los textos de sus `reason:` se limpiaron y ya no delatan que la prueba
+  describe otra época: hay que reescribirla contra el contrato vigente o retirarla.
