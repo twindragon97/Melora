@@ -1,4 +1,4 @@
-"""Carátulas de la biblioteca externa: seguir, guardar y leer (M27 S9b).
+"""Carátulas de la biblioteca externa: seguir, guardar y leer.
 
 Sin base ni red. Al escribir, el `artwork_id` sale de las imágenes que el proveedor dio a la
 ruta; la petición no lleva cuerpo, así que un id del cliente no tiene por dónde entrar. Al

@@ -1,4 +1,4 @@
-"""Pruebas unitarias del volcado (M25 P2b-3). Sin base de datos ni `pg_dump`: se sustituye `_run`."""
+"""Pruebas unitarias del volcado. Sin base de datos ni `pg_dump`: se sustituye `_run`."""
 
 from __future__ import annotations
 
@@ -379,7 +379,7 @@ async def test_with_nothing_attested_a_row_that_contradicts_the_exported_copy_fa
 async def test_a_database_failure_while_checking_the_exported_journal_is_a_backup_error(
     harness, tmp_path: Path, database_failure: Exception
 ) -> None:
-    """P4: la misma forma de error que el resto de la copia, no un `DBAPIError` suelto."""
+    """La misma forma de error que el resto de la copia, no un `DBAPIError` suelto."""
     harness.window_error = database_failure
 
     with pytest.raises(BackupError, match="no se pudo contrastar") as raised:
@@ -391,7 +391,7 @@ async def test_a_database_failure_while_checking_the_exported_journal_is_a_backu
 async def test_reading_the_mirror_ceiling_has_a_time_limit_and_fails_as_a_backup_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """P4: con la base colgada la copia FALLA en vez de colgarse (su gemela del vaciado ya tenia limite)."""
+    """Con la base colgada la copia FALLA en vez de colgarse (su gemela del vaciado ya tenia limite)."""
 
     class _HungEngine:
         def connect(self):
@@ -422,7 +422,7 @@ async def test_an_exported_journal_shorter_than_the_attested_generation_fails_th
 async def test_an_exported_journal_below_what_the_mirror_already_appended_fails_the_backup(
     harness, tmp_path: Path
 ) -> None:
-    """P1: truncado entre G y lo anexado; la ventana (G, 5] cuadra, asi que solo lo ve el techo del espejo."""
+    """Truncado entre G y lo anexado; la ventana (G, 5] cuadra, asi que solo lo ve el techo del espejo."""
     harness.appended_ceiling = 7  # el espejo daba por anexada la 7 y la copia llega a la 5
 
     with pytest.raises(BackupError, match="no se firma"):

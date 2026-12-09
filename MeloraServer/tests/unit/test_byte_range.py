@@ -1,4 +1,4 @@
-"""Decisión de `Range`/`If-Range`/`If-None-Match` de ADR-0008 §5.2, sin HTTP."""
+"""Decisión de `Range`/`If-Range`/`If-None-Match`, sin HTTP."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""`queue_wait` de las filas de Downloads (M15 S8b, ADR-0028 §6 U10)."""
+"""`queue_wait` de las filas de Downloads."""
 
 from __future__ import annotations
 

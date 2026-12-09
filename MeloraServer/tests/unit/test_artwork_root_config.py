@@ -1,4 +1,4 @@
-"""Validación de `MELORA_ARTWORK_ROOT` al arrancar (M27 F21, hallazgo C2)."""
+"""Validación de `MELORA_ARTWORK_ROOT` al arrancar."""
 
 from __future__ import annotations
 

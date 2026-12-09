@@ -1,8 +1,8 @@
-"""`interfaces/http/download_rows.py` y el cuerpo de `GET /me/downloads` (M14 S8).
+"""`interfaces/http/download_rows.py` y el cuerpo de `GET /me/downloads`.
 
 Puro, sin base: la precedencia, cada fuente por separado, la fila externa con
 `display_snapshot` y sin `track`, y que las once claves heredadas siguen igual.
-El SQL contra datos reales es de S8-IT.
+El SQL contra datos reales es de la prueba de integración.
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def test_fallo_de_item_lleva_failure_class() -> None:
 
 
 def test_precedencia_unica_de_las_listas_pick_job_diferido_fallo() -> None:
-    """Misma precedencia que `derive_row_availability` (F5 R1c-H2, m14 §19.2)."""
+    """Misma precedencia que `derive_row_availability`."""
     ladder = [
         ("needs_pick", dict(open_picks=[OpenPick(_TRACK, "studio", _RESOLUTION)])),
         ("downloading", dict(live_jobs=[_job(JobState.DOWNLOADING)])),
@@ -238,7 +238,7 @@ def test_awaiting_pick_es_needs_pick_en_downloads_y_en_la_lista() -> None:
         own_last_attempt_failed=False,
     )
     assert derive_row_availability(inputs) is RowAvailability.NEEDS_PICK
-    # El job sigue vivo: la fila conserva `cancel_own_request` (m14 §19.1).
+    # El job sigue vivo: la fila conserva `cancel_own_request`.
     assert own_job_phase(JobState.AWAITING_PICK) is not None
 
 
@@ -375,7 +375,7 @@ def test_state_heredado_de_filas_sin_job_es_una_cadena_de_jobstate() -> None:
         assert _download_list_row_body(row, {})["state"] == expected
 
 
-# --- external_video_id junto a track_id (M19 S8a) -----------------------------
+# --- external_video_id junto a track_id -----------------------------
 
 
 def test_item_con_pista_que_vino_de_un_resultado_externo_lleva_su_video_id() -> None:
@@ -415,7 +415,7 @@ def test_pista_sin_video_id_conocido_no_lo_inventa() -> None:
     assert rows[0].external_video_id is None
 
 
-# --- X10: el vid sobrevive a la materializacion del item --------------------
+# --- El vid sobrevive a la materializacion del item --------------------
 
 
 def test_job_de_item_materializado_lleva_el_video_id_sembrado() -> None:
@@ -449,7 +449,7 @@ def test_el_video_id_de_un_item_listado_gana_a_la_siembra() -> None:
 
 
 def test_la_siembra_con_dos_vids_es_determinista_gana_el_active_y_luego_el_mas_reciente() -> None:
-    # X13: antes ordenaba solo por (created_at, id); ahora el item `active` va el
+    # El item `active` va el
     # ultimo (gana) y el filtro por usuario, lote cancelado y pistas se conserva.
     from melora.acquisition import bulk_store
 
@@ -556,7 +556,7 @@ def _key(row) -> tuple:
     return row_key(row.track_id, row.variant_key, row.external_video_id)
 
 
-# --- V0: bulk_id en filas con job ---------------------------------------------
+# --- bulk_id en filas con job ---------------------------------------------
 
 
 def _job_in_batch(bulk_id: uuid.UUID | None, **overrides) -> OwnDownloadSnapshot:

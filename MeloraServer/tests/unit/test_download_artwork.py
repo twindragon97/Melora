@@ -1,4 +1,4 @@
-"""Carátulas en descargas (M27 S9c): snapshot, filas de `/me/downloads` y tramas del stream.
+"""Carátulas en descargas: snapshot, filas de `/me/downloads` y tramas del stream.
 
 Sin base ni red. Tres cosas que importan:
 
@@ -250,7 +250,7 @@ async def test_sin_ids_no_hay_consulta_de_caratulas() -> None:
     assert refs.id_calls == [] and refs.touched == []
 
 
-# --- delta: sin URL (R-M5) -----------------------------------------------------
+# --- delta: sin URL -----------------------------------------------------
 
 _KEY = ("external", "vid1")
 _ARTWORK_ID = uuid.UUID(int=99)

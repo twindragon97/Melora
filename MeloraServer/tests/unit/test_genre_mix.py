@@ -1,4 +1,4 @@
-"""Genre mix (M23c S5, spec m23c-mixes §4.3, §4.6 y §4.7)."""
+"""Genre mix."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _keys(candidates) -> list[str]:
     return [candidate.genre_key for candidate in candidates]
 
 
-# --- selección de etiquetas (§4.3, pasos 1 a 5) -------------------------------------------------
+# --- selección de etiquetas (pasos 1 a 5) -------------------------------------------------
 
 
 def test_a_tag_of_a_single_user_artist_is_not_a_genre_mix():

@@ -1,4 +1,4 @@
-"""M19 S9c: apagado de los streams y pendientes de la revisión R12 (sin base ni red)."""
+"""Apagado de los streams (sin base ni red)."""
 
 from __future__ import annotations
 
@@ -131,7 +131,7 @@ async def test_el_apagado_da_de_baja_aunque_el_cliente_no_lea(
     assert await _collect(stream) == [SERVER_UNAVAILABLE]
 
 
-# --- R12-M2: sin hub no hay bucle activo ------------------------------------
+# --- Sin hub no hay bucle activo ------------------------------------
 
 
 class _HubsThatVanished:
@@ -191,7 +191,7 @@ async def test_resend_snapshot_dice_si_habia_hub(
     hubs.unsubscribe(USER, queue)
 
 
-# --- R12-B2: un token sin vida no paga la foto ------------------------------
+# --- Un token sin vida no paga la foto ------------------------------
 
 
 async def test_un_token_ya_caducado_no_suscribe_ni_lee_la_foto(
@@ -207,7 +207,7 @@ async def test_un_token_ya_caducado_no_suscribe_ni_lee_la_foto(
     assert len(hubs) == 0
 
 
-# --- R12-B1 / A12-H3: last_seen_at mientras dura el stream -------------------
+# --- last_seen_at mientras dura el stream -------------------
 
 
 class _Result:

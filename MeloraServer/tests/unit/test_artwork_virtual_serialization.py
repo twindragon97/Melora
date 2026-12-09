@@ -1,4 +1,4 @@
-"""Regla de serializacion de `V` (M27 S-live1a, spec m27-backfill-live.md 2.2, H1 + C2).
+"""Regla de serializacion de `V`.
 
 Un id v8 cuyo estado resuelto no es `available` sale con `url: null`, `expires_at: null` y
 sin ticket; con `available` se firma; un id v4 no cambia.

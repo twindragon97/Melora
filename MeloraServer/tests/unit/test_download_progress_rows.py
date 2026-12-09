@@ -97,7 +97,7 @@ def test_el_album_solo_lleva_progreso_en_el_job_propio_descargando() -> None:
     )
 
     # `other_users` no aparece en los mapas: así llega una pista cuyo único job
-    # vivo es de otro usuario (D-83, `find_own_active_jobs`).
+    # vivo es de otro usuario (`find_own_active_jobs`).
     body = _album_detail_body(
         album,
         permissions=frozenset({Permission.PLAYBACK_USE}),

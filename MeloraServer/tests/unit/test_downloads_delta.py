@@ -1,4 +1,4 @@
-"""M19 S8b: la diferencia entre dos fotos de «mis descargas» (función pura)."""
+"""La diferencia entre dos fotos de «mis descargas» (función pura)."""
 
 from __future__ import annotations
 

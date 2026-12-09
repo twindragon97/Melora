@@ -1,4 +1,4 @@
-"""`interfaces/http/external_track_filter.py`: lo que se fija sin base (M7 S13)."""
+"""`interfaces/http/external_track_filter.py`: lo que se fija sin base."""
 
 from __future__ import annotations
 

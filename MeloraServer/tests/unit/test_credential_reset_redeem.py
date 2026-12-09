@@ -1,4 +1,4 @@
-"""M24a-4 S2: `POST /auth/credential-reset/redeem` sin base (motor doble que registra sentencias).
+"""`POST /auth/credential-reset/redeem` sin base (motor doble que registra sentencias).
 
 La integración (filas reales, bloqueos reales) es una pieza aparte.
 """

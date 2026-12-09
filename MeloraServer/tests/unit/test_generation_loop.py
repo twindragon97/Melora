@@ -1,4 +1,4 @@
-"""El bucle de generación (M23b S12f): encadena, duerme, sobrevive a un turno roto y barre cada ronda."""
+"""El bucle de generación: encadena, duerme, sobrevive a un turno roto y barre cada ronda."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""`MELORA_ENVIRONMENT` (M6 §7 paso 1, `implementation-plan.md` §8 guarda 1).
+"""`MELORA_ENVIRONMENT`.
 
 La única propiedad que importa: el valor por defecto -- y el de cualquier
 cosa que no sea literalmente `"development"` -- es `production`, que es el
@@ -98,7 +98,7 @@ def test_una_variable_vacia_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch)
     como **valor presente**, y `parse_int_env` la rechazaba con
     "MELORA_PASSWORD_ARGON2_MEMORY_KIB='' no es un entero válido": el
     contenedor `api` entró en bucle de reinicio en cuanto pasé los catorce
-    ajustes que faltaban (2026-09-30).
+    ajustes que faltaban.
 
     Es también lo que espera quien edita un `.env` a mano: una línea sin valor
     significa "usa el valor por defecto".

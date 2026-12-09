@@ -1,4 +1,4 @@
-"""Artist mix (M23c S3, spec m23c-mixes §4.1, §4.2 y §4.7)."""
+"""Artist mix."""
 
 from __future__ import annotations
 

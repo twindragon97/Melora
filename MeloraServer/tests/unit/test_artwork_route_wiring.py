@@ -1,4 +1,4 @@
-"""Cableado del objeto `artwork` en catálogo, biblioteca y `recently_played` (M27 S8b).
+"""Cableado del objeto `artwork` en catálogo, biblioteca y `recently_played`.
 
 Sin base: la resolución es un doble que cuenta consultas por tipo y que guarda lo que
 recibe `touch`. El llavero es real: el ticket de la URL se verifica con el usuario y la
@@ -517,7 +517,7 @@ async def test_recently_played_wires_album_and_artist_cards(monkeypatch: pytest.
     assert set(refs.touched[0]) == {album_ref.artwork_id, artist_ref.artwork_id}
 
 
-# --- historial y detalle de playlist (S8c) -------------------------------------
+# --- historial y detalle de playlist -------------------------------------
 # Liked Songs ya pasa por `GET /me/library/tracks`, cubierto arriba.
 
 
@@ -641,7 +641,7 @@ async def test_playlist_detail_wires_row_artwork_but_summary_stays_null(
     _assert_signed_for_request(rows[0]["artwork"], ref)
     assert rows[0]["album"]["artwork"] is None
     assert rows[1]["artwork"] is None
-    assert body["playlist"]["artwork"] is None  # mosaicos: M28
+    assert body["playlist"]["artwork"] is None  # el mosaico va en `artwork_tiles`
     assert refs.track_calls == [([with_art, without], None)] and refs.total_queries() == 1
     assert refs.touched == [[ref.artwork_id]]
 

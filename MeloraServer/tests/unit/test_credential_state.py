@@ -1,4 +1,4 @@
-"""D-105: `app_user.credential_state` marca y limpia, y el login lo devuelve sin restringir nada."""
+"""`app_user.credential_state` marca y limpia, y el login lo devuelve sin restringir nada."""
 
 from __future__ import annotations
 

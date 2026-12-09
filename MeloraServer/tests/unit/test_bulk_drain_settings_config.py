@@ -1,4 +1,4 @@
-"""Ajustes del drenador de lotes, leídos del entorno (M14 S5c)."""
+"""Ajustes del drenador de lotes, leídos del entorno."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-"""`BulkDrainer.run_turn` (M14 S5a), sin base real.
+"""`BulkDrainer.run_turn`, sin base real.
 
 Orquestación: `bulk_store`, `store`, `matching_store`, `admit_track` y la clave 9
 se sustituyen por dobles que anotan las llamadas. Que el SQL haga lo que dice se
-prueba en integración (S5-IT).
+prueba en integración.
 """
 
 from __future__ import annotations
@@ -143,14 +143,14 @@ class _World:
         self.lock_attempts = 0
         self.lock_releases = 0
         self.due_query: dict[str, Any] = {}
-        # S5b: proveedor, ritmo y tope diario.
+        # Proveedor, ritmo y tope diario.
         self.now = NOW
         self.sleeps: list[float] = []
         self.events: list[str] = []
         self.provider_due: list[DrainCandidate] = []
         self.postponed: list[dict[str, Any]] = []
         self.provider_call_times: list[datetime] = []
-        # X1: peticiones reales (crédito del artista) que hace el planificador falso.
+        # Peticiones reales (crédito del artista) que hace el planificador falso.
         self.prepare_requests = 0
         self.request_times: list[datetime] = []
         self.resolutions: dict[uuid.UUID, Any] = {}
@@ -165,10 +165,10 @@ class _World:
         self.sibling_state: BulkItemState | None = BulkItemState.ACTIVE
         self.sibling_failure_class: BulkFailureClass | None = None
         self.assigned: list[dict[str, Any]] = []
-        # F6b: reabrir el lote `finished` de un pick que se admite.
+        # Reabrir el lote `finished` de un pick que se admite.
         self.can_reopen = True
         self.reopened: list[uuid.UUID] = []
-        # F2: usuarios con `paused_at` puesto en el momento de la admisión.
+        # Usuarios con `paused_at` puesto en el momento de la admisión.
         self.paused_users: set[uuid.UUID] = set()
 
     def register_user(self, *, status: str = "active", can_download: bool = True) -> uuid.UUID:
@@ -792,7 +792,7 @@ async def test_item_cancelled_meanwhile_is_not_admitted(world: _World) -> None:
 
 
 # ---------------------------------------------------------------------------
-# S5b: pasos con proveedor (identidad y materialización)
+# Pasos con proveedor (identidad y materialización)
 # ---------------------------------------------------------------------------
 
 
@@ -1128,7 +1128,7 @@ async def test_materialization_track_already_in_the_bulk_fulfils_the_item(
 
 
 # ---------------------------------------------------------------------------
-# F2a: items venenosos y reparto sin inanición
+# Items venenosos y reparto sin inanición
 # ---------------------------------------------------------------------------
 
 
@@ -1429,7 +1429,7 @@ async def test_start_user_rotates_across_turns(world: _World) -> None:
 
 
 # ---------------------------------------------------------------------------
-# F2b: freno entre turnos, permiso tras identidad, choque de pista, attempts
+# Freno entre turnos, permiso tras identidad, choque de pista, attempts
 # ---------------------------------------------------------------------------
 
 
@@ -1583,7 +1583,7 @@ async def test_assign_track_resets_attempts() -> None:
 
 
 # ---------------------------------------------------------------------------
-# F6a: el 429 de la identidad, el bucle del hermano y los intentos de needs_pick
+# El 429 de la identidad, el bucle del hermano y los intentos de needs_pick
 # ---------------------------------------------------------------------------
 
 

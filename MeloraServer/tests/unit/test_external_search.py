@@ -1,4 +1,4 @@
-"""`interfaces/http/external_search.py`: degradación, límite por usuario y `type` (M7 S13)."""
+"""`interfaces/http/external_search.py`: degradación, límite por usuario y `type`."""
 
 from __future__ import annotations
 
@@ -209,7 +209,7 @@ async def test_fetch_no_recibe_conexion_y_cross_con_fallo_no_la_toca() -> None:
 async def test_cross_devuelve_las_pistas_de_catalogo_en_orden_y_sin_repetir(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """M7 revisión (a) M1: `split.catalog` ya no se descarta."""
+    """`split.catalog` ya no se descarta."""
     from melora.interfaces.http import external_search as module
     from melora.interfaces.http.external_track_filter import CatalogTrackMatch, SplitTracks
 

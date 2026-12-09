@@ -1,4 +1,4 @@
-"""Parte pura del presupuesto de cachés de Last.fm (M23b S16, D-64)."""
+"""Parte pura del presupuesto de cachés de Last.fm."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def test_private_signals_count_towards_the_total_but_are_never_evicted() -> None
 
 
 def test_private_weight_does_not_count_for_the_eviction_threshold() -> None:
-    # R3-M2: lo privado no se puede desalojar; contarlo vaciaría la caché compartida en cada pasada.
+    # Lo privado no se puede desalojar; contarlo vaciaría la caché compartida en cada pasada.
     assert b.plan_eviction(sizes(loved_signals=90, tag_cache=20), threshold_bytes=100) == ()
     assert b.plan_eviction(sizes(loved_signals=900, other_signals=900, tag_cache=30), threshold_bytes=25) == (
         b.EvictionStep(b.SOURCE_TAG_CACHE, 5),

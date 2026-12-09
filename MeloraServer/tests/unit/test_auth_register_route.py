@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/register` (M24a-3 S5b): traducción HTTP del servicio de registro, con dobles."""
+"""`POST /api/v1/auth/register`: traducción HTTP del servicio de registro, con dobles."""
 
 from __future__ import annotations
 
@@ -86,7 +86,7 @@ async def _post(
 
 
 def test_register_has_a_five_per_minute_ip_rule_in_the_middleware() -> None:
-    """R1a: sin regla, N registros en paralelo calculan N Argon2 en el semáforo que comparte el login.
+    """Sin regla, N registros en paralelo calculan N Argon2 en el semáforo que comparte el login.
 
     `create_app()` necesita ajustes reales, así que se lee el módulo con `ast` (como los tests de arquitectura):
     la regla existe con 5/min y está en la tupla `rules=` de `RateLimitMiddleware`.

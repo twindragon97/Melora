@@ -1,4 +1,4 @@
-"""`interfaces/http/follow_identity.py` (M10 S25, D-205) sin base: seguir es por identidad."""
+"""`interfaces/http/follow_identity.py` sin base: seguir es por identidad."""
 
 from __future__ import annotations
 

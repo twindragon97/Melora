@@ -1,8 +1,9 @@
-"""Paso 1 de la ingesta de carátulas (m27-artwork §1.5, S4b2), sin base real.
+"""Paso 1 de la ingesta de carátulas, sin base real.
 
 La base es un doble: `_FakeDatabase` imita lo que importa del SQL (el índice único
 de `artwork_source` y que `artwork` sólo se crea para las fuentes insertadas) para
-comprobar la **orquestación**. Que el SQL haga eso contra PostgreSQL es de T1.
+comprobar la **orquestación**. Que el SQL haga eso contra PostgreSQL lo comprueba la
+prueba de integración.
 """
 
 from __future__ import annotations

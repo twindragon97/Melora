@@ -1,4 +1,4 @@
-"""Pruebas unitarias de la marca de intento de copia y de la decision de estado (`m25-p7-plan.md` §4 quater)."""
+"""Pruebas unitarias de la marca de intento de copia y de la decision de estado."""
 
 from __future__ import annotations
 

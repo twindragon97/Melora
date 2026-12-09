@@ -1,4 +1,4 @@
-"""`plan_materialization` (M7 S17, ADR-0020 §1.1): D-153, duración, topes y variante."""
+"""`plan_materialization`: duración, topes y variante."""
 
 from __future__ import annotations
 

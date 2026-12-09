@@ -1,4 +1,4 @@
-"""P3-1: validar una copia antes de restaurarla y escribir el marcador S1. Ficheros y JSON, sin base de datos."""
+"""Validar una copia antes de restaurarla y escribir el marcador S1. Ficheros y JSON, sin base de datos."""
 
 from __future__ import annotations
 

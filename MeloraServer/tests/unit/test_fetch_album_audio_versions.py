@@ -1,4 +1,4 @@
-"""`ExternalSearchService.fetch_album` con la versión de audio (ADR-0021 §1, pieza 4)."""
+"""`ExternalSearchService.fetch_album` con la versión de audio."""
 
 from __future__ import annotations
 

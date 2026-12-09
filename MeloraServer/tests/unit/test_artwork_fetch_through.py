@@ -1,4 +1,4 @@
-"""Fetch-through de la ruta de bytes (m27-artwork §1.7, R-M3, M6), sin base ni red reales.
+"""Fetch-through de la ruta de bytes, sin base ni red reales.
 
 Reutiliza los dobles del paso 2: la fila se reclama con la condición `reclamable` y se
 procesa con el mismo `_process`, no con una copia.

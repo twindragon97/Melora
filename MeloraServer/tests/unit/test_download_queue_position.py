@@ -1,6 +1,6 @@
-"""`#n`, `reprioritizable` y el orden por proyección de `GET /me/downloads` (M15 S8a).
+"""`#n`, `reprioritizable` y el orden por proyección de `GET /me/downloads`.
 
-Puro, sin base: ADR-0028 §5.2 (orden) y §5.3 (`#n`), spec m15 §1.8 (D3-A-H.2).
+Puro, sin base.
 El SQL que llena `eff_*` es de la integración.
 """
 
@@ -80,7 +80,7 @@ def _by_job(rows: list[DownloadRow]) -> dict[uuid.UUID, DownloadRow]:
 
 
 def test_queue_position_es_el_indice_1_en_el_orden_de_adr_0028_5_2() -> None:
-    # Pedidas en este orden (requested_at creciente), salen en el de §5.2.
+    # Pedidas en este orden (requested_at creciente), salen en el orden de la cola.
     in_old_bulk_second = _job(
         local_rank=1, bulk_id=_BULK_OLD, bulk_created_at=_T0, requested_at=_T0
     )

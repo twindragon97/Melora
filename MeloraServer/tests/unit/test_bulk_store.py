@@ -1,4 +1,4 @@
-"""`acquisition/bulk_store.py` (M14 S2) sin base.
+"""`acquisition/bulk_store.py` sin base.
 
 El SQL contra datos reales (ON CONFLICT, CTE de cancelacion, EXISTS con el job)
 es de la prueba de integracion. Aqui: que cada lectura y cambio filtre por
@@ -257,7 +257,7 @@ async def test_cancel_live_items_for_job_filtra_por_usuario_y_cuenta() -> None:
 
 
 async def test_cancel_live_items_for_job_cancela_los_diferidos_de_la_misma_pista() -> None:
-    """D-237: un diferido no tiene job_id; se busca por (track_id, variant_key)
+    """Un diferido no tiene job_id; se busca por (track_id, variant_key)
     del job y siempre dentro de los lotes del usuario. El comportamiento contra
     datos (otro usuario y otra pista intactos) es de la prueba de integracion.
     """

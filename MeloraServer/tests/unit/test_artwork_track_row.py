@@ -1,4 +1,4 @@
-"""Objeto `artwork` de `track_row.py` y cadena de `artwork_refs.py` (M27 S8a, §1.6, §2.1)."""
+"""Objeto `artwork` de `track_row.py` y cadena de `artwork_refs.py`."""
 
 from __future__ import annotations
 
@@ -280,7 +280,7 @@ def test_track_body_carries_track_and_album_artwork_with_the_given_signer() -> N
     second = _body(refs, _signer(_OTHER_SESSION))
     assert first["artwork"]["artwork_id"] == str(track_ref.artwork_id)
     assert first["album"]["artwork"]["artwork_id"] == str(album_ref.artwork_id)
-    # El cuerpo no es reutilizable entre sesiones (R-M6): cada uno lleva su sesión.
+    # El cuerpo no es reutilizable entre sesiones: cada uno lleva su sesión.
     for body, session in ((first, _SESSION), (second, _OTHER_SESSION)):
         ticket = parse_qs(urlsplit(body["artwork"]["url"]).query)["ticket"][0]
         claims = verify_media_ticket(
@@ -304,7 +304,7 @@ def test_without_refs_artwork_is_null_and_refs_demand_a_signer() -> None:
     raise AssertionError("artwork_refs sin firmante debe fallar")
 
 
-# --- álbumes y artistas (S8b) -------------------------------------------------
+# --- álbumes y artistas -------------------------------------------------
 
 
 def _owner_row(prefixes: tuple[str, ...], **links: tuple[uuid.UUID, str]) -> dict[str, object]:

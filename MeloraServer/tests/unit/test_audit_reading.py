@@ -1,5 +1,5 @@
 """Lectura de auditoría sin base de datos: cursor, filtro de actor y la forma
-de las sentencias (M5b paso 8).
+de las sentencias.
 """
 
 from __future__ import annotations

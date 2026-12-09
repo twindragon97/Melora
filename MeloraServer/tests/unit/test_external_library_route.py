@@ -1,4 +1,4 @@
-"""`routes/external_library.py` (M10 S16) sin base: artistas externos seguidos."""
+"""`routes/external_library.py` sin base: artistas externos seguidos."""
 
 from __future__ import annotations
 

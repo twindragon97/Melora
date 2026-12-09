@@ -1,4 +1,4 @@
-"""`browse_ids_of_artists` (M10 v2 S2) y el campo del detalle de artista, sin base."""
+"""`browse_ids_of_artists` y el campo del detalle de artista, sin base."""
 
 from __future__ import annotations
 

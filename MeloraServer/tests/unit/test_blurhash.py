@@ -1,11 +1,11 @@
-"""BlurHash propio (ADR-0029 §2.3, S4a).
+"""BlurHash propio.
 
 No hay red en esta maquina, asi que no se puede ejecutar la referencia de
 woltapp sobre imagenes. Lo que se comprueba, y lo que no:
 - el hash canonico del README de woltapp (`LEHV6nWB2yk8pyo0adR*.7kCMdnj`) se
   decodifica con un decodificador escrito aqui segun la especificacion del
   formato y se vuelve a codificar: tiene que dar la misma cadena (ida y vuelta);
-- el color medio de ese hash, 0x979695, ya se comprobo a mano en C4;
+- el color medio de ese hash, 0x979695, se comprobo a mano;
 - un color liso tiene hash exacto: componente continua y todas las alternas a cero.
 No se comparo contra la salida de la referencia sobre la foto del README
 (la imagen no esta en el repositorio).

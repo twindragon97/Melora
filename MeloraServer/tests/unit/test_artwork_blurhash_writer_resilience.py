@@ -1,4 +1,4 @@
-"""M27 F3 (R-M2): el bucle del escritor de BlurHash sobrevive a cualquier fallo de un lote."""
+"""El bucle del escritor de BlurHash sobrevive a cualquier fallo de un lote."""
 
 from __future__ import annotations
 

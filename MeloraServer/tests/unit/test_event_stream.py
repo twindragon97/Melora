@@ -1,4 +1,4 @@
-"""M19 S9a: cola acotada del stream y núcleo `run_event_stream` (sin base ni HTTP)."""
+"""Cola acotada del stream y núcleo `run_event_stream` (sin base ni HTTP)."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_el_progreso_se_fusiona_por_job_y_gana_el_ultimo_pasando_al_final() -> N
 
     events = _drain(queue)
 
-    # R12-B3: el progreso fusionado no se queda en el hueco del primero, donde
+    # El progreso fusionado no se queda en el hueco del primero, donde
     # adelantaría al `changed` que introduce su intento.
     assert [(e.type, e.data.get("job_id"), e.data.get("bytes_done")) for e in events] == [
         (DOWNLOADS_CHANGED, None, None),
@@ -469,7 +469,7 @@ async def test_el_desbordamiento_rehace_la_foto(
     assert frame.data["version"] == 3
 
 
-# --- S9b: ciclo de vida independiente de quien lee --------------------------
+# --- Ciclo de vida independiente de quien lee --------------------------
 
 
 async def _wait_until_empty(hubs: HubRegistry) -> None:
@@ -558,7 +558,7 @@ async def test_un_fallo_inesperado_al_revalidar_cierra_con_server_unavailable(
 async def test_con_menos_vida_que_el_margen_no_se_suscribe_ni_se_lee_la_foto(
     registry: tuple[HubRegistry, FakeReader],
 ) -> None:
-    """R13-B1: un token que caduca en 1-2 s no paga la foto."""
+    """Un token que caduca en 1-2 s no paga la foto."""
     hubs, reader = registry
 
     frames = await _rest(_stream(hubs, FakeLiveness(), expires_in=0.3, min_ttl_for_snapshot=5.0))

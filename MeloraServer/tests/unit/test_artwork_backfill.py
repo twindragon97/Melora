@@ -1,4 +1,4 @@
-"""La resolución perezosa de carátulas de filas existentes (M27 S-bf2)."""
+"""La resolución perezosa de carátulas de filas existentes."""
 
 from __future__ import annotations
 
@@ -445,7 +445,7 @@ async def test_si_la_pasada_de_álbumes_falla_el_bucle_arranca_igual() -> None:
     assert store.album_pass_calls == 1
 
 
-# --- barrido de arranque (D-251, S-sw3) --------------------------------------------------
+# --- barrido de arranque --------------------------------------------------
 
 
 def _ids(count: int) -> list[UUID]:

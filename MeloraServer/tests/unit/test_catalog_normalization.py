@@ -1,8 +1,8 @@
-"""`catalog/normalization.py`: paso 1 + paso 5 de ADR-0001 §4.
+"""`catalog/normalization.py`.
 
-Solo se prueba lo que M6 implementa: NFKC, minúsculas, colapso de espacios,
+Solo se prueba lo que este módulo implementa: NFKC, minúsculas, colapso de espacios,
 comillas y guiones unificados. Nada de extracción de variante, `feat.`,
-léxico negativo ni `title_tokens` -- eso es M11 y no existe todavía.
+léxico negativo ni `title_tokens`: eso no pertenece a este módulo.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""El bucle del drenador y su ciclo de vida en el lifespan (M14 S5c)."""
+"""El bucle del drenador y su ciclo de vida en el lifespan."""
 
 from __future__ import annotations
 

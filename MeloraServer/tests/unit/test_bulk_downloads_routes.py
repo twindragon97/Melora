@@ -1,8 +1,8 @@
-"""`routes/bulk_downloads.py` (M14 S6), sin base real.
+"""`routes/bulk_downloads.py`, sin base real.
 
 Se sustituyen el servicio, el lector y la búsqueda externa por dobles: lo que se
 comprueba es la **traducción HTTP** (códigos, cuerpos, permisos, limitadores y
-la foto del álbum externo). La integración contra PostgreSQL es S8-IT.
+la foto del álbum externo). La integración contra PostgreSQL es otra prueba.
 """
 
 from __future__ import annotations
@@ -102,7 +102,7 @@ class _FakeService:
     preview_result: BulkPreview | Exception | None = None
     cancel_result: BulkSnapshot | Exception | None = None
     calls: list[tuple[str, dict[str, object]]] = field(default_factory=list)
-    #: Pistas de la copia del catálogo; `None` = sin copia (S4c).
+    #: Pistas de la copia del catálogo; `None` = sin copia.
     copy_track_ids: list[UUID] | None = None
     copy_lookups: list[str] = field(default_factory=list)
 

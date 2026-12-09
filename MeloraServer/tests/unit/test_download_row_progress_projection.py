@@ -1,4 +1,4 @@
-"""Proyección del progreso en memoria sobre una fila de `view=rows` (M19 S7a1, SA-1)."""
+"""Proyección del progreso en memoria sobre una fila de `view=rows`."""
 
 from __future__ import annotations
 

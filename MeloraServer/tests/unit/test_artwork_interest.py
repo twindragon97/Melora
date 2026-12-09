@@ -1,4 +1,4 @@
-"""Registro de interés por sesión y entrega de `artwork.changed` (M27 S11b, spec §1.10)."""
+"""Registro de interés por sesión y entrega de `artwork.changed`."""
 
 from __future__ import annotations
 

@@ -1,9 +1,9 @@
-"""`routes/external_pages.py` (M7 S21), sin base ni red.
+"""`routes/external_pages.py`, sin base ni red.
 
 Se comprueba la composición HTTP con dobles: validación del `browse_id` en la
 ruta, degradación a 200 sin 404, cupo compartido con la búsqueda, orden del
 proveedor con las dos clases intercaladas y que no hay conexión prestada
-mientras se espera al proveedor. Las consultas SQL reales son la integración (T10).
+mientras se espera al proveedor. Las consultas SQL reales son la integración.
 """
 
 from __future__ import annotations
@@ -130,7 +130,7 @@ class _StateProbe:
     def __init__(self) -> None:
         self.likers: set[UUID] = set()
         self.calls: list[tuple[UUID, list[UUID]]] = []
-        # M14 S7b: items de lote propios por vídeo y el lote de la lista.
+        # Items de lote propios por vídeo y el lote de la lista.
         self.own_items_by_video: dict[str, list[tuple[str, str | None]]] = {}
         self.bulk_info: ListBulkInfo = NO_BULK
         self.bulk_sources: list[tuple[UUID, tuple[BulkSourceKind, str]]] = []
@@ -409,7 +409,7 @@ async def test_degradado_no_mantiene_conexion_durante_la_llamada_al_proveedor(
     assert engine.open_now == 0
 
 
-# --- S22: página externa de artista -------------------------------------------
+# --- Página externa de artista -------------------------------------------
 
 _ARTIST_ID = "UC" + "a" * 22
 _EMPTY_ARTIST = {
@@ -560,7 +560,7 @@ async def test_artista_comparte_cupo_con_el_album(engine: _CountingEngine) -> No
     assert provider.calls == [_BROWSE_ID]
 
 
-# --- S17: estado del usuario en la página externa de artista -------------------
+# --- Estado del usuario en la página externa de artista -------------------
 
 _CATALOG_ARTIST = uuid.uuid4()
 _EXTERNAL_AT = datetime(2026, 5, 1, tzinfo=UTC)
@@ -656,7 +656,7 @@ async def test_artista_el_estado_se_lee_despues_del_proveedor(
     assert engine.opened == 2
 
 
-# --- S20': estado del usuario en la página externa de álbum --------------------
+# --- Estado del usuario en la página externa de álbum --------------------
 
 _SAVED_AT = datetime(2026, 4, 1, tzinfo=UTC)
 
@@ -692,7 +692,7 @@ async def test_album_degradado_no_lleva_version_pero_si_estado_de_guardado(engin
     assert "version" not in body
 
 
-# --- S4 (M10 v2): `on_your_server` en la página externa de artista -------------
+# --- `on_your_server` en la página externa de artista -------------
 
 _ALBUM_SUMMARY = AlbumSummary(
     id=uuid.uuid4(),
@@ -877,7 +877,7 @@ async def test_fila_externa_proyecta_el_item_propio_y_nunca_lleva_la_clave_track
         "fffffffffff": "not_available",
     }
     assert all("track" not in row for row in body["items"])
-    # `matching` cuenta como `queued` en el resumen (m14 §14 Q1).
+    # `matching` cuenta como `queued` en el resumen.
     assert body["download_summary"] == {
         "total": 5,
         "available": 0,
@@ -901,8 +901,7 @@ async def test_resumen_del_album_externo_cuenta_cancelados_de_filas_externas_y_d
 
     assert body["active_bulk"] is None
     # La externa `bbb...`; `zzz...` no está en la lista. La del catálogo `aaa...` tiene el
-    # item cancelado pero está `available`: cuenta en `available` y no otra vez aquí
-    # (F5 R1c-M2; antes: 2).
+    # item cancelado pero está `available`: cuenta en `available` y no otra vez aquí.
     assert body["download_summary"]["cancelled"] == 1
     assert body["download_summary"]["available"] == 1
 
@@ -922,7 +921,7 @@ async def test_resumen_del_album_externo_cuenta_la_cancelada_del_catalogo_si_no_
     assert body["download_summary"]["cancelled"] == 1
 
 
-# --- M19 S3a2: `version` en la raíz --------------------------------------------
+# --- `version` en la raíz --------------------------------------------
 
 
 async def test_album_externo_lleva_version_en_la_raiz_y_lee_todo_en_la_misma_conexion(
@@ -1018,7 +1017,7 @@ async def test_artista_externo_lleva_version_y_lee_top_tracks_tras_el_proveedor(
 async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
     engine: _CountingEngine, crossing: _StateProbe, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M19 S7a2: sin esto las filas del álbum externo no ven el progreso en memoria."""
+    """Sin esto las filas del álbum externo no ven el progreso en memoria."""
     sentinel = object()
     received: list[object] = []
 
@@ -1036,7 +1035,7 @@ async def test_el_album_externo_pasa_la_cache_de_progreso_a_la_proyeccion(
     assert received == [sentinel]
 
 
-# --- S4a: la página sirve la copia del catálogo -------------------------
+# --- La página sirve la copia del catálogo -------------------------
 
 _COPY_ALBUM_ID = uuid.uuid4()
 _TRACK_1, _TRACK_2, _TRACK_3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
@@ -1274,7 +1273,7 @@ async def test_sin_fila_en_saved_album_no_esta_guardado_y_no_se_consulta_la_tabl
     copy_world: _CopyWorld,
 ) -> None:
     """Sin fila en `saved_album` el álbum no está guardado, aunque el usuario hubiera tenido una
-    fila antigua en `saved_external_album`: esa tabla ya no se lee (L-S1)."""
+    fila antigua en `saved_external_album`: esa tabla ya no se lee."""
     engine = _RecordingEngine()
     copy_world.saved_album_at = None
 
@@ -1313,7 +1312,7 @@ async def test_acciones_segun_copia_y_permisos(
     assert body["available_actions"] == expected
 
 
-# --- S5c: el refresco de la copia en segundo plano -----------------------
+# --- El refresco de la copia en segundo plano -----------------------
 
 
 class _RecordingRefresher:

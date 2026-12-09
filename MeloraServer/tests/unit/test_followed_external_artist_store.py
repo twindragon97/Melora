@@ -1,6 +1,6 @@
-"""`library/followed_external_artist_store.py` (M10 S15) sin base.
+"""`library/followed_external_artist_store.py` sin base.
 
-El orden real y el `ON CONFLICT` contra datos reales son de la integracion (T4).
+El orden real y el `ON CONFLICT` contra datos reales son de la integracion.
 """
 
 from __future__ import annotations

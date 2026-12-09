@@ -1,9 +1,9 @@
-"""`BulkDownloadService` (M14 S3), sin base real.
+"""`BulkDownloadService`, sin base real.
 
 De orquestación: `bulk_store`, `store`, `like_store`, `playlist_store` y
 `matching_store` se sustituyen por dobles; el núcleo `ensure_playable_on` es un
 fake que contesta por `track_id`. Si el SQL hace lo que dice se prueba en
-integración (S3-IT).
+integración.
 """
 
 from __future__ import annotations
@@ -453,7 +453,7 @@ async def test_cancelar_un_lote_ajeno_o_inexistente_es_not_found(
     world.patched["cancel_bulk_items"].assert_not_awaited()
 
 
-# --- external_album (S3b) ----------------------------------------------------
+# --- external_album ----------------------------------------------------------
 
 EXTERNAL_REF = "ytmusic:MPREb_abc"
 
@@ -614,7 +614,7 @@ async def test_externa_exige_la_foto_y_las_internas_la_rechazan(
         )
 
 
-# --- preview (S3b) -----------------------------------------------------------
+# --- preview -----------------------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -669,7 +669,7 @@ async def test_preview_de_lista_interna_no_da_hoy_ni_despues_y_detecta_unirse(
     world.patched["count_search_result_downloads"].assert_not_awaited()
 
 
-# --- F4: orden de admision, tope, foto de playlist, item_count ---------------
+# --- Orden de admision, tope, foto de playlist, item_count ---------------
 
 
 @pytest.mark.asyncio
@@ -901,7 +901,7 @@ async def test_item_count_no_cuenta_las_pistas_borradas_antes_de_la_admision(
     assert (result.counts.total, result.counts.available) == (2, 1)
 
 
-# --- external_album con copia del catálogo (S4c) ------------------------------
+# --- external_album con copia del catálogo ---------------------------------
 
 
 def _copy_position(track_id: uuid.UUID, *, is_missing: bool = False) -> Any:

@@ -1,4 +1,4 @@
-"""La costura entre el volcado y la finalizacion (M25 P2c-1): el manifiesto se escribe una sola vez, el ultimo."""
+"""La costura entre el volcado y la finalizacion: el manifiesto se escribe una sola vez, el ultimo."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M19 S9a: `GET /api/v1/events` a nivel de ruta (sin base): permiso, 503 sin
+"""`GET /api/v1/events` a nivel de ruta (sin base): permiso, 503 sin
 registro y los bytes exactos del bloque SSE."""
 
 from __future__ import annotations
@@ -460,7 +460,7 @@ _SNAPSHOT_CON_TITULO_ACENTUADO = (
 
 
 async def test_un_titulo_con_acentos_sale_en_utf8_sin_escapar() -> None:
-    """R12-M1: `\\uXXXX` infla 6-12 unidades por carácter frente al tope del cliente."""
+    """`\\uXXXX` infla 6-12 unidades por carácter frente al tope del cliente."""
     reader = FakeReader({("k",): {"display_snapshot": {"title": "Canción — Ñandú"}}})
     registry = HubRegistry(reader=reader)
     try:

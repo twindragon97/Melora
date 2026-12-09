@@ -1,10 +1,10 @@
-"""Limpieza y promoción de carátulas (m27-artwork §1.11, S12), sin base real.
+"""Limpieza y promoción de carátulas, sin base real.
 
 La base es un doble: se comprueba el **texto** de las sentencias (qué tablas cuentan como
 referencia, que el alias se resuelve, que el desalojo vuelve a comprobar en la propia
 sentencia) y la **orquestación** (el fichero se borra después del `COMMIT`, el presupuesto
 desaloja temporales y avisa de las persistentes). Que PostgreSQL evalúe bien las sentencias
-es de la prueba de integración T4.
+es de la prueba de integración.
 """
 
 from __future__ import annotations
@@ -60,7 +60,7 @@ class TestReferenceQuery:
         assert fragment in _sql(artwork_janitor._RESOLVED_REFERENCES)
 
     def test_a_like_on_a_track_reaches_its_album_and_its_artists(self) -> None:
-        # La herencia (D-246.1): pista, álbumes por `album_track`, artista de la pista y
+        # La herencia: pista, álbumes por `album_track`, artista de la pista y
         # artista principal de cada álbum, todos desde la misma lista de pistas referenciadas.
         sql = _sql(artwork_janitor._RAW_REFERENCES)
         assert "SELECT t.artwork_id AS artwork_id FROM track t" in sql
@@ -70,7 +70,7 @@ class TestReferenceQuery:
         assert "SELECT track_id FROM track_like" in sql
 
     def test_the_alias_is_resolved_on_the_referenced_side(self) -> None:
-        # R-H1: una referencia a `X` cuenta para COALESCE(X.merged_into_id, X.id).
+        # Una referencia a `X` cuenta para COALESCE(X.merged_into_id, X.id).
         sql = _sql(artwork_janitor._RESOLVED_REFERENCES)
         assert "COALESCE(x.merged_into_id, x.id)" in sql
         assert "r.artwork_id = x.id" in sql
@@ -101,7 +101,7 @@ class TestEvictionStatement:
         sql = _sql(getattr(artwork_janitor, statement))
         assert "SET state = 'pending', content_hash = NULL, evicted_at = now(), fetch_attempts = 0" in sql
         assert "DELETE" not in sql.upper()
-        # Ni el BlurHash ni las fuentes se tocan (D-246.2).
+        # Ni el BlurHash ni las fuentes se tocan.
         assert "blurhash" not in sql
         assert "artwork_source" not in sql
 

@@ -1,4 +1,4 @@
-"""Una fila «Matching…» rotada se mueve en la proyección de `GET /me/downloads` (M15 X6a, D-243).
+"""Una fila «Matching…» rotada se mueve en la proyección de `GET /me/downloads`.
 
 Puro, sin base. La fila «Matching…» en `Q` lleva `queue_order` (se recoloca con las
 colas) pero no `#n`, y no consume número de las demás.

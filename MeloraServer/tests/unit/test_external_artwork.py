@@ -1,4 +1,4 @@
-"""Carátulas de lo externo: búsqueda y páginas de álbum y artista (M27 S9a).
+"""Carátulas de lo externo: búsqueda y páginas de álbum y artista.
 
 Sin base ni red. El almacén y la resolución son dobles que apuntan en una lista común
 cuándo se abre y cierra la transacción de lectura y cuándo se llama a `upsert_sources`:
@@ -299,7 +299,7 @@ async def test_external_album_page_header_and_rows_carry_artwork(
     _assert_pending_signed(body["album"]["artwork"])
     rows = {row["video_id"]: row for row in body["items"]}
     _assert_pending_signed(rows["bbbbbbbbbbb"]["artwork"])
-    # F23: sin miniatura propia, hereda la del álbum.
+    # Sin miniatura propia, hereda la del álbum.
     assert rows["ccccccccccc"]["artwork"]["artwork_id"] == body["album"]["artwork"]["artwork_id"]
     assert rows["ccccccccccc"]["artwork"]["inherited"] == "album"
     # La fila del catálogo no gana ninguna clave nueva en la raíz y no se registra su imagen.

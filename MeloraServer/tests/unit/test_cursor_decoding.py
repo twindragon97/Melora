@@ -2,14 +2,13 @@
 
 `_encode_cursor`/`_decode_cursor` son puras, así que esto no necesita base de
 datos. Importa porque el cursor es lo único del contrato de catálogo que el
-cliente devuelve al servidor (ADR-0011 §3: opaco, se copia y se reenvía), y un
+cliente devuelve al servidor (opaco: se copia y se reenvía), y un
 cursor manipulado tiene que dar un error de cliente -- nunca un `500`, nunca un
 `503` que clasifique entrada del cliente como avería del servidor, y nunca un
 escaneo silencioso que ignore el cursor roto.
 
-La hipótesis del `\\x00` la dejó abierta la auditoría de seguridad de M6 sin
-poder resolverla (necesitaba una base). No hacía falta: se cierra rechazándolo
-antes de que llegue a la base, que es donde había que hacerlo de todas formas.
+Un `\\x00` en el cursor se rechaza antes de que llegue a la base, que es donde
+hay que hacerlo y no requiere base para probarlo.
 """
 
 from __future__ import annotations

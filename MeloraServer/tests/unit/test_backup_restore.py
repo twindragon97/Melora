@@ -1,4 +1,4 @@
-"""Pruebas unitarias de la ejecucion de una restauracion (M25 P3-2). Sin base ni `pg_restore`: lanzador falso."""
+"""Pruebas unitarias de la ejecucion de una restauracion. Sin base ni `pg_restore`: lanzador falso."""
 
 from __future__ import annotations
 
@@ -197,9 +197,8 @@ async def test_an_absent_set_is_zero_files_and_no_error(harness: _Harness) -> No
 async def test_modes_are_0600_for_files_and_0700_for_directories_including_intermediates(harness: _Harness) -> None:
     # La raiz de caratulas se crea aqui a proposito: `make_directories` exige que su base EXISTA, y en produccion
     # `/data/artwork` es un punto de montaje de volumen, asi que existe siempre. Sin esta linea la prueba fallaba
-    # en Linux con ENOENT -- medido el 2026-11-24 en el contenedor, y fallaba igual en el commit anterior, asi que
-    # no era una regresion: es que al estar marcada «solo POSIX» no se habia ejecutado NUNCA en ninguna parte. Las
-    # otras pruebas no lo notan porque escriben antes en `artwork/...`, que crea la raiz de rebote.
+    # en Linux con ENOENT. Las otras pruebas no lo notan porque escriben antes en `artwork/...`, que crea la
+    # raiz de rebote.
     harness.artwork_root.mkdir(parents=True, exist_ok=True)
     _write(harness.backup / "media" / "a" / "b" / "c.mp3", b"new")
     _write(harness.media_root / "a" / "b" / "c.mp3", b"old")
@@ -449,11 +448,9 @@ async def test_an_unusable_backup_date_without_a_prior_notice_writes_the_undeter
 async def test_a_watermark_that_is_a_directory_without_a_prior_notice_writes_the_undetermined_notice(
     harness: _Harness,
 ) -> None:
-    # El motivo cambio al acotar el lector (2026-11-24): un directorio ya NO llega como error de E/S, porque
-    # `read_last_purge_watermark` comprueba con `lstat` que sea un fichero corriente ANTES de abrir -- lo que
-    # ademas impide que una FIFO plantada aqui cuelgue la restauracion para siempre. El comportamiento que
-    # importa no cambia (se deja el aviso de «no se pudo determinar»); lo que mejora es el motivo, que ahora
-    # dice QUE pasa y no solo que no se pudo leer.
+    # Un directorio no llega como error de E/S: `read_last_purge_watermark` comprueba con `lstat` que sea un
+    # fichero corriente ANTES de abrir, lo que ademas impide que una FIFO plantada aqui cuelgue la restauracion
+    # para siempre. Se deja el aviso de «no se pudo determinar», con un motivo que dice QUE pasa.
     (harness.instance / LAST_PURGE_WATERMARK_NAME).mkdir()
 
     await harness.go()

@@ -6,7 +6,7 @@ necesita --, nunca PostgreSQL. Lo que estas pruebas comprueban es la
 **traducción HTTP**: qué código y qué cuerpo produce cada combinación de
 `outcome`/`created`, que los cuatro errores de dominio caen en el `problem+json`
 que les toca, y las dos garantías de aislamiento que no pueden depender de que
-quien llame se acuerde (D-83: el enmascaramiento de `cancel`; la ausencia de
+quien llame se acuerde (el enmascaramiento de `cancel`; la ausencia de
 permiso nunca crea nada).
 
 La integración -- la misma ruta contra PostgreSQL real, con `AcquisitionService`
@@ -305,7 +305,7 @@ async def test_job_activo_existente_propio_o_ajeno_responde_200_joined() -> None
 
 
 async def test_failed_propio_con_skip_no_crea_ni_se_une_responde_200() -> None:
-    """m13-download.md §6.1: ni `created` ni `joined` -- la pista sigue
+    """Ni `created` ni `joined` -- la pista sigue
     fallida a propósito, en espera de un `on_failed=retry` explícito.
     """
     service = _FakeAcquisitionService(
@@ -509,7 +509,7 @@ async def test_limite_por_minuto_429_y_no_llega_al_servicio() -> None:
     assert len(service.ensure_playable_calls) == 1
 
 
-# --- GET /me/downloads: sólo lo propio, con el progreso de §11 -------------
+# --- GET /me/downloads: sólo lo propio, con su progreso -------------
 
 
 async def test_lista_las_propias_con_percent_null_sin_bytes_total() -> None:
@@ -525,7 +525,7 @@ async def test_lista_las_propias_con_percent_null_sin_bytes_total() -> None:
     assert response.status_code == 200
     items = response.json()["items"]
     assert len(items) == 2
-    # D-37: sin `bytes_total` (o con uno degenerado a cero), `percent` es
+    # Sin `bytes_total` (o con uno degenerado a cero), `percent` es
     # `null`, nunca un número inventado.
     assert items[0]["percent"] is None
     assert items[1]["percent"] is None
@@ -727,11 +727,11 @@ async def test_leer_sin_permiso_403() -> None:
     assert response.json()["code"] == "auth.permission_denied"
 
 
-# --- POST /me/downloads/{job_id}/cancel: el enmascaramiento de D-83 --------
+# --- POST /me/downloads/{job_id}/cancel: el enmascaramiento --------
 
 
 async def test_cancelar_responde_igual_haya_o_no_algo_que_retirar() -> None:
-    """La garantía central de D-83 para esta ruta: `withdrawn` y
+    """La garantía central del enmascaramiento para esta ruta: `withdrawn` y
     `nothing_to_withdraw` -- que a su vez colapsan "no existe", "no es mío" y
     "ya lo había retirado" -- tienen que producir **la misma** respuesta
     observable. Si un día alguien bifurca aquí sobre el resultado del
@@ -772,7 +772,7 @@ async def test_cancelar_lleva_la_version_del_propio_usuario_en_los_tres_casos() 
 
 
 async def test_cancelar_job_ajeno_nunca_403() -> None:
-    """ADR-0011 §55: un `403` ya confirmaría que el job existe. Con el
+    """Un `403` ya confirmaría que el job existe. Con el
     permiso concedido (la ruta exige `downloads.manage.own`, no "es el
     dueño"), la única guarda de pertenencia es `withdraw_request`, y su
     resultado no debe traducirse nunca a un `403`/`404`.
@@ -810,7 +810,7 @@ async def test_cancelar_base_de_datos_no_disponible_503() -> None:
 
 async def test_cancelar_exige_downloads_manage_own_no_downloads_request() -> None:
     """El hallazgo de la auditoría: la ruta anunciaba `cancel_own_request`
-    atado a `downloads.manage.own` (`track_row.py`, ADR-0011 §10.6) pero
+    atado a `downloads.manage.own` (`track_row.py`) pero
     la exigía con `downloads.request`, el permiso de `download`. Tener
     `downloads.request` sin `downloads.manage.own` -- hoy inalcanzable, los
     tres paquetes de rol conceden ambos juntos, pero no en cuanto exista

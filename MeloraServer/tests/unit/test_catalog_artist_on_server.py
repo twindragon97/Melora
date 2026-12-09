@@ -1,4 +1,4 @@
-"""`GET /api/v1/artists/{id}` lleva `on_your_server` (M10 v2 S4b), sin base ni red.
+"""`GET /api/v1/artists/{id}` lleva `on_your_server`, sin base ni red.
 
 La sección es la misma que la de la página externa del artista: mismas filas
 (`catalog_row`), mismo tope y misma forma. Las consultas SQL reales son

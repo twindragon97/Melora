@@ -1,4 +1,4 @@
-"""Manifiesto de copia de seguridad (M25 P2b-1): modelo, lector validado y escritor atomico."""
+"""Manifiesto de copia de seguridad: modelo, lector validado y escritor atomico."""
 
 from __future__ import annotations
 

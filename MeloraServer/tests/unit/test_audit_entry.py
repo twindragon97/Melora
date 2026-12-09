@@ -1,4 +1,4 @@
-"""Las reglas de contenido de ADR-0006 §13.1, probadas atacándolas.
+"""Las reglas de contenido de las entradas de auditoría, probadas atacándolas.
 
 Cada prueba intenta meter en una entrada de auditoría justo lo que la regla
 prohíbe, y exige que el propio tipo lo rechace. Sin base de datos: es dominio

@@ -1,4 +1,4 @@
-"""`publish_temp_file` verifica un destino que ya existe en vez de darlo por bueno (M27 R-M1)."""
+"""`publish_temp_file` verifica un destino que ya existe en vez de darlo por bueno."""
 
 from __future__ import annotations
 

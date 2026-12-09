@@ -1,4 +1,4 @@
-"""`virtual_artwork_id` (M27 S-live0, spec m27-backfill-live.md 2.3 C1)."""
+"""`virtual_artwork_id`."""
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ def test_entity_id_must_be_a_uuid_not_a_string() -> None:
 
 
 def test_retired_saved_external_album_kind_is_rejected() -> None:
-    # Retirado con la tabla (L-S2): no se acuña ningun `V` nuevo de ese tipo.
+    # Retirado con la tabla: no se acuña ningun `V` nuevo de ese tipo.
     with pytest.raises(ValueError):
         virtual_artwork_id(_KEYRING, "saved_external_album", _ENTITY_ID)  # type: ignore[arg-type]
 

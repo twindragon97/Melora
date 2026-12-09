@@ -1,4 +1,4 @@
-"""M24a-1b S3: `process_avatar_sync` con imagenes hostiles generadas en la prueba."""
+"""`process_avatar_sync` con imagenes hostiles generadas en la prueba."""
 
 from __future__ import annotations
 
@@ -185,7 +185,7 @@ def _png_chunk_types(content: bytes) -> list[bytes]:
 
 
 def test_un_png_real_de_lado_menor_mayor_de_2000_px_se_acepta_y_sale_de_512() -> None:
-    # F1: `crop` sobre la imagen completa aplicaba el tope global de 4 MP al recorte (2200x2200 = 4,84 MP
+    # `crop` sobre la imagen completa aplicaba el tope global de 4 MP al recorte (2200x2200 = 4,84 MP
     # aqui) y daba un 422 falso. No puede ser cuadrada: `crop` de la imagen entera es una copia sin comprobar.
     source = _encode(Image.new("RGB", (2600, 2200), (40, 80, 120)), "PNG")
     result = process_avatar_sync(source)
@@ -203,7 +203,7 @@ def test_un_png_de_mas_de_16_megapixeles_se_rechaza_sin_llamar_a_load(monkeypatc
 def test_un_jpeg_progresivo_de_mas_de_8_megapixeles_se_rechaza_antes_de_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # H1: libjpeg guarda todos los coeficientes a resolucion completa aunque haya `draft`.
+    # libjpeg guarda todos los coeficientes a resolucion completa aunque haya `draft`.
     progressive = _encode(Image.new("L", (3200, 2600), 7), "JPEG", progressive=True)  # 8,32 MP
     baseline = _encode(Image.new("L", (3200, 2600), 7), "JPEG")
     assert process_avatar_sync(baseline).width == AVATAR_SIDE  # el mismo tamano en base si cabe
@@ -249,7 +249,7 @@ def _baseline_jpeg(width: int, height: int, *, scan_components: int, frame_compo
 def test_un_jpeg_baseline_no_entrelazado_de_mas_de_8_megapixeles_se_rechaza_antes_de_load(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Auditoria S3 (fix D): con `Ns < Nf` libjpeg tambien guarda los coeficientes a resolucion completa
+    # Con `Ns < Nf` libjpeg tambien guarda los coeficientes a resolucion completa
     # (medido: +120 MiB a 20 MP). Pillow se detiene en el primer SOS y no lo expone.
     source = _baseline_jpeg(5000, 4000, scan_components=1)  # 20 MP, pesa ~235 KB
     calls = _spy_on_load(monkeypatch)
@@ -350,7 +350,7 @@ def test_una_imagen_grande_pasa_por_reduce_y_una_pequena_no(monkeypatch: pytest.
 
 
 def test_una_proporcion_extrema_se_rechaza_antes_de_load(monkeypatch: pytest.MonkeyPatch) -> None:
-    # F2: `draft` reduce por el lado menor, asi que 12500x100 no se reduciria nada.
+    # `draft` reduce por el lado menor, asi que 12500x100 no se reduciria nada.
     jpeg = _encode(Image.new("L", (12500, 100), 7), "JPEG")
     png = _encode(Image.new("1", (100, 3000), 0), "PNG")
     calls = _spy_on_load(monkeypatch)
@@ -365,7 +365,7 @@ def test_una_proporcion_de_4_a_1_se_acepta() -> None:
 
 
 def test_cabeceras_y_ficheros_truncados_nunca_dan_otra_excepcion() -> None:
-    # F3: sin `Image.open`, `struct.error`/`IndexError` de los constructores de plugin escapaban como 500.
+    # Sin `Image.open`, `struct.error`/`IndexError` de los constructores de plugin escapaban como 500.
     noisy = Image.effect_noise((120, 120), 80).convert("RGB")
     samples = [_encode(noisy, "JPEG"), _encode(noisy, "PNG"), b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xdb\x00"]
     for sample in samples:
@@ -395,7 +395,7 @@ def test_los_errores_de_parseo_de_los_plugins_son_no_soportados(
 
 
 def test_el_icc_de_un_png_transparente_no_pasa_a_la_salida() -> None:
-    # F4: `info["icc_profile"]` viajaba por convert/resize y `save` lo escribia como iCCP.
+    # `info["icc_profile"]` viajaba por convert/resize y `save` lo escribia como iCCP.
     image = Image.new("RGBA", (40, 40), (1, 2, 3, 100))
     source = _encode(image, "PNG", icc_profile=b"icc-hostil-" * 50)
     assert b"iCCP" in _png_chunk_types(source)

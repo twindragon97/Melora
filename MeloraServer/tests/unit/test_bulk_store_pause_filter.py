@@ -1,4 +1,4 @@
-"""Los candidatos diferidos del drenador excluyen a los usuarios en pausa (M15 S7a3)."""
+"""Los candidatos diferidos del drenador excluyen a los usuarios en pausa."""
 
 from __future__ import annotations
 

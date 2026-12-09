@@ -1,8 +1,8 @@
-"""`import_and_save` / `find_imported_album` / `save_existing` sin base de datos (D-257 S3a).
+"""`import_and_save` / `find_imported_album` / `save_existing` sin base de datos.
 
 La conexión es un doble: lo que importa aquí es el orden (bloqueo, conteo, escritura),
 el tope, la auditoría y el guardado. Lo que necesita PostgreSQL de verdad (la consulta
-del tope sobre `audit_event`, la carrera) queda para T2.
+del tope sobre `audit_event`, la carrera) queda para la prueba de integración.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
-"""Colapso por hash de carátulas (m27-artwork §1.5, S5b), sin base real.
+"""Colapso por hash de carátulas, sin base real.
 
 La conexión es un doble que **simula** cada sentencia del colapso sobre un diccionario de
 filas, despachando por identidad de la sentencia. Comprueba el orden de las sentencias y su
-efecto lógico; que `FOR UPDATE` bloquee de verdad y que el SQL sea válido lo comprueba T1
-contra PostgreSQL.
+efecto lógico; que `FOR UPDATE` bloquee de verdad y que el SQL sea válido lo comprueba la
+prueba de integración contra PostgreSQL.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""M24a-4 S5a: revocar resets de credencial al cambiar el acceso (ADR-0039 A3), sin base."""
+"""Revocar resets de credencial al cambiar el acceso, sin base."""
 
 from __future__ import annotations
 

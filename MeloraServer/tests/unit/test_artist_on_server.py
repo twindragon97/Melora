@@ -1,6 +1,6 @@
-"""`interfaces/http/artist_on_server.py` (M10 v2 S4): topes y reglas de visibilidad, sin base.
+"""`interfaces/http/artist_on_server.py` : topes y reglas de visibilidad, sin base.
 
-El SQL real contra PostgreSQL es la integración (I2).
+El SQL real contra PostgreSQL lo cubre la prueba de integración.
 """
 
 from __future__ import annotations

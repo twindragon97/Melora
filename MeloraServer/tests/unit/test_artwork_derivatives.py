@@ -1,7 +1,8 @@
-"""Derivados WebP perezosos (m27-artwork §1.7, S7b), con Pillow y disco reales en `tmp_path`.
+"""Derivados WebP perezosos, con Pillow y disco reales en `tmp_path`.
 
 `image_cpu` es el real (o uno que cuenta llamadas): lo que se prueba es la orquestación y la
-imagen resultante. La concurrencia entre procesos y la base real son de T2.
+imagen resultante. La concurrencia entre procesos y la base real son de la
+prueba de integración.
 """
 
 from __future__ import annotations

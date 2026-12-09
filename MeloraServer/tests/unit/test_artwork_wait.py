@@ -1,4 +1,4 @@
-"""Espera acotada a las miniaturas (m27-artwork §1.9, S10, [DA-2]), con dobles."""
+"""Espera acotada a las miniaturas, con dobles."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def _source(ref: ArtworkRef) -> ThumbnailSource:
 
 
 class _FakeSources:
-    """Cuenta las conexiones abiertas: durante la espera tiene que haber 0 (R-M1)."""
+    """Cuenta las conexiones abiertas: durante la espera tiene que haber 0."""
 
     def __init__(self, refs: Sequence[ArtworkRef]) -> None:
         self._by_id = {ref.artwork_id: _source(ref) for ref in refs}

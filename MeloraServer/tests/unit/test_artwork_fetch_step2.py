@@ -1,4 +1,4 @@
-"""Paso 2 de la ingesta de carátulas (m27-artwork §1.5, S5a), sin base ni red reales.
+"""Paso 2 de la ingesta de carátulas, sin base ni red reales.
 
 La base y el cliente HTTP son dobles: se comprueba la **orquestación** (qué se pide, qué se
 escribe, qué se anota) y el texto de las sentencias. Que `FOR UPDATE SKIP LOCKED` excluya de

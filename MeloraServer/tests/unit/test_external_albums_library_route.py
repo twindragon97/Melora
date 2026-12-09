@@ -1,4 +1,4 @@
-"""`routes/external_library.py` (M10 S19 prima, D-257 S3b) sin base: albumes externos guardados."""
+"""`routes/external_library.py` sin base: albumes externos guardados."""
 
 from __future__ import annotations
 
@@ -381,7 +381,7 @@ async def test_put_con_cuerpo_es_413(store: _Store, provider: _Provider) -> None
 
 
 async def test_ya_no_hay_listado_de_albumes_externos(store: _Store, provider: _Provider) -> None:
-    """La Biblioteca lista los albumes guardados por la vista unica (L-S1): el GET se retiro."""
+    """La Biblioteca lista los albumes guardados por la vista unica: el GET se retiro."""
     async with _client(provider) as client:
         response = await client.get(_PATH)
     assert response.status_code == 405
