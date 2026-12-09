@@ -312,7 +312,7 @@ void main() {
   // La autoridad es `hasRowsSnapshot`,
   // sin esperar la foto del canal tras un `hello` ni mirar el estado del canal. Antes la mantenían Connecting/Retrying y la retiraban
   // Unavailable/Displaced/Stopped.
-  group('autoridad del almacén (M19 C8a-2, d)', () {
+  group('autoridad del almacén', () {
     Future<ProviderContainer> pumpWithFailedRow(WidgetTester tester) async {
       final ProviderContainer container = await _pump(
         tester,

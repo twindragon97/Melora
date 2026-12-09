@@ -519,7 +519,7 @@ void main() {
     expect(_shimmer, findsNothing);
   });
 
-  testWidgets('5. al reabrir el canal se relee el lote de pending (R-M4)', (
+  testWidgets('5. al reabrir el canal se relee el lote de pending', (
     WidgetTester tester,
   ) async {
     final _Harness h = await _mount(tester, child: _cover(_idA));
@@ -595,7 +595,7 @@ void main() {
     expect(File('${_cacheDirectory.path}/$_idA-p1').existsSync(), isTrue);
   });
 
-  group('7. peticion de bytes y reintentos (CF1, R-H1, R-H2)', () {
+  group('7. peticion de bytes y reintentos', () {
     const ArtworkLoadResult pending5 = ArtworkPending(Duration(seconds: 5));
     DateTime clock = DateTime.utc(2026, 10, 26, 10);
 
@@ -839,7 +839,7 @@ void main() {
     });
   });
 
-  group('8. renovacion de tickets que caducan (CF5, R-M3)', () {
+  group('8. renovacion de tickets que caducan', () {
     // El ticket 1 caduca a las 13:00 UTC; renovado (ticket 3) a las 15:00.
     final DateTime nearExpiry = DateTime.utc(2026, 10, 26, 12, 30);
 

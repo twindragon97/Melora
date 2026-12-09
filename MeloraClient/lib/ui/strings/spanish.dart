@@ -824,9 +824,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Active': 'Activo', // M (el diseño: «activo»)
   'Reset all demo states': 'Restablecer todos los estados de demostración', // M
   'General': 'General', // T
-  'M0 demo states': 'Estados de demostración de M0', // M
-  'Development tool for M0: forces states that have no real backend yet. Removed once real data is available':
-      'Herramienta de desarrollo de M0: fuerza estados que aún no tienen servidor real. Se retira cuando haya datos reales', // M
+  'Demo states': 'Estados de demostración', // M
+  'Development tool: forces states that have no real backend yet. Removed once real data is available':
+      'Herramienta de desarrollo: fuerza estados que aún no tienen servidor real. Se retira cuando haya datos reales', // M
   'Sign out': 'Cerrar sesión', // T signOut
   'Sign out?': '¿Cerrar sesión?', // M
   'Sign out everywhere?': '¿Cerrar sesión en todos los dispositivos?', // M
@@ -1222,8 +1222,8 @@ const Map<String, String> spanishTable = <String, String>{
   'Account': 'Cuenta', // M
   'Player': 'Reproductor', // M
   'Edit playlist': 'Editar playlist', // M
-  'M0 scaffold screen — replaced by the real UI in a later block':
-      'Pantalla provisional de M0: la sustituye la interfaz real en un bloque posterior', // M
+  'Scaffold screen — replaced by the real UI':
+      'Pantalla provisional: la sustituye la interfaz real', // M
   'Duplicates': 'Duplicados', // M
   'No duplicates found': 'No se han encontrado duplicados', // M
   '1 possible duplicate': '1 posible duplicado', // M

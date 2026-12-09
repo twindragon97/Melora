@@ -898,7 +898,7 @@ void main() {
       expect(rig.scheduler.pendingDelays, isEmpty);
     });
 
-    test('M1: 401 ilegible final, pause y start: sigue siendo un único '
+    test('401 ilegible final, pause y start: sigue siendo un único '
         'intento, sin renovar', () async {
       final _Rig rig = _Rig();
       rig.adapter.respondWith = (RequestOptions o) =>
@@ -918,7 +918,7 @@ void main() {
       expect(rig.scheduler.pendingDelays, isEmpty);
     });
 
-    test('M1: 413, pause y start: sigue siendo un único intento', () async {
+    test('413, pause y start: sigue siendo un único intento', () async {
       final _Rig rig = _Rig();
       await rig.start();
       for (final int seconds in <int>[1, 2]) {
@@ -948,7 +948,7 @@ void main() {
       expect(rig.adapter.requests, hasLength(4));
     });
 
-    test('M1: un hello tras el no disponible olvida el último estado: otra '
+    test('un hello tras el no disponible olvida el último estado: otra '
         'pausa y start empiezan de cero', () async {
       final _Rig rig = _Rig();
       bool reject = true;

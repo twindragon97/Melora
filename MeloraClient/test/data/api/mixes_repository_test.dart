@@ -102,7 +102,7 @@ Map<String, dynamic> _wireMix({
 };
 
 void main() {
-  group('M23c cable (§5.1, §5.2)', () {
+  group('cable de los mixes', () {
     test('un mix de cada tipo nuevo con title, seed, origin e is_filling', () {
       final MixSummary artist = MixSummary.tryParse(
         _wireMix(
@@ -432,7 +432,7 @@ void main() {
     });
   });
 
-  group('startRadio (m23c §4.5)', () {
+  group('startRadio', () {
     Future<MixesResult<MixSummary>> start(
       ({DioMixesRepository repository, _FixedAdapter adapter}) r,
     ) => r.repository.startRadio(

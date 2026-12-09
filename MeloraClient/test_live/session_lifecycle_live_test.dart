@@ -60,7 +60,7 @@ void main() {
       overrides: [tokenStoreProvider.overrideWithValue(store)],
     );
     // Cerrar la sesión al terminar, **antes** de desechar el contenedor.
-    // Estas pruebas inician sesión de verdad contra el servidor del owner, y
+    // Estas pruebas inician sesión de verdad contra un servidor real, y
     // sin esto cada ejecución le dejaba dispositivos fantasma en su lista de
     // Ajustes: el cliente se olvidaba de ellos, pero el servidor los mantenía
     // vivas 24 horas. Una prueba que ensucia el entorno del usuario que la

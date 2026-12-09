@@ -12,7 +12,7 @@ import 'package:melora_client/app/theme/app_spacing.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 
 void main() {
-  group('densidad de escritorio (D-22)', () {
+  group('densidad de escritorio', () {
     test('por debajo de 1100 el sidebar va compacto', () {
       expect(LayoutResolver.densityFor(960), DesktopDensity.compact);
       expect(

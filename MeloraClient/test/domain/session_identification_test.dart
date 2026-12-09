@@ -36,7 +36,7 @@ Session _session({required String deviceName, required String platform}) {
 }
 
 void main() {
-  test('la sesión de curl de la auditoría de M5b no se identificó', () {
+  test('la sesión de curl de la auditoría no se identificó', () {
     // Los valores exactos que el servidor guardó para esa sesión.
     final Session suya = _session(
       deviceName: 'Unknown device',
@@ -46,7 +46,7 @@ void main() {
     expect(suya.identifiedItself, isFalse);
   });
 
-  test('las dos sesiones reales del owner sí se identificaron', () {
+  test('las sesiones de Windows y Android sí se identifican', () {
     expect(
       _session(deviceName: 'Windows PC', platform: 'windows').identifiedItself,
       isTrue,

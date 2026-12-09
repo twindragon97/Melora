@@ -545,7 +545,7 @@ void main() {
     );
   });
 
-  group('externos (M10 C17)', () {
+  group('externos', () {
     const String browseId = 'UCexternal_123-abc';
 
     test('summary: followed_external_artists, 0 si no viene', () async {

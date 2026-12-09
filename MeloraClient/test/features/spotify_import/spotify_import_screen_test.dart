@@ -530,7 +530,7 @@ void main() {
     });
   });
 
-  group('errores de la vista previa (§1.8)', () {
+  group('errores de la vista previa', () {
     final Map<api.SpotifyImportErrorCode, String> cases =
         <api.SpotifyImportErrorCode, String>{
           api.SpotifyImportErrorCode.notFound:
@@ -583,7 +583,7 @@ void main() {
     });
   });
 
-  group('errores de la importación (§1.4)', () {
+  group('errores de la importación', () {
     final Map<api.SpotifyImportFailure, String>
     cases = <api.SpotifyImportFailure, String>{
       api.SpotifyImportFailure.notFound:
@@ -619,7 +619,7 @@ void main() {
     }
   });
 
-  group('enlace de álbum (§1.6, §4.5)', () {
+  group('enlace de álbum', () {
     testWidgets('espera rotulada y con barra, no parece una pausa', (
       WidgetTester tester,
     ) async {
@@ -856,7 +856,7 @@ void main() {
     });
   });
 
-  group('enlace de canción (§1.7, §4.5)', () {
+  group('enlace de canción', () {
     Future<_Harness> openTrack(
       WidgetTester tester, {
       required _TrackSpies spies,

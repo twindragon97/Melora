@@ -30,7 +30,7 @@ DownloadListRow _row({
 );
 
 void main() {
-  group('determinateProgress (D-225)', () {
+  group('determinateProgress', () {
     test('usa percent de 0 a 100 como fracción', () {
       expect(determinateProgress(_row(percent: 25)), 0.25);
       expect(determinateProgress(_row(percent: 0)), 0.0);

@@ -194,7 +194,7 @@ void main() {
     });
 
     test(
-      'AlbumPageHeader.browseId (D-261): aditivo, solo de copias y vivo',
+      'AlbumPageHeader.browseId: aditivo, solo de copias y vivo',
       () {
         Map<String, dynamic> header() =>
             albumPageJson()['album'] as Map<String, dynamic>;
@@ -421,7 +421,7 @@ void main() {
     });
   });
 
-  group('R-M5 hasSameContentAs', () {
+  group('hasSameContentAs', () {
     test('solo cambian url y expires_at: mismo contenido', () {
       final DownloadListRow before = _rowWithArtwork(_artworkJson());
       final DownloadListRow renewed = _rowWithArtwork(

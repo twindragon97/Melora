@@ -154,7 +154,7 @@ Future<(DownloadSyncStore, FakeExternalPageRepository)> _pumpAlbum(
 }
 
 void main() {
-  testWidgets('M1: la fila identificada que sale de la foto REST relee por '
+  testWidgets('la fila identificada que sale de la foto REST relee por '
       'lookup aunque el índice desaparezca en esa misma foto', (tester) async {
     final (DownloadSyncStore store, FakeExternalPageRepository pages) =
         await _pumpAlbum(tester);
@@ -182,7 +182,7 @@ void main() {
     expect(pages.lookupCalls.last, <String>[_video]);
   });
 
-  testWidgets('M2: el almacén manda sobre el sondeo por job, y cancelar saca '
+  testWidgets('el almacén manda sobre el sondeo por job, y cancelar saca '
       'la fila de Matching al instante', (tester) async {
     final (DownloadSyncStore store, _) = await _pumpAlbum(
       tester,
@@ -300,7 +300,7 @@ void main() {
     expect(repository.videoIds, <String>[_video, _video]);
   });
 
-  testWidgets('C9e-5 B2: un failed local del sondeo por job, sin fila en el '
+  testWidgets('un failed local del sondeo por job, sin fila en el '
       'almacén, ofrece Try again y pide otra vez', (tester) async {
     final FakeExternalDownloadRepository repository =
         FakeExternalDownloadRepository(acceptedExternalDownload)

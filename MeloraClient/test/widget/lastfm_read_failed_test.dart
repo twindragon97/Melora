@@ -166,7 +166,8 @@ void main() {
         semantics.dispose();
       });
 
-      testWidgets('fallo sólo de §2.2: avisa y «Try again» relee las dos', (
+      testWidgets('fallo sólo de las escuchas recientes: avisa y '
+          '«Try again» relee las dos', (
         WidgetTester tester,
       ) async {
         repository.onRecent = () async => _recentDown;
@@ -183,7 +184,8 @@ void main() {
         expect(find.text(AppStrings.lastFmStatusReadFailed), findsNothing);
       });
 
-      testWidgets('una lectura buena de §2.1 no quita el fallo de §2.2', (
+      testWidgets('una lectura buena del estado no quita el fallo de las '
+          'escuchas recientes', (
         WidgetTester tester,
       ) async {
         repository.onRecent = () async => _recentDown;
@@ -195,7 +197,9 @@ void main() {
         expect(find.text(AppStrings.lastFmStatusReadFailed), findsOneWidget);
       });
 
-      testWidgets('un 404 de §2.2 no es fallo', (WidgetTester tester) async {
+      testWidgets('un 404 de las escuchas recientes no es fallo', (
+        WidgetTester tester,
+      ) async {
         repository.onRecent = () async => _recentNotFound;
         await pump(tester);
 

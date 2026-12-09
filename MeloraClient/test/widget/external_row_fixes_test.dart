@@ -59,7 +59,7 @@ class _AlreadyRequested extends ExternalDownloadController {
 }
 
 void main() {
-  testWidgets('M2: la fila externa de la búsqueda de escritorio no tiene '
+  testWidgets('la fila externa de la búsqueda de escritorio no tiene '
       'corazón y sí el andamiaje de Download', (tester) async {
     tester.view.physicalSize = const Size(1440, 4000);
     tester.view.devicePixelRatio = 1;
@@ -95,7 +95,7 @@ void main() {
     );
   });
 
-  testWidgets('M2: lo mismo en la página de álbum externa de escritorio', (
+  testWidgets('lo mismo en la página de álbum externa de escritorio', (
     tester,
   ) async {
     await pumpAlbumScreen(
@@ -129,7 +129,7 @@ void main() {
     expect(_inRow('Only On Provider', find.text('0:00')), findsNothing);
   });
 
-  test('B3: sin duration_ms la duración del item es desconocida', () {
+  test('sin duration_ms la duración del item es desconocida', () {
     expect(externalTrackListItem(_row()).duration, isNull);
     expect(
       externalTrackListItem(_row(durationMs: 300000)).duration,
@@ -137,7 +137,7 @@ void main() {
     );
   });
 
-  testWidgets('B3: TrackTableRow no pinta «0:00» sin duración y sí con ella', (
+  testWidgets('TrackTableRow no pinta «0:00» sin duración y sí con ella', (
     tester,
   ) async {
     Future<void> pump(ExternalTrackRow row) => tester.pumpWidget(
@@ -164,7 +164,7 @@ void main() {
     expect(find.text('5:00'), findsOneWidget);
   });
 
-  testWidgets('B1: tras un éxito la fila externa de escritorio no tiene '
+  testWidgets('tras un éxito la fila externa de escritorio no tiene '
       'corazón', (tester) async {
     tester.view.physicalSize = const Size(1440, 4000);
     tester.view.devicePixelRatio = 1;
@@ -202,7 +202,7 @@ void main() {
     );
   });
 
-  testWidgets('B1: el parámetro por defecto conserva el corazón del catálogo', (
+  testWidgets('el parámetro por defecto conserva el corazón del catálogo', (
     tester,
   ) async {
     final TrackListItem requested = externalTrackListItem(_row()).copyWith(
@@ -241,7 +241,7 @@ void main() {
     expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
   });
 
-  test('B2: sin downloads.request la fila externa no ofrece Download; con el '
+  test('sin downloads.request la fila externa no ofrece Download; con el '
       'permiso, sí', () {
     final TrackListItem item = externalTrackListItem(_row());
     const ExternalDownloadState none = ExternalDownloadState();
@@ -264,7 +264,7 @@ void main() {
     );
   });
 
-  test('R18-L1: un notAvailable local (sondeo cancelled) ofrece Download con '
+  test('un notAvailable local (sondeo cancelled) ofrece Download con '
       'permiso, nada sin él; en vuelo sigue sin acciones', () {
     final TrackListItem item = externalTrackListItem(_row());
     final String id = item.track.id;

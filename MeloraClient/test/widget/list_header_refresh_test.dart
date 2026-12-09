@@ -364,7 +364,7 @@ void main() {
           );
 
   testWidgets(
-    'una foto del canal relee una vez, a 1 s, con onResync (M19 C7d, c)',
+    'una foto del canal relee una vez, a 1 s, con onResync',
     (WidgetTester tester) async {
       int refreshes = 0;
       int resyncs = 0;

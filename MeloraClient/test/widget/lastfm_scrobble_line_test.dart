@@ -418,7 +418,7 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
       });
 
-      testWidgets('con movimiento normal tampoco hay indicador (R6)', (
+      testWidgets('con movimiento normal tampoco hay indicador', (
         WidgetTester tester,
       ) async {
         final _Harness h = _Harness(tester, shell);

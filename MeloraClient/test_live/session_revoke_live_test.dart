@@ -59,7 +59,7 @@ void main() {
       overrides: [tokenStoreProvider.overrideWithValue(store)],
     );
     // Cerrar la sesión al terminar: estas pruebas inician sesión de verdad y
-    // no deben dejar dispositivos fantasma en la lista del owner.
+    // no deben dejar dispositivos fantasma en la lista del usuario.
     addTearDown(() async {
       if (container.read(sessionControllerProvider).tokens != null) {
         await container.read(sessionControllerProvider.notifier).signOut();
@@ -82,7 +82,7 @@ void main() {
       ConnectionPhase.authenticated,
     );
 
-    // Y otra, como si fuera otro aparato del owner.
+    // Y otra, como si fuera otro aparato del mismo usuario.
     final AuthRepository directo = DioAuthRepository(
       createMeloraDio(platformName: LayoutResolver.platformName()),
     );
@@ -107,8 +107,8 @@ void main() {
     // controlador, con la credencial que él tiene guardada: el servidor rota
     // y sustituye el access token de la sesión, así que el que el controlador
     // sigue teniendo en memoria no ha caducado pero **ya no existe**. Es el
-    // estado exacto en el que quedó la app del owner cuando una petición se
-    // cruzó con un refresco.
+    // estado en el que queda la app cuando una petición se cruza con un
+    // refresco.
     //
     // Sin esto la prueba pasa con el fallo dentro: en una secuencia limpia el
     // token nunca está sustituido y el `DELETE` funciona por casualidad.

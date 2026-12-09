@@ -199,7 +199,7 @@ void main() {
     });
   });
 
-  group('ConnectScreen: seguridad de la conexión (D-48)', () {
+  group('ConnectScreen: seguridad de la conexión', () {
     late ProviderContainer container;
 
     setUp(() => container = _buildContainer());
@@ -403,7 +403,7 @@ void main() {
     });
 
     testWidgets('servidor caído o sin red: mensaje de error, no saca de la '
-        'pantalla de login (distinto de M2, §6.2)', (
+        'pantalla de login', (
       WidgetTester tester,
     ) async {
       container.dispose();
@@ -429,8 +429,8 @@ void main() {
     });
 
     testWidgets(
-      'B7 (revisión M3): un segundo toque mientras se envía se ignora '
-      '(freno de reentrada de §6.2, el que protege los 5 intentos por '
+      'un segundo toque mientras se envía se ignora '
+      '(freno de reentrada, el que protege los 5 intentos por '
       'minuto)',
       (WidgetTester tester) async {
         int loginCalls = 0;
@@ -473,7 +473,7 @@ void main() {
       },
     );
 
-    testWidgets('B7 (revisión M3): 426 client.too_old durante el login pasa a '
+    testWidgets('426 client.too_old durante el login pasa a '
         'incompatible, sin arrastrar ningún mensaje de credenciales', (
       WidgetTester tester,
     ) async {

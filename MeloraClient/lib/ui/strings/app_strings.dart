@@ -1770,9 +1770,9 @@ abstract final class AppStrings {
   /// avisa en la app.
   static String get settingsLanguageHint =>
       AppCatalog.of('Auto follows your device language.');
-  static String get settingsDemoStates => AppCatalog.of('M0 demo states');
+  static String get settingsDemoStates => AppCatalog.of('Demo states');
   static String get settingsDemoStatesHint => AppCatalog.of(
-    'Development tool for M0: forces states that have no real backend yet. '
+    'Development tool: forces states that have no real backend yet. '
     'Removed once real data is available',
   );
   static String get settingsSignOut => AppCatalog.of('Sign out');
@@ -4142,7 +4142,7 @@ abstract final class AppStrings {
   /// Aviso visible en cada pantalla de relleno, para que
   /// quede claro que es andamiaje temporal y no la UI final.
   static String get scaffoldPlaceholderNotice => AppCatalog.of(
-    'M0 scaffold screen — replaced by the real UI in a later block',
+    'Scaffold screen — replaced by the real UI',
   );
 
   /// Enlace del panel "Now playing" de escritorio hacia la página del

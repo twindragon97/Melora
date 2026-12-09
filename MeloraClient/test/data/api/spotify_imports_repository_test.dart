@@ -114,7 +114,7 @@ SpotifyImportErrorCode _codeOf(SpotifyImportResult<Object?> result) =>
     (result as SpotifyImportFailureResult<Object?>).code;
 
 void main() {
-  group('detalle de playlist (m20 §1.5)', () {
+  group('detalle de playlist', () {
     test(
       'lee origin, unresolved_count, unresolved_items y active_import',
       () async {
@@ -309,7 +309,7 @@ void main() {
   });
 
   group('importaciones', () {
-    test('preview: POST con la url y parsea el cuerpo de §1.2', () async {
+    test('preview: POST con la url y parsea el cuerpo', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, <String, dynamic>{
         'kind': 'playlist',
         'spotify_id': '37i9dQZF1DX4UtSsGT1Sbe',
@@ -543,7 +543,7 @@ void main() {
       expect(_codeOf(unknown), SpotifyImportErrorCode.invalidResponse);
     });
 
-    group('errores (§1.8)', () {
+    group('errores', () {
       Future<SpotifyImportFailureResult<SpotifyImport>> failing(
         int status,
         Map<String, dynamic> body,

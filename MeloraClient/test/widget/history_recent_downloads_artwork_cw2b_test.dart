@@ -407,7 +407,7 @@ void main() {
   }
 
   test('un delta de descargas que solo cambia el ticket de la URL no es un '
-      'cambio de contenido (R-M5)', () {
+      'cambio de contenido', () {
     final ProviderContainer container = ProviderContainer(
       overrides: [
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),

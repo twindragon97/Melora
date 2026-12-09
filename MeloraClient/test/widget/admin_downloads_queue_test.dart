@@ -320,7 +320,7 @@ void main() {
         find.byType(MeloraToggle),
       );
       expect(toggle.value, isTrue, reason: 'refleja la pausa del servidor');
-      expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
+      expect(toggle.onChanged, isNotNull, reason: 'el interruptor de pausa está activo');
       expect(find.text('3'), findsOneWidget);
 
       // El reintento ya no es inerte: lo cubre
@@ -788,7 +788,7 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    group('tiempo real (M24c-1b)', () {
+    group('tiempo real', () {
       const String newer = '2026-11-09T13:20:05.000000+00:00';
       const String older = '2026-11-09T13:19:00.000000+00:00';
 

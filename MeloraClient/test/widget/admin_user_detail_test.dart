@@ -748,7 +748,7 @@ void main() {
     expect(find.text(AppStrings.adminUserAccountActive), findsOneWidget);
   });
 
-  group('Reset password (M24a-4 C1b)', () {
+  group('Reset password', () {
     // Forma exacta que emite el servidor.
     const String link = 'http://melora.test/reset#R3TV-8KQM-2HXD-6WNP-4CJB';
     Map<String, Object?> issued({bool publicUrl = true}) => <String, Object?>{
@@ -1024,7 +1024,7 @@ void main() {
     }
   });
 
-  group('Delete user (M24a-5 C1b)', () {
+  group('Delete user', () {
     Map<String, Object?> deletable() => <String, Object?>{
       ..._listenerDetail(),
       'actions': <String, Object?>{
@@ -1355,7 +1355,7 @@ void main() {
     }
   });
 
-  group('Make owner (M24a-6 C1)', () {
+  group('Make owner', () {
     const String transferPath = '$_detailPath/owner-transfer';
     Map<String, Object?> transferable() => <String, Object?>{
       ..._listenerDetail(),

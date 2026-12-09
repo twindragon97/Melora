@@ -292,7 +292,7 @@ void main() {
   }
   }
 
-  testWidgets('escritorio: /profile no existe (D-20)', (
+  testWidgets('escritorio: /profile no existe', (
     WidgetTester tester,
   ) async {
     await _pumpRoute(tester, MeloraShell.desktop, Routes.profile);
@@ -303,7 +303,7 @@ void main() {
   // El índice «Catalogue» se retiró, pero las páginas reales de
   // artista y álbum del catálogo siguen siendo ruta.
   for (final MeloraShell shell in MeloraShell.values) {
-    group('${shell.name}: Catalogue retirado (D-189)', () {
+    group('${shell.name}: Catalogue retirado', () {
       testWidgets('/catalog ya no es una ruta', (WidgetTester tester) async {
         final GoRouter router = await _pumpRoute(tester, shell, '/catalog');
         // go_router enseña su pantalla de error, no un índice de catálogo.

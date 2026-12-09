@@ -643,7 +643,7 @@ void main() {
         });
 
         testWidgets('si el servidor no declara supports_bulk_download, no hay '
-            'botón (D-221)', (WidgetTester tester) async {
+            'botón', (WidgetTester tester) async {
           await _pump(tester, shell: shell, kind: kind, supportsBulk: false);
 
           expect(_button(shell, AppStrings.albumDownloadAll), findsNothing);

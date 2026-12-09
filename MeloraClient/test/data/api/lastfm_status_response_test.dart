@@ -25,7 +25,7 @@ Map<String, dynamic> _body({
 };
 
 void main() {
-  group('personalization (M23a)', () {
+  group('personalization', () {
     PersonalizationReadiness readinessOf(Object? personalization) =>
         parseLastFmStatus(<String, dynamic>{
           'state': 'linked',
@@ -84,14 +84,14 @@ void main() {
     });
   });
 
-  group('scrobbling (M22 §2.1)', () {
+  group('scrobbling', () {
     Map<String, dynamic> linked(Object? scrobbling, {bool withKey = true}) =>
         <String, dynamic>{
           ..._body(state: 'linked', username: 'joel_rocks'),
           if (withKey) 'scrobbling': scrobbling,
         };
 
-    test('forma literal de §2.1', () {
+    test('forma literal', () {
       final LastFmStatus status = parseLastFmStatus(
         linked(<String, dynamic>{
           'unconfirmed': 3,
@@ -106,7 +106,7 @@ void main() {
       );
     });
 
-    test('not_linked con scrobbling null (forma literal de §2.1)', () {
+    test('not_linked con scrobbling null (forma literal)', () {
       final LastFmStatus status = parseLastFmStatus(<String, dynamic>{
         ..._body(state: 'not_linked'),
         'scrobbling': null,

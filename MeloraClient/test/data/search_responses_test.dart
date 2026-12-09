@@ -173,7 +173,7 @@ void main() {
     );
   });
 
-  test('un video_id o browse_id vacío o en blanco rompe el parseo (B4)', () {
+  test('un video_id o browse_id vacío o en blanco rompe el parseo', () {
     for (final String blank in <String>['', '   ', ' ']) {
       expect(
         () => ExternalTrackRow.fromJson(<String, dynamic>{

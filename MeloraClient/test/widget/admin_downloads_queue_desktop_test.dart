@@ -220,7 +220,11 @@ void main() {
         find.byType(MeloraToggle),
       );
       expect(toggle.value, isTrue, reason: 'refleja la pausa del servidor');
-      expect(toggle.onChanged, isNotNull, reason: 'la pausa llegó en M24c-2');
+      expect(
+        toggle.onChanged,
+        isNotNull,
+        reason: 'el interruptor de pausa está activo',
+      );
 
       // El reintento ya no es inerte: lo cubre
       // `admin_queue_retry_flow_test.dart`.

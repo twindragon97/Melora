@@ -1,9 +1,9 @@
-/// Controlador del panel `M0 demo states`.
+/// Controlador del panel `Demo states`.
 ///
 /// **Esto es andamiaje.** Sin backend real no hay otra forma de
 /// alcanzar loading/vacío/error/restringido/deshabilitado de forma fiable
 /// para las pruebas manuales, así que este controlador permite forzar
-/// esos estados desde Ajustes → `M0 demo states`. Se retira, o queda tras
+/// esos estados desde Ajustes → `Demo states`. Se retira, o queda tras
 /// un flag de compilación de desarrollo, en cuanto exista backend real.
 /// Ninguna otra parte de `state/`
 /// debe depender de este controlador para su funcionamiento normal.

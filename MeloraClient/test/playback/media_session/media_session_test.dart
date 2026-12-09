@@ -247,7 +247,7 @@ void main() {
       expect(handler.mediaItem.value, isNull);
     });
 
-    test('tearDown deja el estado en idle y sin reproducir (H2)', () async {
+    test('tearDown deja el estado en idle y sin reproducir', () async {
       bridge.update(_session(_track('t1')));
       await settle();
       expect(handler.playbackState.value.playing, isTrue);

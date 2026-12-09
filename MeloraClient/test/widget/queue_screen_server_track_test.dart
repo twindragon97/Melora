@@ -187,7 +187,7 @@ void main() {
 
   testWidgets(
     'pulsación larga sobre una fila de pista real del servidor no abre una '
-    'hoja de acciones vacía (prioridad 3, revisión M18)',
+    'hoja de acciones vacía',
     (WidgetTester tester) async {
       final ProviderContainer container = _container();
       addTearDown(container.dispose);

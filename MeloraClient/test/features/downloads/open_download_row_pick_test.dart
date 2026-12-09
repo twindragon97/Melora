@@ -148,14 +148,14 @@ void main() {
     );
   }
 
-  testWidgets('pick M12 (con pista, sin job): elegir pide la descarga', (
+  testWidgets('pick (con pista, sin job): elegir pide la descarga', (
     WidgetTester tester,
   ) async {
     final result = await pick(tester, _row(trackId: 't', variantKey: 'v'));
     expect(result.downloads.requests, 1);
   });
 
-  testWidgets('ítem de lote M15 en needs pick: elegir pide la descarga', (
+  testWidgets('ítem de lote en needs pick: elegir pide la descarga', (
     WidgetTester tester,
   ) async {
     final result = await pick(tester, _row(trackId: 't', variantKey: 'v'));

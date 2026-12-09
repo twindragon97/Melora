@@ -283,7 +283,7 @@ void main() {
     await tester.pump();
   }
 
-  group('Escritorio: tarjeta Speed y barras (M16 C2)', () {
+  group('Escritorio: tarjeta Speed y barras', () {
     testWidgets('la tarjeta suma la velocidad de mis filas descargando', (
       tester,
     ) async {
@@ -484,7 +484,7 @@ void main() {
         expect(matching.dossiersRead, <String>['res-1']);
       });
 
-      testWidgets('M20 CF5: elegir en una fila de importación (sin pista ni '
+      testWidgets('elegir en una fila de importación (sin pista ni '
           'variante) avisa de éxito y no pide descarga', (tester) async {
         matching.acceptChoices = true;
         downloads.rows = <DownloadListRow>[
@@ -506,7 +506,7 @@ void main() {
         expect(toastMessage(tester), AppStrings.needsPickChosenByServer);
       });
 
-      testWidgets('M19 C4h: dos lecturas REST descartadas con el almacen '
+      testWidgets('dos lecturas REST descartadas con el almacen '
           'lleno enseñan las filas, no el esqueleto', (tester) async {
         downloads.version = 10;
         downloads.readGate = Completer<void>();
@@ -539,7 +539,7 @@ void main() {
         expect(find.byType(LoadingState), findsNothing);
       });
 
-      testWidgets('M19 C4j: un suelo puesto por una accion, sin filas, con la '
+      testWidgets('un suelo puesto por una accion, sin filas, con la '
           'lectura en vuelo, enseña el esqueleto y no el vacio', (
         tester,
       ) async {
@@ -556,7 +556,7 @@ void main() {
         await tester.pump();
       });
 
-      testWidgets('M19 C4j: un suelo puesto por una accion, sin filas, con la '
+      testWidgets('un suelo puesto por una accion, sin filas, con la '
           'lectura fallida, enseña el error y no el vacio', (tester) async {
         downloads.failRowRead = true;
         await pumpScreen(tester, shell);
@@ -569,7 +569,7 @@ void main() {
         expect(find.text(AppStrings.downloadsEmpty), findsNothing);
       });
 
-      testWidgets('M19 C4h: una fila en validacion no enseña «100%»', (
+      testWidgets('una fila en validacion no enseña «100%»', (
         tester,
       ) async {
         downloads.rows = <DownloadListRow>[
@@ -601,7 +601,7 @@ void main() {
         expect(find.text('0%'), findsNothing);
       });
 
-      testWidgets('D-225: descarga sin total pinta la barra indeterminada', (
+      testWidgets('descarga sin total pinta la barra indeterminada', (
         tester,
       ) async {
         downloads.rows = <DownloadListRow>[
@@ -619,7 +619,7 @@ void main() {
         expect(bar.fraction, isNull);
       });
 
-      testWidgets('D-225: descarga con percent pinta la barra determinada', (
+      testWidgets('descarga con percent pinta la barra determinada', (
         tester,
       ) async {
         downloads.rows = <DownloadListRow>[
@@ -778,7 +778,7 @@ void main() {
         expect(find.text('Song N (live)'), findsOneWidget);
       });
 
-      testWidgets('M20 C6 [DM-9]: un pick de importación sin pista se pinta y '
+      testWidgets('un pick de importación sin pista se pinta y '
           'al tocarlo abre la hoja por su resolution_id', (tester) async {
         // Como lo manda el servidor para una importación: ni `track_id` ni
         // `external_video_id`, solo `resolution_id` y `display_snapshot`.
@@ -851,7 +851,7 @@ void main() {
         expect(find.text(AppStrings.downloadsUnknownTrack), findsOneWidget);
       });
 
-      testWidgets('D-233: «Paused by you» no pinta barra, porcentaje ni #n '
+      testWidgets('«Paused by you» no pinta barra, porcentaje ni #n '
           'aunque la fila traiga progreso', (tester) async {
         downloads.rows = <DownloadListRow>[
           _row(

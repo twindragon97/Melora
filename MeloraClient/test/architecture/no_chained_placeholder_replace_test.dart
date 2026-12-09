@@ -203,7 +203,7 @@ void main() {
       offences,
       isEmpty,
       reason:
-          'Marcadores encadenados (ADR-0045, adenda): rellenar con '
+          'Marcadores encadenados: rellenar con '
           'AppCatalog.fill(template, {...}) en una sola pasada.\n'
           '${offences.join('\n')}',
     );

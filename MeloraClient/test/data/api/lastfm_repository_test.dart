@@ -85,7 +85,7 @@ LastFmErrorCode _code(LastFmResult<Object?> result) =>
     (result as LastFmFailure<Object?>).code;
 
 void main() {
-  group('estado (§1.1)', () {
+  group('estado', () {
     test('GET a la ruta y parsea el cuerpo', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, _linkedBody());
 
@@ -107,7 +107,7 @@ void main() {
     });
   });
 
-  group('iniciar (§1.2)', () {
+  group('iniciar', () {
     test('POST /link sin cuerpo y estado pending con la URL', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, _pendingBody());
 
@@ -166,7 +166,7 @@ void main() {
     }
   });
 
-  group('confirmar (§1.3)', () {
+  group('confirmar', () {
     test('POST /link/confirm: 200 con linked', () async {
       final _FixedAdapter adapter = _FixedAdapter(200, _linkedBody());
 
@@ -236,7 +236,7 @@ void main() {
     });
   });
 
-  group('cancelar y desvincular (§1.4, §1.5)', () {
+  group('cancelar y desvincular', () {
     test('DELETE /link/pending: 204', () async {
       final _FixedAdapter adapter = _FixedAdapter(204, null);
 

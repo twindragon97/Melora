@@ -116,7 +116,7 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('hoja de desvincular en ${shell.name}', () {
-      testWidgets('con 5 sin confirmar: D-66 intacto y la frase en plural', (
+      testWidgets('con 5 sin confirmar: el texto base intacto y la frase en plural', (
         WidgetTester tester,
       ) async {
         final FakeLastFmRepository repository = FakeLastFmRepository()
@@ -148,7 +148,7 @@ void main() {
         expect(find.textContaining('there. 1 scrobble $_lost'), findsOne);
       });
 
-      testWidgets('con 0 la hoja es la de D-66, sin frase', (
+      testWidgets('con 0 la hoja es la base, sin frase', (
         WidgetTester tester,
       ) async {
         final FakeLastFmRepository repository = FakeLastFmRepository()

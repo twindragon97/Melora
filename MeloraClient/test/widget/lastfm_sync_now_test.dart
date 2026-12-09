@@ -306,7 +306,7 @@ void main() {
         expect(find.text(AppStrings.lastFmLovedSyncFailed), findsNothing);
       });
 
-      testWidgets('R107: acción descartada por el cerrojo: marca de error', (
+      testWidgets('acción descartada por el cerrojo: marca de error', (
         WidgetTester tester,
       ) async {
         final _Harness h = _Harness(tester, shell);
@@ -330,7 +330,7 @@ void main() {
         expect(h.announcements, contains(AppStrings.lastFmLovedSyncFailed));
       });
 
-      testWidgets('R110/R115: una excepción inesperada no deja «Syncing…» y '
+      testWidgets('una excepción inesperada no deja «Syncing…» y '
           'se reporta', (WidgetTester tester) async {
         final _Harness h = _Harness(tester, shell);
         h.repository.onSyncLovedNow = () async => throw StateError('boom');
@@ -353,7 +353,7 @@ void main() {
         expect(find.text(AppStrings.lastFmLovedSyncFailed), findsOneWidget);
       });
 
-      testWidgets('R108: la marca de error se borra al cambiar el estado', (
+      testWidgets('la marca de error se borra al cambiar el estado', (
         WidgetTester tester,
       ) async {
         final _Harness h = _Harness(tester, shell);
@@ -373,7 +373,7 @@ void main() {
         expect(find.text(AppStrings.lastFmLovedSyncFailed), findsNothing);
       });
 
-      testWidgets('R105: un plazo del servidor lejano se acota a 5 min', (
+      testWidgets('un plazo del servidor lejano se acota a 5 min', (
         WidgetTester tester,
       ) async {
         final _Harness h = _Harness(tester, shell);

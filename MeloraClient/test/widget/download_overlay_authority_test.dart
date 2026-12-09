@@ -168,7 +168,7 @@ void main() {
     },
   );
 
-  testWidgets('sin foto de filas en el almacén manda la página (M19 C9a)', (
+  testWidgets('sin foto de filas en el almacén manda la página', (
     WidgetTester tester,
   ) async {
     repository.never = true;
@@ -190,7 +190,7 @@ void main() {
   });
 
   testWidgets(
-    'tras un hello cuya foto nunca llega (413) el almacén sigue mandando con la foto REST (M19 C9a, A2)',
+    'tras un hello cuya foto nunca llega (413) el almacén sigue mandando con la foto REST',
     (WidgetTester tester) async {
       repository.rows = <DownloadListRow>[rowIn(DownloadRowState.downloading)];
       final ProviderContainer container = await pump(tester);

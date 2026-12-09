@@ -149,7 +149,7 @@ void main() {
     );
   });
 
-  group('OR-3 R0: el logout sale con el Bearer y el origen de la sesión', () {
+  group('el logout sale con el Bearer y el origen de la sesión', () {
     test('signOut', () async {
       final SessionHarness harness = SessionHarness();
       addTearDown(harness.dispose);

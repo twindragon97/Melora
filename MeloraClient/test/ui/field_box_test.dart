@@ -8,7 +8,7 @@ import 'package:melora_client/ui/field_box.dart';
 
 void main() {
   testWidgets(
-    'B4 (revisión M3): un FocusNode ajeno reutilizado por un FieldBox nuevo '
+    'un FocusNode ajeno reutilizado por un FieldBox nuevo '
     'no deja vivo el listener del FieldBox anterior ya desmontado',
     (WidgetTester tester) async {
       // Reproduce el escenario real de `LoginScreen`: el `FocusNode` es un

@@ -425,7 +425,7 @@ void main() {
     });
   }
 
-  group('Share (ADR-0041)', () {
+  group('Share', () {
     testWidgets('móvil: Share comparte exactamente el enlace', (
       WidgetTester tester,
     ) async {
@@ -581,7 +581,7 @@ void main() {
     });
   });
 
-  testWidgets('móvil: la flecha no cierra con la petición en vuelo (M1)', (
+  testWidgets('móvil: la flecha no cierra con la petición en vuelo', (
     WidgetTester tester,
   ) async {
     final _Server server = _Server()..createGate = Completer<void>();

@@ -79,7 +79,7 @@ void main() {
       isTrue,
       reason:
           'Faltan las credenciales de la cuenta de oyente. Créala con '
-          '`melora create-user --role listener` (M5 §11, P1): sin una segunda '
+          '`melora create-user --role listener`: sin una segunda '
           'cuenta, que la autorización funcione no se puede comprobar.',
     );
   });

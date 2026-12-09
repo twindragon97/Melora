@@ -363,7 +363,7 @@ void main() {
     });
   }
 
-  group('la lista se vuelve a pedir al entrar (E1)', () {
+  group('la lista se vuelve a pedir al entrar', () {
     // El subtítulo del perfil mantiene vivo `adminUsersProvider`; la pantalla de
     // inicio de la prueba hace lo mismo y abre la lista con un push.
     String martaRole = 'listener';

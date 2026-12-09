@@ -279,7 +279,7 @@ void main() {
         expect(retry.calls, hasLength(1));
       });
 
-      testWidgets('R18-M3: tocar la fila failed abre la hoja de reintento, no '
+      testWidgets('tocar la fila failed abre la hoja de reintento, no '
           'la de Download', (tester) async {
         final (FakeExternalDownloadRepository external, _RetryRecorder retry) =
             await _pumpAlbum(tester, shell, row: _failedRow(trackId: 't9'));
@@ -297,7 +297,7 @@ void main() {
         expect(external.videoIds, isEmpty);
       });
 
-      testWidgets('R18-M3: tocar una fila no disponible sigue abriendo la '
+      testWidgets('tocar una fila no disponible sigue abriendo la '
           'hoja de Download', (tester) async {
         await _pumpAlbum(tester, shell, row: null);
 

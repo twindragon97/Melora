@@ -57,7 +57,7 @@ void main() {
     expect(_trackOf(tester), const Color(0x14161832));
   });
 
-  testWidgets('B5, escritorio: la línea de TrackTableHeader no cambia en '
+  testWidgets('escritorio: la línea de TrackTableHeader no cambia en '
       'oscuro y pasa a tinta en claro', (WidgetTester tester) async {
     Future<Color> dividerColor() async {
       await tester.pumpWidget(

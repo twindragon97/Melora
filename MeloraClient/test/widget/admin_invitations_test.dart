@@ -547,7 +547,7 @@ void main() {
     expect(h.toast, AppStrings.adminInviteRevokedToast);
   });
 
-  group('detalle móvil cuando la lista no cargó (B3)', () {
+  group('detalle móvil cuando la lista no cargó', () {
     Future<_Harness> detail(
       WidgetTester tester,
       _Server server, {
@@ -593,7 +593,7 @@ void main() {
     });
   });
 
-  group('la lista se vuelve a pedir al entrar (E1)', () {
+  group('la lista se vuelve a pedir al entrar', () {
     Widget home() => Scaffold(
       body: Consumer(
         builder: (context, ref, _) {

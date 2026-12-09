@@ -588,7 +588,7 @@ void main() {
         expect(find.text('365 days'), findsOne);
       });
 
-      testWidgets('M1: sin respuesta sí habla de red', (tester) async {
+      testWidgets('sin respuesta sí habla de red', (tester) async {
         _server.putConnectionError = true;
         await _pump(tester, shell);
         await _openEditor(tester);
@@ -622,7 +622,7 @@ void main() {
         expect(find.text('365 days'), findsOne);
       }
 
-      testWidgets('M1: 422 sobre el máximo es error del campo', (tester) async {
+      testWidgets('422 sobre el máximo es error del campo', (tester) async {
         await saveAndExpect(
           tester,
           () => _fieldRejected('less_than_equal'),
@@ -632,7 +632,7 @@ void main() {
         );
       });
 
-      testWidgets('M1: otro 422 de retention_days es error del campo', (
+      testWidgets('otro 422 de retention_days es error del campo', (
         tester,
       ) async {
         await saveAndExpect(
@@ -644,7 +644,7 @@ void main() {
         );
       });
 
-      testWidgets('M1: 403 de permiso no habla de red', (tester) async {
+      testWidgets('403 de permiso no habla de red', (tester) async {
         await saveAndExpect(
           tester,
           () => _problem(403, 'auth.permission_denied'),
@@ -675,7 +675,7 @@ void main() {
         });
       }
 
-      testWidgets('M1: el máximo se valida en el cliente sin enviar', (
+      testWidgets('el máximo se valida en el cliente sin enviar', (
         tester,
       ) async {
         await _pump(tester, shell);
@@ -714,7 +714,7 @@ void main() {
   }
 
   testWidgets(
-    'H1: tras guardar, el perfil y la pantalla reabierta ven el nuevo',
+    'tras guardar, el perfil y la pantalla reabierta ven el nuevo',
     (tester) async {
       _server.puts = <ResponseBody Function()>[() => _saved(200, 365)];
       await _pump(

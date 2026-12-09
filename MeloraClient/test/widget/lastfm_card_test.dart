@@ -629,7 +629,7 @@ void main() {
         expect(text(AppStrings.lastFmConnect), findsOneWidget);
       });
 
-      testWidgets('Disconnect pide confirmación con el texto de D-66', (
+      testWidgets('Disconnect pide confirmación con el texto acordado', (
         WidgetTester tester,
       ) async {
         h = _Harness(tester, shell);

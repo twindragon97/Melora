@@ -88,7 +88,7 @@ void main() {
 
   testWidgets('con Liked montada, un aviso relee una vez', (tester) async {
     await pumpWith(tester);
-    expect(_CountingLiked.reloads, 1, reason: 'abrir Liked ya lee (D-195)');
+    expect(_CountingLiked.reloads, 1, reason: 'abrir Liked ya lee');
 
     container.read(likedRereadNoticeProvider.notifier).publish();
     await tester.pump();

@@ -136,7 +136,7 @@ void main() {
     });
   });
 
-  group('EP-2 (R0): el mismo usuario con el token rotado reintenta', () {
+  group('el mismo usuario con el token rotado reintenta', () {
     test(
       '401 token_expired, rotación y reintento con el token nuevo',
       () async {

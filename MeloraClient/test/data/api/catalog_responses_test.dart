@@ -103,7 +103,7 @@ void main() {
   });
 
   group(
-    'ArtistDetailResponse.fromJson: follow_artist / user_state (M10 C9)',
+    'ArtistDetailResponse.fromJson: follow_artist / user_state',
     () {
       Map<String, dynamic> artistJson() => <String, dynamic>{
         'id': 'artist-1',
@@ -176,7 +176,7 @@ void main() {
     });
   });
 
-  group('track.album opcional (ADR-0020 §1.1)', () {
+  group('track.album opcional', () {
     Map<String, dynamic> trackJsonOf(Map<String, dynamic> row) =>
         row['track'] as Map<String, dynamic>;
 
@@ -211,7 +211,7 @@ void main() {
     });
   });
 
-  group('Availability desconocida en la fila (§10.2)', () {
+  group('Availability desconocida en la fila', () {
     test('un valor no reconocido cae a notAvailable, nunca a available', () {
       final Map<String, dynamic> json = _fullRowJson();
       json['availability'] = 'some_future_state';
@@ -239,7 +239,7 @@ void main() {
     },
   );
 
-  group('SharedTrackAvailability (track.availability, ADR-0011 §8)', () {
+  group('SharedTrackAvailability (track.availability)', () {
     test('un valor no reconocido cae a unavailable, nunca a available', () {
       final Map<String, dynamic> json = _fullRowJson();
       (json['track'] as Map<String, dynamic>)['availability'] = 'something_new';
@@ -309,7 +309,7 @@ void main() {
       expect(response.albums.single.totalTracks, 4);
     });
   });
-  group('download_progress (ADR-0011 §10.7)', () {
+  group('download_progress', () {
     test('se leen los nombres del **contrato**, no los del modelo', () {
       // Los cinco nombres del contrato son progress_percent, downloaded_bytes,
       // total_bytes, speed_bytes_per_second y eta_seconds. Dos no coinciden
@@ -383,8 +383,7 @@ void main() {
     });
   });
 
-  group('TrackListItemResponse.assetId (campo audio en la fila, ADR-0011 '
-      '§7.1, P7 M17)', () {
+  group('TrackListItemResponse.assetId (campo audio en la fila)', () {
     test('audio: {asset_id: "..."} expone el asset', () {
       final TrackListItemResponse item = TrackListItemResponse.fromJson(
         _itemJsonWithAudio(<String, dynamic>{'asset_id': 'asset-42'}),
@@ -422,7 +421,7 @@ void main() {
   });
 
   group(
-    'TrackListItemResponse.measuredDurationMs (audio.duration_ms, D-126)',
+    'TrackListItemResponse.measuredDurationMs (audio.duration_ms)',
     () {
       test('audio con duration_ms expone la duración medida del fichero', () {
         final TrackListItemResponse item = TrackListItemResponse.fromJson(

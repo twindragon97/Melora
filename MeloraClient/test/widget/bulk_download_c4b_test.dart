@@ -680,7 +680,7 @@ void main() {
   }
 
   group(
-    'M19 C4i2: la respuesta de crear y cancelar sube el suelo de lotes',
+    'la respuesta de crear y cancelar sube el suelo de lotes',
     () {
       void lateChangedWithBulk(_Harness harness, int version) => harness
           .container
@@ -809,7 +809,7 @@ void main() {
         expect(store.bulks.single['state'], 'in_progress');
       });
 
-      testWidgets('M19 C4j: cancelar sube tambien el suelo de filas y una '
+      testWidgets('cancelar sube tambien el suelo de filas y una '
           'lectura de filas anterior no las resucita; crear no lo toca', (
         WidgetTester tester,
       ) async {

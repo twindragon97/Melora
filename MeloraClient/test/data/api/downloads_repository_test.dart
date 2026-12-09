@@ -217,7 +217,7 @@ void main() {
     );
   });
 
-  group('D-37: percent/speed_bps/eta_s nunca se interpolan', () {
+  group('percent/speed_bps/eta_s nunca se interpolan', () {
     test('un valor numérico real se respeta tal cual', () async {
       final RequestDownloadResult result = await _request(200, <String, dynamic>{
         'result': 'created',
@@ -326,7 +326,7 @@ void main() {
     });
   });
 
-  group('cancelar siempre es "cancelled" (D-83)', () {
+  group('cancelar siempre es "cancelled"', () {
     test('200 cancelled, exista o no el job', () async {
       final CancelDownloadResult result = await _repo(200, <String, dynamic>{
         'result': 'cancelled',

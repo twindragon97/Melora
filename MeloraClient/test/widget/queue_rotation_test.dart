@@ -258,7 +258,7 @@ void main() {
       expect(toastMessage(tester), isNull);
     });
 
-    testWidgets('(R4-M2) sin lote activo la hoja no ofrece Reprioritise', (
+    testWidgets('sin lote activo la hoja no ofrece Reprioritise', (
       tester,
     ) async {
       await pumpList(tester, const <TrackAction>[
@@ -436,7 +436,7 @@ void main() {
         expect(queue.calls, <String>['job:job-1']);
       });
 
-      testWidgets('(R4-H1) fila diferida con bulk_id y track_id rota su lote', (
+      testWidgets('fila diferida con bulk_id y track_id rota su lote', (
         tester,
       ) async {
         await pumpDownloads(tester, <DownloadListRow>[
@@ -475,7 +475,7 @@ void main() {
         expect(queue.calls, isEmpty);
       });
 
-      testWidgets('(R4-M1) sin reprioritizable (servidor anterior) no rota', (
+      testWidgets('sin reprioritizable (servidor anterior) no rota', (
         tester,
       ) async {
         await pumpDownloads(tester, <DownloadListRow>[

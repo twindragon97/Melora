@@ -103,7 +103,7 @@ Future<LoginResult> _login(
 }
 
 void main() {
-  group('tabla de m3-login.md §6.1: los seis resultados', () {
+  group('tabla de resultados del login: los seis resultados', () {
     test('200 con el contrato completo: LoginSuccess', () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => _jsonResponse(200, _validLoginBody()),
@@ -123,7 +123,7 @@ void main() {
 
     test(
       '401 auth.invalid_credentials: LoginInvalidCredentials, sin '
-      'distinguir usuario inexistente de contraseña incorrecta (§3.4 R1)',
+      'distinguir usuario inexistente de contraseña incorrecta',
       () async {
         final _FakeAdapter adapter = _FakeAdapter(
           (_) => _jsonResponse(401, <String, dynamic>{
@@ -207,7 +207,7 @@ void main() {
     );
 
     test('503 unavailable: LoginServerError, nunca un 401 que mentiría '
-        'sobre la credencial (§3.3)', () async {
+        'sobre la credencial', () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => _jsonResponse(503, <String, dynamic>{
           'type': 'about:blank',
@@ -243,7 +243,7 @@ void main() {
     );
 
     test('5xx sin problem+json interpretable: LoginServerError, nunca un '
-        'éxito silencioso (ADR-0016 punto 4)', () async {
+        'éxito silencioso', () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => ResponseBody.fromString(
           'internal server error',
@@ -271,7 +271,7 @@ void main() {
     });
 
     test('200 sin expires_in: LoginServerError, no un LoginSuccess con TTL '
-        'cero (B6, revisión M3)', () async {
+        'cero', () async {
       final Map<String, dynamic> incomplete = _validLoginBody()
         ..remove('expires_in');
       final _FakeAdapter adapter = _FakeAdapter(
@@ -329,11 +329,11 @@ void main() {
     });
   });
 
-  group('B1 (patrón de M2): un campo conocido con el tipo equivocado no '
+  group('un campo conocido con el tipo equivocado no '
       'lanza, cae al valor por defecto', () {
     test(
       'expires_in como texto no rompe el parseo, y ya no pasa como bien '
-      'formado (B6, revisión M3): LoginServerError, no una excepción',
+      'formado: LoginServerError, no una excepción',
       () async {
         final Map<String, dynamic> body = _validLoginBody()
           ..['expires_in'] = 'nine hundred';
@@ -393,7 +393,7 @@ void main() {
   // ya había decidido devolver. Las rutas de abajo son las del servidor,
   // repartidas en cuatro routers (`routes/auth.py`, `routes/refresh.py`,
   // `routes/sessions.py`, `routes/me.py`), no una lectura de este repositorio.
-  group('M13 §9: cada petición de auth lleva su ruta completa con /api/v1', () {
+  group('cada petición de auth lleva su ruta completa con /api/v1', () {
     test('login: POST /api/v1/auth/login con el cuerpo esperado', () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => _jsonResponse(200, _validLoginBody()),

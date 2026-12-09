@@ -71,7 +71,7 @@ void main() {
     expect(AppStrings.adminStorageBytes(1200000000000), '1.2 TB');
   });
 
-  test('accountSessionSub nunca incluye ciudad ni IP (D-28)', () {
+  test('accountSessionSub nunca incluye ciudad ni IP', () {
     expect(
       AppStrings.accountSessionSub('Android', const Duration(minutes: 4)),
       'Android · 4 min ago',

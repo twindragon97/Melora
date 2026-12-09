@@ -44,7 +44,7 @@ void main() {
     );
   });
 
-  test('el servidor real devuelve el handshake que fija ADR-0011 §5', () async {
+  test('el servidor real devuelve el handshake que fija el contrato', () async {
     final HandshakeResult result = await repository.fetchHandshake(_serverUrl);
 
     expect(
@@ -78,7 +78,7 @@ void main() {
       state.phase,
       ConnectionPhase.authRequired,
       reason:
-          'authentication_required es true en toda la v1 (D-25), así que un '
+          'authentication_required es true en toda la v1, así que un '
           'servidor sano debe dejar la sesión pidiendo credenciales.',
     );
   });

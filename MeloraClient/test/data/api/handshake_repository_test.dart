@@ -77,7 +77,7 @@ DioHandshakeRepository _repositoryWith(_FakeAdapter adapter) {
 }
 
 void main() {
-  group('tabla de m2-handshake.md §3.2', () {
+  group('tabla de resultados del handshake', () {
     test('200 correcto: éxito con los campos del contrato', () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => _jsonResponse(200, _validHandshakeBody()),
@@ -285,7 +285,7 @@ void main() {
   );
 
   group(
-    'B1 (revisión M2): un campo conocido con el tipo equivocado no lanza',
+    'un campo conocido con el tipo equivocado no lanza',
     () {
       // Reproducido con `HandshakeResponse.fromJson({'product_id': 123, ...})`
       // -> `type 'int' is not a subtype of type 'String?' in type cast`.
@@ -404,7 +404,7 @@ void main() {
   );
 
   test(
-    'X-Melora-Client viaja en la petición con el formato de ADR-0011 §1',
+    'X-Melora-Client viaja en la petición con el formato del contrato',
     () async {
       final _FakeAdapter adapter = _FakeAdapter(
         (_) => _jsonResponse(200, _validHandshakeBody()),

@@ -133,9 +133,9 @@ void main() {
         find.text(trackActionLabel(TrackAction.download)),
         findsNothing,
         reason:
-            'la fila simulada oculta una acción ausente, como en M0: si '
+            'la fila simulada oculta una acción ausente: si '
             'apareciera aquí, el andamiaje se habría colado en las pantallas '
-            'que el owner ya aprobó',
+            'reales',
       );
     },
   );

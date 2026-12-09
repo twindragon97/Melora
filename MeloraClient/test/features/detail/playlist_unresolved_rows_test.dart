@@ -392,7 +392,7 @@ void main() {
         expect(_RecordingPick.resolutionIds, <String>['res-g4']);
       });
 
-      testWidgets('M20 CF5: elegir una versión avisa de éxito y no pide '
+      testWidgets('elegir una versión avisa de éxito y no pide '
           'descarga', (WidgetTester tester) async {
         await pumpScreen(
           tester,

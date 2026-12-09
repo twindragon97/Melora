@@ -472,7 +472,7 @@ void main() {
     expect(find.text(AppStrings.profileAdminTitle), findsNothing);
   });
 
-  testWidgets('los ajustes eliminados por decisión no existen (§9.4)', (
+  testWidgets('los ajustes eliminados por decisión no existen', (
     WidgetTester tester,
   ) async {
     final ProviderContainer container = await _signedIn();
@@ -519,7 +519,7 @@ void main() {
     expect(find.text(AppStrings.notificationsDownloadFinished), findsOneWidget);
   });
 
-  group('M5 §5: a quien no puede, la pantalla no le cuenta qué hay detrás', () {
+  group('a quien no puede, la pantalla no le cuenta qué hay detrás', () {
     // A un oyente **no se le muestra el acceso**, pero la comprobación
     // tiene que existir igual: que no haya puerta visible no significa que
     // no haya puerta.

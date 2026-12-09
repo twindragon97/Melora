@@ -11,8 +11,9 @@ Finder _textIgnoringCase(String text) => find.byWidgetPredicate(
 );
 
 void main() {
-  testWidgets('el panel de demo ya no ofrece forzar el estado de Last.fm '
-      '(M21 DM-6)', (WidgetTester tester) async {
+  testWidgets('el panel de demo ya no ofrece forzar el estado de Last.fm', (
+    WidgetTester tester,
+  ) async {
     await tester.pumpWidget(
       const ProviderScope(
         child: MaterialApp(home: Scaffold(body: DemoStatesScreen())),

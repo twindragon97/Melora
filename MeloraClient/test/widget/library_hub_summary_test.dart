@@ -350,7 +350,7 @@ void main() {
       expect(find.text('playlist page p1'), findsOneWidget);
     });
 
-    testWidgets('al abrir pide el resumen otra vez (D-195)', (
+    testWidgets('al abrir pide el resumen otra vez', (
       WidgetTester tester,
     ) async {
       final FakeLibrarySavesRepository server = FakeLibrarySavesRepository();
@@ -462,7 +462,7 @@ void main() {
       expect(
         server.calls.where((String call) => call == 'summary'),
         hasLength(2),
-        reason: 'al abrir se vuelve a pedir el resumen (D-195)',
+        reason: 'al abrir se vuelve a pedir el resumen',
       );
     });
 
@@ -497,7 +497,7 @@ void main() {
       expect(
         server.calls.where((String call) => call == 'summary'),
         hasLength(2),
-        reason: 'al abrir se vuelve a pedir el resumen (D-195)',
+        reason: 'al abrir se vuelve a pedir el resumen',
       );
     });
   });

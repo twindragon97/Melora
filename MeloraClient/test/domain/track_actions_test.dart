@@ -156,7 +156,7 @@ void main() {
     );
   });
 
-  group('pista sin album (ADR-0020 §1.1)', () {
+  group('pista sin album', () {
     const Track sinAlbum = Track(
       id: 'rs-1',
       title: 'Solo Single',

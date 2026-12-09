@@ -385,7 +385,7 @@ void main() {
     });
   });
 
-  group('acciones recalculadas al cambiar la disponibilidad (R9-M1)', () {
+  group('acciones recalculadas al cambiar la disponibilidad', () {
     test('una local queued que el almacén pasa a available deja de ofrecer '
         'Cancel', () {
       final TrackListItem item = _item(Availability.queued).copyWith(

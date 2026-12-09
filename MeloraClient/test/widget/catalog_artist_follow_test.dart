@@ -121,7 +121,7 @@ void main() {
     group(shell.name, () {
 
       testWidgets('la página de artista no tiene Download all aunque haya '
-          'downloads.request (D-221)', (WidgetTester tester) async {
+          'downloads.request', (WidgetTester tester) async {
         await _pumpArtist(
           tester,
           shell: shell,

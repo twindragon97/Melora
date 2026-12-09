@@ -184,7 +184,7 @@ void main() {
       outside,
       isEmpty,
       reason:
-          'Contexto no previsto en el ADR-0045 (adenda). Decide el contexto '
+          'Contexto no previsto. Decide el contexto '
           'en el ADR primero y luego añádelo a _allowedContexts.',
     );
     expect(

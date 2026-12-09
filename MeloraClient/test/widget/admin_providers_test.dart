@@ -237,7 +237,7 @@ void main() {
     _repo = _FakeProviders();
   });
 
-  group('tabla de verdad del chip (§3.4)', () {
+  group('tabla de verdad del chip', () {
     ProviderChip chip(Map<String, dynamic> json) => providerChip(_report(json));
 
     test('YouTube Music: brake no nulo -> Slowed down', () {

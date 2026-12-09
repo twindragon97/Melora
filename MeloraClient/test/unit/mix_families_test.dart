@@ -23,7 +23,7 @@ MixSummary _mix(String id, String kind, {String origin = 'system'}) {
 }
 
 void main() {
-  test('las familias salen en el orden de §7, sea cual sea el de la lista', () {
+  test('las familias salen en el orden fijo, sea cual sea el de la lista', () {
     final List<MixFamilyRow> rows = homeMixFamilyRows(<MixSummary>[
       _mix('r', 'radio'),
       _mix('g', 'genre'),

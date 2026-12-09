@@ -311,7 +311,7 @@ void main() {
     expect(find.text(AppStrings.lastFmPoweredBy), findsNothing);
   });
 
-  testWidgets('mientras los mixes cargan no sale «calentando» (M23b F6, B2)', (
+  testWidgets('mientras los mixes cargan no sale «calentando»', (
     WidgetTester tester,
   ) async {
     final Completer<List<MixSummary>> pending = Completer<List<MixSummary>>();

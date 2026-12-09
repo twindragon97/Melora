@@ -106,7 +106,7 @@ void main() {
       expect(success.response.version, 415);
     });
 
-    test('con external_video_id manda solo ese campo (D-243)', () async {
+    test('con external_video_id manda solo ese campo', () async {
       final r = _repo(200, _rotated);
       await r.repository.rotateBulkItem(
         baseUrl: _base,

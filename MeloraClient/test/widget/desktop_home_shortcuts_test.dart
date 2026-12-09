@@ -185,7 +185,7 @@ void main() {
     expect(find.byType(DesktopLibraryScreen), findsOneWidget);
   });
 
-  testWidgets('al abrir Home pide el resumen (D-195)', (
+  testWidgets('al abrir Home pide el resumen', (
     WidgetTester tester,
   ) async {
     final _SavesWithState controller = _SavesWithState(

@@ -354,7 +354,7 @@ void main() {
 
       testWidgets(
         'búsqueda: con el almacén en not_available, en vuelo se ve Queued '
-        'y no Download (R17-M1)',
+        'y no Download',
         (tester) async {
           final Completer<void> gate = Completer<void>();
           final _Harness harness = await _pumpSearch(

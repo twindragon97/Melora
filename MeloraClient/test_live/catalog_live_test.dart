@@ -149,25 +149,25 @@ void main() {
     final List<TrackListItemResponse> rows = rowsOf(page);
     expect(rows, isNotEmpty);
 
-    // 4. Lo que el owner va a ver en pantalla, afirmado aquí antes que él.
+    // 4. Lo que el usuario va a ver en pantalla.
     for (final TrackListItemResponse item in rows) {
       expect(
         item.availability,
         Availability.notAvailable,
-        reason: 'M6 no tiene audio: toda fila es no disponible (§8.1)',
+        reason: 'una fila sin audio es no disponible',
       );
       expect(
         item.availableActions,
         isEmpty,
         reason:
-            'ninguna acción es servible todavía: el POST de descarga es M13, '
-            'y anunciarla sería mentir en el contrato',
+            'una fila sin acción servible no la anuncia: '
+            'anunciarla sería mentir en el contrato',
       );
     }
     expect(
       page.supportsBulkDownload,
       isFalse,
-      reason: 'Download all se dibuja deshabilitado desde este campo (M14)',
+      reason: 'Download all se dibuja deshabilitado desde este campo',
     );
   });
 
@@ -237,7 +237,7 @@ void main() {
       compartidas,
       hasLength(1),
       reason:
-          'la semilla pone exactamente una pista en dos álbumes (§5.3); si '
+          'la semilla pone exactamente una pista en dos álbumes; si '
           'sale cero, la relación N:M no está llegando al cliente',
     );
   });

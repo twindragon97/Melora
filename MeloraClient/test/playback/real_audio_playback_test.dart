@@ -628,7 +628,7 @@ void main() {
     },
   );
 
-  group('dispose (M18 bugfix: cerrar la ventana mientras suena)', () {
+  group('dispose (cerrar la ventana mientras suena)', () {
     test('libera el motor', () async {
       await playback.dispose();
 
@@ -666,7 +666,7 @@ void main() {
     });
   });
 
-  group('pause, resume y seek (M18 P1)', () {
+  group('pause, resume y seek', () {
     test(
       'pausar sin haber reproducido nada no lanza ni toca el motor',
       () async {
@@ -764,7 +764,7 @@ void main() {
       expect(playback.position, Duration.zero);
     });
 
-    test('riesgo 1 (m18-playback-controls.md §4): pausar y dejar pasar varios '
+    test('riesgo 1: pausar y dejar pasar varios '
         'ticks del vigía no provoca ninguna recarga', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
@@ -817,8 +817,8 @@ void main() {
       ]);
     });
 
-    test('resume() rearma el reloj del guard de D-139 (defecto confirmado, '
-        'revisión de hoy): un final instantáneo tras reanudar se trata como '
+    test('resume() rearma el reloj del guard de reproducción nula: un final '
+        'instantáneo tras reanudar se trata como '
         'fallo, no como fin legítimo', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
@@ -866,7 +866,7 @@ void main() {
       expect(scheduler.lastScheduledDelay, audioWatchdogInterval);
     }, timeout: const Timeout(Duration(seconds: 5)));
 
-    test('riesgo 2 (ADR-0008 §5.2): un seek que el motor no llega a aplicar no '
+    test('riesgo 2: un seek que el motor no llega a aplicar no '
         'hace que el vigía reinicie la pista desde cero', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
@@ -1008,8 +1008,8 @@ void main() {
     );
   });
 
-  group('restartLoadedTrack (defecto confirmado, revisión de hoy: repetir-una '
-      'con seek+resume no rearmaba el guard de D-139)', () {
+  group('restartLoadedTrack (repetir-una con seek+resume no rearmaba el '
+      'guard de reproducción nula)', () {
     test('sin pista cargada no lanza ni toca el motor', () async {
       await expectLater(playback.restartLoadedTrack(), completes);
       expect(engine.calls, isEmpty);
@@ -1032,7 +1032,7 @@ void main() {
       ]);
     });
 
-    test('rearma el reloj del guard de D-139: un final instantáneo tras el '
+    test('rearma el reloj del guard de reproducción nula: un final instantáneo tras el '
         'reinicio no se cuela como legítimo', () async {
       tickets.respondWith(url: 'http://stream.test/asset-1');
       await playback.play(baseUrl: 'http://melora.test', assetId: 'asset-1');
@@ -1152,7 +1152,7 @@ void main() {
     });
   });
 
-  group('stop (M18 bugfix: callar el motor al avanzar/retroceder la cola)', () {
+  group('stop (callar el motor al avanzar/retroceder la cola)', () {
     test(
       'parar sin haber reproducido nada no lanza ni toca el motor',
       () async {
@@ -1216,7 +1216,7 @@ void main() {
     });
   });
 
-  group('setOnPlaybackFailed (revisión de M18, hallazgo medio: el '
+  group('setOnPlaybackFailed (el '
       'controlador debe enterarse del fallo, no solo el toast)', () {
     test('sin ticket disponible: avisa al callback del constructor y al '
         'registrado con setOnPlaybackFailed', () async {
@@ -1305,7 +1305,7 @@ void main() {
     });
   });
 
-  group('fin de pista real (D-126: el motor lo señala, no la posición)', () {
+  group('fin de pista real (el motor lo señala, no la posición)', () {
     test(
       'propaga el final al callback registrado con setOnTrackEnded',
       () async {
@@ -1367,7 +1367,7 @@ void main() {
     );
   });
 
-  group('guard de reproducción nula (D-139: un fichero corrupto que "termina" '
+  group('guard de reproducción nula (un fichero corrupto que "termina" '
       'sin sonar no debe encadenar)', () {
     test('un final que llega antes del mínimo de reproducción se trata como '
         'fallo, no como fin legítimo', () async {
@@ -1450,7 +1450,7 @@ void main() {
     });
   });
 
-  group('carrera entre stop() y una carga en vuelo (M18 bugfix 3: el audio '
+  group('carrera entre stop() y una carga en vuelo (el audio '
       'resucita sin que nadie pueda callarlo)', () {
     test('stop() a mitad de load+seek+play deja el motor en pausa, no '
         'sonando, aunque la secuencia termine después', () async {
@@ -1561,9 +1561,8 @@ void main() {
     });
   });
 
-  group('hasProgressedSignificantly (hallazgo alto de la revisión de M18: '
-      'progreso de posición, no reloj de pared; umbral endurecido por el '
-      'hallazgo medio de la auditoría de seguridad: tiene que alcanzar '
+  group('hasProgressedSignificantly (progreso de posición, no reloj de pared; '
+      'tiene que alcanzar '
       '`significantPlaybackProgress`, no cualquier avance de un tick a '
       'otro)', () {
     test(

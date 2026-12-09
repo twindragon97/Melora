@@ -117,7 +117,7 @@ void main() {
     expect(_probeColor(tester), AppPalette.dark.page);
   });
 
-  test('la paleta clara ya no es una copia de la oscura (M30 A2b)', () {
+  test('la paleta clara ya no es una copia de la oscura', () {
     expect(identical(AppPalette.light, AppPalette.dark), isFalse);
     expect(AppPalette.light.brightness, Brightness.light);
     expect(AppPalette.dark.brightness, Brightness.dark);

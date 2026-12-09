@@ -67,7 +67,7 @@ void main() {
     expect(find.text('Live Album'), findsOneWidget);
   });
 
-  testWidgets('no pinta resultado destacado (D-159)', (tester) async {
+  testWidgets('no pinta resultado destacado', (tester) async {
     await _pump(tester, loadedSearchState(searchResponseFixture()));
 
     expect(find.text('Destacado Fantasma'), findsNothing);

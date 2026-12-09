@@ -331,7 +331,7 @@ void main() {
     expect(auditWhen(DateTime(2025, 11, 4, 8, 5), now), 'Nov 4, 2025, 08:05');
   });
 
-  test('auditSentence: cada acción de M24a y el respaldo genérico', () {
+  test('auditSentence: cada acción y el respaldo genérico', () {
     AuditEvent event(
       String action, {
       Map<String, Object?> summary = const <String, Object?>{},

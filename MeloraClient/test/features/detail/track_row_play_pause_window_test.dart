@@ -104,7 +104,7 @@ Future<(BuildContext, WidgetRef)> _pump(
 void main() {
   testWidgets(
     'pausar dentro de la ventana de carga al tocar una fila de pista no '
-    'deja sonando el motor (prioridad 1, revisión M18)',
+    'deja sonando el motor',
     (WidgetTester tester) async {
       final FakeRealAudioPlayback fakeRealAudio = FakeRealAudioPlayback();
       final ProviderContainer container = ProviderContainer(

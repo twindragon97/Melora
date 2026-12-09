@@ -396,7 +396,7 @@ void main() {
     });
   });
 
-  group('ADR-0017 punto 4: el almacén no está disponible -- no se persiste '
+  group('el almacén no está disponible -- no se persiste '
       'nada, y se avisa con el resultado, nunca con una excepción', () {
     setUp(() {
       FlutterSecureStoragePlatform.instance =
@@ -537,7 +537,7 @@ void main() {
     },
   );
 
-  group('información de reanudación (§8.4): sin ella, un refresco correcto no '
+  group('información de reanudación: sin ella, un refresco correcto no '
       'sabe a quién pintar', () {
     const SessionResumeInfo info = SessionResumeInfo(
       serverUrl: 'http://localhost:8000',

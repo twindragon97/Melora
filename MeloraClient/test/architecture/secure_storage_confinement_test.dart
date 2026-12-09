@@ -277,7 +277,7 @@ void main() {
     });
   });
 
-  group('exención acotada de la caché de carátulas (enmienda M27)', () {
+  group('exención acotada de la caché de carátulas', () {
     test('la caché puede usar path_provider y escribir bytes', () {
       expect(
         _violationsIn(
