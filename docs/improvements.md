@@ -7521,3 +7521,7 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   servidor definitivo tampoco la lleva») es cierto con `postgres:16-alpine`: con `POSTGRES_PASSWORD_FILE`, el proceso
   1 no tiene ninguna variable `POSTGRES_PASSWORD*` ni en el primer arranque ni tras reiniciar (control positivo:
   `PGDATA` sí está). Si se cambia de imagen base, repetir la medición.
+- X. (Revisión de P28, baja, ya existía.) En `MeloraServer/tests/e2e/repro_zimaos/media_host_folder_test.py` la salud
+  de `api` se lee una sola vez, en el instante en que el worker cae. Si el worker cae antes de que la comprobación de
+  salud de `api` pase, la aserción `api == healthy` falla por carrera. No se ha visto fallar. Remedio: esperar la salud
+  de `api` por separado antes de muestrear.
