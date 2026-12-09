@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import OVERRIDE_COMPOSE, SERVER_ROOT
+from .conftest import OVERRIDE_COMPOSE, SERVER_ROOT, compose_subprocess_environment
 
 pytestmark = pytest.mark.e2e
 
@@ -193,8 +193,8 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
 
     # Que el entorno del proceso no tape al env-file: las contraseñas viejas deben venir sólo de él.
     inherited_environment = {
-        name: value for name, value in os.environ.items()
-        if not (name == "POSTGRES_PASSWORD" or (name.startswith("MELORA_DB_") and name.endswith("_PASSWORD")))
+        name: value for name, value in compose_subprocess_environment().items()
+        if name != "POSTGRES_PASSWORD"
     }
 
     def compose_previous(*args: str) -> None:
@@ -206,7 +206,7 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
                 "-f", str(previous_compose), "-f", str(OVERRIDE_COMPOSE), *args,
             ],
             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=400, env={**inherited_environment, "MSYS_NO_PATHCONV": "1"},
+            timeout=400, env=inherited_environment,
         )
         if result.returncode != 0:
             raise RuntimeError(

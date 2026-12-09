@@ -30,6 +30,16 @@ HEALTH_TIMEOUT_SECONDS = 180
 COMPOSE_COMMAND_TIMEOUT_SECONDS = 300
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Traza corta por defecto en las e2e, salvo que se pida otra con `--tb`.
+
+    Con `--tb=auto` pytest imprime los argumentos de cada marco, y varios helpers reciben valores de
+    prueba en claro; los marcos de la biblioteca estándar llevan además el cuerpo de la petición.
+    """
+    if os.environ.get("MELORA_E2E") == "1" and config.option.tbstyle == "auto":
+        config.option.tbstyle = "short"
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Saca de la recogida las pruebas e2e salvo que `MELORA_E2E=1`."""
     if os.environ.get("MELORA_E2E") == "1":
