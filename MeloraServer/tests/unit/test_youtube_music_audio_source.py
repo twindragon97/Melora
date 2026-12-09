@@ -863,7 +863,7 @@ async def test_sin_aac_se_descarga_lo_mejor_avisa_nombrando_la_pista_y_no_falla(
     mensaje = caplog.records[0].getMessage()
     assert _VIDEO_ID in mensaje
     assert "opus" in mensaje
-    assert "D-70bis" in mensaje
+    assert "la conversión aún no está implementada" in mensaje
 
 
 async def test_he_aac_no_cuenta_como_aac_cumplido(

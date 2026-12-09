@@ -212,7 +212,7 @@ def load_owner_bootstrap_config() -> OwnerBootstrapConfig:
         raise ConfigurationError(
             "No existe ningún Owner activo y faltan variables de arranque "
             f"obligatorias: {', '.join(missing)} (o su variante `_FILE`). "
-            "ADR-0006 §7 no permite servir tráfico sin Owner."
+            "No se sirve tráfico sin Owner."
         )
 
     assert username is not None and email is not None and password is not None  # para mypy/lectores
@@ -267,8 +267,7 @@ def _warn_if_owner_env_variables_are_set() -> None:
             # `status`, asi que este camino tambien se toma con un Owner
             # desactivado. Decir "activo" mandaba a buscar algo que no existe.
             "Ya existe un Owner: se ignoran las variables %s. El "
-            "`.env` no cambia al Owner ni restablece su contraseña "
-            "(ADR-0006 §7, punto 1).",
+            "`.env` no cambia al Owner ni restablece su contraseña.",
             ", ".join(present),
         )
 

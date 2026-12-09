@@ -199,7 +199,7 @@ class Keyring:
         if master_key is None:
             raise KeyringUnavailableError(
                 f"El llavero no tiene la versión de clave {version}, y hay estado guardado "
-                "que la necesita. Recupere el llavero de la copia del operador (D-91); "
+                "que la necesita. Recupere el llavero de la copia del operador; "
                 "no se genera una clave nueva porque no descifraría nada de lo existente."
             )
         return _hkdf_sha256(
@@ -329,7 +329,7 @@ def load_keyring(
     if missing_versions:
         raise KeyringUnavailableError(
             f"El llavero cargado no tiene las versiones de clave {sorted(missing_versions)}, "
-            "de las que depende estado ya guardado. Se niega a arrancar (D-91): "
+            "de las que depende estado ya guardado. Se niega a arrancar: "
             "recupere el llavero completo de la copia del operador."
         )
     return keyring
@@ -423,7 +423,7 @@ def _handle_missing_key_file(path: Path, key_versions_in_use: frozenset[int]) ->
             "el llavero se ha perdido, y generar uno nuevo dejaría ese estado indescifrable "
             "(y los digests de tombstone, irrecalculables). El servidor no arranca. "
             "Restaure el llavero desde la copia segura que el operador debe conservar "
-            "aparte de los backups (D-91); un backup de Melora no lo contiene."
+            "aparte de los backups; un backup de Melora no lo contiene."
         )
     return _generate_and_write_key(path)
 
@@ -471,7 +471,7 @@ def _generate_and_write_key(path: Path) -> bytes:
     _logger.warning(
         "PRIMER ARRANQUE: se ha generado la clave maestra y se ha guardado en %s. "
         "Haga ahora una copia de ese fichero, por un canal y un soporte DISTINTOS de los "
-        "backups de Melora: los backups no la contienen (D-91) y, si se pierde, no se "
+        "backups de Melora: los backups no la contienen y, si se pierde, no se "
         "podrán descifrar los secretos de instancia ni reaplicar la seudonimización tras "
         "restaurar un backup. Su valor no se registra.",
         path,

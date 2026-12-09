@@ -530,11 +530,11 @@ class Settings:
         if credentials.password is None:
             raise ConfigurationError(
                 f"Este proceso no recibió la contraseña del rol "
-                f"'{credentials.user}' ({password_variable}). ADR-0004 §7.1 "
-                "reparte los roles entre procesos: `api` usa melora_owner "
+                f"'{credentials.user}' ({password_variable}). Los roles "
+                "se reparten entre procesos: `api` usa melora_owner "
                 "para migrar y melora_app para servir, y además "
-                "melora_backup solo para leer al hacer copias de seguridad "
-                "(ADR-0044); `worker` solo usa melora_worker y no recibe "
+                "melora_backup solo para leer al hacer copias de seguridad"
+                "; `worker` solo usa melora_worker y no recibe "
                 "melora_backup. Si un proceso necesita un rol que no tiene, "
                 "el reparto está mal, y dárselo sería quitar la defensa en "
                 "profundidad que justifica separarlos."
@@ -1131,13 +1131,13 @@ def load_matching_settings() -> "MatchingSettings":
         logging.getLogger(__name__).warning(
             "MODO BASELINE ACTIVO: el resolvedor asocia automáticamente todo lo que "
             "pase los filtros, sin bandas de confianza ni umbral de duración. Existe "
-            "para comparar con datos (D-60) y NO debe usarse en una instancia real: "
+            "para comparar con datos y NO debe usarse en una instancia real: "
             "la pool de audio es compartida y un acierto equivocado afecta a todos "
             "los usuarios."
         )
     if not verify_album_rescue:
         logging.getLogger(__name__).warning(
-            "La verificación de la ruta de álbum está DESACTIVADA (D-108): se "
+            "La verificación de la ruta de álbum está DESACTIVADA: se "
             "aceptarán álbumes sin comprobar el artista."
         )
 
@@ -1499,8 +1499,7 @@ def _refuse_weights_that_outrun_the_band_floor(weights: "ScoreWeights") -> None:
                     f"`{mayor}` ({getattr(weights, mayor)}). Son el mismo "
                     f"componente ({componente}) con menos evidencia: si puntúan "
                     "igual, una coincidencia parcial asciende a banda Alta como "
-                    "si estuviera verificada, y la pool de audio es compartida "
-                    "(D-03)."
+                    "si estuviera verificada, y la pool de audio es compartida."
                 )
 
 

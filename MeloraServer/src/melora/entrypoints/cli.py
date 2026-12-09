@@ -57,7 +57,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
 
     create_user = subparsers.add_parser(
         "create-user",
-        help="Crea una cuenta (M5). No administra usuarios: eso es la app",
+        help="Crea una cuenta. No administra usuarios: eso es la app",
     )
     create_user.add_argument("--username", required=True)
     create_user.add_argument("--email", required=True)
@@ -82,7 +82,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
 
     subparsers.add_parser(
         "break-glass",
-        help="Restablece la contraseña del Owner (D-101). Emergencia: solo en el host del servidor",
+        help="Restablece la contraseña del Owner. Emergencia: solo en el host del servidor",
     )
     # Sin argumentos: no hay `--username` porque el Owner activo es uno solo, ni
     # contraseña ni `--yes` por las mismas razones que en `create-user` y
@@ -90,7 +90,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
 
     restore = subparsers.add_parser(
         "restore",
-        help="Restaura una copia de seguridad (M25 P3). Sobrescribe base y ficheros; con `api` y `worker` parados",
+        help="Restaura una copia de seguridad. Sobrescribe base y ficheros; con `api` y `worker` parados",
     )
     restore.add_argument("backup_directory", help="Directorio de la copia (dentro de /backups)")
     restore.add_argument("--yes", action="store_true", help="Confirma la restauración; sin él no se hace nada")
@@ -102,7 +102,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
 
     restore_historical = subparsers.add_parser(
         "restore-historical",
-        help="Resucita cuentas eliminadas anulando sus tombstones (M25 P9). Peligrosa: solo en el host, con `api` y `worker` parados",
+        help="Resucita cuentas eliminadas anulando sus tombstones. Peligrosa: solo en el host, con `api` y `worker` parados",
     )
     restore_historical.add_argument(
         "--ignore-tombstones",
@@ -114,7 +114,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     artists_commands = artists.add_subparsers(dest="artists_command", required=True)
     backfill = artists_commands.add_parser(
         "backfill-provider-ids",
-        help="Rellena la referencia de YouTube Music de artistas existentes (M10 S24)",
+        help="Rellena la referencia de YouTube Music de artistas existentes",
     )
     backfill.add_argument(
         "--limit", type=int, default=None, help="Máximo de artistas a examinar (>= 1)"
@@ -129,25 +129,25 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     lastfm_commands = lastfm.add_subparsers(dest="lastfm_command", required=True)
     lastfm_commands.add_parser(
         "clear-stop",
-        help="Levanta la parada `suspended` (error 26) de Last.fm tras resolverla con Last.fm (M22)",
+        help="Levanta la parada `suspended` (error 26) de Last.fm tras resolverla con Last.fm",
     )
 
     lastfm_commands.add_parser(
         "purge-data",
-        help="Borra de toda la instancia lo leído de Last.fm, mixes y recomendaciones incluidos (M23b S16c)",
+        help="Borra de toda la instancia lo leído de Last.fm, mixes y recomendaciones incluidos",
     ).add_argument("--yes", action="store_true", help="Confirma el borrado; sin él no se hace nada")
 
     lastfm_commands.add_parser(
         "dismiss-purge-notice",
-        help="Retira el aviso de purgado pendiente sin borrar datos; no cumple la obligación (D-398)",
+        help="Retira el aviso de purgado pendiente sin borrar datos; no cumple la obligación",
     ).add_argument("--yes", action="store_true", help="Confirma que has evaluado el aviso; sin él sólo explica")
 
-    journal = subparsers.add_parser("journal", help="Operaciones sobre el diario de seguridad (M25 P9)")
+    journal = subparsers.add_parser("journal", help="Operaciones sobre el diario de seguridad")
     journal_commands = journal.add_subparsers(dest="journal_command", required=True)
     journal_rebuild = journal_commands.add_parser(
         "rebuild-from-db",
         help="Reconstruye el diario perdido desde su espejo en la base. Sin bandera, sólo si la base NO se restauró; "
-        "con --database-was-restored, si SÍ se restauró (ADR-0004 §8.7)",
+        "con --database-was-restored, si SÍ se restauró",
     )
     journal_rebuild.add_argument(
         "--database-was-restored",
@@ -157,7 +157,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     )
     journal_import = journal_commands.add_parser(
         "import-from-backup",
-        help="Importa la exportación del diario de una copia cuando el diario se perdió y la base se restauró (ADR-0004 §8.7)",
+        help="Importa la exportación del diario de una copia cuando el diario se perdió y la base se restauró",
     )
     journal_import.add_argument("backup_directory", help="Directorio de la copia que lleva la exportación del diario")
     journal_import.add_argument(
@@ -168,13 +168,13 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
     )
 
     personalization = subparsers.add_parser(
-        "personalization", help="Comprobación de la personalización con Last.fm (M23a)"
+        "personalization", help="Comprobación de la personalización con Last.fm"
     )
     personalization_commands = personalization.add_subparsers(dest="personalization_command", required=True)
     for name, help_text in (
         ("show", "Muestra recuentos y estado de un usuario, sin nombres. Sólo lectura"),
         ("evaluate", "Reevalúa la readiness de un usuario ahora, sin llamadas a Last.fm"),
-        ("generate", "Adelanta el turno de generación de mixes de un usuario (sólo `not_before`; M23b S19)"),
+        ("generate", "Adelanta el turno de generación de mixes de un usuario (sólo `not_before`)"),
     ):
         personalization_commands.add_parser(name, help=help_text).add_argument(
             "--user", required=True, help="Usuario de Melora"
@@ -191,7 +191,7 @@ def _build_parser(environment: Environment) -> argparse.ArgumentParser:
         # un momento distinto al de la ejecución.
         seed = subparsers.add_parser(
             "seed",
-            help="Siembra o retira el catálogo de demostración (M6 §5, solo desarrollo)",
+            help="Siembra o retira el catálogo de demostración (solo desarrollo)",
         )
         seed_target = seed.add_mutually_exclusive_group(required=True)
         seed_target.add_argument(

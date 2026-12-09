@@ -130,7 +130,7 @@ def write_restore_marker(
         f"escrito: {clock().isoformat()}\n"
         "\n"
         "Mientras este fichero exista, la compuerta de restauracion esta cerrada. Lo borra la reconciliacion\n"
-        "al terminar (ADR-0004 8.4, paso 8). No lo borres a mano.\n"
+        "al terminar. No lo borres a mano.\n"
     )
     temporary = marker.with_name(f".{marker.name}.{secrets.token_hex(8)}.tmp")
     try:

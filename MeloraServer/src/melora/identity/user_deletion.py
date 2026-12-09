@@ -135,7 +135,7 @@ _SQLSTATE_LAST_OWNER = "ME008"
 
 _LAST_OWNER_MESSAGE = (
     "Esa cuenta es el último Owner, y la instancia no puede "
-    "quedarse sin ninguno (D-24). Transfiera antes la propiedad."
+    "quedarse sin ninguno. Transfiera antes la propiedad."
 )
 
 

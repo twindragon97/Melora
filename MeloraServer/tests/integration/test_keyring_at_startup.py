@@ -158,4 +158,4 @@ async def test_el_arranque_se_niega_con_una_clave_maestra_distinta(
     with pytest.raises(KeyringUnavailableError) as excinfo:
         await api_entrypoint._load_keyring_or_fail(test_db_env)
 
-    assert "D-91" in str(excinfo.value)
+    assert "restaure el llavero" in str(excinfo.value)

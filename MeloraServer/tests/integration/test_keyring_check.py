@@ -97,7 +97,7 @@ async def test_una_clave_distinta_impide_arrancar(test_db_env: Settings) -> None
 
     # Dice que no es la clave de esta base, y no arrastra la clave al mensaje.
     assert "no es la que" in str(excinfo.value)
-    assert "D-91" in str(excinfo.value)
+    assert "restaure el llavero" in str(excinfo.value)
     # Y no ha pisado el valor bueno: el llavero correcto sigue sirviendo.
     assert await _stored_value(test_db_env) == guardado
 

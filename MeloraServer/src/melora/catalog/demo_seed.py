@@ -714,7 +714,7 @@ async def seed_demo_catalog(settings: Settings) -> SeedSummary:
     if not settings.is_development:
         raise DemoSeedNotAllowedError(
             "El entorno declarado no es development: la semilla de "
-            "demostración no escribe nada (m6-catalog.md §5.1 guarda 1)."
+            "demostración no escribe nada."
         )
 
     engine = create_async_engine(settings.owner_database_url, poolclass=NullPool)
@@ -731,8 +731,7 @@ async def seed_demo_catalog(settings: Settings) -> SeedSummary:
                     raise NonDemoCatalogRowsExistError(
                         "El catálogo contiene filas que no están registradas en "
                         "demo_catalog_row; melora seed --demo-catalog se niega a "
-                        "mezclar datos de demostración con catálogo real "
-                        "(m6-catalog.md §5.1 guarda 2)."
+                        "mezclar datos de demostración con catálogo real."
                     )
 
                 # Dentro de la misma transacción que las inserciones: el

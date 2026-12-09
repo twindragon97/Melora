@@ -69,7 +69,7 @@ async def verify_or_record_check_value(database_url: str, keyring: Keyring) -> N
             "dejaría los digests de tombstone sin coincidir, de modo que la "
             "seudonimización acuñaría seudónimos nuevos para las mismas personas, y "
             "cualquier secreto cifrado quedaría indescifrable. El servidor no "
-            "arranca (D-91): restaure el llavero que corresponde a esta base de "
+            "arranca: restaure el llavero que corresponde a esta base de "
             "datos desde la copia del operador."
         )
 

@@ -177,6 +177,6 @@ def assert_all_routes_require_session(app: FastAPI) -> None:
         return
     details = ", ".join(f"{v.method} {v.path} ({v.reason})" for v in violations)
     raise RuntimeError(
-        "Rutas sin `require_session` y fuera de la lista pública cerrada de "
-        f"ADR-0011 §6: {details}"
+        "Rutas sin `require_session` y fuera de la lista pública cerrada: "
+        f"{details}"
     )

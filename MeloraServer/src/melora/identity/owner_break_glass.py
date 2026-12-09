@@ -225,7 +225,7 @@ async def _lock_active_owner(connection: AsyncConnection) -> Row:
             "fila y no crea nada. Solo si la instancia se ha quedado **sin ninguna** "
             "cuenta Owner, arranque el servidor con MELORA_OWNER_USERNAME, "
             "MELORA_OWNER_EMAIL y MELORA_OWNER_PASSWORD definidas (o sus variantes "
-            "`_FILE`): ese arranque sí la crea (ADR-0006 §7)."
+            "`_FILE`): ese arranque sí la crea."
         )
     return row
 

@@ -617,7 +617,8 @@ async def replay_journal_into_mirror(engine: AsyncEngine, journal_fields: list[d
         above = (await connection.execute(_COUNT_MIRROR_ABOVE_SQL, {"generation": database_generation})).scalar_one()
     if above:
         raise JournalReconciliationError(
-            f"el espejo tiene {above} fila(s) por encima de la generacion {database_generation}: R-1 o R-2 rotos"
+            f"el espejo tiene {above} fila(s) por encima de la generacion {database_generation}: "
+            "se han roto las garantias del contador del diario o de la generacion de las filas nuevas"
         )
 
     replayed = 0

@@ -135,6 +135,6 @@ def assert_all_routes_declare_capability(app: FastAPI) -> None:
         return
     details = ", ".join(f"{v.method} {v.path} ({v.reason})" for v in violations)
     raise RuntimeError(
-        "Rutas sin capacidad declarada y fuera de la lista pública cerrada "
-        f"de ADR-0011 §6: {details}"
+        "Rutas sin capacidad declarada y fuera de la lista pública cerrada: "
+        f"{details}"
     )

@@ -594,7 +594,7 @@ class YouTubeMusicAudioSource:
         logger.warning(
             "video_id=%s: preferred_source_format=%s no disponible en la fuente; "
             "se descargó el mejor audio (acodec=%s, ext=%s) sin convertir "
-            "(conversión pendiente, D-70bis)",
+            "(la conversión aún no está implementada)",
             video_id,
             preferred.value,
             audio_codec,

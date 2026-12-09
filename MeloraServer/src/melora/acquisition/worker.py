@@ -1341,7 +1341,7 @@ class AcquisitionWorker:
                 logger.warning(
                     "job_id=%s track_id=%s attempt_no=%d: perdimos el lease "
                     "antes de publicar 'available'; el asset %s ya quedó en "
-                    "la pool compartida (D-03) pero el job ya no es nuestro",
+                    "la pool compartida pero el job ya no es nuestro",
                     job_id,
                     claimed.track_id,
                     attempt_no,
