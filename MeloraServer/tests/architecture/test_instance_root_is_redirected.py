@@ -2,7 +2,7 @@
 
 Si alguien quita la fixture autouse de `tests/conftest.py`, `security_journal_directory()` vuelve a
 devolver `/data/instance`, que en Linux (contenedor) existe y es escribible: una prueba que olvide
-inyectar el directorio escribiria en los datos del owner. Esta prueba es la que avisa.
+inyectar el directorio escribiria en los datos reales del operador. Esta prueba es la que avisa.
 """
 
 from __future__ import annotations

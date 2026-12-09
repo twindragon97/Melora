@@ -40,7 +40,7 @@ def test_settings(tmp_path: Path) -> Settings:
 
     `backup_dir` se redirige a un temporal: una prueba que arranque el bucle de copias
     o llame a un servicio de copia con estos ajustes escribiria una copia real en
-    `/backups`, que es el volumen del owner (puede ser su disco externo). `backup_dir` es
+    `/backups`, que es el volumen real de copias (puede ser un disco externo). `backup_dir` es
     un valor por defecto del dataclass y no se lee del entorno, asi que solo se puede
     redirigir aqui. Quien construya `Settings` por otro camino debe hacerlo tambien.
     """
@@ -65,7 +65,7 @@ def _refuse_production_database(test_db_name: str, production_db_name: str) -> N
     base real.
 
     Varias pruebas de integración hacen `TRUNCATE` globales; apuntadas a la base
-    real borrarían los datos del owner. Se llama antes de que nadie parchee
+    real borrarían los datos reales del operador. Se llama antes de que nadie parchee
     `MELORA_DB_NAME` (`test_db_env`), así que `production_db_name` es la real.
     """
     if test_db_name == production_db_name:
@@ -209,7 +209,7 @@ def _restore_watch_off(monkeypatch: pytest.MonkeyPatch) -> None:
 def _nightly_backup_off(monkeypatch: pytest.MonkeyPatch) -> None:
     """Ninguna prueba que entre al `lifespan` arranca la copia nocturna.
 
-    Una prueba que arranque el bucle escribiria una copia real en el volumen del owner:
+    Una prueba que arranque el bucle escribiria una copia en el volumen real de copias:
     `docker-compose.yml` pasa `MELORA_NIGHTLY_BACKUP_ENABLED=true` al servicio `api`, la
     primera vuelta hace un `pg_dump` si no hay ninguna copia buena (en una base de pruebas
     nunca la hay), toma la clave 15 y compite con la nocturna real. No quitar por limpieza.

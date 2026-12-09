@@ -4,7 +4,7 @@ Dos cosas se fijan aquí, y las dos vienen de fallos que ya ocurrieron:
 
 - **El vacío cuenta como ausente.** `docker-compose.yml` pasa toda variable que
   declara, así que una sin configurar llega como `""`. Tratarla como un valor
-  presente dejó la API del owner en bucle de reinicio.
+  presente haría que la API entrase en bucle de reinicio.
 - **Un ajuste incoherente se rechaza al leerlo**, no al usarlo. Una banda Media
   por encima de la Alta no es un número raro: es una configuración en la que
   ningún candidato puede caer en Media, y descubrirlo resolviendo pistas es
@@ -49,8 +49,8 @@ _ALL = (
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sin heredar el entorno de la máquina.
 
-    Una prueba que dependa del `.env` del owner pasa en su portátil y falla en
-    cualquier otro sitio -- ya ocurrió con `is_development`.
+    Una prueba que dependa del `.env` local pasa en una máquina y falla en
+    cualquier otra (p. ej. con `is_development`).
     """
     for name in _ALL:
         monkeypatch.delenv(name, raising=False)

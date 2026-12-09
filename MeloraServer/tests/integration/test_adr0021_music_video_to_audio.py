@@ -1,8 +1,8 @@
 """Videoclip a audio contra PostgreSQL real (`melora_ci`), sin red.
 
 1. La página externa de álbum cambia un videoclip (OMV) por su audio (ATV) y, si ese
-   audio ya está en el catálogo, la fila sale como del catálogo (el defecto del owner:
-   «Thunderstruck» salía externa por traer el `video_id` del videoclip).
+   audio ya está en el catálogo, la fila sale como del catálogo (aunque traiga el
+   `video_id` del videoclip, no el del audio).
 2. El clic de descarga sobre un OMV da 422 `video_not_audio` sin escribir nada.
 """
 

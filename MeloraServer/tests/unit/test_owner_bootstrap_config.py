@@ -107,8 +107,8 @@ def test_una_variable_vacia_cuenta_como_ausente_y_no_choca_con_su_file(
 ) -> None:
     """Compose pasa SIEMPRE lo que declara: sin definir, llega `""`.
 
-    Es la trampa que dejo la API del owner en bucle de reinicio (un ajuste
-    numerico opcional enviado como `""` se leia como presente). Desde que las
+    Es la trampa que dejaria la API en bucle de reinicio (un ajuste
+    numerico opcional enviado como `""` se leeria como presente). Desde que las
     tres variantes `_FILE` estan en `docker-compose.yml`, en un
     despliegue normal llegan vacias las seis, y el error de "estan definidas a la
     vez" no debe dispararse con dos cadenas vacias.
@@ -199,9 +199,9 @@ def test_contraseña_en_la_lista_de_denegacion_se_rechaza(
 def test_isolation_survives_a_real_looking_env_file_with_owner_variables(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Fija la propiedad que rompió con el `.env` real del owner (ver el
+    """Fija la propiedad que rompería con un `.env` real (ver el
     docstring del módulo y el de `tests/conftest.py:isolate_from_real_dotenv`):
-    un `.env` de disco con `MELORA_OWNER_*` -- como el que el owner añadió a
+    un `.env` de disco con `MELORA_OWNER_*` -- como el de
     `MeloraServer/.env` -- no debe resucitar una variable que la prueba
     acaba de borrar.
 

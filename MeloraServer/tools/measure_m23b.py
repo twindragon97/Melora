@@ -1,4 +1,4 @@
-"""Mediciones previas de la generación de mezclas. Lo ejecuta el owner a mano.
+"""Mediciones previas de la generación de mezclas. Se ejecuta a mano.
 
 SOLO LEE. La conexión a la base se abre en modo solo lectura (`default_transaction_read_only`) y, antes de
 medir, el guion comprueba que un DELETE falla; si no falla, aborta. No crea `match_resolution`, ni `DownloadJob`,

@@ -10,8 +10,9 @@ Esta suite demuestra, en este orden, cuatro requisitos:
 1. Cerrar sesión cierra de verdad: revoca el access token **y** el refresh
    token de la misma familia.
 2. La lista de sesiones no filtra nada de otro usuario.
-3. `revoke_sessions_for_user` funciona y queda probada aunque hoy no tenga
-   llamador de producción para `account_disabled`.
+3. `revoke_sessions_for_user` funciona y queda probada: su llamador de
+   producción es `restore` en `cli.py`; la desactivación de cuenta revoca las
+   sesiones dentro de su propia transacción, sin pasar por ella.
 4. "Cerrar esta", "cerrar las demás" y "cerrar todas" hacen exactamente lo
    que dicen, ni más ni menos.
 """

@@ -75,7 +75,7 @@ class SaveResult:
 
 
 def _lock_objid(user_id: uuid.UUID) -> int:
-    """CRC32 del `user_id` como `int4` con signo; ver `advisory-lock-keys.md`."""
+    """CRC32 del `user_id` como `int4` con signo."""
     unsigned = zlib.crc32(user_id.bytes)
     return unsigned - 2**32 if unsigned >= 2**31 else unsigned
 

@@ -1,9 +1,8 @@
 """Una sola sesión viva por usuario y aparato.
 
-El owner vio dos entradas de su mismo PC en la lista de dispositivos y pidió
-lo que hace Discord: una fila por aparato. Propuso la dirección MAC; se
-descartó y se eligió un
-identificador que genera la propia app.
+La lista de dispositivos muestra una fila por aparato, no una por sesión. El
+aparato se identifica con un identificador que genera la propia app (no la
+dirección MAC).
 
 **La prueba que más importa es la tercera.** La clave es
 `(user_id, device_id)` y no `device_id` a secas: con la clave simple, dos

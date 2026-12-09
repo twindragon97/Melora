@@ -1,9 +1,8 @@
 """¿Cada cuántas pistas de una playlist preguntaría Melora?
 
-La pregunta del owner, y no estaba contestada: *"si le doy a descargar una
-playlist esta ventana se abrirá 30-40 veces"*. La respuesta honesta era «no lo
-sé», porque los umbrales son hipótesis sin calibrar y nadie había
-contado.
+La pregunta: *"si le doy a descargar una playlist esta ventana se abrirá 30-40
+veces"*. La respuesta honesta sin medir es «no lo sé», porque los umbrales son
+hipótesis sin calibrar.
 
 Esto cuenta. Resuelve una playlist de 30 canciones contra YouTube Music real y
 reparte el resultado en las cuatro salidas del contrato: resuelta sola, pregunta,

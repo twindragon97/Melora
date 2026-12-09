@@ -16,7 +16,7 @@ prueba junto a otras sobre una base compartida. Si una ejecucion muere entre el 
 queda sin el permiso y la precondicion de la negativa lo dice (ver `_missing_insert_message`).
 
 Antes de invocar el comando, cada prueba comprueba que `load_settings()` (lo que el comando usara) apunta a la
-base de pruebas: asi una variable de entorno perdida aborta la prueba en vez de escribir en la base del owner.
+base de pruebas: asi una variable de entorno perdida aborta la prueba en vez de escribir en la base real.
 """
 
 from __future__ import annotations

@@ -2,8 +2,8 @@
 
 Hermana de `tests/architecture/test_instance_root_is_redirected.py`. `docker-compose.yml` pasa
 `MELORA_NIGHTLY_BACKUP_ENABLED=true` al servicio `api`; sin las guardas de `conftest.py`, una prueba que entrase
-al `lifespan` haria un `pg_dump` real en `/backups`, el volumen del owner. Esta prueba es la que avisa si alguien
-quita la fixture `_nightly_backup_off` o la redireccion de `backup_dir` en `test_settings`.
+al `lifespan` haria un `pg_dump` real en `/backups`, el volumen real de copias. Esta prueba es la que avisa si
+alguien quita la fixture `_nightly_backup_off` o la redireccion de `backup_dir` en `test_settings`.
 """
 
 from __future__ import annotations

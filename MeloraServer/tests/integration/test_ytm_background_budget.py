@@ -48,7 +48,7 @@ async def worker_engine(test_db_env: Settings) -> AsyncIterator[AsyncEngine]:
     owner_engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
 
     async def restore() -> None:
-        # El owner repone la fila aunque una prueba la haya borrado.
+        # El rol `owner` repone la fila aunque una prueba la haya borrado.
         async with owner_engine.begin() as connection:
             await connection.execute(
                 text(

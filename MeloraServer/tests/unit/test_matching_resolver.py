@@ -506,8 +506,6 @@ async def test_la_etapa_E_rechaza_un_album_del_que_no_sabe_el_artista() -> None:
     la lista venía siempre vacía y la etapa E no aceptaba ninguno. Ninguna
     prueba lo vio porque todas construyen `AlbumRef` con el artista ya puesto, y
     la de la traducción pasaba en verde con una fila inventada.
-
-    Lo encontró el owner preguntando si las búsquedas estaban bien hechas.
     """
     sin_artista = AlbumRef(browse_id="MPREb_s", title="Revival")
     proveedor = _FakeProvider(

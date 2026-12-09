@@ -3,7 +3,7 @@
 Lo que las unitarias no pueden dar: aqui el disco y la base NO estan falseados. El estado lee el directorio de copias
 y el de instancia de verdad, y la base (`read_mirror_state`, `backup_pass_lock_is_held`) de verdad.
 
-SEGURIDAD: una pasada de copia real escribe en el volumen del owner (ya paso dos veces). Por eso esta prueba
+SEGURIDAD: una pasada de copia real escribe en el volumen real de copias. Por eso esta prueba
 NUNCA ejercita el camino del 202: el `POST` se hace siempre SIN contrasena de copia, y `ManualBackupRunner`
 se niega con `backup.not_configured` de forma sincrona, antes de crear tarea, tocar disco o auditar. Todo lo que se
 escribe va en `tmp_path`; el volumen de instancia ya esta redirigido a un temporal por `tests/conftest.py`.

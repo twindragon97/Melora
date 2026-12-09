@@ -238,7 +238,7 @@ async def test_claim_turn_ejecuta_con_el_rol_del_worker(h: Harness) -> None:
     assert turn.username == guard.username_key.title()
 
 
-# 2. Arranque del owner ----------------------------------------------------------------------------
+# 2. Arranque de un usuario ya vinculado ---------------------------------------------------------
 
 
 async def test_usuario_ya_vinculado_sin_filas_obtiene_las_siete_y_la_de_readiness_y_lee(h: Harness) -> None:

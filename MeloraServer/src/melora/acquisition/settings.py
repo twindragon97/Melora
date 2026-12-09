@@ -23,7 +23,7 @@ class PreferredSourceFormat(StrEnum):
 
     `AAC` significa AAC-LC en M4A (`mp4a.40.2`), no "cualquier M4A": YouTube
     ofrece también HE-AAC a 49 kbps (formato `139`), que es M4A pero no es lo
-    que el owner quiere en la pool.
+    que se quiere en la pool.
     """
 
     #: El mejor stream de audio nativo que ofrezca la fuente, sea cual sea.

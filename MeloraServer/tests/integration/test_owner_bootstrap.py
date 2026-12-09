@@ -13,7 +13,7 @@ autouse): los caminos 1 y 2 fijan sus propias `MELORA_OWNER_*` con
 afirmar "faltan estas variables", y `bootstrap_owner` -> `load_owner_bootstrap_config`
 relee `.env` en cada llamada. Ver el docstring de
 `tests/conftest.py:isolate_from_real_dotenv`: es la misma fuga que afectaría a
-`tests/unit/test_owner_bootstrap_config.py` si el owner tuviera sus propias
+`tests/unit/test_owner_bootstrap_config.py` si el `.env` real tuviera sus propias
 `MELORA_OWNER_*` en `MeloraServer/.env`.
 """
 

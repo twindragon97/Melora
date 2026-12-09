@@ -64,11 +64,11 @@ def _instance_volume_is_never_the_real_one(
     Varias funciones resuelven el directorio de instancia por omision con
     `platform/config.py::security_journal_directory()`, que devuelve `_INSTANCE_ROOT`.
     En Windows `/data/instance` no existe y el descuido es invisible; en Linux, dentro
-    del contenedor, existe y es escribible, y una prueba escribio ahi un `backup-attempt`
-    real en el servidor del owner. Se redirige la constante a un temporal
+    del contenedor, existe y es escribible, y una prueba podria escribir ahi un `backup-attempt`
+    real en el servidor del operador. Se redirige la constante a un temporal
     durante TODA la bateria para que el accidente sea imposible, no detectado despues.
 
-    ESTA GUARDA PROTEGE LOS DATOS DEL OWNER; NO SUSTITUYE A INYECTAR EL DIRECTORIO.
+    ESTA GUARDA PROTEGE LOS DATOS REALES DEL OPERADOR; NO SUSTITUYE A INYECTAR EL DIRECTORIO.
     Si una funcion deberia recibir el directorio y no lo recibe, con la guarda la prueba
     pasa escribiendo en un temporal y el defecto de produccion sigue ahi. Quien escriba
     una prueba nueva sigue inyectando el directorio de forma explicita.
@@ -87,8 +87,8 @@ def _backup_volume_is_never_the_real_one(
 ) -> None:
     """Ninguna prueba puede ver el volumen real de copias (`/backups`) por omision.
 
-    Una prueba que llegue al camino de copia escribiria en el volumen del owner (puede ser su
-    disco externo), y ya ocurrio dos veces en este proyecto.
+    Una prueba que llegue al camino de copia escribiria en el volumen real de copias (puede ser
+    un disco externo).
 
     Simetrica a `_instance_volume_is_never_the_real_one`: el defecto de `Settings.backup_dir` se resuelve
     por `platform/config.py::backup_volume_directory()`, asi que redirigir esa funcion cubre
@@ -115,15 +115,13 @@ def isolate_from_real_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     El caso que lo exige: `identity/bootstrap.py:load_owner_bootstrap_config`
     llama a `load_dotenv_into_environ()`, que relee el `.env` del proyecto y
     reinyecta con `os.environ.setdefault(...)` cualquier `MELORA_OWNER_*` que
-    encuentre en disco. Mientras `MeloraServer/.env` no tenía esas variables,
-    `monkeypatch.delenv(OWNER_ACCOUNT_USERNAME_ENV)` bastaba y las pruebas de
-    "falta esta variable obligatoria" pasaban; en cuanto el owner configuró
-    su propia instancia y añadió `MELORA_OWNER_*` a su `.env`, la siguiente
-    llamada a `load_dotenv_into_environ()` dentro del código bajo prueba las
-    traía de vuelta desde el fichero real, y la prueba pasó a validar la
-    configuración del owner en vez de la que ella misma construye -- un
-    verde falso que dependía de cómo tuviera montada su instancia quien
-    ejecutara la suite. Misma familia de fallo que el `.env`
+    encuentre en disco. Si `MeloraServer/.env` no tiene esas variables,
+    `monkeypatch.delenv(OWNER_ACCOUNT_USERNAME_ENV)` bastaría; pero si ese
+    `.env` sí las define, la siguiente llamada a `load_dotenv_into_environ()`
+    dentro del código bajo prueba las trae de vuelta desde el fichero real, y
+    la prueba validaría la configuración del operador en vez de la que ella
+    misma construye -- un verde falso que dependería de cómo tenga montada su
+    instancia quien ejecute la suite. Misma familia de fallo que el `.env`
     de mentira colándose *hacia fuera* de una prueba (arriba); esta es la fuga *hacia dentro*.
 
     Apuntar `MELORA_ENV_FILE` a una ruta que no existe hace que

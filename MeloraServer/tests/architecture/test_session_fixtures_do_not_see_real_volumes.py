@@ -1,9 +1,9 @@
-"""Una fixture de ambito mayor que funcion no puede ver los volumenes reales del owner.
+"""Una fixture de ambito mayor que funcion no puede ver los volumenes reales.
 
 pytest construye las fixtures de ambito mayor ANTES que las autouse de funcion de
 `tests/conftest.py` que redirigen `/backups` y `/data/instance`. Una fixture de sesion, modulo,
 paquete o clase que toque esos volumenes los ve REALES durante todo su ambito (puede ser el disco
-externo del owner); ya ocurrio dos veces que una prueba escribiera ahi.
+externo): una prueba podria escribir ahi.
 
 Lo que vigila esta prueba, leyendo el arbol con `ast` (sin importar nada):
 

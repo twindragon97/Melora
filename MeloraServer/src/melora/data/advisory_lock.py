@@ -471,7 +471,7 @@ async def backup_pass_lock_is_held(engine: AsyncEngine) -> bool:
     filtro, un cerrojo con la misma clave tomado desde otra base del cluster se leeria
     como «tomada». En pruebas da rojas falsas (hay seis bases de Melora). En
     produccion es peor: un `in_progress` falso taparia un `failed` en el estado de
-    salud de las copias, y el owner creeria que la copia esta en marcha cuando fallo.
+    salud de las copias, y el operador creeria que la copia esta en marcha cuando fallo.
     """
     statement = text(
         "SELECT EXISTS ("

@@ -1,7 +1,7 @@
 """Genre mix de punta a punta contra PostgreSQL: snapshot, plan y publicación con la forma real de
 `lastfm_artist_tag` (`tag_key` normalizada, `tag_name` con la grafía de Last.fm, `weight` = count).
 
-Siembra con las etiquetas del owner: «Power metal», «heavy metal», «metal», «german», «80s», las dos
+Siembra con etiquetas reales:«Power metal», «heavy metal», «metal», «german», «80s», las dos
 grafías de «Neue Deutsche Härte», «hard rock», «metalcore», «post-hardcore». Seis semillas S0..S5:
 
 - Power metal {S0,S1,S2}; heavy metal {S0,S1,S2} (Jaccard 1); metal {S0..S3} (Jaccard 0,75): absorbidas por Power metal.

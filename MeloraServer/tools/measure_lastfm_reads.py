@@ -1,4 +1,4 @@
-"""Mediciones de LECTURA de Last.fm. Lo ejecuta el owner a mano.
+"""Mediciones de LECTURA de Last.fm. Se ejecuta a mano.
 
 Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm_reads.py). Sólo GET, sin sesión
 ni firma: ningún método usado necesita `sk` ni `api_sig`, y no se escribe nada en ningún perfil.

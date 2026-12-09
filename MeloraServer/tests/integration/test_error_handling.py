@@ -62,9 +62,8 @@ def _client(app: object) -> httpx.AsyncClient:
 async def test_unmatched_route_is_problem_json_route_not_found() -> None:
     """Ruta que Starlette no pudo encajar: `api.route_not_found`, distinto
     del `not_found` de dominio (una pista/recurso que sí existe como ruta
-    pero cuyo dato no está). Confundirlos le costó tiempo real al owner: un
-    despliegue con una imagen vieja sin `/me/downloads` todavía le pareció
-    "esa pista no existe".
+    pero cuyo dato no está). Confundirlos haría pasar una imagen vieja sin una
+    ruta por "ese recurso no existe".
     """
     app = create_app()
 

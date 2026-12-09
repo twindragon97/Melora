@@ -2,8 +2,8 @@
 
 Espejo de `test_instance_root_is_redirected.py`. Si alguien quita la fixture autouse de
 `tests/conftest.py`, `load_settings()` y `create_app()` sin ajustes vuelven a apuntar a `/backups`, el
-volumen del owner (puede ser su disco externo): una prueba que llegue al camino de copia escribiria ahi,
-y ya ocurrio dos veces. Esta prueba es la que avisa.
+volumen real de copias (puede ser un disco externo): una prueba que llegue al camino de copia escribiria ahi.
+Esta prueba es la que avisa.
 """
 
 from __future__ import annotations

@@ -69,10 +69,9 @@ def prod_env(test_db_env: Settings) -> Settings:
 
     Explícito, y no "el fixture tal cual", porque `test_db_env` hereda el
     entorno declarado de la máquina: `load_settings()` lee el `.env` real. Este
-    fichero tenía una prueba que afirmaba `test_db_env.is_development is False`
-    y pasaba **solo mientras ese `.env` no tuviera `MELORA_ENVIRONMENT`**. En
-    cuanto el owner añadió la línea, la afirmación se invirtió y la prueba se
-    puso roja.
+    afirmar `test_db_env.is_development is False` pasaría **solo mientras ese
+    `.env` no tuviera `MELORA_ENVIRONMENT`**; si lo define, la afirmación se
+    invierte.
 
     Una prueba no puede depender de cómo esté configurada la máquina donde
     corre. Las dos direcciones se fuerzan aquí, y ninguna se hereda.
@@ -424,8 +423,7 @@ async def test_la_semilla_se_niega_aunque_no_se_pase_por_la_cli(
     desarrollo, sin pasar por el parser ni por `_seed`, y no debe escribir una
     sola fila. Y `prod_env` fuerza el valor en vez de dar por hecho que el
     fixture lo trae -- ver su docstring: dar por hecho que la máquina declara
-    producción es lo que puso esta prueba en rojo el día que el owner configuró
-    la suya.
+    producción hace la prueba depender de la configuración de la máquina.
     """
     assert prod_env.is_development is False
 

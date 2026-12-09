@@ -270,7 +270,7 @@ def test_first_evaluation_takes_the_raw_state():
     assert evaluate_readiness(_strong(has_lastfm_signal=False)).engine_state == INSUFFICIENT
 
 
-# --- la cuenta del owner (a ojo) --------------------------------------------------------
+# --- una cuenta real (a ojo) --------------------------------------------------------
 
 
 def _owner_account(**overrides) -> ReadinessInputs:

@@ -107,10 +107,9 @@ class Stage(StrEnum):
 class Degradation(StrEnum):
     """Por qué un candidato no llega a banda Alta.
 
-    **Códigos y no frases**, por tres motivos y el primero lo encontró el owner
-    mirando la app: las frases estaban en español dentro de una interfaz en
-    inglés, porque el servidor las redactaba y el cliente las pintaba tal cual.
-    El servidor no decide el idioma de la interfaz.
+    **Códigos y no frases**, por tres motivos. El primero: una frase redactada
+    por el servidor acabaría pintada tal cual por el cliente, en español dentro
+    de una interfaz en inglés. El servidor no decide el idioma de la interfaz.
 
     El segundo es coherencia: el motivo de una descartada (`DiscardReason`) ya
     viajaba como código y lo traducía el cliente. Dos vocabularios de la misma
