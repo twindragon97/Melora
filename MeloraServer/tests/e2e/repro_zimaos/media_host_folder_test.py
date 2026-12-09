@@ -113,6 +113,10 @@ def _run_case(compose_stack_factory, tmp_path, label, prepare, services, *, fold
         return observed
     finally:
         stack.down()
+        # Con el compose ya cambiado a carpeta del anfitrión, `down -v` no conoce el volumen `media`
+        # que se creó al arrancar con el compose original, así que se retira por su nombre exacto.
+        subprocess.run(["docker", "volume", "rm", "-f", f"{project}_media"], capture_output=True,
+                       timeout=SHELL_TIMEOUT_SECONDS, check=False)
         _helper(f"rm -rf /host/{HOST_ROOT[len('/var/lib/'):]}/{label}-*")
 
 
