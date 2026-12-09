@@ -157,8 +157,8 @@ check_distinct_role_names POSTGRES_USER "${POSTGRES_USER:-postgres}" "rol de cop
 # **La fuga la causaba el `;`, no `\gexec`.** Con `SELECT format(...);` seguido
 # de `\gexec`, psql imprime el resultado del SELECT —la sentencia entera, con la
 # contraseña— y además la ejecuta, o sea que la consulta corre dos veces. Sin el
-# `;`, solo con `\gexec`, la sentencia generada no se imprime. Medido el
-# 2026-11-20. Por eso la sentencia no lleva `;`: no lo repongas.
+# `;`, solo con `\gexec`, la sentencia generada no se imprime. Por eso la
+# sentencia no lleva `;`: no lo repongas.
 # `\o /dev/null` se deja como segunda línea de defensa, para que, si alguien
 # repone un `;`, la clave siga sin salir por la consola.
 #
@@ -226,23 +226,22 @@ SQL
 # ALTER TABLE / DISABLE TRIGGER); `melora_app` y `melora_worker` solo
 # necesitan poder conectar y autenticarse aquí. El resto de sus privilegios
 # (DML tabla a tabla) los concede cada migración según van llegando las
-# tablas, no este script (ADR-0004 §7.1).
+# tablas, no este script.
 if [ "${MELORA_ROLES_ALIGN:-0}" = 1 ]; then
     create_role "$POSTGRES_USER" POSTGRES_PASSWORD superuser
 fi
 create_role "$MELORA_DB_OWNER_USER" MELORA_DB_OWNER_PASSWORD owner
 create_role "$MELORA_DB_APP_USER" MELORA_DB_APP_PASSWORD app
 create_role "$MELORA_DB_WORKER_USER" MELORA_DB_WORKER_PASSWORD worker
-# `melora_backup` solo lee (ADR-0044). Aquí se **crea** y se le da CONNECT, y nada
+# `melora_backup` solo lee. Aquí se **crea** y se le da CONNECT, y nada
 # más: su SELECT lo concede la migración 0076 con `ON ALL TABLES` más
 # privilegios por omisión, no tabla a tabla como a los otros dos. Crearlo no puede ir en una migración (`melora_owner` no tiene CREATEROLE),
 # pero conceder SELECT sobre objetos de `melora_owner` sí.
 #
-# Aquí tuvo `GRANT pg_read_all_data` y se retiró el 2026-11-19 (ADR-0044 §1): ese
-# rol predefinido es **global al clúster** y alcanza `pg_authid.rolpassword` y
-# `pg_shadow`, o sea los verificadores SCRAM de todos los roles, el superusuario
-# incluido. Medido, no supuesto. Un rol que existe para leer datos de la copia no
-# debe poder leer credenciales, y revocar CONNECT no lo cierra porque `pg_authid`
+# No se le concede `pg_read_all_data`: ese rol predefinido es **global al
+# clúster** y alcanza `pg_authid.rolpassword` y `pg_shadow`, o sea los
+# verificadores SCRAM de todos los roles, el superusuario incluido. Un rol
+# que existe para leer datos de la copia no debe poder leer credenciales, y revocar CONNECT no lo cierra porque `pg_authid`
 # no pertenece a ninguna base.
 create_role "$BACKUP_ROLE_NAME" MELORA_DB_BACKUP_PASSWORD backup
 
@@ -266,7 +265,7 @@ psql -X -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
     \gexec
 SQL
 
-# Límites de tiempo del rol del worker (ADR-0028 §2.7). No pueden ir en una
+# Límites de tiempo del rol del worker. No pueden ir en una
 # migración: `melora_owner` no es superusuario ni tiene CREATEROLE. El motor del
 # worker (`create_worker_engine`) fija los mismos valores al conectar, que es lo
 # que cubre un volumen ya creado donde este script no vuelve a ejecutarse.

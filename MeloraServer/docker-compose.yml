@@ -1,25 +1,16 @@
-# docker-compose de referencia (ADR-0010 §3.2): postgres + api + worker.
-#
-# NO PROBADO: Docker no está disponible en el entorno donde se escribió este
-# fichero. No se ha ejecutado `docker compose up` ni se ha verificado que
-# los tres servicios arranquen y se comuniquen correctamente.
+# docker-compose de referencia: postgres + api + worker.
 #
 # No se distribuye ningún `.env.example`: las variables se documentan por
 # nombre en README.md. Compose lee automáticamente un `.env` en este mismo
 # directorio si el operador lo crea; ese fichero nunca se versiona.
 #
-# Llavero (M5b, ADR-0006 §10, D-91): el volumen `keyring` es **propio** y no
-# es `instance` ni ninguna ruta bajo `/data`. Ver el comentario junto a su
-# montaje en `api`.
-#
-# Deliberadamente ausente todavía (ADR-0010 §3.2): el reparto de privilegios
-# de fichero del volumen `instance` entre `api` y `worker`. Sigue declarado
-# aquí solo como marcador de espacio.
+# Llavero: el volumen `keyring` es **propio** y no es `instance` ni ninguna
+# ruta bajo `/data`. Ver el comentario junto a su montaje en `api`.
 
 # Lo que comparten los dos procesos: dónde está la base y **los nombres** de
 # los cuatro roles, que no son secretos y que las migraciones necesitan para
 # conceder permisos. Las contraseñas no se comparten: cada servicio recibe
-# solo la del rol que le toca usar (ADR-0004 §7.1).
+# solo la del rol que le toca usar.
 x-melora-database-env: &melora-database-env
   MELORA_DB_HOST: postgres
   MELORA_DB_PORT: "5432"
@@ -28,7 +19,7 @@ x-melora-database-env: &melora-database-env
   MELORA_DB_APP_USER: ${MELORA_DB_APP_USER}
   MELORA_DB_WORKER_USER: ${MELORA_DB_WORKER_USER}
   MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-INFO}
-  # Entorno declarado de la instancia (M6 §5.1). Se pasa a los **dos**
+  # Entorno declarado de la instancia. Se pasa a los **dos**
   # procesos: es una propiedad de la instancia, no de un servicio.
   #
   # El valor por defecto es `production` aquí igual que en el código, y por el
@@ -55,7 +46,7 @@ services:
       # `docker/postgres-init/01-init-roles.sh` para crear los roles, y este
       # contenedor ya es el que guarda la base entera. Ponerlas en el ancla
       # compartida se las daría también a `api` y a `worker`, que es
-      # exactamente lo que ADR-0004 §7.1 evita.
+      # exactamente lo que se quiere evitar.
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
@@ -88,7 +79,7 @@ services:
       PGID: ${PGID:-999}
       # `api` migra como melora_owner y sirve como melora_app. No recibe la
       # contraseña de melora_worker. Recibe además la de melora_backup (solo
-      # lectura, ADR-0044) para las copias de seguridad.
+      # lectura) para las copias de seguridad.
       MELORA_DB_OWNER_PASSWORD: ${MELORA_DB_OWNER_PASSWORD}
       MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD}
       MELORA_DB_BACKUP_PASSWORD: ${MELORA_DB_BACKUP_PASSWORD}
@@ -98,34 +89,26 @@ services:
       MELORA_TRUSTED_PROXIES: ${MELORA_TRUSTED_PROXIES:-}
       # Puerto de las métricas Prometheus; vacío, apagado. No se publica: quien lo quiera, lo publica él.
       MELORA_METRICS_PORT: ${MELORA_METRICS_PORT:-}
-      # Bootstrap del Owner (ADR-0006 §7, M3): solo se leen si no hay ya un
-      # Owner activo (se ignoran y se registra, nunca se sobrescribe). Sin
-      # valor por defecto que sirva de contraseña real: si faltan y no hay
-      # Owner, `api` falla al arrancar a propósito (M3 §4.2, tercer camino).
-      # No hay `.env.example` (decisión del owner, P7): se documentan por
-      # nombre en el Owner Test Package, no aquí.
+      # Bootstrap del Owner: solo se leen si no hay ya un Owner activo (se
+      # ignoran y se registra, nunca se sobrescribe). Sin valor por defecto que
+      # sirva de contraseña real: si faltan y no hay Owner, `api` falla al
+      # arrancar a propósito.
       MELORA_OWNER_USERNAME: ${MELORA_OWNER_USERNAME:-}
       MELORA_OWNER_EMAIL: ${MELORA_OWNER_EMAIL:-}
       MELORA_OWNER_PASSWORD: ${MELORA_OWNER_PASSWORD:-}
-      # Y la variante `_FILE` de cada una (ADR-0006 §7): apunta a un fichero
+      # Y la variante `_FILE` de cada una: apunta a un fichero
       # montado en el contenedor en vez de poner el valor en el entorno, que es
       # como se usan los secretos de Docker. Definir una variable y su `_FILE`
       # a la vez es un error explícito, no una precedencia silenciosa
       # (`identity/bootstrap.py::_read_secret`).
-      #
-      # No llegaban al contenedor: la vía estaba implementada y documentada, y
-      # en Docker no hacía nada. Lo encontró la revisión de M5b (CR-F2) al
-      # ampliar AT-9 a `identity/bootstrap.py`, el tercer módulo que lee del
-      # entorno -- el mismo fallo que AT-9 existe para atrapar, una vez más.
       MELORA_OWNER_USERNAME_FILE: ${MELORA_OWNER_USERNAME_FILE:-}
       MELORA_OWNER_EMAIL_FILE: ${MELORA_OWNER_EMAIL_FILE:-}
       MELORA_OWNER_PASSWORD_FILE: ${MELORA_OWNER_PASSWORD_FILE:-}
-      # Resolución de pistas (M11, `matching-baseline.md` §13 y §15).
+      # Resolución de pistas.
       #
-      # Invariante 5 del contrato: los umbrales son **hipótesis sin datos**, no
-      # verdades. El corpus que los calibraría está aplazado (D-60), así que se
-      # pasan como configuración para poder moverlos sin tocar código ni
-      # reconstruir la imagen.
+      # Los umbrales son **hipótesis sin datos**, no verdades: se pasan como
+      # configuración para poder moverlos sin tocar código ni reconstruir la
+      # imagen.
       #
       # Sin valor por defecto aquí: el del código manda (`matching/settings.py`)
       # y el vacío cuenta como ausente, como en el resto de ajustes opcionales.
@@ -138,11 +121,9 @@ services:
       MELORA_MATCHING_SEARCH_LIMIT_PRIMARY: ${MELORA_MATCHING_SEARCH_LIMIT_PRIMARY:-}
       MELORA_MATCHING_SEARCH_LIMIT_FALLBACK: ${MELORA_MATCHING_SEARCH_LIMIT_FALLBACK:-}
       MELORA_MATCHING_SEARCH_LIMIT_ALBUMS: ${MELORA_MATCHING_SEARCH_LIMIT_ALBUMS:-}
-      # Los que faltaban (CR-4): la invariante 5 y el plan de M11 listan los
-      # **pesos del score** y la excepción del umbral de duración entre lo que
-      # tiene que ser configuración, y no lo eran. Calibrarlos cuando llegue el
-      # corpus habría exigido tocar código y reconstruir la imagen, que es justo
-      # lo que §15.4 necesita no hacer.
+      # Los **pesos del score** y la excepción del umbral de duración también
+      # son configuración: calibrarlos no exige tocar código ni reconstruir la
+      # imagen.
       MELORA_MATCHING_DURATION_EXACT_SECONDS: ${MELORA_MATCHING_DURATION_EXACT_SECONDS:-}
       MELORA_MATCHING_DURATION_SAME_TAG_SECONDS: ${MELORA_MATCHING_DURATION_SAME_TAG_SECONDS:-}
       MELORA_MATCHING_RUNNER_UP_MARGIN: ${MELORA_MATCHING_RUNNER_UP_MARGIN:-}
@@ -150,40 +131,37 @@ services:
       # uno sin repetir los otros seis, y `docker-compose.yml` no se convierte
       # en una hoja de cálculo. Ejemplo: '{"artists_full": 30}'
       MELORA_MATCHING_SCORE_WEIGHTS: ${MELORA_MATCHING_SCORE_WEIGHTS:-}
-      # Las dos marchas atrás de D-60: `BASELINE_MODE` apaga todos los añadidos
-      # de Melora y `VERIFY_ALBUM_RESCUE` devuelve la etapa E a su forma
-      # original. Existen para poder **comparar** cuando haya corpus; sin ellas,
-      # la regla de "no cambiar el comportamiento base sin datos" no tendría
-      # forma de comprobarse.
+      # Las dos marchas atrás: `BASELINE_MODE` apaga todos los añadidos de
+      # Melora y `VERIFY_ALBUM_RESCUE` devuelve la etapa E a su forma original.
+      # Existen para poder **comparar** el comportamiento base con el actual.
       MELORA_MATCHING_BASELINE_MODE: ${MELORA_MATCHING_BASELINE_MODE:-}
       MELORA_MATCHING_VERIFY_ALBUM_RESCUE: ${MELORA_MATCHING_VERIFY_ALBUM_RESCUE:-}
-      # Admisión (M13, ADR-0005 §5.7, D-57): cuota de solicitudes **activas**
-      # por usuario. Sin valor por defecto en la sustitución, mismo motivo que
-      # los ajustes de matching de arriba: el código ya trata la ausencia como
-      # "sin cuota" (`platform/config.py::load_acquisition_settings`), y
-      # poner aquí un número inventaría una decisión de producto que ADR-0005
-      # dice explícitamente que no existe todavía. Solo `api`: es quien recibe
+      # Admisión: cuota de solicitudes **activas** por usuario. Sin valor por
+      # defecto en la sustitución, mismo motivo que los ajustes de matching de
+      # arriba: el código ya trata la ausencia como "sin cuota"
+      # (`platform/config.py::load_acquisition_settings`), y poner aquí un
+      # número inventaría una decisión de producto. Solo `api`: es quien recibe
       # la solicitud del usuario y decide si la admite.
       MELORA_MAX_ACTIVE_REQUESTS_PER_USER: ${MELORA_MAX_ACTIVE_REQUESTS_PER_USER:-}
-      # Búsqueda externa (M7 S13): búsquedas por usuario y minuto, y filas por
+      # Búsqueda externa: búsquedas por usuario y minuto, y filas por
       # tipo que se piden al proveedor. Vacío = el defecto del código.
       MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE: ${MELORA_EXTERNAL_SEARCH_RATE_LIMIT_PER_MINUTE:-}
       MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE: ${MELORA_EXTERNAL_SEARCH_RESULTS_PER_TYPE:-}
-      # Tope diario de Downloads sobre resultados externos por usuario (M7 S16,
-      # ADR-0020 6.2). Vacío = 100; mínimo 1.
+      # Tope diario de Downloads sobre resultados externos por usuario. Vacío =
+      # 100; mínimo 1.
       MELORA_SEARCH_RESULT_DAILY_CAP: ${MELORA_SEARCH_RESULT_DAILY_CAP:-}
       # Tope diario de álbumes externos copiados al catálogo al guardarlos, por
-      # usuario (D-257). Vacío = 20; mínimo 1.
+      # usuario. Vacío = 20; mínimo 1.
       MELORA_ALBUM_IMPORT_DAILY_CAP: ${MELORA_ALBUM_IMPORT_DAILY_CAP:-}
-      # Tope diario de radios nuevas «ir a la radio» por usuario (D-325.1). Vacío = 20; mínimo 1.
+      # Tope diario de radios nuevas «ir a la radio» por usuario. Vacío = 20; mínimo 1.
       MELORA_RADIO_ON_DEMAND_DAILY_MAX: ${MELORA_RADIO_ON_DEMAND_DAILY_MAX:-}
       MELORA_ALBUM_REFRESH_MAX_AGE_DAYS: ${MELORA_ALBUM_REFRESH_MAX_AGE_DAYS:-}
       MELORA_ALBUM_REFRESH_HOURLY_BUDGET: ${MELORA_ALBUM_REFRESH_HOURLY_BUDGET:-}
-      # Escucha de avisos en tiempo real (M19 S6b), solo en `api`. Vacío = activada.
+      # Escucha de avisos en tiempo real, solo en `api`. Vacío = activada.
       MELORA_REALTIME_ENABLED: ${MELORA_REALTIME_ENABLED:-}
-      # Defensa LISTEN de restauración (M25 P4, ADR-0010 §3.3.1), solo en `api`. Vacío = activada.
+      # Defensa LISTEN de restauración, solo en `api`. Vacío = activada.
       MELORA_RESTORE_WATCH_ENABLED: ${MELORA_RESTORE_WATCH_ENABLED:-}
-      # Drenador de lotes (M14 S5c), solo en `api`. Vacío = el defecto del
+      # Drenador de lotes, solo en `api`. Vacío = el defecto del
       # código: activado, turno cada 5 s, 10 por usuario y turno, 6 s entre
       # llamadas al proveedor, 15 s de plazo por llamada, purga a los 30 días.
       MELORA_BULK_DRAIN_ENABLED: ${MELORA_BULK_DRAIN_ENABLED:-}
@@ -197,22 +175,22 @@ services:
       MELORA_BULK_DRAIN_PROVIDER_MIN_INTERVAL_SECONDS: ${MELORA_BULK_DRAIN_PROVIDER_MIN_INTERVAL_SECONDS:-}
       MELORA_BULK_DRAIN_PROVIDER_CALL_TIMEOUT_SECONDS: ${MELORA_BULK_DRAIN_PROVIDER_CALL_TIMEOUT_SECONDS:-}
       MELORA_BULK_DRAIN_PURGE_AFTER_DAYS: ${MELORA_BULK_DRAIN_PURGE_AFTER_DAYS:-}
-      # Raíz de los ficheros de carátulas (D-253). Vacío = /data/artwork (volumen `artwork`).
+      # Raíz de los ficheros de carátulas. Vacío = /data/artwork (volumen `artwork`).
       MELORA_ARTWORK_ROOT: ${MELORA_ARTWORK_ROOT:-}
       MELORA_ARTWORK_STORAGE_BUDGET_BYTES: ${MELORA_ARTWORK_STORAGE_BUDGET_BYTES:-}
       MELORA_ARTWORK_MIN_FREE_BYTES: ${MELORA_ARTWORK_MIN_FREE_BYTES:-}
-      # Solo desarrollo (paquete de prueba E3): retraso en ms antes de bajar cada
+      # Solo desarrollo: retraso en ms antes de bajar cada
       # carátula. En producción se ignora con un aviso. 0 = sin retraso.
       MELORA_ARTWORK_DEV_FETCH_DELAY_MS: ${MELORA_ARTWORK_DEV_FETCH_DELAY_MS:-0}
-      # Tope del cuerpo de las peticiones en bytes (M7 H3). Vacío = 65536.
+      # Tope del cuerpo de las peticiones en bytes. Vacío = 65536.
       MELORA_MAX_REQUEST_BODY_BYTES: ${MELORA_MAX_REQUEST_BODY_BYTES:-}
-      # Ingesta de escuchas (M8 S3). Vacío = defecto: 300 s (0-3600), 30 días
+      # Ingesta de escuchas. Vacío = defecto: 300 s (0-3600), 30 días
       # (14-365) y 30 peticiones/min por usuario (1-600).
       MELORA_LISTEN_FUTURE_MARGIN_SECONDS: ${MELORA_LISTEN_FUTURE_MARGIN_SECONDS:-}
       MELORA_LISTEN_MAX_AGE_DAYS: ${MELORA_LISTEN_MAX_AGE_DAYS:-}
       MELORA_LISTEN_RATE_LIMIT_PER_MINUTE: ${MELORA_LISTEN_RATE_LIMIT_PER_MINUTE:-}
       MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE: ${MELORA_PLAYLIST_WRITE_RATE_LIMIT_PER_MINUTE:-}
-      # Escrituras de la biblioteca propia (M10 S5). Vacío = 120/min por usuario (1-6000).
+      # Escrituras de la biblioteca propia. Vacío = 120/min por usuario (1-6000).
       MELORA_LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE: ${MELORA_LIBRARY_WRITE_RATE_LIMIT_PER_MINUTE:-}
       # Consultas de filas por video_id. Vacío = 60/min por usuario (1-6000).
       MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE: ${MELORA_TRACK_ROWS_LOOKUP_RATE_LIMIT_PER_MINUTE:-}
@@ -224,7 +202,7 @@ services:
       MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE: ${MELORA_SPOTIFY_IMPORT_PREVIEW_RATE_LIMIT_PER_MINUTE:-}
       MELORA_SPOTIFY_IMPORT_MAX_READING: ${MELORA_SPOTIFY_IMPORT_MAX_READING:-}
       MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED: ${MELORA_SPOTIFY_IMPORT_MAX_UNFINISHED:-}
-      # Scrobbling a Last.fm (M22). Vacío = el defecto (14 días, 14 días, 10 intentos).
+      # Scrobbling a Last.fm. Vacío = el defecto (14 días, 14 días, 10 intentos).
       MELORA_SCROBBLE_ENQUEUE_WINDOW_DAYS: ${MELORA_SCROBBLE_ENQUEUE_WINDOW_DAYS:-}
       MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS: ${MELORA_SCROBBLE_TERMINAL_RETENTION_DAYS:-}
       MELORA_SCROBBLE_MAX_ATTEMPTS: ${MELORA_SCROBBLE_MAX_ATTEMPTS:-}
@@ -235,10 +213,10 @@ services:
       MELORA_SCROBBLE_BREAKER_MAX_SECONDS: ${MELORA_SCROBBLE_BREAKER_MAX_SECONDS:-}
       # Intervalo mínimo entre peticiones del worker a Last.fm, en segundos (1).
       MELORA_SCROBBLE_WORKER_INTERVAL_SECONDS: ${MELORA_SCROBBLE_WORKER_INTERVAL_SECONDS:-}
-      # Lectura de señales de Last.fm (M23a): llamadas por turno de usuario (5) y pausa sin trabajo, en segundos (5).
+      # Lectura de señales de Last.fm: llamadas por turno de usuario (5) y pausa sin trabajo, en segundos (5).
       MELORA_SIGNAL_CALLS_PER_TURN: ${MELORA_SIGNAL_CALLS_PER_TURN:-}
       MELORA_SIGNAL_IDLE_SECONDS: ${MELORA_SIGNAL_IDLE_SECONDS:-}
-      # Vincular Last.fm (M21). Las dos credenciales o ninguna (con una sola el
+      # Vincular Last.fm. Las dos credenciales o ninguna (con una sola el
       # servidor no arranca); `api` y `worker` las leen. Vacío = no configurado.
       # `MELORA_PUBLIC_URL`: URL con la que los clientes y Last.fm llegan a esta
       # instancia (p. ej. http://192.168.1.10:8000). Vacío = sin retorno automático.
@@ -247,16 +225,11 @@ services:
       MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
-      # los recibe (ADR-0010 §2.3: cada servicio sabe lo que necesita).
+      # los recibe: cada servicio recibe solo lo que necesita.
       #
-      # **Todos estaban documentados en README.md y ninguno llegaba al
-      # contenedor.** Compose solo lee `.env` para sustituir aquí dentro; lo
-      # que el proceso recibe es exactamente lo que diga este bloque. Así que
-      # ponerlos en `.env` no hacía nada, y no se notaba porque todos tienen
-      # valor por defecto en el código: la configuración parecía existir y no
-      # existía. Lo descubrió el owner al no poder ejecutar `melora seed`
-      # (2026-09-30), con `MELORA_ENVIRONMENT`, que es el único de la lista sin
-      # cuyo paso una función entera del producto es inalcanzable.
+      # Compose solo lee `.env` para sustituir aquí dentro; lo que el proceso
+      # recibe es exactamente lo que diga este bloque. Un ajuste que no esté
+      # listado aquí no llega al contenedor aunque esté en `.env`.
       #
       # Sin valor por defecto en la sustitución: se pasa vacío cuando el
       # operador no lo define, y el código aplica su propio defecto. Duplicar
@@ -274,14 +247,14 @@ services:
       MELORA_PASSWORD_ARGON2_TIME_COST: ${MELORA_PASSWORD_ARGON2_TIME_COST:-}
       MELORA_PASSWORD_ARGON2_PARALLELISM: ${MELORA_PASSWORD_ARGON2_PARALLELISM:-}
       MELORA_PASSWORD_HASH_MAX_CONCURRENCY: ${MELORA_PASSWORD_HASH_MAX_CONCURRENCY:-}
-      # Zona horaria de la copia nocturna (D-395). Sólo decide a qué hora corre
+      # Zona horaria de la copia nocturna. Sólo decide a qué hora corre
       # la copia: NO se usa `TZ`, que cambiaría la hora de todos los registros
       # del servidor. Vacía o ausente ⇒ UTC, y entonces la copia es a las 03:00
       # UTC. Acepta un nombre de zona IANA (`Europe/Madrid`); mal escrita, el
       # servidor no arranca y dice cuál es, porque una copia a una hora que
       # nadie pidió es peor que un fallo visible.
       MELORA_BACKUP_TIMEZONE: ${MELORA_BACKUP_TIMEZONE:-}
-      # Copia nocturna automatica (M25 P7). ESTE lleva `:-true` y los demas `:-`
+      # Copia nocturna automatica. ESTE lleva `:-true` y los demas `:-`
       # vacio a proposito: en codigo el valor por omision es APAGADO (las pruebas
       # construyen la app sin pasar por el compose y la primera vuelta del bucle
       # hace una copia si no hay ninguna), asi que esta linea es lo unico que
@@ -289,7 +262,7 @@ services:
       # se quedaria sin copia nocturna y sin ningun error que lo diga. `false`
       # la desactiva; el boton de copia manual no depende de ella.
       MELORA_NIGHTLY_BACKUP_ENABLED: ${MELORA_NIGHTLY_BACKUP_ENABLED:-true}
-      # Clave maestra (ADR-0006 §10). Ambas opcionales: sin ninguna, el primer
+      # Clave maestra. Ambas opcionales: sin ninguna, el primer
       # arranque genera una en `/keyring/secret.key` y avisa en el log de que
       # hay que respaldarla. `MELORA_SECRET_KEY_FILE` gana si están las dos.
       # Sin valor por defecto en la sustitución, por la razón de arriba.
@@ -299,43 +272,42 @@ services:
       - "${MELORA_API_PUBLISHED_PORT:-8000}:8000"
     volumes:
       - media:/data/media:ro
-      # Excepción de ADR-0010 §3 (D-253): `api` escribe originales y derivados
-      # de carátulas (M27) en su propio volumen. Va FUERA de `/data/media`: un
+      # Excepción: `api` escribe originales y derivados de carátulas en su
+      # propio volumen. Va FUERA de `/data/media`: un
       # volumen anidado bajo un montaje de solo lectura falla en Docker
       # (`mkdirat ...: read-only file system`, medido en Engine 29.8.0). El
       # worker no lo monta: no toca carátulas.
       - artwork:/data/artwork
       - cache:/data/cache
       - instance:/data/instance
-      # El llavero vive en su propio volumen, FUERA de `/data` (D-91): un
+      # El llavero vive en su propio volumen, FUERA de `/data`: un
       # backup ingenuo de `/data`, o una restauración que lo sobrescriba, no
       # debe llevárselo ni pisarlo. Un volumen con nombre sobrevive a
       # reinicios, a la recreación del contenedor y a las actualizaciones. El
       # operador debe además guardar una copia aparte; si prefiere un secreto
       # del anfitrión, basta montarlo y apuntar `MELORA_SECRET_KEY_FILE` a él.
       - keyring:/keyring
-      # Destino de las copias de seguridad (ADR-0044), solo en `api` y con
+      # Destino de las copias de seguridad, solo en `api` y con
       # escritura. Va FUERA de `/data`: un artefacto dentro del árbol
       # respaldado se respaldaría a sí mismo, y un volumen anidado bajo el
       # montaje de solo lectura de `media` falla en Docker (mismo motivo que
       # `artwork` y `keyring`). El worker no lo monta. La redirección a un
-      # disco externo se hace con MELORA_BACKUP_HOST_PATH (ADR-0044 §3): vacía
+      # disco externo se hace con MELORA_BACKUP_HOST_PATH: vacía
       # da el volumen con nombre `backups`; con una ruta, un bind del anfitrión.
       - ${MELORA_BACKUP_HOST_PATH:-backups}:/backups
     healthcheck:
       # Definido también en el Dockerfile; se repite aquí por claridad y
       # para que start_period quede documentado junto al resto del
-      # servicio. ADR-0010 §3.3.4: mientras dura la fase de preparación no
-      # hay socket, así que la sonda falla a propósito hasta que `melora
-      # api` empieza a servir.
+      # servicio. Mientras dura la fase de preparación no hay socket, así que
+      # la sonda falla a propósito hasta que `melora api` empieza a servir.
       test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
       interval: 10s
       timeout: 3s
-      start_period: 60s  # [SUPOSICIÓN, ADR-0010 §3.3.4: calibrar con arranques reales]
+      start_period: 60s  # [SUPOSICIÓN: calibrar con arranques reales]
       retries: 5
 
-  # Restauración de una copia (M25 P3-3, ADR-0044). NUNCA arranca con `docker compose up`: el perfil
-  # `restore` la deja fuera (primer uso de `profiles:` en este fichero). Se ejecuta a mano, con `api` y
+  # Restauración de una copia. NUNCA arranca con `docker compose up`: el perfil
+  # `restore` la deja fuera. Se ejecuta a mano, con `api` y
   # `worker` parados:
   #   docker compose run --rm restore /backups/<copia> --yes
   # Es un servicio propio y no `exec` en `api` porque `api` monta `media` en solo lectura y restaurar
@@ -390,36 +362,34 @@ services:
       PUID: ${PUID:-999}
       PGID: ${PGID:-999}
       # El worker solo recibe melora_worker: ni owner ni app. Si un día
-      # necesitara otro rol, el reparto está mal (ADR-0010 §2.3).
+      # necesitara otro rol, el reparto está mal.
       MELORA_DB_WORKER_PASSWORD: ${MELORA_DB_WORKER_PASSWORD}
       MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_HEARTBEAT_INTERVAL_SECONDS:-15}
       MELORA_AUDIT_PURGE_INTERVAL_SECONDS: ${MELORA_AUDIT_PURGE_INTERVAL_SECONDS:-}
-      # Bucle de adquisición (ADR-0005 §8/§9/§11, M13): lease, reintentos,
-      # backoff y el acotado de progreso. Todos opcionales -- `WorkerSettings`
-      # ya trae los valores de arranque que fija el ADR.
+      # Bucle de adquisición: lease, reintentos, backoff y el acotado de
+      # progreso. Todos opcionales: `WorkerSettings` ya trae los valores de
+      # arranque.
       MELORA_WORKER_LEASE_TTL_SECONDS: ${MELORA_WORKER_LEASE_TTL_SECONDS:-}
       MELORA_WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS: ${MELORA_WORKER_LEASE_HEARTBEAT_INTERVAL_SECONDS:-}
       MELORA_WORKER_JOB_POLL_INTERVAL_SECONDS: ${MELORA_WORKER_JOB_POLL_INTERVAL_SECONDS:-}
-      # D-349: 4 slots, el tope de `max_parallel_jobs` (M24c-3). El límite real lo pone la base al reclamar
+      # 4 slots, el tope de `max_parallel_jobs`. El límite real lo pone la base al reclamar
       # (0037: `in_flight >= cap`, con `cap` sacado de `max_parallel_jobs`), y ese valor lo cambia un admin
-      # desde la app. Con menos slots, 3 y 4 no tendrían efecto. Sustituye los 2 de D-230, que igualaban el
-      # valor fijo de entonces.
+      # desde la app. Con menos slots, 3 y 4 no tendrían efecto.
       MELORA_WORKER_SLOTS: ${MELORA_WORKER_SLOTS:-4}
       MELORA_WORKER_MAX_ATTEMPTS: ${MELORA_WORKER_MAX_ATTEMPTS:-}
       MELORA_WORKER_MAX_LEASE_RECOVERIES: ${MELORA_WORKER_MAX_LEASE_RECOVERIES:-}
       MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS: ${MELORA_WORKER_PROGRESS_MIN_INTERVAL_SECONDS:-}
       MELORA_WORKER_PROGRESS_MIN_PERCENT_STEP: ${MELORA_WORKER_PROGRESS_MIN_PERCENT_STEP:-}
-      # Plazo global por intento alrededor de AudioSource.acquire() (hallazgo
-      # de revisión de código, m13-download.md §4.6): sin esto, un yt-dlp
+      # Plazo global por intento alrededor de AudioSource.acquire(): sin esto, un yt-dlp
       # colgado detiene la cola entera de la instancia (run_forever procesa
       # un job a la vez). 600 s de arranque -- ver el docstring de
       # WorkerSettings.acquire_timeout_seconds para el motivo del valor.
       MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS: ${MELORA_WORKER_ACQUIRE_TIMEOUT_SECONDS:-}
-      # Qué stream se pide a la fuente: auto | opus | aac (ADR-0008 §4.4). Vacío
-      # = `aac`, el valor de fábrica desde el 2026-10-12. Solo `worker`: es quien
+      # Qué stream se pide a la fuente: auto | opus | aac. Vacío
+      # = `aac`, el valor de fábrica. Solo `worker`: es quien
       # llama a AudioSource.acquire.
       MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT: ${MELORA_ACQUISITION_PREFERRED_SOURCE_FORMAT:-}
-      # Interruptor del actualizador de yt-dlp (ADR-0010 §4.2 punto 6) y vídeo del
+      # Interruptor del actualizador de yt-dlp y vídeo del
       # smoke test. Vacío = encendido / vídeo por defecto; el código ya lo maneja.
       MELORA_YTDLP_AUTO_UPDATE: ${MELORA_YTDLP_AUTO_UPDATE:-}
       MELORA_YTDLP_SMOKE_VIDEO_ID: ${MELORA_YTDLP_SMOKE_VIDEO_ID:-}
@@ -430,10 +400,10 @@ services:
       # instancia (credenciales de YouTube) cuando llegue quien los use.
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
-      # Contacto del User-Agent de MusicBrainz (M10 S26, D-208). Vacio = capa
+      # Contacto del User-Agent de MusicBrainz. Vacio = capa
       # MBID apagada: nadie llama a MusicBrainz. Solo `worker`: es quien consulta.
       MELORA_MUSICBRAINZ_CONTACT: ${MELORA_MUSICBRAINZ_CONTACT:-}
-      # Vincular Last.fm (M21): mismas variables que `api`.
+      # Vincular Last.fm: mismas variables que `api`.
       MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
       MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
       MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
@@ -442,14 +412,14 @@ services:
       - cache:/data/cache
       - instance:/data/instance:ro
       # Escribible: aqui persisten los entornos de yt-dlp actualizados
-      # (InstanceState, sin backup; ADR-0010 §4.2).
+      # (estado de la instancia, sin backup).
       - toolchain:/data/toolchain
       # Solo lectura: quien **genera** la clave es `api`, que arranca antes
       # (el worker depende de su healthcheck). Un worker que pudiera generarla
       # podría fabricar una segunda clave en un volumen vacío.
       - keyring:/keyring:ro
     # Sin HEALTHCHECK: ver el comentario en el Dockerfile (etapa
-    # melora-worker). M1 no tiene todavía un mecanismo de heartbeat
+    # melora-worker). El heartbeat solo se registra en logs y no hay nada
     # consultable desde fuera del proceso.
 
 volumes:

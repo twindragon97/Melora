@@ -1,4 +1,4 @@
-# Publicación de una release (ADR-0046).
+# Publicación de una release.
 #
 # - `push` de un tag `v*`: construye todo, publica las imágenes en GHCR y crea la release de GitHub.
 # - `workflow_dispatch`: ensayo. Construye todo y sube los ficheros como artifacts del workflow, pero NO publica

@@ -1,8 +1,7 @@
 # === Secretos y material sensible ===
 # Ninguna variante de .env entra en el repositorio.
-# `.env.example` queda excluido de momento porque no se ha podido verificar su
-# contenido (regla de permisos del entorno). Se añadirá cuando el owner confirme
-# que es una plantilla sin valores reales (D-06 exige publicarla).
+# `.env.example` queda excluido de momento porque no se ha verificado que sea una
+# plantilla sin valores reales.
 .env
 .env.*
 .envrc
@@ -89,13 +88,13 @@ CLAUDE.local.md
 
 # === Referencia externa de terceros ===
 # `downtify/` es un proyecto GPL-3.0 ajeno que Melora usa SOLO como referencia
-# de comportamiento (D-01, D-60). No se versiona dentro de este repositorio:
-# empotrarlo mezclaría código GPL de terceros en el historial de un proyecto
-# cuya licencia sigue sin decidir (ADR-0013, D-61/D-80). Se mantiene en disco.
+# de comportamiento. No se versiona dentro de este repositorio: empotrarlo
+# mezclaría código GPL de terceros en el historial de un proyecto con otra
+# licencia. Se mantiene en disco.
 downtify/
 
-# === Spike desechable del motor de audio (M17 P5) ===
-# App Flutter aparte, de usar y tirar, cuyas conclusiones viven en ADR-0018.
+# === Spike desechable del motor de audio ===
+# App Flutter aparte, de usar y tirar.
 # No se versiona por dos motivos: sus `build/` pesan decenas de MB, y llevan
 # compilado dentro el MediaTicket con el que se midió -- una credencial que no
 # debe poder entrar en el historial por un `git add -A` distraido.

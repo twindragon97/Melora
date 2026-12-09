@@ -31,6 +31,6 @@ services:
       - ./docker/postgres-init-dev:/dev-init:ro
 
   # Para inspeccionar las copias de seguridad en desarrollo no se monta nada
-  # aquí (un segundo mecanismo taparía en silencio a MELORA_BACKUP_HOST_PATH,
-  # ADR-0044 §3): se pone MELORA_BACKUP_HOST_PATH=./.backups-dev en el `.env`.
+  # aquí (un segundo mecanismo taparía en silencio a MELORA_BACKUP_HOST_PATH):
+  # se pone MELORA_BACKUP_HOST_PATH=./.backups-dev en el `.env`.
   # Ese directorio está en .gitignore y .dockerignore.
