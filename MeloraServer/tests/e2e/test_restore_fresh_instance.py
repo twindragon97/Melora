@@ -9,32 +9,16 @@ import time
 import urllib.error
 import urllib.request
 import warnings
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-from .test_db_secrets import POSTGRES_IMAGE, assert_app_login, read_passwords, service_health
+from .test_db_secrets import POSTGRES_IMAGE, Secret, assert_app_login, read_passwords, service_health
 
 pytestmark = pytest.mark.e2e
 
 BACKUP_TIMEOUT_SECONDS = 240
 RESTORE_TIMEOUT_SECONDS = 600
-
-
-@dataclass(frozen=True)
-class Secret:
-    """Token o contraseña que viaja entre helpers sin que ninguna traza de pytest lo imprima.
-
-    Pytest vuelca los argumentos de los marcos de una traza con `repr`; con un `str` saldría el valor en claro.
-    """
-
-    value: str
-
-    def __repr__(self) -> str:
-        return "<***>"
-
-    __str__ = __repr__
 
 
 def http_json(url: str, *, method: str = "GET", body: dict | None = None, token: Secret | None = None):

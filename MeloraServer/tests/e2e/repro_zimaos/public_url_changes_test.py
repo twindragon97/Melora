@@ -16,6 +16,7 @@ from dataclasses import dataclass
 import pytest
 
 from tests.e2e.conftest import ComposeStack
+from tests.e2e.test_db_secrets import Secret
 
 pytestmark = pytest.mark.e2e
 
@@ -69,11 +70,14 @@ def _tail(stack: ComposeStack, service: str) -> str:
     return "\n".join(line.split("|", 1)[-1].strip() for line in text.splitlines())
 
 
-def _post_json(url: str, body: dict, token: str | None = None) -> tuple[int, dict]:
+def _post_json(url: str, body: dict, token: Secret | None = None) -> tuple[int, dict]:
     headers = {"Content-Type": "application/json"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+        headers["Authorization"] = f"Bearer {token.value}"
+    # Un `Secret` dentro del cuerpo se serializa con su valor, pero en una traza de pytest sale como `<***>`.
+    request = urllib.request.Request(
+        url, data=json.dumps(body, default=lambda secret: secret.value).encode(), headers=headers, method="POST"
+    )
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.status, json.loads(response.read())
@@ -81,9 +85,9 @@ def _post_json(url: str, body: dict, token: str | None = None) -> tuple[int, dic
         return error.code, {}
 
 
-def _find_token(payload: dict) -> str | None:
+def _find_token(payload: dict) -> Secret | None:
     if isinstance(payload.get("access_token"), str):
-        return payload["access_token"]
+        return Secret(payload["access_token"])
     for value in payload.values():
         if isinstance(value, dict):
             found = _find_token(value)
@@ -95,10 +99,11 @@ def _find_token(payload: dict) -> str | None:
 def _create_invitation(stack: ComposeStack) -> tuple[str | None, bool | None]:
     status, login = _post_json(
         f"{stack.base_url}/api/v1/auth/login",
-        {"username": stack.owner_username, "password": stack.owner_password},
+        {"username": stack.owner_username, "password": Secret(stack.owner_password)},
     )
     token = _find_token(login)
-    assert status == 200 and token, f"login del Owner devolvió {status}"
+    login_succeeded = status == 200 and token is not None
+    assert login_succeeded, f"login del Owner devolvió {status}"
     status, created = _post_json(
         f"{stack.base_url}/api/v1/admin/invitations",
         {"role": "listener", "expires_in_days": 1, "client_base_url": INVITATION_CLIENT_BASE},

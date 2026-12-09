@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import subprocess
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -27,12 +28,27 @@ DEPLOY_COMPOSE_PATH = "MeloraServer/deploy/docker-compose.yml"
 LEGACY_PASSWORD_LINE = "MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?"
 
 
-def read_passwords(stack) -> dict[str, str]:
+@dataclass(frozen=True)
+class Secret:
+    """Token o contraseña que viaja entre helpers sin que ninguna traza de pytest lo imprima.
+
+    Pytest vuelca los argumentos de los marcos de una traza con `repr`; con un `str` saldría el valor en claro.
+    """
+
+    value: str
+
+    def __repr__(self) -> str:
+        return "<***>"
+
+    __str__ = __repr__
+
+
+def read_passwords(stack) -> dict[str, Secret]:
     """Lee del contenedor postgres el fichero de contraseña de cada rol."""
     return {
-        role: stack.compose(
-            "exec", "-T", "postgres", "cat", f"/run/melora/db/{role}/password"
-        ).stdout.strip()
+        role: Secret(
+            stack.compose("exec", "-T", "postgres", "cat", f"/run/melora/db/{role}/password").stdout.strip()
+        )
         for role in ROLES
     }
 
@@ -49,7 +65,7 @@ def aligned_count(stack) -> int:
     return logs.count(ALIGNED_MARKER)
 
 
-def run_psql(stack, password: str) -> subprocess.CompletedProcess[str]:
+def run_psql(stack, password: Secret) -> subprocess.CompletedProcess[str]:
     """Entra como el rol de app por TCP desde otro contenedor: dentro de postgres el bucle local es `trust`."""
     __tracebackhide__ = True
     return subprocess.run(
@@ -61,11 +77,11 @@ def run_psql(stack, password: str) -> subprocess.CompletedProcess[str]:
             "-tAc", "select current_user",
         ],
         capture_output=True, text=True, timeout=120,
-        env={**os.environ, "PGPASSWORD": password, "MSYS_NO_PATHCONV": "1"},
+        env={**os.environ, "PGPASSWORD": password.value, "MSYS_NO_PATHCONV": "1"},
     )
 
 
-def assert_app_login(stack, *, accepted: str, rejected: str) -> None:
+def assert_app_login(stack, *, accepted: Secret, rejected: Secret) -> None:
     """La contraseña `accepted` entra como el rol de app y `rejected` no."""
     __tracebackhide__ = True
     login = run_psql(stack, accepted)
@@ -79,7 +95,7 @@ def stack(compose_stack_factory):
 
 
 @pytest.fixture(scope="module")
-def initial_passwords(stack) -> dict[str, str]:
+def initial_passwords(stack) -> dict[str, Secret]:
     return read_passwords(stack)
 
 
@@ -92,9 +108,10 @@ def test_clean_deploy_without_database_passwords_is_healthy(stack, initial_passw
     assert health["worker"] == "running"
 
     # Se comprueba la forma sin volcar los valores: son contraseñas.
-    shapes = {role: bool(PASSWORD_PATTERN.fullmatch(value)) for role, value in initial_passwords.items()}
+    shapes = {role: bool(PASSWORD_PATTERN.fullmatch(value.value)) for role, value in initial_passwords.items()}
     assert shapes == {role: True for role in ROLES}
-    assert len(set(initial_passwords.values())) == len(ROLES)
+    all_distinct = len(set(initial_passwords.values())) == len(ROLES)
+    assert all_distinct, "dos roles comparten contraseña"
 
 
 def test_restart_keeps_passwords_and_realigns_roles(stack, initial_passwords) -> None:
@@ -142,7 +159,8 @@ def test_deleting_one_secret_volume_rotates_only_that_role(compose_stack_factory
     after = read_passwords(rotating)
     changed = {role: after[role] != before[role] for role in ROLES}
     assert changed == {role: role == "app" for role in ROLES}
-    assert PASSWORD_PATTERN.fullmatch(after["app"])
+    app_password_has_expected_shape = bool(PASSWORD_PATTERN.fullmatch(after["app"].value))
+    assert app_password_has_expected_shape
     assert_app_login(rotating, accepted=after["app"], rejected=before["app"])
 
 
@@ -201,7 +219,8 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
     # El compose anterior no tiene volúmenes de secretos: es una instalación genuinamente previa.
     assert read_volume_names(upgrading.project, "dbsecret") == []
     # Sin esto, el rechazo posterior de la contraseña vieja no probaría nada: tiene que haber entrado antes.
-    legacy_login = run_psql(upgrading, legacy_passwords["MELORA_DB_APP_PASSWORD"])
+    legacy_app_password = Secret(legacy_passwords["MELORA_DB_APP_PASSWORD"])
+    legacy_login = run_psql(upgrading, legacy_app_password)
     assert (legacy_login.returncode, legacy_login.stdout.strip()) == (0, APP_ROLE)
     compose_previous("down")
 
@@ -214,11 +233,11 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
     assert aligned_count(upgrading) == len(ROLES)
 
     generated = read_passwords(upgrading)
-    assert PASSWORD_PATTERN.fullmatch(generated["app"])
-    assert generated["app"] != legacy_passwords["MELORA_DB_APP_PASSWORD"]
-    assert_app_login(
-        upgrading, accepted=generated["app"], rejected=legacy_passwords["MELORA_DB_APP_PASSWORD"]
-    )
+    generated_has_expected_shape = bool(PASSWORD_PATTERN.fullmatch(generated["app"].value))
+    assert generated_has_expected_shape
+    app_password_was_replaced = generated["app"] != legacy_app_password
+    assert app_password_was_replaced
+    assert_app_login(upgrading, accepted=generated["app"], rejected=legacy_app_password)
 
 
 def read_volume_names(project: str, fragment: str) -> list[str]:
@@ -232,5 +251,5 @@ def read_volume_names(project: str, fragment: str) -> list[str]:
 
 def test_no_database_password_appears_in_project_logs(stack, initial_passwords) -> None:
     logs = stack.compose("logs", "--no-color").stdout
-    leaked = [role for role, value in initial_passwords.items() if value in logs]
+    leaked = [role for role, secret in initial_passwords.items() if secret.value in logs]
     assert leaked == []

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from .test_db_secrets import Secret
+
 pytestmark = pytest.mark.e2e
 
 REJECTED_EXIT_CODE = 5
@@ -26,10 +28,13 @@ MISSING_DATABASE_MESSAGE = (
 )
 
 
-def write_api_override(directory: Path, environment: dict[str, str]) -> Path:
+def write_api_override(directory: Path, environment: dict[str, str | Secret]) -> Path:
     """Compose de anulación que cambia el entorno sólo del servicio api."""
     lines = ["services:", "  api:", "    environment:"]
-    lines += [f"      {name}: {value}" for name, value in environment.items()]
+    lines += [
+        f"      {name}: {value.value if isinstance(value, Secret) else value}"
+        for name, value in environment.items()
+    ]
     path = directory / "api-override.yml"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
@@ -72,7 +77,7 @@ def rejected_stack(compose_stack_factory, tmp_path: Path):
     """Levanta la pila con el entorno del api alterado y la baja al acabar, también si la prueba falla."""
     started = []
 
-    def start(environment: dict[str, str]):
+    def start(environment: dict[str, str | Secret]):
         override = write_api_override(tmp_path, environment)
         stack = compose_stack_factory(start=False, extra_compose_files=[override])
         started.append(stack)
@@ -86,11 +91,16 @@ def rejected_stack(compose_stack_factory, tmp_path: Path):
         stack.down()
 
 
-def assert_not_healthy_and_clean_start(stack, log: str, message: str, *, forbidden: str) -> None:
+def assert_not_healthy_and_clean_start(
+    stack, log: str, message: str, *, forbidden: str | Secret
+) -> None:
     health = inspect_api(stack, "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}")
     assert health != "healthy"
     assert message in log
-    assert forbidden not in log
+    # El booleano va fuera del `assert`: la introspección de pytest imprimiría el valor prohibido si fuera una contraseña.
+    forbidden_text = forbidden.value if isinstance(forbidden, Secret) else forbidden
+    forbidden_is_in_log = forbidden_text in log
+    assert not forbidden_is_in_log, "el log contiene el texto prohibido"
     # Antes del mensaje no se ha aplicado ninguna migración. Alembic sí registra la carga de sus
     # complementos («setup plugin») al arrancar, antes de conectar: eso no es migrar.
     before_message = log.split(message, 1)[0].lower()
@@ -99,7 +109,7 @@ def assert_not_healthy_and_clean_start(stack, log: str, message: str, *, forbidd
 
 
 def test_wrong_owner_password_names_the_variables_and_exits_with_code_5(rejected_stack) -> None:
-    wrong_password = secrets.token_hex(8)
+    wrong_password = Secret(secrets.token_hex(8))
     stack = rejected_stack({"MELORA_DB_OWNER_PASSWORD": wrong_password})
 
     assert_not_healthy_and_clean_start(
