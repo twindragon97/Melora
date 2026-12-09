@@ -1,7 +1,7 @@
-"""Stores de álbumes guardados y artistas seguidos (M10 S8, `0027`) contra PostgreSQL real.
+"""Stores de álbumes guardados y artistas seguidos (`0027`) contra PostgreSQL real.
 
-Se ejecutan con el rol `melora_app`, como las rutas. Es la prueba corta de S8; la
-integración completa del milestone es T2.
+Se ejecutan con el rol `melora_app`, como las rutas. Es la prueba corta de los stores; la
+integración HTTP completa está en `test_saves_t2.py`.
 """
 
 from __future__ import annotations

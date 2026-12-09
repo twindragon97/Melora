@@ -197,7 +197,7 @@ async def test_startup_refuses_when_the_content_was_rewritten_with_a_recomputed_
     _assert_no_user_data(str(refused.value), mirror)
 
 
-# --- La ventana (G, cola]: lo que el checkpoint no autentica y el espejo si (M25 P5, decision 8) -------------
+# --- La ventana (G, cola]: lo que el checkpoint no autentica y el espejo si -------------
 
 _ATTACKER_DIGEST = bytes([0xAB]) * 32
 

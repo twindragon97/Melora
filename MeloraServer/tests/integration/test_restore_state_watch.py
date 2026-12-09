@@ -1,4 +1,4 @@
-"""Defensa `LISTEN` de ADR-0010 §3.3.1: `api` para cuando `restore_reconciliation` deja de ser `idle`.
+"""Defensa `LISTEN`: `api` para cuando `restore_reconciliation` deja de ser `idle`.
 
 `LISTEN` real contra `melora_ci` (como la prueba de la 0085). El interruptor
 `MELORA_RESTORE_WATCH_ENABLED` está apagado por la fixture `autouse` del `conftest`; las pruebas
@@ -100,7 +100,7 @@ async def test_una_notificacion_idle_no_senala_nada(migrated: Settings) -> None:
 
 @pytest.mark.parametrize("payload", ["running", "pending", "failed", "algo-desconocido"])
 async def test_un_aviso_falso_con_la_base_en_idle_no_para_nada(migrated: Settings, payload: str) -> None:
-    """A-1: `NOTIFY` no está autenticado; el aviso es una pista y la base manda."""
+    """`NOTIFY` no está autenticado; el aviso es una pista y la base manda."""
     stop = asyncio.Event()
     connections: list[asyncpg.Connection] = []
     watcher = RestoreStateWatcher(migrated, stop, connect=_recording_connect(connections))

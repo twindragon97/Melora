@@ -1,15 +1,15 @@
-"""El escenario de restauracion de verdad, de punta a punta (M25 P4, ronda dos).
+"""El escenario de restauracion de verdad, de punta a punta.
 
 `test_reconciliation_run` escribe un diario con `J_max == H_db` y sin ningun `user_deleted`: el bucle reproduce 0
 generaciones y los pasos 3 a 7 no hacen nada, asi que seguiria verde si se borraran. Aqui el diario va POR DELANTE
 del espejo y trae un `user_deleted` cuyo sujeto sigue existiendo en la base, que es exactamente lo que deja restaurar
 una copia anterior al borrado.
 
-Los disparadores de 0075 impiden bajar `journal_generation` (R-1: solo +1), asi que el desfase se crea por el lado
+Los disparadores de 0075 impiden bajar `journal_generation` (solo +1), asi que el desfase se crea por el lado
 del fichero: se extiende la cadena del espejo con lineas nuevas y validas.
 
 Se conduce por `verify_security_journal` + `_require_open_restore_gate` + `initialize_security_journal`, que son los
-pasos de `_prepare` que importan aqui y **en su orden real** (B1-a partio la preparacion del diario en dos),
+pasos de `_prepare` que importan aqui y **en su orden real** (la preparacion del diario va partida en dos),
 y no por `_prepare` entero: este ultimo ademas migra, carga/crea el llavero de la instancia, rellena digests y crea al
 Owner, y nada de eso interviene aqui. Con el llavero de pruebas fijo `_prepare` obligaria a vaciar tablas compartidas.
 """
@@ -93,7 +93,7 @@ def _write_journal_ahead(path: Path, instance_id: uuid.UUID, mirror_rows: Mappin
                          deleted: uuid.UUID, tombstone: dict[str, object]) -> int:
     """Cadena valida hasta el espejo, mas dos lineas que el espejo no tiene; la ultima es el `user_deleted`.
 
-    Hasta el contador las lineas salen de las filas REALES del espejo (L3): una pendiente que dejara otra prueba
+    Hasta el contador las lineas salen de las filas REALES del espejo: una pendiente que dejara otra prueba
     tiene que coincidir con su linea, y solo lo posterior se inventa.
     """
     digest = compute_subject_digest(_KEYRING, deleted)
@@ -115,7 +115,7 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
     owner_engine: AsyncEngine, test_db_env: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
     with_pending_row: bool,
 ) -> None:
-    """`with_pending_row`: el estado que otras pruebas dejan en `melora_ci`; el paso 2 la tiene que MARCAR (L3)."""
+    """`with_pending_row`: el estado que otras pruebas dejan en `melora_ci`; el paso 2 la tiene que MARCAR."""
     owner = owner_engine
     pending_generation = await seed_pending_row(owner) if with_pending_row else None
     survivor_id, deleted_id = uuid.uuid4(), uuid.uuid4()
@@ -140,7 +140,7 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
         for module in (startup, api_entrypoint):
             monkeypatch.setattr(module, "security_journal_directory", lambda: tmp_path, raising=False)
         # Solo en `startup`: el checkpoint lo usa el vaciado del paso de inicializacion, y `api_entrypoint` ya no
-        # importa `default_checkpoint_file` (la reconciliacion NO toca el checkpoint, B1-b). Se parchea donde el
+        # importa `default_checkpoint_file` (la reconciliacion NO toca el checkpoint). Se parchea donde el
         # atributo existe y no con `raising=False`, para que si manana desaparece de aqui tambien, salte.
         monkeypatch.setattr(startup, "default_checkpoint_file", lambda: tmp_path / "journal.checkpoint")
 
@@ -177,7 +177,7 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
             # por FK, asi que este borrado NO se lo lleva: cada ejecucion deja UNA fila en `user_tombstone` de
             # `melora_ci`, con un digest aleatorio.
             #
-            # Medido (2026-11-21) antes de dejarlo asi, porque "es inocuo" sin comprobarlo es lo que produce una
+            # Se midio antes de dejarlo asi, porque "es inocuo" sin comprobarlo es lo que produce una
             # prueba que se rompe meses despues: `test_delete_user_account_function` exige recuentos EXACTOS de
             # `user_tombstone` (== 0 dos veces y == 1 una), y en el peor orden --este escenario primero-- los 24
             # casos pasan, porque su propio fixture hace `TRUNCATE audit_event, user_tombstone,
@@ -260,7 +260,7 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
     # La trampa solo salta si A es el **unico** Owner, asi que el Owner que haya dejado otra prueba se
     # degrada mientras dura esta y se restaura en el `finally`. Los demas usuarios heredados son
     # inofensivos. Antes se exigia `app_user` vacia, y eso ponia en rojo en la bateria completa una
-    # prueba que aislada pasaba: medido el 2026-11-21, la bateria deja entre 55 y 179 filas segun el
+    # prueba que aislada pasaba: la bateria deja entre 55 y 179 filas segun el
     # orden. La precondicion real es la que impone `ux_app_user_single_owner`, no la tabla vacia.
     async with owner.begin() as conn:
         displaced_owner_id = (

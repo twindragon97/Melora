@@ -1,7 +1,7 @@
-"""Integración HTTP de álbumes guardados y artistas seguidos (M10 T2, S8-S11) contra PostgreSQL real.
+"""Integración HTTP de álbumes guardados y artistas seguidos contra PostgreSQL real.
 
 Cubre lo que las pruebas cortas de cada pieza (`test_saves_store.py`,
-`test_library_follow_routes.py`, `test_library_summary.py`, las de S10 en
+`test_library_follow_routes.py`, `test_library_summary.py` y
 `test_catalog_routes.py`) dejaron fuera: aislamiento por HTTP, cascada al borrar
 un usuario con el rol `app`, `RESTRICT` del esquema, el 404 sin escritura y la
 carrera de varios `PUT`.
@@ -10,7 +10,7 @@ No se repite aquí lo que ya cubren:
 - el resumen de A no cambia con las escrituras de B
   (`test_library_summary.py::test_el_resumen_cuenta_lo_del_solicitante_...`);
 - `user_state` de la página de álbum/artista según quién guardó/siguió
-  (`test_catalog_routes.py`, S10); aquí solo se comprueba, dentro del test de
+  (`test_catalog_routes.py`); aquí solo se comprueba, dentro del test de
   aislamiento, que el guardado **hecho por HTTP** de B no aparece en la de A.
 """
 
@@ -63,7 +63,7 @@ async def world(test_db_env: Settings):
 
 
 async def _visible_album(world: World) -> tuple[uuid.UUID, uuid.UUID]:
-    """Un álbum con una pista dentro y su artista, visible para cualquiera (como S10).
+    """Un álbum con una pista dentro y su artista, visible para cualquiera.
 
     `World.track()` no escribe `track_artist`, y `artist_visible_sql` pasa por ahí.
     """
@@ -220,7 +220,7 @@ async def test_borrar_un_usuario_con_el_rol_app_se_lleva_sus_guardados_y_seguido
             )
     assert sorted(await _saved_by(world, album)) == sorted([victim, bystander])
 
-    # El orden de ADR-0004 §13.3: primero se seudonimiza el rastro de auditoría
+    # El orden del borrado de cuenta: primero se seudonimiza el rastro de auditoría
     # (como propietario) y luego `DELETE FROM app_user` con el rol `app`.
     keyring = Keyring(active_version=1, keys_by_version={1: os.urandom(32)})
     async with world.engine.begin() as connection:

@@ -1,16 +1,16 @@
-"""Esquema del planificador de descargas (M15 S1-IT, migracion 0035) contra `melora_ci`.
+"""Esquema del planificador de descargas (migracion 0035) contra `melora_ci`.
 
-Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S1-IT y §1.1):
+Lo que solo se ve ejecutando:
 
 - los dos caminos de alta (`create_user`, `bootstrap_owner`) dejan su fila en
   `user_scheduler_state`;
 - el relleno de `loose_requested_at` y `eff_*` sobre solicitudes sembradas con la
-  base en 0034 (derivacion de §1.6);
+  base en 0034;
 - el disparador que suelta `locked_by` y `lease_expires_at` al salir de
   `downloading`/`validating`;
 - `paused_at` sube `user_download_version` al confirmar y una sola vez por
   transaccion; cobrar `virtual_time` no la sube;
-- D3-A2 + 0068: `melora_app` actualiza `acquisition_job.admin_priority` (desde M24c-7)
+- 0068: `melora_app` actualiza `acquisition_job.admin_priority`
   pero no la inserta, ademas del resto de columnas concedidas.
 
 Los usuarios dados de alta con `create_user` dejan filas de auditoria y no se pueden
@@ -442,7 +442,7 @@ async def test_paused_at_sube_la_version_al_confirmar_y_una_vez_y_virtual_time_n
         await _unseed(test_db_env, seeded)
 
 
-# --- 5. D3-A2 + 0068: admin_priority se actualiza pero no se inserta desde melora_app ---
+# --- 5. 0068: admin_priority se actualiza pero no se inserta desde melora_app ---
 
 
 async def _app_column_privileges(settings: Settings, privilege: str) -> dict[str, bool]:
@@ -516,7 +516,7 @@ async def test_melora_app_actualiza_admin_priority_pero_no_la_inserta(
         await _unseed(test_db_env, seeded)
 
 
-# --- 6. R1-B1: CHECK de acquisition_scheduler; SEC-B1: sin DELETE ---------------
+# --- 6. CHECK de acquisition_scheduler; sin DELETE ---------------
 
 _CHECK_VIOLATION = "23514"
 
@@ -599,7 +599,7 @@ async def test_melora_app_solo_tiene_select_y_delete_sobre_user_scheduler_state(
             )
             for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE")
         }
-        # 0065 (M24a-5, borrar usuario) concede DELETE a la app; INSERT y UPDATE siguen denegados.
+        # 0065 (borrar usuario) concede DELETE a la app; INSERT y UPDATE siguen denegados.
         assert privileges == {"SELECT": True, "INSERT": False, "UPDATE": False, "DELETE": True}
         await _assert_permission_denied(
             test_db_env,

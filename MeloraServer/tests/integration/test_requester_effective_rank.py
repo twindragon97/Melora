@@ -1,4 +1,4 @@
-"""Orden propio de cada usuario (M15 S6a, m15-queue §1.6, ADR-0028 §5.2) contra `melora_ci`.
+"""Orden propio de cada usuario contra `melora_ci`.
 
 `eff_*` y `loose_requested_at` de `job_requester` los mantiene la API con un único
 cálculo (`store.recompute_effective_rank`); la reclamación (0037) sólo los lee. Aquí se
@@ -7,7 +7,7 @@ ejercita contra filas reales, con el mismo `ORDER BY` que usa la reclamación:
 - una petición suelta va antes que lo de los lotes y, entre sueltas, por orden de petición;
 - entre lotes manda el de menor `position`, y a igualdad el más reciente;
 - cancelar un lote devuelve el gobierno al otro lote;
-- D-237 con D2-S.3: cancelar una suelta que está en un lote cancela la solicitud y sus
+- cancelar una suelta que está en un lote cancela la solicitud y sus
   items sólo en los lotes **del que cancela**; el lote de otro usuario con la misma pista
   no se toca.
 """
@@ -41,7 +41,7 @@ pytestmark = pytest.mark.asyncio
 _T0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 _HOUR = timedelta(hours=1)
 
-# El mismo orden que `melora_claim_jobs` (0037) y m15-queue §1.6.
+# El mismo orden que `melora_claim_jobs` (0037).
 _ORDER_SQL = (
     "SELECT job_id FROM job_requester WHERE user_id = :u AND state = 'active' "
     "ORDER BY eff_local_rank ASC, eff_bulk_created_at DESC NULLS LAST, "

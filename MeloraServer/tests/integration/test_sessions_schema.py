@@ -1,6 +1,6 @@
 """Migración `0004_sessions` contra `melora_ci`: esquema, invariantes y `GRANT`.
 
-M4 §2 y §9 paso 2: las columnas nuevas de `session`, la tabla `refresh_token`
+Las columnas nuevas de `session`, la tabla `refresh_token`
 entera (índices incluidos, con el único parcial de un solo `active` por
 sesión) y el reparto de permisos. Mismo estilo que
 `tests/integration/test_identity_schema.py` para `0002_identity`.
@@ -152,7 +152,7 @@ async def test_la_tabla_refresh_token_y_sus_columnas_existen(test_db_env: Settin
 
 
 async def test_refresh_token_no_tiene_columna_user_id(test_db_env: Settings) -> None:
-    """§2.2: la pertenencia es `session_id`, no `user_id` -- ni siquiera indirecta."""
+    """La pertenencia es `session_id`, no `user_id` -- ni siquiera indirecta."""
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
         async with engine.connect() as connection:
@@ -281,7 +281,7 @@ async def test_un_active_y_un_rotated_en_la_misma_sesion_no_chocan(
 ) -> None:
     """El índice único es parcial (`WHERE status = 'active'`): dos filas no
     activas -- o una activa y una ya rotada -- de la misma sesión conviven,
-    que es justo lo que necesita la rotación (M4, encargo posterior).
+    que es justo lo que necesita la rotación.
     """
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
@@ -345,7 +345,7 @@ async def test_borrar_la_sesion_borra_en_cascada_sus_refresh_tokens(
 
 
 # ---------------------------------------------------------------------------
-# Permisos de rol: la prueba de M3 se amplía a `refresh_token`.
+# Permisos de rol, también sobre `refresh_token`.
 # ---------------------------------------------------------------------------
 
 
@@ -405,14 +405,12 @@ async def test_melora_app_no_puede_truncar_refresh_token(test_db_env: Settings) 
 
 
 async def test_melora_worker_no_puede_ni_leer_refresh_token(test_db_env: Settings) -> None:
-    """§2.3: "nada para `melora_worker`" sobre `refresh_token`.
+    """`melora_worker` no tiene ningún permiso sobre `refresh_token`.
 
-    Había pruebas de lo que `melora_app` **no** puede hacer, pero ninguna del
-    rol que no debería poder hacer nada en absoluto. Un `GRANT` de más en una
+    Es el rol que no debería poder hacer nada en absoluto. Un `GRANT` de más en una
     migración futura pondría las credenciales de larga duración de todos los
     usuarios al alcance del proceso que descarga música, que es el que más
-    superficie externa toca. Hueco de cobertura encontrado en la revisión de
-    M4.
+    superficie externa toca.
     """
     engine = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
     try:

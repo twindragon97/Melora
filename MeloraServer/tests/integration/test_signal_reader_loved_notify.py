@@ -1,4 +1,4 @@
-"""M22b E1: un turno real del SignalReader avisa por NOTIFY real tras leer loved (aunque no cambie ningún recuento).
+"""Un turno real del SignalReader avisa por NOTIFY real tras leer loved (aunque no cambie ningún recuento).
 
 Arnés y doble de Last.fm (httpx.MockTransport) son los de test_signal_turns; el LISTEN es real, como en
 test_loved_sync_runner_users.

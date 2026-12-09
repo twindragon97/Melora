@@ -1,4 +1,4 @@
-"""Aceptacion de `melora restore-historical` de punta a punta (M25 P9 pieza T1).
+"""Aceptacion de `melora restore-historical` de punta a punta.
 
 Base antigua, diario mas nuevo, todo el disco en `tmp_path`: la orden se aplica (`_read_resurrection_state` +
 `_apply_resurrection`, que son lo que la orden llama tras sus confirmaciones) y despues corre la reconciliacion que
@@ -115,7 +115,7 @@ async def test_restore_historical_spares_the_chosen_account_and_purges_the_other
         assert status_before_reconciliation == "disabled", "la orden misma deja la cuenta elegida desactivada"
 
         # La orden ya dejo la fila `disabled`, asi que, tal cual, la asercion final (2.) pasaria aunque el arreglo
-        # D-93 no existiera. Se vuelve a `active` JUSTO antes de reconciliar: asi lo unico que puede dejarla
+        # de la reactivacion no existiera. Se vuelve a `active` JUSTO antes de reconciliar: asi lo unico que puede dejarla
         # `disabled` es el 4B aplicando la linea `user_disabled` que la orden anexo al diario.
         async with owner.begin() as conn:
             await conn.execute(text("UPDATE app_user SET status = 'active' WHERE id = :i"), {"i": chosen_id})
@@ -137,7 +137,7 @@ async def test_restore_historical_spares_the_chosen_account_and_purges_the_other
             "la elegida no debe tener tombstone: el override lo anula"
         )
 
-        # 2. D-93: la fila se puso `active` antes de reconciliar, asi que `disabled` aqui solo puede venir del 4B
+        # 2. La fila se puso `active` antes de reconciliar, asi que `disabled` aqui solo puede venir del 4B
         # aplicando la linea `user_disabled` del diario (si no, el `user_enabled` posterior la dejaria `active`).
         final_status = await _scalar_text(owner, "SELECT status FROM app_user WHERE id = :i", {"i": chosen_id})
         assert final_status == "disabled", "el 4B volvio a activar a la cuenta resucitada: falta su user_disabled (D-93)"

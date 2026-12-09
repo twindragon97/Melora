@@ -1,10 +1,8 @@
-"""Diario de seguridad contra la base real: concurrencia y arranque (M24a-1a, item I2).
+"""Diario de seguridad contra la base real: concurrencia y arranque.
 
-Spec `docs/specifications/m24a-users.md` §1.7:
-
-- B2: el vaciado se detiene en el hueco y lo retoma otro posterior; el fichero queda en orden, sin huecos ni
+- El vaciado se detiene en el hueco y lo retoma otro posterior; el fichero queda en orden, sin huecos ni
   duplicados, con la cadena `prev` valida.
-- N5 (orden de bloqueo, con las operaciones reales): `test_security_journal_lock_order.py`.
+- Orden de bloqueo (con las operaciones reales): `test_security_journal_lock_order.py`.
 - S4: espejo con generacion > 0 y fichero ausente o de otra instancia -> el arranque se niega.
 
 Por que no hay un caso "la 8 confirma antes que la 7": `stage` toma `FOR UPDATE` sobre la unica fila de
@@ -149,7 +147,7 @@ async def _insert_raw_entry(env: JournalEnv, generation: int, *, journaled: bool
             {"generation": generation},
         )
         if journaled:
-            # 0075/R-2 solo admite el INSERT pendiente; R-3 permite el paso NULL -> valor.
+            # La 0075 solo admite el INSERT pendiente y permite el paso NULL -> valor.
             await connection.execute(
                 text("UPDATE security_journal_entry SET journaled_at = now() WHERE generation = :generation"),
                 {"generation": generation},
@@ -157,7 +155,7 @@ async def _insert_raw_entry(env: JournalEnv, generation: int, *, journaled: bool
 
 
 async def _raise_counter(env: JournalEnv, generation: int) -> None:
-    """Sube el contador de uno en uno (0075/R-1 sólo admite +1) hasta `generation`, en una transaccion."""
+    """Sube el contador de uno en uno (la 0075 sólo admite +1) hasta `generation`, en una transaccion."""
     async with env.owner_engine.begin() as connection:
         while True:
             current = (
@@ -235,7 +233,7 @@ async def test_b2_la_transaccion_abierta_no_se_anexa_y_el_vaciado_siguiente_la_r
 async def test_b2_un_hueco_detiene_el_vaciado(journal_env: JournalEnv) -> None:
     env = journal_env
     # Intervencion fuera de la aplicacion: el espejo tiene la base+2 pero no la base+1.
-    # Desde la 0075 (R-1/R-2) el hueco ya no se puede rellenar despues: la base+1 solo se inserta con el
+    # Desde la 0075 el hueco ya no se puede rellenar despues: la base+1 solo se inserta con el
     # contador en base+1, asi que "uno posterior lo retoma" dejo de ser posible y ya no se mide.
     await _raise_counter(env, env.base + 2)
     await _insert_raw_entry(env, env.base + 2)

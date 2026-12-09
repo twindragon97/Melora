@@ -1,7 +1,6 @@
-"""`public.melora_claim_jobs` (M15 S2-IT1, migracion 0037) contra `melora_ci`.
+"""`public.melora_claim_jobs` (migracion 0037) contra `melora_ci`.
 
-Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S2-IT1, ADR-0028
-§2.3, §3.3 y §3.4):
+Lo que solo se ve ejecutando:
 
 1. la fila centinela (`job_id` nulo) con pausa del admin, freno o ritmo, y que no
    reclama nada;
@@ -9,7 +8,7 @@ Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S2-IT1, ADR
    reserva admin no cobra) y el `job_attempt` de la misma transaccion;
 3. un job sin solicitantes `active` no se reclama; un usuario sin fila
    `user_scheduler_state` da `MLR09`;
-4. tope por usuario, relajacion del tope, envejecidas (con tope: X3) y `E_users`
+4. tope por usuario, relajacion del tope, envejecidas (con tope) y `E_users`
    (una cabeza bloqueada por otra transaccion salta al usuario entero);
 5. anclaje perezoso a `min V` de los activos.
 

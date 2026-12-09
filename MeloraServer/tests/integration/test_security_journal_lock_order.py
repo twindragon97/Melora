@@ -1,6 +1,6 @@
-"""Orden de bloqueo N5 del diario de seguridad, ejercitado con codigo de produccion.
+"""Orden de bloqueo del diario de seguridad, ejercitado con codigo de produccion.
 
-ADR-0039 §6 / spec `docs/specifications/m24a-users.md` §1.7: `stage` toma `FOR UPDATE` sobre la unica fila de
+`stage` toma `FOR UPDATE` sobre la unica fila de
 `security_journal_state`, asi que debe ser el ULTIMO candado de cualquier transaccion de seguridad. Si una
 operacion tomara el contador antes que la fila de usuario, otra que ya tuviera esa fila y esperase el contador
 formaria un ciclo (SQLSTATE 40P01) o un cuelgue.

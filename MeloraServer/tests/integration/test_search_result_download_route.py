@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/downloads/search-result`, **rechazos** (M7 T6, `m7-search.md` §3.1.4).
+"""`POST /api/v1/me/downloads/search-result`, **rechazos**.
 
 La aplicación es la real, con el rol real y PostgreSQL (`melora_ci`); el proveedor
 es un doble sin red. En cada rechazo se comprueba dos cosas: que no se escribió

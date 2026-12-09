@@ -1,4 +1,4 @@
-"""Paso 4b de la reconciliacion: reaplicar estado y rol del diario (M25 P4 ronda 2, B2-b).
+"""Paso 4b de la reconciliacion: reaplicar estado y rol del diario.
 
 `melora_ci` es compartida: cada prueba trabaja dentro de una transaccion del dueno que se deshace siempre. Los
 registros del diario se construyen a mano con la forma que emite `read_journal_fields`.
@@ -192,7 +192,7 @@ async def test_un_traspaso_cuyo_destino_no_existe_se_omite_entero_y_el_saliente_
 async def test_traspaso_a_destino_inexistente_con_el_owner_de_la_copia_resucitado_falla_cerrado_en_el_4b(
     connection: AsyncConnection,
 ) -> None:
-    """ALTA-1, la interseccion: copia con X unico Owner; despues Y alta, X le traspasa y X se borra. Y no existe en la
+    """La interseccion: copia con X unico Owner; despues Y alta, X le traspasa y X se borra. Y no existe en la
     base restaurada y X esta resucitado: nada degrada a X, y la purga chocaria con ME008 en cada arranque."""
     await _clear_owners(connection)
     resurrected_owner = await _insert_user(connection, role="owner")
@@ -251,9 +251,9 @@ async def test_un_usuario_con_version_de_clave_ausente_del_llavero_hace_fallar_e
 async def test_una_cuenta_sin_digest_falla_cerrado_con_su_propio_error_y_no_como_version_ausente(
     connection: AsyncConnection,
 ) -> None:
-    """BAJA-10: el relleno de digests no ha corrido; no es lo mismo que un llavero sin la version."""
+    """El relleno de digests no ha corrido; no es lo mismo que un llavero sin la version."""
     user = await _insert_user(connection)
-    # Los disparadores de M24a N3 impiden hoy crear o dejar una cuenta sin digest (existian filas anteriores a 0055).
+    # Los disparadores impiden hoy crear o dejar una cuenta sin digest (existian filas anteriores a 0055).
     # Se apagan solo dentro de esta transaccion, que se deshace siempre, para reproducir ese estado heredado.
     await connection.execute(text("ALTER TABLE app_user DISABLE TRIGGER USER"))
     await connection.execute(
@@ -652,7 +652,7 @@ async def test_cadena_coherente_con_un_intermedio_inexistente_en_la_base_no_se_r
 
 
 async def test_a2_cadena_o_a_x_con_x_ausente_falla_cerrado_y_a_no_es_owner(connection: AsyncConnection) -> None:
-    """A-2: el diario dice que A dejo de ser Owner. Promoverlo como retroceso lo dejaria Owner contra el diario."""
+    """El diario dice que A dejo de ser Owner. Promoverlo como retroceso lo dejaria Owner contra el diario."""
     await _clear_owners(connection)
     user_o = await _insert_user(connection, role="owner")
     user_a = await _insert_user(connection, role="admin")
@@ -692,7 +692,7 @@ async def test_a2_cadena_o_a_x_con_x_resucitado_falla_cerrado_y_a_no_es_owner(co
 
 
 async def test_a3_sin_owner_en_la_base_un_traspaso_no_se_acepta_a_ciegas(connection: AsyncConnection) -> None:
-    """A-3: sin Owner en la base el primer salto no se podia validar y una linea con un to_digest arbitrario promovia."""
+    """Sin Owner en la base el primer salto no se podia validar y una linea con un to_digest arbitrario promovia."""
     await _clear_owners(connection)
     user_b = await _insert_user(connection, role="admin")
     base = await _counter(connection)

@@ -1,4 +1,4 @@
-"""`require_session`: los seis rechazos, y la deuda 1 de M3.
+"""`require_session`: los seis rechazos, y la desactivación de cuenta.
 
 Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), igual que
 `test_login.py`. Las filas de `app_user`/`session` se insertan directamente
@@ -87,7 +87,7 @@ async def _insert_user_and_session(
     last_seen_at: datetime | None = None,
 ) -> tuple[uuid.UUID, uuid.UUID, str]:
     """Inserta un `app_user`/`session` con los campos exactos que decide un
-    rechazo concreto de §3.2, y devuelve el access token en claro.
+    rechazo concreto, y devuelve el access token en claro.
     """
     user_id = uuid.uuid4()
     session_id = uuid.uuid4()
@@ -171,7 +171,7 @@ async def test_a_valid_session_grants_access(test_db_env: Settings) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Los seis rechazos de §3.2, en el orden de la especificación.
+# Los seis rechazos, en el orden en que se evalúan.
 # ---------------------------------------------------------------------------
 
 
@@ -266,15 +266,14 @@ async def test_a_session_past_its_overall_expiry_is_session_revoked(
 
 
 # ---------------------------------------------------------------------------
-# Deuda 1 (M3 -> M4 §3.2): lo primero que el encargo pide ver funcionando.
+# Desactivar la cuenta tras emitir la sesión.
 # ---------------------------------------------------------------------------
 
 
 async def test_disabling_the_account_after_issuing_the_session_ends_it(
     test_db_env: Settings,
 ) -> None:
-    """Verificado en M3 (hallazgo informativo 4 de la auditoría de seguridad,
-    m3-login §8.6 punto 15): emitir sesión, desactivar la cuenta, y la
+    """Emitir sesión, desactivar la cuenta, y la
     siguiente petición autenticada debe dar `401` -- sin esto, la sesión
     seguiría valiendo hasta que su access token caducara solo.
     """
@@ -323,7 +322,7 @@ async def test_last_seen_at_updates_once_the_throttle_window_has_passed(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Con el estrangulamiento a `0`, toda petición autenticada actualiza
-    `last_seen_at`: demuestra que la escritura de §3.4 ocurre de verdad, no
+    `last_seen_at`: demuestra que la escritura ocurre de verdad, no
     solo que la ausencia de escritura (la prueba de arriba) no rompe nada.
     """
     monkeypatch.setenv("MELORA_SESSION_LAST_SEEN_THROTTLE_SECONDS", "0")

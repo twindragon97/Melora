@@ -1,4 +1,4 @@
-"""`GET /api/v1/server/stats` contra `melora_ci` (M24b I1, spec m24b-instance.md §2.1 y §5.1).
+"""`GET /api/v1/server/stats` contra `melora_ci`.
 
 Los recuentos salen de `library_counts.py`: pistas con algun `audio_asset` en `available` y albumes
 distintos que tengan alguna de ellas. Se siembra con el rol propietario (la app solo lee catalogo).

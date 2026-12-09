@@ -1,4 +1,4 @@
-"""Paso 8 de la reconciliacion: reproduccion del espejo generacion a generacion y cierre (M25 P4-9, ADR-0044 §6.3).
+"""Paso 8 de la reconciliacion: reproduccion del espejo generacion a generacion y cierre.
 
 El contador del diario no puede bajar nunca (0057), asi que estas pruebas parten del que haya en `melora_ci` y
 construyen un fichero cuya ultima generacion es `H_db + 3`. Las filas del espejo que dejan se borran al final (el
@@ -120,7 +120,7 @@ async def test_a_mirror_row_above_the_counter_stops_the_loop_before_touching_it(
     journal = tmp_path / "journal.jsonl"
     _write_journal(journal, baseline + _NEW_GENERATIONS)
     async with owner.begin() as conn:
-        # R-2 impide plantar la fila con los disparadores puestos: se apagan solo para sembrar el defecto.
+        # La 0075 impide plantar la fila con los disparadores puestos: se apagan solo para sembrar el defecto.
         await conn.execute(text("ALTER TABLE security_journal_entry DISABLE TRIGGER trg_security_journal_entry_insert_guard"))
         await conn.execute(
             text(

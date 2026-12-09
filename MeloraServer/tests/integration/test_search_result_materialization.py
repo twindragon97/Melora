@@ -1,4 +1,4 @@
-"""`materialize_search_result` (M7 S17b) contra PostgreSQL real y con el rol de la aplicación.
+"""`materialize_search_result` contra PostgreSQL real y con el rol de la aplicación.
 
 Las filas ajenas (pistas, mapeos, eventos antiguos) se siembran con el
 propietario; la transacción bajo prueba corre con `melora_app`.
@@ -238,7 +238,7 @@ async def test_rs_sin_canal_no_reutiliza_el_homonimo_y_crea_un_artista_nuevo(
 
     tracks = await _owner_run(test_db_env, "SELECT * FROM track")
     assert [t["id"] for t in tracks] == [result.track_id]
-    # D-206: nunca se reutiliza por nombre; los homónimos sembrados quedan como estaban.
+    # Nunca se reutiliza por nombre; los homónimos sembrados quedan como estaban.
     assert tracks[0]["primary_artist_id"] not in (_HIGH_ARTIST_ID, _LOW_ARTIST_ID)
     assert await _count(test_db_env, "artist") == 3
     assert await _count(test_db_env, "artist_provider_ref") == 0

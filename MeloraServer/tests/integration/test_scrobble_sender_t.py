@@ -1,4 +1,4 @@
-"""M22 T-b: el turno entero del envío de scrobbles contra PostgreSQL real, con Last.fm simulado.
+"""El turno entero del envío de scrobbles contra PostgreSQL real, con Last.fm simulado.
 
 `ScrobbleSender`, `ScrobbleOutboxStore`, la puerta y el cliente de Last.fm son los reales; el motor es el
 del rol `melora_worker`, de modo que los permisos cuentan. Sólo el transporte HTTP es un doble
@@ -295,7 +295,7 @@ async def test_two_workers_with_more_than_fifty_pending_never_have_two_batches_i
     assert sending <= 50, f"{sending} filas en vuelo a la vez para un usuario"
 
 
-# --- 2. B-2: nada lleva unconfirmed a pending ------------------------------------------------------
+# --- 2. Nada lleva unconfirmed a pending ------------------------------------------------------
 
 
 def _raising(error: Exception) -> Responder:
@@ -418,7 +418,7 @@ async def test_full_turn_decrypts_sk_signs_and_applies_measured_mixed_batch(
     test_db_env, worker_engine, owner_engine, users, keyring, make_stack
 ):
     base = _base()
-    timestamps = [str(int(base.timestamp()) + offset) for offset in (0, 1, 2)]  # enviadas 3, 4, 5 de M5
+    timestamps = [str(int(base.timestamp()) + offset) for offset in (0, 1, 2)]  # enviadas 3, 4, 5
 
     def measured(params: dict[str, str]) -> httpx.Response:
         sent = _sent_timestamps(params)

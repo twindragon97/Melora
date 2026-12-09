@@ -4,16 +4,14 @@ Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), mismo
 estilo que `test_login.py` y `test_session_validation.py`. Las filas de
 `app_user`/`session`/`refresh_token` se insertan directamente con SQL (rol
 `melora_owner`) para poder fijar con precisión el estado exacto que decide
-cada rama de §4.2-§4.4, sin depender de un login real (M4 aún no modifica
-`identity/login.py` -- eso es un encargo aparte).
+cada rama de la rotación, la gracia y la reutilización, sin depender de un
+login real.
 
-Esta suite es "el corazón del encargo" (instrucciones de esta tarea): las
-tres pruebas de falso positivo de §4.5 son las que demuestran que la
+Las tres pruebas de falso positivo son las que demuestran que la
 rotación no echa a nadie por error, y la de concurrencia real es la única
-que de verdad demuestra que el `UPDATE` atómico (§4.2, último párrafo) hace
+que de verdad demuestra que el `UPDATE` atómico hace
 su trabajo -- una versión con una carrera de `SELECT` + `UPDATE` en Python
-la habría hecho fallar, y así se comprobó a mano antes de dejar esta
-implementación (ver el informe final de la tarea).
+la habría hecho fallar.
 """
 
 from __future__ import annotations
@@ -137,7 +135,7 @@ async def _insert_refresh_token(
     token: str | None = None,
 ) -> tuple[uuid.UUID, str]:
     """Inserta una fila de `refresh_token` con el estado exacto que decide una
-    rama de §4.2-§4.4, y devuelve `(id, cadena_en_claro)`.
+    rama de la rotación, la gracia y la reutilización, y devuelve `(id, cadena_en_claro)`.
     """
     refresh_token_id = uuid.uuid4()
     now = datetime.now(timezone.utc)
@@ -294,7 +292,7 @@ async def test_normal_rotation_marks_old_rotated_with_replaced_by_and_keeps_a_si
 
 
 # ---------------------------------------------------------------------------
-# §4.5, falso positivo 3 (y la prueba de concurrencia real exigida aparte):
+# Falso positivo 3 (y la prueba de concurrencia real, aparte):
 # dos rotaciones concurrentes del mismo token legítimo, contra PostgreSQL de
 # verdad. Es también el falso positivo 1 ("dos peticiones del cliente
 # refrescan a la vez"): desde el servidor, las dos situaciones son
@@ -330,7 +328,7 @@ async def test_concurrent_refreshes_of_the_same_token_do_not_revoke_the_session(
     assert first.status_code == 200
     assert second.status_code == 200
     first_body, second_body = first.json(), second.json()
-    # Dos pares distintos (§4.3: la gracia devuelve un par nuevo, nunca el
+    # Dos pares distintos (la gracia devuelve un par nuevo, nunca el
     # mismo par emitido antes).
     assert first_body["refresh_token"] != second_body["refresh_token"]
     assert first_body["access_token"] != second_body["access_token"]
@@ -357,7 +355,7 @@ async def test_concurrent_refreshes_of_the_same_token_do_not_revoke_the_session(
 async def test_concurrent_refreshes_with_two_different_tokens_of_the_family_both_succeed(
     test_db_env: Settings,
 ) -> None:
-    """Cuarto falso positivo, no enumerado en §4.5 y encontrado en la revisión de M4.
+    """Cuarto falso positivo: dos tokens distintos de la misma familia.
 
     La prueba de arriba lanza dos peticiones con el **mismo** token. Ésta usa
     dos **distintos** de la misma familia -- el `active` actual y el `rotated`
@@ -372,7 +370,7 @@ async def test_concurrent_refreshes_with_two_different_tokens_of_the_family_both
     obtenerlo ese token ya es `rotated` y el sustituto **todavía no es visible
     en la instantánea de esa sentencia** (READ COMMITTED). Cero filas, y el
     servicio lo interpretaba como estado inexplicable: `401
-    auth.session_revoked` a un cliente honesto, que por R-C5 borra su
+    auth.session_revoked` a un cliente honesto, que borra su
     credencial y exige contraseña otra vez.
 
     Contra la implementación anterior esto fallaba **20 de 20** veces. No es
@@ -404,7 +402,7 @@ async def test_concurrent_refreshes_with_two_different_tokens_of_the_family_both
 
 
 # ---------------------------------------------------------------------------
-# §4.5, falso positivo 2: corte de red tras rotar. El cliente nunca vio la
+# Falso positivo 2: corte de red tras rotar. El cliente nunca vio la
 # respuesta y reintenta con el token **anterior** (ya rotado) dentro de la
 # ventana de gracia.
 # ---------------------------------------------------------------------------
@@ -436,7 +434,7 @@ async def test_retry_after_a_lost_response_within_grace_gets_a_new_pair_not_revo
 async def test_grace_window_of_zero_disables_the_grace(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """§4.3: `MELORA_REFRESH_REUSE_GRACE_SECONDS=0` es la forma documentada de
+    """`MELORA_REFRESH_REUSE_GRACE_SECONDS=0` es la forma documentada de
     desactivar la gracia por completo -- confirma que el valor por defecto
     (10 s) es el que de verdad absorbe los reintentos de las pruebas de
     arriba, y no una coincidencia de temporización.
@@ -495,7 +493,7 @@ async def test_reuse_outside_the_grace_window_revokes_the_whole_family(
     assert current_active_row["revoke_reason"] == "refresh_reuse"
 
     # El token que estaba vigente en el momento de la reutilización tampoco
-    # sirve ya para nada: la familia entera murió (§4.4, punto 1-3).
+    # sirve ya para nada: la familia entera murió.
     async with _client(app) as client:
         follow_up = await client.post(_REFRESH_PATH, json={"refresh_token": current_active_token})
     assert follow_up.status_code == 401
@@ -518,7 +516,7 @@ async def _mark_replaced_by(settings: Settings, old_id: uuid.UUID, new_id: uuid.
 async def test_no_secret_leaks_into_the_security_log_on_reuse_detection(
     test_db_env: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """§4.4 punto 5: `user_id`, `session_id` e instante, y nada más."""
+    """El evento de reutilización lleva `user_id`, `session_id` e instante, y nada más."""
     app = create_app(settings=test_db_env)
     user_id, session_id = await _insert_user_and_session(test_db_env)
     _, stolen_token = await _insert_refresh_token(
@@ -538,7 +536,7 @@ async def test_no_secret_leaks_into_the_security_log_on_reuse_detection(
 
 
 # ---------------------------------------------------------------------------
-# Los demás rechazos de §7.2.
+# Los demás rechazos del refresh.
 # ---------------------------------------------------------------------------
 
 
@@ -576,7 +574,7 @@ async def test_expired_refresh_token_is_rejected_and_marked_revoked(
 async def test_disabled_account_cannot_resurrect_its_session_via_refresh(
     test_db_env: Settings,
 ) -> None:
-    """El camino directo (§4.2 paso 2): ni siquiera un `active` legítimo
+    """El camino directo: ni siquiera un `active` legítimo
     puede refrescar la sesión de una cuenta desactivada. La rotación
     tentativa se deshace por completo -- el token original queda `active`,
     listo para que una reactivación futura de la cuenta lo pueda usar.
@@ -599,7 +597,7 @@ async def test_disabled_account_cannot_resurrect_its_session_via_refresh(
 async def test_presenting_a_rotated_token_of_an_already_revoked_session_has_nothing_to_revoke(
     test_db_env: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Última fila de la tabla de §4.4: la familia ya está muerta por otra
+    """La familia ya está muerta por otra
     vía (aquí, un logout ya escrito a mano). No debe volver a registrarse un
     evento de reutilización por una presentación tardía sobre una sesión que
     ya no está viva.
@@ -633,10 +631,10 @@ async def test_presenting_a_rotated_token_of_an_already_revoked_session_has_noth
 async def test_non_ascii_refresh_token_is_rejected_not_a_server_error(
     test_db_env: Settings,
 ) -> None:
-    """Regresión del 500 no autenticado (revisión de M4, reproducido en vivo).
+    """Regresión del 500 no autenticado.
 
-    §7.2 exige `401 auth.refresh_token_invalid` para un token desconocido **o
-    mal formado**. El hash con `encode("ascii")` levantaba `UnicodeEncodeError`
+    Un token desconocido **o mal formado** debe dar `401 auth.refresh_token_invalid`.
+    El hash con `encode("ascii")` levantaba `UnicodeEncodeError`
     antes de llegar a la base, y `rotate` solo captura `(OSError,
     SQLAlchemyError)`: cualquiera podía provocar un `500` y una traza completa
     en el log con una petición de veinte bytes y sin credencial ninguna.
@@ -653,7 +651,7 @@ async def test_non_ascii_refresh_token_is_rejected_not_a_server_error(
 async def test_presenting_a_token_already_closed_as_expired_does_not_revoke_the_family(
     test_db_env: Settings,
 ) -> None:
-    """§4.4 sobre este caso concreto: "**no** es reutilización".
+    """Presentar un token caducado "**no** es reutilización".
 
     Un token que este servicio ya cerró por caducado queda `revoked` con
     motivo `expired`. Si su dueño lo vuelve a presentar y la familia sigue
@@ -702,7 +700,7 @@ async def test_malformed_body_is_a_validation_error(test_db_env: Settings) -> No
 
 # ---------------------------------------------------------------------------
 # Límite de peticiones: 60/min. Se prueba el contador por sesión, que
-# es el que fija ADR-0011 §6; el de por IP lo cubre `RateLimitMiddleware`,
+# es el que se prueba aquí; el de por IP lo cubre `RateLimitMiddleware`,
 # ya probado en `tests/unit/test_rate_limit.py` y `test_login.py`.
 # ---------------------------------------------------------------------------
 

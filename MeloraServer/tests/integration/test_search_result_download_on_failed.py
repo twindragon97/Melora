@@ -1,4 +1,4 @@
-"""`POST /api/v1/me/downloads/search-result` con `on_failed` (M19 S10-IT, ADR-0020 6).
+"""`POST /api/v1/me/downloads/search-result` con `on_failed`.
 
 Aplicación real, rol real y PostgreSQL (`melora_ci`); el proveedor es un doble
 sin red. Se siembra con un clic de verdad (materializa la pista T y su job J) y
@@ -168,7 +168,7 @@ async def test_on_failed_skip_explicito_se_comporta_como_el_defecto(
 async def test_el_mismo_clic_con_on_failed_retry_abre_un_job_nuevo_y_deja_el_fallido_intacto(
     test_db_env: Settings,
 ) -> None:
-    """ADR-0005 (enmienda 2026-11-11): el reintento crea un job nuevo; el viejo sigue `failed`
+    """El reintento crea un job nuevo; el viejo sigue `failed`
     y la fila del solicitante sobre el viejo queda `cancelled`."""
     app = create_app(catalog_provider_factory=lambda: _FakeProvider())
     headers, job_id = await _failed_job_after_first_click(test_db_env, app)

@@ -1,4 +1,4 @@
-"""0080 `restore_purge_expired_audit` y el paso 6 (M25 P4-8b): la retencion de la auditoria, como `melora_app`.
+"""0080 `restore_purge_expired_audit` y el paso 6: la retencion de la auditoria, como `melora_app`.
 
 La fixture vacia `audit_event` (su DELETE esta bloqueado por la retencion) y deja `restore_reconciliation` en `idle`.
 """

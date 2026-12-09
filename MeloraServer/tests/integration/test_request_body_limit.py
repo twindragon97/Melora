@@ -1,4 +1,4 @@
-"""H3: un cuerpo enorme sin sesión es 413, no 401 tras leerlo entero."""
+"""Un cuerpo enorme sin sesión es 413, no 401 tras leerlo entero."""
 
 from __future__ import annotations
 

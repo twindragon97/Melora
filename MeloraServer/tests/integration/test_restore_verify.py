@@ -1,4 +1,4 @@
-"""Paso 7 de la reconciliacion (ADR-0004 §8.4, M25 P4-8): verificacion en fallo cerrado.
+"""Paso 7 de la reconciliacion: verificacion en fallo cerrado.
 
 Se siembra con el dueno y se verifica como `melora_app`, el rol con el que corre la reconciliacion. La fixture limpia
 lo sembrado y deja `restore_reconciliation` en `idle`.

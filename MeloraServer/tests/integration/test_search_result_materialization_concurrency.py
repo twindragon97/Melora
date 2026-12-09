@@ -1,4 +1,4 @@
-"""`materialize_search_result` (M7 T5) con concurrencia real contra PostgreSQL.
+"""`materialize_search_result` con concurrencia real contra PostgreSQL.
 
 Las 9 pruebas deterministas de `test_search_result_materialization.py` inyectan
 la carrera con un espía; estas la provocan: varias tareas, cada una con su
@@ -231,7 +231,7 @@ async def test_clics_concurrentes_con_el_mismo_canal_comparten_un_artista_nuevo_
     assert not [o for o in outcomes if isinstance(o, BaseException)], outcomes
     primary = await _owner_run(test_db_env, "SELECT primary_artist_id FROM track")
     assert len(primary) == clicks
-    # D-206: los homónimos sembrados no se reutilizan; todos comparten el artista del canal.
+    # Los homónimos sembrados no se reutilizan; todos comparten el artista del canal.
     assert len({row["primary_artist_id"] for row in primary}) == 1
     assert primary[0]["primary_artist_id"] not in (_HIGH_ARTIST_ID, _LOW_ARTIST_ID)
     assert await _count(test_db_env, "artist") == 3
@@ -242,8 +242,8 @@ async def test_clics_concurrentes_con_el_mismo_canal_comparten_un_artista_nuevo_
 async def test_altas_concurrentes_de_un_artista_nuevo_pueden_crear_homonimos_sin_huerfanos(
     test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0020 §4.3, aceptado: dos videos distintos, mismo artista nuevo, dos artistas."""
-    # Dos usuarios: la clave 5 serializa los clics de uno mismo (R1b-H2) y la
+    """Dos videos distintos, mismo artista nuevo, dos artistas."""
+    # Dos usuarios: la clave 5 serializa los clics de uno mismo y la
     # barrera, dentro de la transaccion, no se podria cruzar entre ellos.
     users = [await _make_user(test_db_env) for _ in range(2)]
     _Gate(monkeypatch, parties=2)
@@ -301,7 +301,7 @@ async def test_el_tope_cuenta_una_sola_fila_por_clic_con_el_mismo_video(
 async def test_el_exceso_del_tope_esta_acotado_y_cada_clic_que_pasa_tiene_su_auditoria(
     test_db_env: Settings, app_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """ADR-0020 §6.2: contar y escribir no son atomicos; el exceso esta acotado por `m`."""
+    """Contar y escribir no son atomicos; el exceso esta acotado por `m`."""
     user = await _make_user(test_db_env)
     cap, clicks = 3, 10
 

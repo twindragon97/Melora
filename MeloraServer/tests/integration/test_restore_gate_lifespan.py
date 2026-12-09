@@ -1,4 +1,4 @@
-"""El `lifespan` de `api` no sirve con la compuerta de restauracion cerrada (M25 P4, ADR-0010 §3.3.1 p.6)."""
+"""El `lifespan` de `api` no sirve con la compuerta de restauracion cerrada."""
 
 from __future__ import annotations
 

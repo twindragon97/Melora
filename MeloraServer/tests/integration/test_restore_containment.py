@@ -313,9 +313,9 @@ async def test_melora_app_conserva_las_escrituras_de_su_propio_servicio(
 ) -> None:
     """Las cinco escrituras que `melora_app` necesita **para sus propias funciones**, no para la contención.
 
-    Esta prueba nació cuando la contención corría como `melora_app`, y la enmienda de ADR-0004 §8.4 (M25 P4,
-    ronda dos) la movió a `melora_owner`: la contención ya **no** depende de estos privilegios. Se conserva con
-    otro sentido, que es el que de verdad hace falta vigilar: que el endurecimiento de F1 —la 0082 revocando lo
+    Esta prueba nació cuando la contención corría como `melora_app`, y después pasó a `melora_owner`: la
+    contención ya **no** depende de estos privilegios. Se conserva con
+    otro sentido, que es el que de verdad hace falta vigilar: que el endurecimiento —la 0082 revocando lo
     que `api` no debe tener— **no se haya llevado por delante** lo que `api` sí necesita en servicio (desactivar
     una cuenta, revocar sesiones y refresh tokens, retirar una invitación, revocar un vale de restablecimiento
     desde `identity/credential_reset_access_revocation.py`).

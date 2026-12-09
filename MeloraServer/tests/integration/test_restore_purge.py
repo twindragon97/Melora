@@ -1,4 +1,4 @@
-"""Paso 5, fase B de la reconciliacion (ADR-0004 §8.4-§8.5, M25 P4-7): purga por identidad en modo reconciliacion.
+"""Paso 5, fase B de la reconciliacion: purga por identidad en modo reconciliacion.
 
 Lo que importa: la purga usa la MISMA rutina que el borrado normal (`delete_user_account`, 0079) y NO vuelve a
 escribir en el diario. La purga corre como `melora_app` con la reconciliacion reclamada, con commit real; la
@@ -137,7 +137,7 @@ async def test_la_purga_no_sube_el_contador_ni_anade_entradas_al_espejo(engines)
 
 async def test_el_borrado_normal_sigue_subiendo_el_contador_y_apuntando_en_el_diario(engines, test_db_env) -> None:
     """La firma de dos argumentos pasa `false`: el camino normal no debe haberse roto. Una transaccion del dueno,
-    con la entrada `users.delete` de actor `system` (N1), que se deshace: no deja nada en el espejo."""
+    con la entrada `users.delete` de actor `system`, que se deshace: no deja nada en el espejo."""
     owner, _ = engines
     user_id, _pseudonym = await _seed(owner, with_tombstone=False)
     pseudonym = generate_pseudonym()
@@ -235,7 +235,7 @@ async def test_el_seudonimo_es_el_del_tombstone_restaurado_y_no_se_crea_otro(eng
 
 
 async def test_la_purga_usa_el_seudonimo_recibido_y_no_lo_busca_por_el_digest_guardado(engines) -> None:
-    """Regresion de M1 y cierre de M1-c (0083): el tombstone del diario lleva un digest DISTINTO del guardado en
+    """Regresion (0083): el tombstone del diario lleva un digest DISTINTO del guardado en
     `app_user` (el relleno deja la version activa de hoy; el tombstone lleva la de entonces). Antes de la 0083 el
     `INSERT` del paso 5 chocaba con el UNIQUE del seudonimo (23505); ahora la funcion no inserta y conserva el del
     diario intacto (id, digest y fecha)."""
@@ -277,7 +277,7 @@ async def test_la_purga_usa_el_seudonimo_recibido_y_no_lo_busca_por_el_digest_gu
 
 
 async def test_en_reconciliacion_sin_tombstone_del_diario_falla_cerrado_y_no_borra_nada(engines) -> None:
-    """M1 retiro del lado Python la comprobacion «no hay tombstone restaurado» porque el `INSERT` de la funcion la
+    """Se retiro del lado Python la comprobacion «no hay tombstone restaurado» porque el `INSERT` de la funcion la
     hacia inutil; la 0083 la recupera en SQL (ME022): la funcion ya no fabrica tombstones."""
     owner, app = engines
     user_id, pseudonym = await _seed(owner, with_tombstone=False)

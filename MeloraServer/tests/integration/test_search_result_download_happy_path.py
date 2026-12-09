@@ -1,9 +1,9 @@
-"""`POST /api/v1/me/downloads/search-result`, **camino feliz** (M7 T7, `m7-search.md` §3.1.4).
+"""`POST /api/v1/me/downloads/search-result`, **camino feliz**.
 
 Aplicación real, rol real y PostgreSQL (`melora_ci`); el proveedor es un doble
 sin red que sirve tanto `get_song_details` (el clic) como `search_tracks` (la
 búsqueda), para poder comprobar la costura entre ambas: lo que el clic escribe
-es lo que la búsqueda tiene que ver después (S11, S13 y S17).
+es lo que la búsqueda tiene que ver después.
 """
 
 from __future__ import annotations

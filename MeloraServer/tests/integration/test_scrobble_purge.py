@@ -1,4 +1,4 @@
-"""Purga del outbox de scrobbling (M22 S7, V-1) contra PostgreSQL real, con el motor del worker."""
+"""Purga del outbox de scrobbling contra PostgreSQL real, con el motor del worker."""
 
 from __future__ import annotations
 

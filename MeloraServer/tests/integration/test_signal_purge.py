@@ -1,4 +1,4 @@
-"""Borrado de señales de Last.fm contra PostgreSQL real (M23a S14i, spec m23a-signals §6 y §9).
+"""Borrado de señales de Last.fm contra PostgreSQL real.
 
 `unlink` va con el rol `api`, la purga por gracia con el del `worker` y el propietario siembra y lee.
 Los `NOTIFY` se reciben con un `LISTEN` real. Nada de esto se había ejecutado antes: las unitarias usan
@@ -379,7 +379,7 @@ async def test_unknown_user_antiguo_pero_con_la_ultima_lectura_ok_no_se_purga(p:
 
 
 async def test_unknown_user_solo_en_recent_con_las_demas_leyendo_bien_no_purga(p: P) -> None:
-    """CF7 M6: el error 6 puede significar «parámetros inválidos» de un solo método."""
+    """El error 6 puede significar «parámetros inválidos» de un solo método."""
     guard = await p.user()
     await p.fill(guard, recent_outcome="unknown_user", failing_since=NOW - timedelta(days=8))
     await p.x(
@@ -409,7 +409,7 @@ async def test_unknown_user_en_todas_las_senales_purga(p: P) -> None:
 
 
 async def test_auth_error_vencido_avisa_en_la_primera_pasada_y_no_en_la_segunda(p: P) -> None:
-    """CF7 M8: sin nada que borrar no hay `status_changed`; `None` equivale a `insufficient_signals`."""
+    """Sin nada que borrar no hay `status_changed`; `None` equivale a `insufficient_signals`."""
     guard = await p.user(status="auth_error")
     await p.fill(guard)
     await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - GRACE)
@@ -425,7 +425,7 @@ async def test_auth_error_vencido_avisa_en_la_primera_pasada_y_no_en_la_segunda(
     assert second == []
 
 
-# 3b. Mixes y recomendaciones (M23b S16a) --------------------------------------------------------------
+# 3b. Mixes y recomendaciones --------------------------------------------------------------
 
 GENERATED_FULL = (1, 1, 1, 1, 1)
 GENERATED_NONE = (0, 0, 0, 0, 0)
@@ -583,7 +583,7 @@ async def test_purga_por_gracia_a_la_vez_que_evaluador_y_replace_signal_no_deja_
     if signal_rows:
         sync = await p.sync(guard, "top_artists_overall")
         assert sync is not None and sync["last_outcome"] == "ok"
-        # Si la lectura gana antes de la recomprobación, ya hay un éxito posterior y no se purga (CF7 M6).
+        # Si la lectura gana antes de la recomprobación, ya hay un éxito posterior y no se purga.
         kinds = {r["kind"] for r in signal_rows}
         assert kinds in ({"top_artist"}, {"top_artist", "recent_artist", "loved"}), f"residuo: {kinds}"
     assert (await p.link_row(guard)) is not None

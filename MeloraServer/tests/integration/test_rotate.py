@@ -1,4 +1,4 @@
-"""M15 S6-IT: rotación de la cola por HTTP contra PostgreSQL real.
+"""Rotación de la cola por HTTP contra PostgreSQL real.
 
 El SQL de `queue_rotation.py` (`unnest(CAST(... AS uuid[]), ...)`, el
 `NOT IN :matching_reasons` expansivo) no se había ejecutado nunca contra una
@@ -192,7 +192,7 @@ async def test_lo_que_esta_fuera_de_q_no_se_mueve_y_conserva_su_hueco(
     try:
         s = await _seed_bulk(test_db_env, services, app, 5)
         t = s.tracks
-        # D-243: t[1] en «Matching…» (diferido por identidad) SÍ está en Q; t[3]
+        # t[1] en «Matching…» (diferido por identidad) SÍ está en Q; t[3]
         # «Paused by you» (solicitud propia pausada) queda fuera y conserva su hueco (3).
         await _owner_execute(
             test_db_env,
@@ -371,7 +371,7 @@ async def test_paused_by_you_da_409_not_queued_por_la_ruta_de_lote(test_db_env: 
         await services.dispose()
 
 
-# --- 4. D-243: rotar por `external_video_id` --------------------------------------------
+# --- 4. Rotar por `external_video_id` --------------------------------------------
 
 
 async def _external_matching(settings, bulk_id, video_id="vidext1", position=10):

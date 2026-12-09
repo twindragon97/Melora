@@ -1,4 +1,4 @@
-"""Linea -> fila del espejo -> linea reconstruida, byte a byte (M25 P5, hipotesis de la auditoria).
+"""Linea -> fila del espejo -> linea reconstruida, byte a byte.
 
 La comprobacion de arranque reconstruye con `build_line_from_mirror_row` la linea de las generaciones que el checkpoint no
 cubre y la compara con la del fichero. Si una fila escrita por el paso de reproduccion de la reconciliacion

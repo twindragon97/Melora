@@ -1,6 +1,6 @@
-"""SQL del outbox de scrobbling (M22 S6b) contra PostgreSQL real, con el motor del worker.
+"""SQL del outbox de scrobbling contra PostgreSQL real, con el motor del worker.
 
-Dos workers a la vez, caída con `sending` y B-2 son de `test-verifier`: aquí el núcleo del SQL.
+Dos workers a la vez y caída con `sending` se prueban aparte: aquí el núcleo del SQL.
 """
 
 from __future__ import annotations

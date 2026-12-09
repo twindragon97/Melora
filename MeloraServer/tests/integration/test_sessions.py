@@ -1,5 +1,4 @@
-"""Los cuatro endpoints de sesiones y logout (M4 §6-7.5, paso 5 de
-`docs/specifications/m4-sessions.md` §9).
+"""Los cuatro endpoints de sesiones y logout.
 
 Contra `melora_ci`, sobre la app ASGI real (`httpx.ASGITransport`), mismo
 estilo que `test_refresh.py` y `test_session_validation.py`: las filas de
@@ -324,9 +323,7 @@ async def test_list_sessions_excludes_revoked_and_shows_multiple_alive_sessions(
 
 
 # ---------------------------------------------------------------------------
-# Requisito 3: `revoke_sessions_for_user`. Sin llamador de producción
-# para `account_disabled` todavía, pero probada directamente: es la función
-# que M24a enganchará.
+# `revoke_sessions_for_user`, probada directamente.
 # ---------------------------------------------------------------------------
 
 
@@ -543,8 +540,8 @@ async def test_delete_session_of_another_user_is_not_found_not_forbidden(
     test_db_env: Settings,
 ) -> None:
     """Aislamiento entre usuarios (invariante del proyecto): un usuario no
-    puede revocar la sesión de otro ni enterarse de que existe -- ADR-0011
-    §2 exige el mismo `404` que un identificador inexistente.
+    puede revocar la sesión de otro ni enterarse de que existe -- debe dar el
+    mismo `404` que un identificador inexistente.
     """
     app = create_app(settings=test_db_env)
     user_a = await _insert_user(test_db_env)
@@ -591,7 +588,7 @@ async def test_delete_session_with_a_malformed_id_is_a_validation_error(
 
 
 # ---------------------------------------------------------------------------
-# Rechazos comunes: sin sesión, y límite de peticiones (§7.5: 30/min por
+# Rechazos comunes: sin sesión, y límite de peticiones (30/min por
 # usuario en las dos operaciones de revocación).
 # ---------------------------------------------------------------------------
 
@@ -686,7 +683,7 @@ async def test_non_ascii_bearer_token_is_rejected_not_a_server_error(
     El access token sale de la cabecera `Authorization`, que el servidor ASGI
     decodifica como latin-1: cualquier byte alto llegaba al hasheo como
     carácter no ASCII y tumbaba **cualquier** endpoint autenticado, no solo el
-    refresh. Reproducido contra el servidor real durante la revisión de M4.
+    refresh.
     """
     app = create_app(settings=test_db_env)
 

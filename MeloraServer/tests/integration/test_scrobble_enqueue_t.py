@@ -1,7 +1,7 @@
-"""Encolar escuchas en `scrobble_outbox` desde `POST /me/listens` (M22 T-a), contra PostgreSQL real.
+"""Encolar escuchas en `scrobble_outbox` desde `POST /me/listens`, contra PostgreSQL real.
 
-Las unitarias usan una conexión de pega: aquí se ejecuta por primera vez el SQL de
-`lastfm/scrobble_enqueue.py`. Cubre spec m22 §8 y §10 (E-1, E-2, M-1).
+Las unitarias usan una conexión de pega: aquí se ejecuta el SQL de
+`lastfm/scrobble_enqueue.py`.
 """
 
 from __future__ import annotations
@@ -365,7 +365,7 @@ async def test_el_album_del_outbox_es_el_de_la_fila_de_historial(
         await engine.dispose()
     row_album = metadata[track_id].album_title
     assert outbox_album in {"Zulu", "Alfa"}
-    # D-293.15: el álbum de la fila que muestra /me/history.
+    # El álbum de la fila que muestra /me/history.
     assert outbox_album == row_album
 
 
@@ -379,7 +379,7 @@ async def test_pista_sin_album_track_encola_con_album_nulo(
         assert (await _outbox(test_db_env, user_id))[0]["album"] is None
 
 
-# --- 4 y 8. Pausa (DM-5) y aislamiento -------------------------------------------------
+# --- 4 y 8. Pausa y aislamiento -------------------------------------------------
 
 
 async def test_la_fila_nueva_hereda_la_pausa_vigente_del_usuario(

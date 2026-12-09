@@ -1,12 +1,11 @@
-"""`public.melora_scheduler_report` y `public.melora_renew_lease` (M15 S2-IT2, migracion
+"""`public.melora_scheduler_report` y `public.melora_renew_lease` (migracion
 0036) contra `melora_ci`.
 
-Lo que solo se ve ejecutando (`docs/specifications/m15-queue.md` §5 S2-IT2, ADR-0028
-§2.4, §4.1 y §4.2):
+Lo que solo se ve ejecutando:
 
 1. el informe es unico por intento y esta atado a worker, intento, lease y estado del
    job (`MLR02`, sin tocar el planificador);
-2. I19: el slot viejo de un worker cuyo job se volvio a reclamar no gasta el informe
+2. el slot viejo de un worker cuyo job se volvio a reclamar no gasta el informe
    del intento nuevo;
 3. el freno: nivel base, absorcion, escalada con jobs distintos, job repetido, techo,
    recuperacion con limpias y olvido que cuenta desde el fin del freno;
@@ -285,7 +284,7 @@ async def test_un_resultado_desconocido_da_22023(test_db_env: Settings, seed_wor
     assert await _attempt_outcome(test_db_env, job_id, attempt_no) is None
 
 
-# --- 2. I19 en SQL ---------------------------------------------------------------------
+# --- 2. Slot viejo ---------------------------------------------------------------------
 
 
 async def test_i19_el_slot_viejo_del_mismo_worker_no_gasta_el_informe_del_intento_nuevo(

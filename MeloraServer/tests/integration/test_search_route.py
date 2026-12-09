@@ -1,4 +1,4 @@
-"""`GET /api/v1/search` (M7 T2, `m7-search.md` §3.1) contra PostgreSQL real.
+"""`GET /api/v1/search` contra PostgreSQL real.
 
 El proveedor es un doble sin red que cuenta llamadas por método. Se siembra con
 el rol propietario y se busca por HTTP con el rol real de la aplicación.
@@ -294,7 +294,7 @@ def _external_video_ids(body: dict) -> list[str]:
     return [row["video_id"] for row in body["tracks"]["not_on_your_server_yet"]]
 
 
-# --- 1. D-149 ---------------------------------------------------------------
+# --- 1. Misma video_id que una pista disponible -----------------------------
 
 
 async def test_la_misma_video_id_de_una_pista_disponible_sale_solo_en_local(
@@ -324,7 +324,7 @@ async def test_la_misma_video_id_de_una_pista_disponible_sale_solo_en_local(
     assert _external_video_ids(body) == ["vid-ext-1"]
 
 
-# --- 2. D-150 ---------------------------------------------------------------
+# --- 2. Pista ajena sin audio -----------------------------------------------
 
 
 async def test_pista_ajena_con_recording_y_sin_audio_sale_externa_sin_track_id(
@@ -499,7 +499,7 @@ async def test_el_type_solo_consulta_y_devuelve_el_bloque_pedido(
             assert bool(body[kind][block]) == (kind in filled), (kind, block)
 
 
-# --- 8. D-157 ---------------------------------------------------------------
+# --- 8. Artista local y externo con el mismo nombre -------------------------
 
 
 async def test_un_artista_local_y_uno_externo_con_el_mismo_nombre_salen_los_dos(
@@ -623,7 +623,7 @@ async def test_la_consulta_no_aparece_en_los_registros(
     assert all(secreto not in r.getMessage() for r in server_records)
 
 
-# --- 6. Revisión (a) M1: la pista propia que solo da el proveedor -----------
+# --- 6. La pista propia que solo da el proveedor -----------
 
 
 async def test_pista_propia_que_el_proveedor_da_y_la_local_dejo_fuera_sale_al_final_una_vez(

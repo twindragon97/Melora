@@ -1,4 +1,4 @@
-"""S4b: biblioteca y Recently played resuelven por `album_provider_ref` (PostgreSQL real).
+"""Biblioteca y Recently played resuelven por `album_provider_ref` (PostgreSQL real).
 
 La copia se siembra directamente (`album` + `album_provider_ref`); el guardado y la escucha
 usan las rutas reales. Con copia la tarjeta sale del catalogo.
