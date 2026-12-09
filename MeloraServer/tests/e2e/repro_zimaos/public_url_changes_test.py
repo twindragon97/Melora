@@ -175,6 +175,8 @@ UNBALANCED_QUOTES = "'\"http://192.168.1.50:8000'"
 # Un valor que no es una URL http(s) limpia no se repite: el error lo enmascara.
 RECEIVED_UNBALANCED_VALUE = "recibido <***>"
 RAW_UNBALANCED_VALUE = '"http://192.168.1.50:8000'
+# La comilla inicial impide reconocer el esquema: el motivo se fija para que otro rechazo no pase por éste.
+SCHEME_REJECTION_REASON = "el esquema debe ser http o https"
 VALID_BASE = "http://192.168.1.50:8000"
 
 
@@ -187,6 +189,7 @@ def _assert_both_up(outcome: Outcome, expected_link_base: str, *, uses_public_ur
 
 def _assert_rejected_scheme(outcome: Outcome, service: str) -> None:
     log = outcome.api_log if service == "api" else outcome.worker_log
+    assert SCHEME_REJECTION_REASON in log
     assert RECEIVED_UNBALANCED_VALUE in log
     assert RAW_UNBALANCED_VALUE not in log
     assert INVALID_URL_EXPECTATION in log

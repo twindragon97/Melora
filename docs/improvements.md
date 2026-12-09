@@ -7540,3 +7540,16 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   `docker volume rm` del `finally` lleva `timeout`: si salta `TimeoutExpired`, tapa la excepción original de la prueba
   y se salta el `rm -rf` de la carpeta del anfitrión que va detrás. Remedio: capturar `TimeoutExpired` ahí o mover el
   `rm -rf` antes.
+- AA. (Revisión y auditoría de la tanda 3 de P28, bajas.)
+  - La caché de yt-dlp (`--cache-dir /data/cache/yt-dlp`, `MeloraServer/src/melora/providers/youtube_music_audio.py`)
+    va en un volumen que `api` también monta con escritura y reclama en el entrypoint, aunque sólo la usa el worker.
+    Si yt-dlp tratara alguna entrada de caché como código, `api` comprometida podría influir en el worker (no medido
+    con la versión de la imagen). Remedio: quitar `cache` de `api` o montarlo `:ro` y sacarlo de sus `owned_paths`.
+    Además la ruta está fija: un worker fuera de la imagen la crearía en la raíz del disco.
+  - `journal_export.file` (`MeloraServer/src/melora/backup/restore_plan.py`) sólo protege el último componente
+    frente a enlaces: `sub/x` con `sub` enlazado fuera hace leer y hashear un fichero externo. Impacto casi nulo (el
+    hash no se filtra y la importación exige el MAC). Remedio: exigir un único componente.
+  - En `check_journal_export`, `except BaseException: os.close(fd)` puede lanzar EBADF si `os.fdopen` ya lo cerró y
+    tapar la excepción original. Remedio: el mismo `try/except OSError` que `platform/safe_read.py`.
+  - `tests/integration/test_admin_restore_notice_dismiss.py` hace `TRUNCATE audit_event, user_tombstone,
+    security_journal_entry` sobre su base: no compartirla con otra prueba que lea esas tablas a la vez.
