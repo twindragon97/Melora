@@ -1,4 +1,4 @@
-"""S4: el bucle `run_forever` con varios slots (ADR-0028 §7, spec m15 §1.5).
+"""El bucle `run_forever` con varios slots.
 
 `_claim_jobs` y `_process_claimed_job` se sustituyen por dobles: lo que se vigila
 es el reparto de lo reclamado a tareas, el `attempt_no` de cada una, la

@@ -1,4 +1,4 @@
-"""M24b S3: `GET /api/v1/admin/providers` a nivel de ruta y del lector (sin base)."""
+"""`GET /api/v1/admin/providers` a nivel de ruta y del lector (sin base)."""
 
 from __future__ import annotations
 
@@ -138,7 +138,7 @@ async def test_con_el_freno_vencido_o_a_cero_brake_es_null() -> None:
 
 
 async def test_rate_limited_until_se_devuelve_tal_cual_aunque_haya_vencido() -> None:
-    """DM-6: el disyuntor sigue abierto hasta que la sonda lo pone a NULL; vencer solo da derecho a sondear."""
+    """El disyuntor sigue abierto hasta que la sonda lo pone a NULL; vencer solo da derecho a sondear."""
     expired = _reading(lastfm_gate=LastfmGateReading(None, None, NOW - timedelta(seconds=1)))
     at_now = _reading(lastfm_gate=LastfmGateReading(None, None, NOW))
     future = _reading(lastfm_gate=LastfmGateReading(None, None, NOW + timedelta(seconds=1)))

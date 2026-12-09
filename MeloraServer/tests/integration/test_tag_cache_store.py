@@ -1,4 +1,4 @@
-"""`PostgresTagCacheStore` contra PostgreSQL real (M23b S3b-2). Rol del worker; el propietario lee."""
+"""`PostgresTagCacheStore` contra PostgreSQL real. Rol del worker; el propietario lee."""
 
 from __future__ import annotations
 

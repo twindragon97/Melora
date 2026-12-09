@@ -1,4 +1,4 @@
-"""`GET /api/v1/albums/{ref}` (S-A1 de `unified-album-view.md`), sin base ni red.
+"""`GET /api/v1/albums/{ref}`, sin base ni red.
 
 Reutiliza los dobles de `test_external_album_route.py` (proveedor, motor, cruce con el catálogo,
 mundo de copias): son los mismos que ya fijan la página externa, de la que esta ruta reutiliza
@@ -317,7 +317,7 @@ async def test_copia_sin_lista_servida_en_vivo_lleva_su_album_id(
 async def test_vivo_fallido_con_copia_guardada_se_ve_guardado(
     engine: _CountingEngine, copy_world: _CopyWorld, linked: _Linked
 ) -> None:
-    # Spec unified-album-view §2.3: guardado es estado de la base, no del proveedor.
+    # Guardado es estado de la base, no del proveedor.
     copy_world.copy = _copy(fetched_at=None)
     copy_world.saved_album_at = _SAVED_AT
     provider = _Provider(engine, _album())

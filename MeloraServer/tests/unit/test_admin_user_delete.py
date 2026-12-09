@@ -1,4 +1,4 @@
-"""M24a-5 S3b: `DELETE /admin/users/{id}` con un servicio doble (la lógica tiene sus propias pruebas).
+"""`DELETE /admin/users/{id}` con un servicio doble (la lógica tiene sus propias pruebas).
 
 La integración (borrado real, sesiones, auditoría) es una pieza aparte.
 """

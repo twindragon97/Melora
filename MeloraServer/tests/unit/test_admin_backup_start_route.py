@@ -347,7 +347,7 @@ async def test_sin_ninguna_copia_arranca() -> None:
 
 
 async def test_fallo_persistente_el_intento_reciente_bloquea_aunque_no_haya_copia_buena() -> None:
-    """Escenario de D-397: sin copia buena nueva (disco lleno) el intervalo sigue contando desde el INTENTO."""
+    """Sin copia buena nueva (disco lleno) el intervalo sigue contando desde el INTENTO."""
     run_pass = _Pass()
     audit = _Audit()
 

@@ -1,4 +1,4 @@
-"""«Try again» bajo carrera y sobre items de lote (M24c-5 I5c, spec §5.2.1 puntos 1 y 2, §5.7).
+"""«Try again» bajo carrera y sobre items de lote.
 
 Mismo escenario que `test_try_again_does_not_touch_others.py`: A y B piden la misma pista, el job
 `failed` es compartido y los dos conservan su fila `active` sobre él.

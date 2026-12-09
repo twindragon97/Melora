@@ -46,7 +46,7 @@ from melora.providers.audio_source import AcquiredAudio, AcquisitionProgress
 from melora.providers.audio_source import AudioSourceError
 
 # ---------------------------------------------------------------------------
-# a) compute_backoff (L133) -- ADR-0005 §8
+# a) compute_backoff
 # ---------------------------------------------------------------------------
 
 _BACKOFF = WorkerBackoffSettings(
@@ -99,7 +99,7 @@ def test_jitter_se_queda_dentro_de_la_fraccion() -> None:
 
 
 # ---------------------------------------------------------------------------
-# b) decide_failure_disposition (L195) -- ADR-0005 §8
+# b) decide_failure_disposition
 # ---------------------------------------------------------------------------
 
 _WORKER_SETTINGS = WorkerSettings(max_attempts=5, backoff=_BACKOFF)
@@ -178,7 +178,7 @@ def test_no_reintentable_es_terminal_a_la_primera_aunque_haya_cupo() -> None:
 
 
 # ---------------------------------------------------------------------------
-# c) decide_lease_expiry_disposition (L250) -- ADR-0005 §8
+# c) decide_lease_expiry_disposition
 # ---------------------------------------------------------------------------
 
 _LEASE_SETTINGS = WorkerSettings(max_lease_recoveries=3, backoff=_BACKOFF)
@@ -200,7 +200,7 @@ def test_limite_exacto_de_recuperaciones_de_lease(
     """El contador se prueba uno a uno alrededor del límite, no sólo en los
     extremos: un error de "uno de más/uno de menos" en `>` vs `>=` es
     justamente el fallo típico de un contador. Mutación: cambiar `>` por
-    `>=` en `decide_lease_expiry_disposition` (L263).
+    `>=` en `decide_lease_expiry_disposition`.
     """
     disposition = decide_lease_expiry_disposition(
         attempts_before=0,
@@ -213,7 +213,7 @@ def test_limite_exacto_de_recuperaciones_de_lease(
 
 
 def test_requeue_de_lease_vencido_usa_backoff_de_clase_transient() -> None:
-    """ADR-0005 §8: la clase de la recuperación de lease es `transient`, no
+    """La clase de la recuperación de lease es `transient`, no
     la que tuviera el job antes. Se comprueba indirectamente: con
     `attempts_before=0` el backoff resultante es el de `attempt_no=1` sin
     suelo de `rate_limited` (30 s), igual que cualquier `transient`.
@@ -231,7 +231,7 @@ def test_requeue_de_lease_vencido_usa_backoff_de_clase_transient() -> None:
 
 
 # ---------------------------------------------------------------------------
-# d) ProgressThrottle (L281) -- ADR-0005 §11
+# d) ProgressThrottle
 # ---------------------------------------------------------------------------
 
 
@@ -315,10 +315,10 @@ class _ExecResult:
     def __init__(self, row: Any = None, scalar: Any = None, rowcount: int = 1) -> None:
         self._row = row
         self._scalar = scalar
-        #: H-4: el equivalente, en este doble, del `rowcount` real que
+        #: El equivalente, en este doble, del `rowcount` real que
         #: SQLAlchemy da tras un `UPDATE`. Por defecto `1` ("la fila sí se
         #: tocó") para que las pruebas que no son sobre *fencing* no tengan
-        #: que preocuparse de esto -- solo las pruebas de H-4 lo fuerzan a `0`
+        #: que preocuparse de esto -- solo las de fencing lo fuerzan a `0`
         #: a través de `_RecordingConnection(fenced_writes_match=False)`.
         self.rowcount = rowcount
 
@@ -329,21 +329,19 @@ class _ExecResult:
         return self._scalar
 
 
-#: H-4, arreglo de mutación (informe de este encargo): el doble solía decidir
-#: si una sentencia estaba fenced buscando "locked_by = :worker_id" en su
-#: propio texto -- es decir, derivaba su comportamiento del mismo SQL que la
-#: prueba debía vigilar. Medido por mutación: quitar sólo "AND state =
-#: 'downloading'" de `_MARK_AVAILABLE_SQL` (dejando intacto el
-#: "locked_by = :worker_id" del que depende esa búsqueda) no cambiaba en
-#: nada la clasificación del doble, así que la prueba de fencing seguía en
-#: verde con una condición de la vida real debilitada.
+#: Reconocer una sentencia fenced buscando "locked_by = :worker_id" en su
+#: propio texto derivaría el comportamiento del doble del mismo SQL que la
+#: prueba debe vigilar: quitar sólo "AND state = 'downloading'" de
+#: `_MARK_AVAILABLE_SQL` (dejando intacto el "locked_by = :worker_id" del que
+#: depende esa búsqueda) no cambiaría la clasificación del doble, y la prueba
+#: de fencing seguiría en verde con una condición de la vida real debilitada.
 #:
-#: El arreglo: identificar las cuatro sentencias fenced por **identidad del
+#: Por eso se identifican las cuatro sentencias fenced por **identidad del
 #: objeto** `text()` que ya expone el módulo de producción, nunca por su
 #: contenido. Esto hace honesto lo que esta prueba puede afirmar -- cómo
 #: reacciona `AcquisitionWorker` a un `rowcount` dado, no si el SQL real
 #: todavía tiene el `WHERE` correcto -- y es inmune a cualquier mutación del
-#: texto de la sentencia, incluida la que delató el problema. Lo que esta
+#: texto de la sentencia. Lo que esta
 #: prueba ya no puede ver (que el propio SQL siga filtrando por
 #: `locked_by`/`state` de verdad) lo cubre, para `_MARK_FAILED_BY_WORKER_SQL`,
 #: la prueba de integración `test_fencing_en_mark_failed_lo_impone_postgres_de_verdad`
@@ -375,12 +373,12 @@ class _RecordingConnection:
         report_error: BaseException | None = None,
     ) -> None:
         self.calls: list[tuple[str, dict[str, Any]]] = []
-        #: S3c: lo que devuelve `melora_scheduler_report` (evento de salud), o
+        #: Lo que devuelve `melora_scheduler_report` (evento de salud), o
         #: la excepción que lanza (p. ej. `MLR02`).
         self._report_event = report_event
         self._report_error = report_error
         self._expired_lease_rows = list(expired_lease_rows or [])
-        # H-4: si `False`, cualquiera de `_FENCED_STATEMENTS` (ver su
+        # Si `False`, cualquiera de `_FENCED_STATEMENTS` (ver su
         # comentario arriba sobre por qué se reconocen por identidad y no por
         # texto) simula "el job ya tiene otro `locked_by`": devuelve
         # `rowcount=0`, como haría Postgres si el `WHERE` no encontrara
@@ -553,8 +551,7 @@ async def test_reintentable_sin_cupo_termina_en_failed_en_run_once(
 
 
 # ---------------------------------------------------------------------------
-# Plazo global por intento (hallazgo de revisión de código, m13-download.md
-# §4.6): un `AudioSource.acquire()` que se cuelga -- nunca lanza, nunca
+# Plazo global por intento: un `AudioSource.acquire()` que se cuelga -- nunca lanza, nunca
 # termina -- no puede bloquear el job para siempre: sin plazo, el *heartbeat*
 # sigue renovando el lease mientras el proceso viva, y como el worker procesa
 # un job a la vez, eso detiene la cola entera de la instancia.
@@ -604,7 +601,7 @@ async def test_acquire_colgado_vence_el_plazo_global_y_se_clasifica_transient(
 
 
 # ---------------------------------------------------------------------------
-# H-2 (auditoría de seguridad M13): `failure_reason` nunca lleva el texto
+# `failure_reason` nunca lleva el texto
 # crudo de un subproceso externo (yt-dlp/ffprobe) -- solo el mensaje de
 # catálogo de la clase. El detalle crudo solo puede verse en el log, a nivel
 # debug.
@@ -626,8 +623,8 @@ async def test_fallo_persiste_el_mensaje_de_catalogo_no_el_detalle_crudo(
     """El detalle crudo se modela aquí con un `stderr` que, si se persistiera
     tal cual (el fallo que esta prueba cierra), nombraría una ruta interna
     del servidor y el propio `job_id` dentro de ella -- igual que puede
-    nombrar un fichero de cookies o un token el día que D-29 traiga
-    credenciales de instancia. Lo que tiene que llegar a las tres columnas
+    nombrar un fichero de cookies o un token si hubiera credenciales de
+    instancia. Lo que tiene que llegar a las tres columnas
     (`acquisition_job.failure_reason`, `job_attempt.error_detail`,
     `job_event.detail`) es el mensaje de catálogo de la clase; el texto
     crudo solo puede aparecer en el log del worker, a nivel `debug`.
@@ -687,7 +684,7 @@ async def test_fallo_persiste_el_mensaje_de_catalogo_no_el_detalle_crudo(
 async def test_cancelacion_antes_de_adquirir_no_llama_a_acquire(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """D-35/ADR-0005 §7.4: si ya estaba cancelado al primer punto de control,
+    """Si ya estaba cancelado al primer punto de control,
     ni siquiera se llama a `acquire`. Mutación: comprobar la cancelación
     después de descargar en vez de antes.
     """
@@ -729,7 +726,7 @@ async def test_cancelacion_despues_de_adquirir_descarta_los_bytes(
 async def test_un_job_en_validating_no_se_aborta(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """D-03: pasado el segundo punto de control (ya con los bytes en disco),
+    """Pasado el segundo punto de control (ya con los bytes en disco),
     `_finish_success`/la publicación no vuelve a comprobar `cancel_requested`
     -- los bytes ya descargados benefician a toda la pool.
 
@@ -776,7 +773,7 @@ async def test_un_job_en_validating_no_se_aborta(
 async def test_el_heartbeat_renueva_el_lease_y_se_cancela_al_acabar_el_intento(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """ADR-0005 §9: el heartbeat renueva mientras la descarga está en curso y
+    """El heartbeat renueva mientras la descarga está en curso y
     se cancela (sin dejar la tarea viva) en cuanto el intento termina.
     Mutación: no cancelar `heartbeat_task` en el `finally` de
     `_process_claimed_job`, o no esperarlo tras cancelarlo.
@@ -874,13 +871,13 @@ async def test_bytes_done_del_camino_de_exito_usa_el_tamano_publicado_no_un_stat
 
 
 # ---------------------------------------------------------------------------
-# f) H-4 (auditoría de seguridad M13): fencing de lease en las sentencias de
+# f) Fencing de lease en las sentencias de
 # transición del worker.
 #
 # Las cuatro pruebas de abajo comparten la misma forma: `_RecordingEngine(
 # fenced_writes_match=...)` decide si la sentencia fenced de turno "encuentra"
 # la fila (mismo `locked_by`, el caso normal) o no (`locked_by` ajeno -- el
-# escenario que H-5 hace probable: el lease venció mientras la descarga iba
+# escenario que se da cuando el lease venció mientras la descarga iba
 # bien, el reaper ya reencoló el job, y este worker, que seguía bloqueado,
 # llega tarde a escribir su resultado). Con `fenced_writes_match=False` se
 # afirma la mitad "no escribe nada": ni `job_attempt` ni `job_event` de un
@@ -914,7 +911,7 @@ def _assert_attempt_closed_only_when_still_ours(
             "que ya no es nuestro"
         )
         assert record_job_event_mock.await_count == 0
-    # F14: el temporal es del intento (`<job_id>/<attempt_no>`), así que se
+    # El temporal es del intento (`<job_id>/<attempt_no>`), así que se
     # purga también cuando el fencing corta el cierre.
     assert not job_dir.exists(), "el temporal del intento propio se purga siempre"
 
@@ -1063,7 +1060,7 @@ async def test_fencing_en_mark_cancelled(
 
 
 # ---------------------------------------------------------------------------
-# QF1 (revisión/auditoría de 1efd94f): el escritor de progreso se cierra antes
+# El escritor de progreso se cierra antes
 # del estado terminal, sus errores no cambian el resultado del job y el último
 # punto descartado por el límite se escribe al terminar la descarga.
 # ---------------------------------------------------------------------------
@@ -1189,15 +1186,10 @@ def test_last_dropped_se_limpia_al_escribir_y_se_fija_al_descartar() -> None:
     assert throttle.last_dropped is None
 
 
-# ---------------------------------------------------------------------------
-# F8 (revisión final M15, R2-M3 y R2-M4)
-# ---------------------------------------------------------------------------
-
-
 async def test_el_intento_anota_source_ref_con_el_video_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """R2-M3. Mutación: quitar `_record_source_ref` de `_run_attempt`."""
+    """Mutación: quitar `_record_source_ref` de `_run_attempt`."""
     claimed = _claimed()
     _patch_claim_and_input(monkeypatch, claimed)
     engine = _RecordingEngine()
@@ -1221,7 +1213,7 @@ async def test_el_intento_anota_source_ref_con_el_video_id(
 async def test_si_la_lease_se_pierde_se_cancela_la_adquisicion_y_no_se_cierra_nada(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """R2-M4. `melora_renew_lease` devuelve `False`: el intento en curso se
+    """`melora_renew_lease` devuelve `False`: el intento en curso se
     cancela (no espera a `acquire_timeout_seconds`) y no hay cierre ni
     informe al planificador. Mutación: no cancelar `attempt_task` en
     `cancel_attempt_if_lease_lost`.
@@ -1259,7 +1251,7 @@ async def test_si_la_lease_se_pierde_se_cancela_la_adquisicion_y_no_se_cierra_na
 async def test_el_temporal_es_por_intento_y_el_reaper_borra_solo_el_del_intento_vencido(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """R2-M4. La ruta es `<job_id>/<attempt_no>` y el reaper no toca el
+    """La ruta es `<job_id>/<attempt_no>` y el reaper no toca el
     directorio de otro intento del mismo job. Mutación: devolver
     `tmp_jobs_root / str(job_id)` en `attempt_tmp_dir`, o purgar el
     directorio del job entero en el reaper.

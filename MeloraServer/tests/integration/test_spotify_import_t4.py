@@ -1,10 +1,11 @@
-"""M20 T4 (spec `m20-spotify-import.md` §5): enlaces de canción y de álbum, por HTTP real.
+"""Enlaces de canción y de álbum, por HTTP real.
 
 Extremo a extremo contra `melora_ci`: `POST /me/spotify-imports/track` y `/album` de una
-`create_app` real, con el servicio real de álbum (`find`/`save`, camino de D-257) y el SQL real de la
-canción. Sólo se sustituyen los bordes de red: Spotify (un doble de `SpotifyImportProvider`), el
-catálogo de YouTube Music (un doble de proveedor de catálogo) y, para la canción, el buscador y la
-materialización de `melora.matching.service` (los dobles de los humos de S5).
+`create_app` real, con el servicio real de álbum (`find`/`save`, el de los álbumes guardados) y el
+SQL real de la canción. Sólo se sustituyen los bordes de red: Spotify (un doble de
+`SpotifyImportProvider`), el catálogo de YouTube Music (un doble de proveedor de catálogo) y, para
+la canción, el buscador y la materialización de `melora.matching.service` (los dobles de los humos
+de la elección).
 """
 
 from __future__ import annotations
@@ -167,7 +168,7 @@ async def revoke_downloads(world: World, user_id: uuid.UUID) -> None:
 
 
 async def nothing_downloaded(world: World, *users: uuid.UUID) -> bool:
-    """Ni lote ni petición individual para esos usuarios (D-282.2)."""
+    """Ni lote ni petición individual para esos usuarios."""
     batch = await _rows(
         world, "SELECT 1 FROM bulk_download_request WHERE user_id = ANY(:u)", u=list(users)
     )

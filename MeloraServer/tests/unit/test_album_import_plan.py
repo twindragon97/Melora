@@ -1,4 +1,4 @@
-"""El plan puro de la importación de un álbum (D-257, saved-album-import.md §1.3)."""
+"""El plan puro de la importación de un álbum."""
 
 from __future__ import annotations
 

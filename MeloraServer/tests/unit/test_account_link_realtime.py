@@ -1,4 +1,4 @@
-"""M21 S8: `melora_account_links` -> `account.link_changed` (spec m21 §2.8).
+"""`melora_account_links` -> `account.link_changed`.
 
 Cubre el emisor (carga mínima, sin datos de la cuenta), el parseo estricto del listener, la
 agrupación de ráfagas, la relectura y el hub (sólo el dueño). El SQL de la relectura y el NOTIFY

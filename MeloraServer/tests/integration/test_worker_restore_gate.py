@@ -1,9 +1,9 @@
-"""M25 P4 ronda dos: el worker no trabaja con la compuerta de restauración cerrada (ADR-0010 3.3.2).
+"""El worker no trabaja con la compuerta de restauración cerrada.
 
 Todas las pruebas de comportamiento arrancan `worker.main.run` de verdad y miran el **efecto**: que el
 trabajo que el worker haría (reclamar un job, purgar la auditoría) no ocurrió, no que se llamara a tal
-función. La compuerta se cierra por cada uno de sus tres caminos (S3 fila, S1 fichero, S2 contador contra
-fichero), que son lecturas distintas.
+función. La compuerta se cierra por cada uno de sus tres caminos (la fila, el fichero y el contador contra
+el fichero), que son lecturas distintas.
 """
 
 from __future__ import annotations

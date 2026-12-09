@@ -1,4 +1,4 @@
-"""M24c-1b S2b-1: registro de interés de admin en la cola (spec m24c-downloads §1.5/§1.6)."""
+"""Registro de interés de admin en la cola."""
 
 from __future__ import annotations
 

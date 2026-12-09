@@ -1,4 +1,4 @@
-"""Reintento masivo de fallidos (M24c-6 S7e): orden de las piezas y convergencia, sin base.
+"""Reintento masivo de fallidos: orden de las piezas y convergencia, sin base.
 
 Las piezas componidas ya tienen sus propias pruebas; aqui se fija la composicion.
 """

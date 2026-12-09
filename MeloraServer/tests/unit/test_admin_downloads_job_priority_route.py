@@ -1,4 +1,4 @@
-"""M24c-7 S8d: `PUT|DELETE /api/v1/admin/downloads/jobs/{job_id}/priority` con un servicio falso."""
+"""`PUT|DELETE /api/v1/admin/downloads/jobs/{job_id}/priority` con un servicio falso."""
 
 from __future__ import annotations
 

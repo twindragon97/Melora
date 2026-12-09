@@ -1,8 +1,8 @@
-"""`apply_refresh` sin base de datos (D-257 S5b1).
+"""`apply_refresh` sin base de datos.
 
 La conexión es un doble que anota qué sentencia corre y con qué parámetros. El SQL
 real (el `FOR UPDATE`, el `CASE` de `upstream_missing_since`, las restricciones)
-lo prueba T3 contra PostgreSQL.
+lo prueban las pruebas de integración contra PostgreSQL.
 """
 
 from __future__ import annotations

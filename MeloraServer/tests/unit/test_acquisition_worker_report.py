@@ -1,9 +1,9 @@
-"""S3c: el worker informa de cada cierre con `melora_scheduler_report`.
+"""El worker informa de cada cierre con `melora_scheduler_report`.
 
 Se vigila lo que decide el worker, no el SQL de la función: la señal que sale
 de cada clase de fallo, que el informe sea la primera sentencia del cierre,
 que `MLR02` no cierre nada y que el evento de salud se valide antes de
-escribirse (ADR-0028 §2.4, §4.1; spec m15 §1.3, D2-S.2).
+escribirse.
 """
 
 from __future__ import annotations

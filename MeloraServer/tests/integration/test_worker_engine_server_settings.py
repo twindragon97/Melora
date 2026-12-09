@@ -1,4 +1,4 @@
-"""El motor del worker llega a la base con los límites de tiempo puestos (M15 S-ops)."""
+"""El motor del worker llega a la base con los límites de tiempo puestos."""
 
 from __future__ import annotations
 

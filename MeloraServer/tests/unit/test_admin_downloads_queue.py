@@ -1,4 +1,4 @@
-"""M24c-1a S1: `GET /admin/downloads/queue` con un lector doble.
+"""`GET /admin/downloads/queue` con un lector doble.
 
 Las consultas contra Postgres (job compartido, `awaiting_pick`, `failed` sin solicitantes,
 foto coherente) son la integración, que es otra pieza. Aquí: permiso, forma, pausa y freno,
@@ -441,7 +441,7 @@ def test_brake_is_active_until_its_end_then_recovering() -> None:
     assert recovering.state == "recovering"
 
 
-# -- M24c-2 S3b-1: PUT/DELETE /queue/pause ------------------------------------
+# -- PUT/DELETE /queue/pause ------------------------------------
 
 PAUSE_URL = URL + "/pause"
 ADMIN_USER_ID = uuid.UUID(int=1)

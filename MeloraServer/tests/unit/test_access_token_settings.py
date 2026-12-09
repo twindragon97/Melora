@@ -1,9 +1,9 @@
 """`platform/config.py:load_access_token_settings`: validación de `int`.
 
-Revisión de código de M3, A4: antes era `int(os.environ[...])` crudo.
-`MELORA_ACCESS_TOKEN_TTL_SECONDS=abc` reventaba con un `ValueError` pelado
+Un `int(os.environ[...])` crudo con
+`MELORA_ACCESS_TOKEN_TTL_SECONDS=abc` reventaría con un `ValueError` pelado
 dentro del factory de Uvicorn (`create_app()`, sin `try/except` alrededor), y
-`=0` emitía sesiones ya caducadas sin decir nada. El resto de la
+`=0` emitiría sesiones ya caducadas sin decir nada. El resto de la
 configuración del proyecto valida con `ConfigurationError`; esto la iguala.
 
 **Aislada del `.env` real** (fixture `_isolated_from_real_dotenv`, autouse):

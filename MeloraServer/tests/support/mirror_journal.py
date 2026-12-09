@@ -1,4 +1,4 @@
-"""Diario de pruebas que es AUTENTICO para lo que el espejo de `melora_ci` ya tiene (M25 P4 ronda dos, L3).
+"""Diario de pruebas que es AUTENTICO para lo que el espejo de `melora_ci` ya tiene.
 
 `melora_ci` es compartida: otras pruebas dejan filas en `security_journal_entry`, y a veces PENDIENTES
 (`journaled_at IS NULL`). El paso 2 de la reconciliacion valida cada pendiente contra la linea de su generacion, byte a
@@ -68,7 +68,7 @@ def build_chain_lines(
 
 
 async def seed_pending_row(owner: AsyncEngine) -> int:
-    """Deja una fila pendiente nueva en el espejo, por el camino legal (R-1: contador +1; R-2: `journaled_at` NULL).
+    """Deja una fila pendiente nueva en el espejo, por el camino legal (contador +1 y `journaled_at` NULL).
 
     No se puede deshacer (el espejo es append-only), pero la reconciliacion la marca, que es lo que se comprueba.
     Devuelve su generacion.

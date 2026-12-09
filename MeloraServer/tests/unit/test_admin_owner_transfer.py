@@ -1,4 +1,4 @@
-"""M24a-6 S1b: `POST /admin/users/{id}/owner-transfer` con servicios dobles (la lógica tiene sus pruebas).
+"""`POST /admin/users/{id}/owner-transfer` con servicios dobles (la lógica tiene sus pruebas).
 
 La integración (traspaso real, sesiones, auditoría) es una pieza aparte.
 """

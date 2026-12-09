@@ -110,7 +110,7 @@ async def test_s5_closed_failure_raises_without_reconciling(wire) -> None:
 
 
 async def test_an_unverifiable_marker_never_reconciles_and_the_gate_stays_closed(wire) -> None:
-    """BLOQUEO M25: con el volumen ilegible `run_reconciliation` mutaba la base en cada reinicio."""
+    """Con el volumen ilegible `run_reconciliation` mutaba la base en cada reinicio."""
     # El resultado sale de la evaluacion real, no de una constante: lo que se prueba es el mapeo a estado.
     unverifiable = evaluate_restore_gate_readings(
         RestoreGateReadings(

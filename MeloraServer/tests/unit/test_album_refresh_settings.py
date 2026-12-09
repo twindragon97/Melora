@@ -1,4 +1,4 @@
-"""Ajustes del refresco de copias (D-257 S5): defectos, sobrescritura y mínimos."""
+"""Ajustes del refresco de copias: defectos, sobrescritura y mínimos."""
 
 from __future__ import annotations
 

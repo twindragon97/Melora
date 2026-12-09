@@ -1,4 +1,4 @@
-"""`POST /api/v1/catalog/track-rows/lookup` (M10 v2 S1) contra PostgreSQL real (`melora_ci`).
+"""`POST /api/v1/catalog/track-rows/lookup` contra PostgreSQL real (`melora_ci`).
 
 Solo base de datos: el proveedor doble no debe recibir ninguna llamada.
 """
@@ -139,7 +139,7 @@ async def test_el_estado_de_usuario_no_se_filtra_entre_usuarios(test_db_env: Set
 
 
 async def test_la_fila_del_lookup_lleva_caratula_o_id_virtual(test_db_env: Settings) -> None:
-    """F20: el cliente sustituye la fila de la página por ésta; sin carátula la pisaría."""
+    """El cliente sustituye la fila de la página por ésta; sin carátula la pisaría."""
     cover_id = uuid.uuid4()
 
     async def fill(connection: AsyncConnection) -> None:

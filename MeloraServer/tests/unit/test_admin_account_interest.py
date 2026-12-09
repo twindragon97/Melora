@@ -1,4 +1,4 @@
-"""M24c-4 S5b: registro de interés de admin en una cuenta de la cola."""
+"""Registro de interés de admin en una cuenta de la cola."""
 
 from __future__ import annotations
 

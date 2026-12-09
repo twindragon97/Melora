@@ -1,4 +1,4 @@
-"""`AcquisitionService.ensure_playable_on` (M14 S3a), sin base real.
+"""`AcquisitionService.ensure_playable_on`, sin base real.
 
 El núcleo corre sobre una conexión que le pasa quien llama, que ya tiene la
 clave advisory 5. Estas pruebas fijan lo que el lote necesita de él: que no
@@ -158,7 +158,7 @@ def _patch_paused_requester(monkeypatch: pytest.MonkeyPatch) -> Any:
 async def test_paused_requester_stays_paused_for_download_all(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-239: un lote no reanuda; ni escritura, ni cuota, ni on_failed."""
+    """Un lote no reanuda; ni escritura, ni cuota, ni on_failed."""
     track_id = uuid.uuid4()
     _patch_pipeline(monkeypatch, track_id=track_id, active_requests=99)
     live_job = _patch_paused_requester(monkeypatch)
@@ -186,7 +186,7 @@ async def test_paused_requester_stays_paused_for_download_all(
 async def test_paused_requester_resumes_for_loose_origins(
     monkeypatch: pytest.MonkeyPatch, origin: RequesterOrigin
 ) -> None:
-    """D-239: pedir esa pista en concreto reanuda, pasando por la cuota."""
+    """Pedir esa pista en concreto reanuda, pasando por la cuota."""
     track_id = uuid.uuid4()
     user_id = uuid.uuid4()
     _patch_pipeline(monkeypatch, track_id=track_id, active_requests=0)
@@ -211,7 +211,7 @@ async def test_paused_requester_resumes_for_loose_origins(
 async def test_try_again_after_failure_never_reaches_the_paused_branch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-238: con el job `failed` no hay job vivo, y el reintento sigue."""
+    """Con el job `failed` no hay job vivo, y el reintento sigue."""
     track_id = uuid.uuid4()
     _patch_pipeline(monkeypatch, track_id=track_id, active_requests=0)
     monkeypatch.setattr(

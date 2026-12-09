@@ -1,14 +1,14 @@
-"""M15 S3-IT: el worker real contra el planificador nuevo, de punta a punta.
+"""El worker real contra el planificador nuevo, de punta a punta.
 
-**Qué mide esto.** El cableado entre `AcquisitionWorker` (S3a-S3c) y las funciones
+**Qué mide esto.** El cableado entre `AcquisitionWorker` y las funciones
 `melora_claim_jobs`, `melora_renew_lease` y `melora_scheduler_report` en `melora_ci`:
 reparto justo entre usuarios, el cierre atado al intento con su `scheduler_outcome`,
 el reaper que no se queda atascado, el `55P03` tratado como «vacío» y el
 freno que impide reclamar hasta `brake_until`.
 
 **Qué NO mide.** La descarga real de yt-dlp ni `ffprobe` (dobles inyectados, como en
-`test_acquisition_worker_chain.py`); las funciones SQL por separado (eso es
-`S2-IT*`); la concurrencia entre procesos (eso es el arnés `tests/concurrency/`).
+`test_acquisition_worker_chain.py`); las funciones SQL por separado (tienen
+sus propias pruebas); la concurrencia entre procesos (eso es el arnés `tests/concurrency/`).
 
 Todas las pruebas piden `unpaced_scheduler` (ritmo cero); la del freno fija además los
 tiempos del freno a segundos y los restaura al terminar.

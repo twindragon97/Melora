@@ -4,8 +4,7 @@ Estas pruebas son de **orquestación**: sustituyen cada función de
 `acquisition/store.py` por un doble que devuelve lo que el caso necesita, y
 comprueban qué decide `service.py` -- qué rama toma, qué llama y qué no --
 nunca si el SQL de verdad hace lo que dice. Esa segunda cosa (contra
-PostgreSQL real, con filas sembradas) es trabajo de integración y queda para
-el siguiente encargo, no de aquí.
+PostgreSQL real, con filas sembradas) es trabajo de integración, no de aquí.
 
 El motor (`AsyncEngine`) también es un doble: `_FakeEngine.begin()` deja
 entrar directamente a la sección `async with`, sin abrir ninguna conexión de
@@ -92,7 +91,7 @@ def _user_id() -> uuid.UUID:
     return uuid.uuid4()
 
 
-# --- D-83: enmascaramiento ---------------------------------------------------
+# --- Enmascaramiento ---------------------------------------------------
 
 
 @pytest.mark.asyncio
@@ -113,7 +112,7 @@ async def test_job_inexistente_no_hace_nada_mas_y_devuelve_nothing_to_withdraw(
 async def test_job_ajeno_o_ya_retirado_devuelve_el_mismo_resultado_que_inexistente(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """D-83 en el punto exacto que importa: la rama de "esto no era mío ni
+    """El enmascaramiento en el punto exacto que importa: la rama de "esto no era mío ni
     ya lo había retirado" (job existe, `mark_requester_cancelled` no marcó
     nada) tiene que dar **el mismo** `WithdrawOutcome` que un job que no
     existe -- comprobado arriba --, no uno parecido.
@@ -324,7 +323,7 @@ async def test_un_error_de_sqlalchemy_se_traduce_a_database_unavailable(
         await _service().withdraw_request(job_id=_job_id(), user_id=_user_id())
 
 
-# --- M14 3.3: la retirada suelta cierra tambien los items del lote ---
+# --- La retirada suelta cierra tambien los items del lote ---
 
 
 @pytest.mark.asyncio

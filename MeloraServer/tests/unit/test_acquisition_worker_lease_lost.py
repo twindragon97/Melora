@@ -1,4 +1,4 @@
-"""M15 F13: lo que pasa al final de un intento cuando la lease se pierde.
+"""Lo que pasa al final de un intento cuando la lease se pierde.
 
 1. El latido que devuelve `False` durante el cierre no cancela el intento.
 2. Las dos ramas de lease perdida (cancelado, `MLR02`) borran su temporal.

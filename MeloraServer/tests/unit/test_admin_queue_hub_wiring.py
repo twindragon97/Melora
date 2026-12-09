@@ -1,4 +1,4 @@
-"""M24c-1b S2b-2b: el hub de admin cableado en `HubRegistry` y en el ciclo de vida."""
+"""El hub de admin cableado en `HubRegistry` y en el ciclo de vida."""
 
 from __future__ import annotations
 

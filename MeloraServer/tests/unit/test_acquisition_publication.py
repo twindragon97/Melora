@@ -1,13 +1,13 @@
 """`acquisition/publication.py`: parseo de `ffprobe`, validación y orquestación.
 
-`ffprobe` no está instalado en este host (solo en la imagen del worker,
-según la nota del encargo), así que ninguna prueba de aquí ejecuta el
+`ffprobe` no está instalado en este host (solo en la imagen del worker),
+así que ninguna prueba de aquí ejecuta el
 binario real: `run_ffprobe` se sustituye siempre por un doble que devuelve
 texto ya canónico. Lo que importa probar -- y lo que de verdad arriesga
 guardar un dato falso -- es el parseo y la validación (forma de los
 streams, duración); la escritura en base de datos se comprueba con un
 `AsyncConnection` doble (mismo patrón que `test_acquisition_withdraw.py`),
-nunca contra PostgreSQL real -- eso es integración, encargo aparte.
+nunca contra PostgreSQL real -- eso es integración.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ from melora.acquisition.publication import (
 )
 
 # ---------------------------------------------------------------------------
-# Fixture de metadatos: el fichero "bueno" medido por el encargo (opus/webm).
+# Fixture de metadatos: el fichero "bueno" medido sobre una descarga real (opus/webm).
 # ---------------------------------------------------------------------------
 
 _GOOD_METADATA_JSON = json.dumps(
@@ -298,7 +298,7 @@ async def test_probe_audio_ffprobe_con_codigo_de_salida_distinto_de_cero(tmp_pat
 
 
 # ---------------------------------------------------------------------------
-# _default_ffprobe_runner: H-1 (auditoría de seguridad M13) -- el subproceso
+# _default_ffprobe_runner: el subproceso
 # real de ffprobe, a diferencia del resto de este fichero, que dobla
 # `run_ffprobe` (ffprobe no está instalado en este host).
 # ---------------------------------------------------------------------------
@@ -480,7 +480,7 @@ async def test_publish_audio_camino_feliz_renombra_antes_de_escribir_en_bd(tmp_p
 
 @pytest.mark.asyncio
 async def test_publish_audio_falla_validacion_sin_tocar_disco_ni_bd(tmp_path: Path):
-    """Si la medición no pasa, no se publica nada (orden del encargo): ni
+    """Si la medición no pasa, no se publica nada: ni
     `rename`, ni `INSERT`. El temporal queda donde estaba.
     """
     downloaded_file = tmp_path / "tmp_job" / "abc123.mp4"
@@ -559,7 +559,7 @@ async def test_publish_audio_duplicado_de_bytes_reutiliza_el_asset_existente(tmp
 
 @pytest.mark.asyncio
 async def test_publish_audio_destino_ya_existente_no_es_error(tmp_path: Path):
-    """El caso del encargo: otro job ya dejó el fichero final con los mismos
+    """Otro job ya dejó el fichero final con los mismos
     bytes. `os.replace` lo sustituye sin lanzar -- sobrescribir con bytes
     idénticos no cambia nada observable.
     """
@@ -598,7 +598,7 @@ async def test_publish_audio_destino_ya_existente_no_es_error(tmp_path: Path):
 # ---------------------------------------------------------------------------
 # _publish_bytes_to_destination: el fallback a EXDEV.
 #
-# Encontrado el 2026-10-12 ejecutando una descarga real dentro del
+# Se da al ejecutar una descarga real dentro del
 # contenedor: `/data/tmp` (overlay) y `/data/media` (volumen) son
 # dispositivos distintos, y `os.replace` entre ambos falla con
 # `OSError(errno.EXDEV)`. No se puede provocar un EXDEV real dentro de un
@@ -737,7 +737,7 @@ def test_publish_bytes_to_destination_fallo_a_mitad_de_copia_limpia_el_part_y_pr
 async def test_publish_audio_cae_al_fallback_exdev_y_publica_bytes_correctos(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    """Caso del encargo de punta a punta: `os.replace` falla con EXDEV la
+    """De punta a punta: `os.replace` falla con EXDEV la
     primera vez (el `rename` directo) y funciona la segunda (el del
     fallback, ya dentro del mismo volumen de medios).
     """
@@ -786,12 +786,12 @@ async def test_publish_audio_cae_al_fallback_exdev_y_publica_bytes_correctos(
 
 
 # ---------------------------------------------------------------------------
-# H-5 (auditoría de seguridad M13): el hash y la copia tienen que correr en
+# El hash y la copia tienen que correr en
 # un hilo aparte (`asyncio.to_thread`), no en el bucle de eventos.
 # ---------------------------------------------------------------------------
 
 
-#: Comprobado por mutación (informe de este encargo): con una sola prueba que
+#: Comprobado por mutación: con una sola prueba que
 #: bloqueaba *las dos* llamadas (hash y copia) a la vez, quitar el `to_thread`
 #: de **una sola** de ellas no bajaba el contador lo bastante -- la otra
 #: llamada, todavía en su propio hilo, seguía cediendo el bucle el tiempo
@@ -860,8 +860,7 @@ async def test_hash_no_bloquea_el_bucle_de_eventos(
 ) -> None:
     """Si `_sha256_of_file` corriera sin `to_thread`, bloquearía el bucle de
     eventos del worker -- y con él `_heartbeat_loop` (`worker.py`), que vive
-    del mismo bucle. Ver el docstring de módulo de H-5 para el escenario
-    completo (lease que vence mientras la descarga va bien).
+    del mismo bucle: el lease vencería mientras la descarga va bien.
 
     Sólo el hash bloquea aquí (0.2 s); la copia es instantánea -- así un
     `to_thread` quitado *solo* del hash no puede esconderse detrás de los

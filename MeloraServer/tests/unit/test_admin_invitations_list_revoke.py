@@ -1,4 +1,4 @@
-"""M24a-3 S3b: `GET` y `DELETE /admin/invitations` sin base (motor doble con una tabla en memoria).
+"""`GET` y `DELETE /admin/invitations` sin base (motor doble con una tabla en memoria).
 
 El doble aplica el filtro de cada sentencia según *qué sentencia* recibe (la de Owner o la de Admin) y sus
 parámetros; que el SQL real filtre bien es de la prueba de integración, una pieza aparte.

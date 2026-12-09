@@ -1,4 +1,4 @@
-"""M24c-6 S7f: `POST /api/v1/admin/downloads/failed-jobs/retry` con un servicio falso."""
+"""`POST /api/v1/admin/downloads/failed-jobs/retry` con un servicio falso."""
 
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
-"""M20 T2 (spec `m20-spotify-import.md` §5): el runner y la elección manual, por HTTP real.
+"""El runner y la elección manual, por HTTP real.
 
 Reanudar tras un reinicio, tope diario, lote perezoso y la elección que rellena todas las filas
-del expediente. Mismas costuras que T1: Spotify y la búsqueda son dobles; el runner se acciona
+del expediente. Mismas costuras que la creación de importaciones: Spotify y la búsqueda son dobles; el runner se acciona
 con `run_turn`.
 """
 

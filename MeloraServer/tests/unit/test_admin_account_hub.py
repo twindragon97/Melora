@@ -1,4 +1,4 @@
-"""M24c-4 S5c: hub de admin de la ficha de una cuenta (spec m24c-downloads §4.3)."""
+"""Hub de admin de la ficha de una cuenta."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M24b S2b: `GET /api/v1/admin/status/lastfm-cache` a nivel de ruta (sin base)."""
+"""`GET /api/v1/admin/status/lastfm-cache` a nivel de ruta (sin base)."""
 
 from __future__ import annotations
 

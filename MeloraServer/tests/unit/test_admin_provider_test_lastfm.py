@@ -1,4 +1,4 @@
-"""M24b S5: el Test de Last.fm con la puerta (`m24b-instance.md` §2.4). Cliente y almacén falsos, sin red."""
+"""El Test de Last.fm con la puerta. Cliente y almacén falsos, sin red."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M10 R1: el artista nuevo de un clic se nombra con el crédito de su canal, no con `author`."""
+"""El artista nuevo de un clic se nombra con el crédito de su canal, no con `author`."""
 
 from __future__ import annotations
 

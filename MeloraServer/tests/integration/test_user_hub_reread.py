@@ -1,4 +1,4 @@
-"""M19 S8b: el hub por usuario contra `melora_ci` con relectura real.
+"""El hub por usuario contra `melora_ci` con relectura real.
 
 El listener está apagado en las pruebas de integración (`_realtime_off`): el aviso
 `melora_downloads` se simula llamando a `notify_downloads_changed()`.

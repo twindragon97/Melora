@@ -1,4 +1,4 @@
-"""M16 S3: `GET /api/v1/admin/status/storage` a nivel de ruta (sin base)."""
+"""`GET /api/v1/admin/status/storage` a nivel de ruta (sin base)."""
 
 from __future__ import annotations
 

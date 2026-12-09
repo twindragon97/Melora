@@ -1,4 +1,4 @@
-"""El «Try again» de un usuario no toca las filas de los demás (M24c-5 I5b, spec §5.2, §5.2.1, §5.7).
+"""El «Try again» de un usuario no toca las filas de los demás.
 
 Aplicación real, rol real y PostgreSQL (`melora_ci`); el proveedor es un doble sin red.
 Escenario base: A y B piden la misma pista, el job J acaba `failed` (SQL de propietario) y los

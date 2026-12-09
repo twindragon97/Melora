@@ -1,4 +1,4 @@
-"""`resolve_artist_for_insert` (M10 S23): id exacto, nunca el nombre. Conexión simulada."""
+"""`resolve_artist_for_insert`: id exacto, nunca el nombre. Conexión simulada."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Digest del sujeto para las pruebas que insertan en `app_user` (M24a-1a, migración 0055).
+"""Digest del sujeto para las pruebas que insertan en `app_user` (migración 0055).
 
 El disparador de `app_user` exige `subject_digest` (bytea de 32 bytes) y `digest_key_version`
 (int >= 1) en todo INSERT.

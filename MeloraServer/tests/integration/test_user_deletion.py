@@ -1,10 +1,10 @@
-"""El tombstone, `pseudonymize_audit` y `melora delete-user` (M5b pasos 4 y 5).
+"""El tombstone, `pseudonymize_audit` y `melora delete-user`.
 
 Contra PostgreSQL real: lo que se prueba aquí es lo que la base de datos
 impone (la clave foránea `RESTRICT`, el disparador de la migración 0007, la
 unicidad del tombstone) y no se puede fingir con un doble.
 
-Cada una de las tres propiedades de ADR-0006 §13.3 tiene una prueba que
+Cada una de las tres propiedades del seudónimo tiene una prueba que
 fallaría sin su garantía:
 
 - idempotente: una segunda aplicación no cambia ni una fila (se compara la
@@ -87,9 +87,9 @@ _INSERT_GRANT_SQL = text(
 
 _SELECT_AUDIT_SQL = text("SELECT * FROM audit_event ORDER BY occurred_at, id")
 
-# Las columnas que §13.3 dice que se conservan, enumeradas a mano a propósito:
+# Las columnas que se conservan, enumeradas a mano a propósito:
 # si alguien añadiera una a la lista de lo que la operación puede tocar, esta
-# prueba seguiría exigiendo lo que el ADR promete.
+# prueba seguiría exigiendo que se conserven.
 _KEPT_COLUMNS = (
     "id",
     "action",
@@ -134,7 +134,7 @@ async def _reset(settings: Settings) -> None:
     url = settings.owner_database_url
     await _run(url, "TRUNCATE audit_event, user_tombstone, security_journal_entry")
     # Cada prueba usa un llavero de un solo uso (`_new_keyring`), asi que el
-    # valor de comprobacion de la anterior no es el de esta (SEC-F4). En
+    # valor de comprobacion de la anterior no es el de esta. En
     # produccion el llavero es estable y que esto chocara seria justo lo que la
     # comprobacion existe para detectar.
     await _run(url, "DELETE FROM keyring_check")
@@ -304,7 +304,7 @@ async def _pseudonymize_as(
         await engine.dispose()
 
 
-# --- Las tres propiedades de §13.3 -------------------------------------------
+# --- Las tres propiedades del seudónimo -------------------------------------------
 
 
 async def test_pseudonymizing_twice_changes_nothing(test_db_env: Settings) -> None:
@@ -491,11 +491,10 @@ async def test_the_application_role_cannot_pseudonymize_at_all(
     produccion que seudonimiza corre como propietario
     (`identity/user_deletion.py`), asi que no pierde nada.
 
-    **Para M24a:** ADR-0004 8.4 pone la reconciliacion tras restaurar en manos
-    de `melora_app`, y necesitara seudonimizar. La forma correcta es una
+    Si `melora_app` llegara a necesitar seudonimizar, la forma correcta es una
     funcion `SECURITY DEFINER` -- el patron de `audit_retention_days()` y de la
     purga de `0008` --, no devolverle el privilegio directo. Esta prueba esta
-    aqui para que ese milestone no reabra el boquete sin darse cuenta.
+    aqui para que no se reabra el boquete sin darse cuenta.
     """
     scenario = await _Scenario.create(test_db_env)
     victim_id = scenario.victim[0]
@@ -533,7 +532,7 @@ async def test_deleting_a_user_without_pseudonymizing_fails_on_the_foreign_key(
     assert excinfo.value.orig.sqlstate == _FOREIGN_KEY_VIOLATION
     assert await _user_exists(test_db_env, victim_id)
 
-    # La contraprueba: con el orden de §13.3, el mismo borrado sí procede.
+    # La contraprueba: seudonimizando primero, el mismo borrado sí procede.
     await _pseudonymize_as(test_db_env, _new_keyring(), victim_id)
     await _run(url, "DELETE FROM app_user WHERE id = :id", {"id": victim_id})
     assert not await _user_exists(test_db_env, victim_id)
@@ -628,7 +627,7 @@ async def test_delete_user_is_all_or_nothing_when_the_trail_cannot_be_written(
 async def test_a_database_failure_does_not_print_the_user_id_or_the_display_name(
     test_db_env: Settings,
 ) -> None:
-    """Hallazgo CR-F1 de M5b, confirmado leyendo; esto lo ejecuta.
+    """Un fallo de base de datos no revela la cuenta borrada.
 
     `cli._delete_user` promete que "nunca imprime el identificador de la cuenta:
     solo el seudonimo". No lo cumplia: `delete_user` no traducia
@@ -668,7 +667,7 @@ async def test_a_database_failure_does_not_print_the_user_id_or_the_display_name
 async def test_console_deletion_notifies_the_live_sessions_it_deletes(
     test_db_env: Settings,
 ) -> None:
-    """L1: sin el aviso, el `GET /events` del borrado vive hasta la revalidación de 30 s."""
+    """Sin el aviso, el `GET /events` del borrado vive hasta la revalidación de 30 s."""
     victim_id, victim_name = await _insert_user(test_db_env)
     victim_session = await _insert_private_state(test_db_env, victim_id)
     received: list[dict[str, Any]] = []
@@ -717,7 +716,7 @@ async def test_the_last_active_owner_cannot_be_deleted(test_db_env: Settings) ->
         owner_id, owner_username = await _insert_user(test_db_env, role=Role.OWNER)
     rows_before = await _audit_rows(test_db_env)
 
-    # B-4: el tipo concreto, el mismo que lanza la función SQL (ME008).
+    # El tipo concreto, el mismo que lanza la función SQL (ME008).
     with pytest.raises(LastOwnerDeletionError) as excinfo:
         await delete_user(test_db_env, _new_keyring(), owner_username)
 
@@ -730,12 +729,10 @@ async def test_the_last_active_owner_cannot_be_deleted(test_db_env: Settings) ->
 async def test_the_last_owner_cannot_be_deleted_even_if_it_is_not_active(
     test_db_env: Settings,
 ) -> None:
-    """Hallazgo F1 de la auditoria de M5b, y el mismo error que `bootstrap.py`
-    ya habia corregido en M3.
+    """Un Owner `disabled` sigue siendo el ultimo Owner.
 
-    La guarda filtraba por `status = 'active'`, asi que un Owner `disabled` no
-    era el ultimo Owner de nadie: `delete-user` lo borraba y la instancia se
-    quedaba con **cero**. La invariante de D-24 es "como maximo un Owner", no
+    Una guarda que filtrara por `status = 'active'` no lo contaria: `delete-user`
+    lo borraria y la instancia se quedaria con **cero**. La invariante es "como maximo un Owner", no
     "como maximo un Owner activo", y asi la escribe `ux_app_user_single_owner`
     (migracion `0003`).
     """
@@ -763,9 +760,9 @@ async def test_the_last_owner_cannot_be_deleted_even_if_it_is_not_active(
 
 
 async def test_a_deleted_user_id_cannot_be_inserted_again(test_db_env: Settings) -> None:
-    # ADR-0039 (lineas 72-73): "usuario resucitado y borrado otra vez" no le toca
-    # a `delete_user_account` sino a la reconciliacion de M25. Mientras tanto el
-    # disparador N3 impide volver a insertar un id que ya tiene tombstone.
+    # "Usuario resucitado y borrado otra vez" no le toca a `delete_user_account`
+    # sino a la reconciliacion tras restaurar. Mientras tanto el
+    # disparador impide volver a insertar un id que ya tiene tombstone.
     keyring = _new_keyring()
     user_id, username = await _insert_user(test_db_env)
     admin = (*await _insert_user(test_db_env), Role.ADMIN)
@@ -791,7 +788,7 @@ def console_keyring(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.delenv(SECRET_KEY_FILE_ENV, raising=False)
     monkeypatch.setenv(SECRET_KEY_ENV, base64.b64encode(os.urandom(32)).decode("ascii"))
-    # D-404: bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
+    # Bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: True)
 
 

@@ -1,4 +1,4 @@
-"""M24c-3 S4a: `PUT /api/v1/admin/downloads/settings/max-parallel-jobs` con un servicio falso."""
+"""`PUT /api/v1/admin/downloads/settings/max-parallel-jobs` con un servicio falso."""
 
 from __future__ import annotations
 

@@ -1,8 +1,8 @@
-"""Bucle de turnos de lectura de señales contra PostgreSQL real (M23a S7i).
+"""Bucle de turnos de lectura de señales contra PostgreSQL real.
 
 `SignalTurnStore`, `PostgresSignalStore`, `LastFmGate` y el pacer son los reales con el rol del worker;
 el propietario siembra y lee. Sólo el transporte HTTP de Last.fm es un doble (`httpx.MockTransport`, con
-las formas de `mediciones-m23.md` R8) y el reloj del bucle es fijo.
+las formas de las respuestas reales) y el reloj del bucle es fijo.
 """
 
 from __future__ import annotations
@@ -264,7 +264,7 @@ async def test_usuario_ya_vinculado_sin_filas_obtiene_las_siete_y_la_de_readines
         }
     ]
     assert len(h.requests) == 1
-    # P3 (loved_incremental) es la más urgente; la lectura quedó guardada.
+    # `loved_incremental` es la más urgente; la lectura quedó guardada.
     assert h.methods() == ["user.getLovedTracks"]
     assert await h.signal_rows(guard, "loved") == {("loved", "", "alpha", "uno")}
     assert (await h.sync(guard, "loved_incremental"))["last_outcome"] == "ok"
@@ -322,7 +322,7 @@ async def test_no_se_elige_sin_trabajo_vencido_ni_auth_error_ni_desvinculado(h: 
     await h.x(
         "UPDATE lastfm_signal_sync SET next_due_at = :d WHERE user_id = :u", u=idle.user_id, d=NOW + timedelta(days=1)
     )
-    # CF5: una evaluación vencida también reclama turno; `idle` no tiene ninguna.
+    # Una evaluación vencida también reclama turno; `idle` no tiene ninguna.
     await h.x(
         "UPDATE personalization_readiness SET next_eval_at = :d WHERE user_id = :u", u=idle.user_id, d=NOW + timedelta(days=1)
     )
@@ -613,7 +613,7 @@ async def test_dos_barridos_loved_full_que_se_cruzan_descartan_la_pagina_del_per
     assert (lost.applied, kept.applied) == (False, True)
 
 
-# 8. CF3: un valor que la base rechaza no repite la llamada a Last.fm ------------------------------
+# 8. Un valor que la base rechaza no repite la llamada a Last.fm ------------------------------
 
 
 async def test_cf3_un_valor_que_la_base_rechaza_avanza_next_due_at_y_no_repite_la_llamada(
@@ -623,7 +623,7 @@ async def test_cf3_un_valor_que_la_base_rechaza_avanza_next_due_at_y_no_repite_l
     await only_due(h, guard, "top_artists_1month")
 
     def overflowing_rows(rows, period):  # noqa: ANN001, ANN202
-        # Se salta el parser (CF1 ya filtra int4): `playcount` no cabe en integer y la base lo rechaza de verdad.
+        # Se salta el parser (el parser ya filtra int4): `playcount` no cabe en integer y la base lo rechaza de verdad.
         return [SignalRow("top_artist", period, "artista", "", "Artista", None, 2**40, 1, None)]
 
     monkeypatch.setattr("melora.worker.signal_reader.top_artist_rows", overflowing_rows)
@@ -639,7 +639,7 @@ async def test_cf3_un_valor_que_la_base_rechaza_avanza_next_due_at_y_no_repite_l
     assert await h.signal_rows(guard, "top_artist") == set()
 
 
-# 9. CF5: turnos sin llamadas, adelanto explícito y retroceso del grafo ------------------------------
+# 9. Turnos sin llamadas, adelanto explícito y retroceso del grafo ------------------------------
 
 
 async def quiet_user(h: Harness) -> LinkGuard:
@@ -741,7 +741,7 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
     assert rows[0]["initial_sweep_done_at"] is not None
 
 
-# 9. Duraciones de los mixes (M23b S3c-2) ----------------------------------------------------------
+# 9. Duraciones de los mixes ----------------------------------------------------------
 
 
 async def quiet_user_with_demand(h: Harness, demand: str) -> LinkGuard:

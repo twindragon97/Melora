@@ -1,4 +1,4 @@
-"""M24c-4 S5a: ficha de una cuenta en la cola de admin, con lector doble.
+"""Ficha de una cuenta en la cola de admin, con lector doble.
 
 El SQL (orden, predicados compartidos con la lista) es la integración, que es otra pieza.
 Aquí: mapeo de estado, `prioritised`, progreso, claves prohibidas, permiso, 404 y 503.
@@ -228,7 +228,7 @@ async def test_database_down_is_503_with_retry_after() -> None:
     assert response.headers["retry-after"] == "5"
 
 
-# --- interés (S5b) ----------------------------------------------------------------------------
+# --- interés ----------------------------------------------------------------------------
 
 ADMIN_USER = uuid.UUID(int=1)
 ADMIN_SESSION = uuid.UUID(int=99)

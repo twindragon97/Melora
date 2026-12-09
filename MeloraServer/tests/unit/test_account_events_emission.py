@@ -1,4 +1,4 @@
-"""M24a-2 S5: las operaciones de cuenta emiten sus avisos `pg_notify`, dentro de la transacción.
+"""Las operaciones de cuenta emiten sus avisos `pg_notify`, dentro de la transacción.
 
 Conexión falsa que anota cada sentencia y los límites de la transacción. No hay base de datos: se comprueba que
 el aviso se ejecuta entre BEGIN y COMMIT, antes del `stage` del diario, con la carga correcta y sin datos
@@ -118,7 +118,7 @@ def user_script(*, target_role: str, target_status: str, revoked_sessions=(), st
     }
 
     def script(sql: str, params: dict) -> FakeRows:
-        if "FROM invitation" in sql:  # invitaciones pendientes del emisor (A4): ninguna
+        if "FROM invitation" in sql:  # invitaciones pendientes del emisor: ninguna
             return FakeRows([])
         if "FOR UPDATE" in sql:
             return FakeRows([rows[params["user_id"]]])

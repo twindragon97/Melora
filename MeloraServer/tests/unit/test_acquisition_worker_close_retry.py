@@ -1,4 +1,4 @@
-"""M15 F7 (R2-M2): la transacción de cierre se repite ante `55P03`, `40P01` y
+"""La transacción de cierre se repite ante `55P03`, `40P01` y
 `57014`, entera y en una transacción nueva; `MLR02` y el resto no se repiten.
 
 Sin ello el resultado del intento se perdía (la lease vence y el reaper

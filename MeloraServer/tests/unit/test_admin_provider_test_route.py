@@ -1,4 +1,4 @@
-"""M24b S4: `POST /api/v1/admin/providers/{id}/test` con adaptadores falsos (sin red ni base)."""
+"""`POST /api/v1/admin/providers/{id}/test` con adaptadores falsos (sin red ni base)."""
 
 from __future__ import annotations
 

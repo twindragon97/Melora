@@ -1,9 +1,9 @@
-"""M20 T1 (spec `m20-spotify-import.md` §5): crear, leer y editar una importación, por HTTP real.
+"""Crear, leer y editar una importación, por HTTP real.
 
 Extremo a extremo contra `melora_ci`: las rutas `/me/spotify-imports`, `/me/playlists` y
 `/resolutions/{id}/choice` de una `create_app` real. Sólo se sustituyen los bordes de red:
 Spotify (un doble de `SpotifyImportProvider`) y la búsqueda de YouTube Music (los dobles de
-`melora.matching.service` que usan los humos de S5). El runner está desactivado en integración
+`melora.matching.service` que usan los humos de la elección). El runner está desactivado en integración
 (`conftest.py`), así que cada prueba acciona `run_turn` a mano.
 """
 
@@ -369,7 +369,7 @@ async def test_las_activas_y_el_detalle_son_de_cada_usuario(world: World, make_s
     assert crossed.status_code == 404 and crossed.json()["code"] == "spotify_import.not_found"
 
 
-# --- huecos que dejó S4 ----------------------------------------------------------------------
+# --- huecos de cobertura ----------------------------------------------------------------------
 
 
 async def test_limite_de_playlists_alcanzado_durante_la_lectura_es_failed_interrupted(

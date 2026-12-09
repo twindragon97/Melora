@@ -1,7 +1,7 @@
-"""El disparador de `app_user` (migración 0055, M24a-1a, N3) contra la `melora_ci` real.
+"""El disparador de `app_user` (migración 0055) contra la `melora_ci` real.
 
-El digest de un usuario es su identidad pseudónima: una vez escrito no se puede reescribir
-(m24a-users.md §1.7). Estas pruebas comprueban el SQLSTATE concreto de cada rechazo, no
+El digest de un usuario es su identidad pseudónima: una vez escrito no se puede reescribir.
+Estas pruebas comprueban el SQLSTATE concreto de cada rechazo, no
 "algún error": un disparador que fallara por otra razón (un CHECK, una FK) pasaría una
 prueba de "lanza algo" sin defender nada.
 """

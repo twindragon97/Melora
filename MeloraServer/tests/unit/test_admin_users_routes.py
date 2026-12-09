@@ -1,4 +1,4 @@
-"""M24a-2 S2: `GET /api/v1/admin/users` y `/{id}` a nivel de ruta (sin base)."""
+"""`GET /api/v1/admin/users` y `/{id}` a nivel de ruta (sin base)."""
 
 from __future__ import annotations
 

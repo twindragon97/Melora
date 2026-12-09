@@ -1,7 +1,7 @@
 """Una linea de diario AUTOCOHERENTE con la generacion que se le pida, incluida una que el escritor prohibe.
 
 Existe porque `build_line` **rechaza** `generation < 1` (`format.py`), que es precisamente la asimetria que estas
-pruebas cubren: el escritor lo prohibe y el lector, hasta el 2026-11-30, lo aceptaba. Con `build_line` la linea ni
+pruebas cubren: el escritor lo prohibe y el lector tambien debe rechazarlo. Con `build_line` la linea ni
 podria construirse y las pruebas quedarian sin cobertura, asi que se siembra a mano.
 
 **Vive aqui, en un solo sitio, a proposito.** Lo usan **tres** pruebas: la del lector (`parse_line`, en

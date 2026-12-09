@@ -1,4 +1,4 @@
-"""M24a-3 S3a: `POST /admin/invitations` sin base (motor doble que registra sentencias).
+"""`POST /admin/invitations` sin base (motor doble que registra sentencias).
 
 La integración (fila real, auditoría real) es una pieza aparte.
 """
@@ -206,7 +206,7 @@ async def test_an_issuer_disabled_under_the_lock_cannot_invite(monkeypatch: pyte
 async def test_a_listener_without_invitations_manage_cannot_invite_even_if_it_passed_the_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Carrera H2: la ruta lo dejó pasar y A4 ya lo degradó; bajo el lock sólo es un listener activo.
+    # Carrera: la ruta lo dejó pasar y otra operación ya lo degradó; bajo el lock sólo es un listener activo.
     harness = _Harness(monkeypatch, Role.LISTENER, permissions=ROLE_PACKAGES[Role.ADMIN])
 
     response = await harness.post()

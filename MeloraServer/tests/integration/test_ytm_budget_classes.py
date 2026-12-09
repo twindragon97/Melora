@@ -1,4 +1,4 @@
-"""Clases de resolución del presupuesto de YouTube Music (M22b I3, ADR-0037 §4) contra PostgreSQL real.
+"""Clases de resolución del presupuesto de YouTube Music contra PostgreSQL real.
 
 Prueba la SQL de `try_reserve(klass=klass)` y `renew_loved_demand`: qué cubo gasta cada clase, el bloqueo de `mix`
 mientras `loved_incremental` tiene demanda, y que disyuntor y espaciado valen para las tres clases. Se usa el rol

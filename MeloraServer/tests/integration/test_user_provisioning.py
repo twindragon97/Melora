@@ -2,8 +2,8 @@
 
 La prueba que justifica el comando entero es la primera: una cuenta creada
 así **puede iniciar sesión**. Sin eso, el comando produciría filas bonitas y
-usuarios que no entran, y la verificación de M5 —que un Listener ve menos que
-el Owner— se apoyaría en una cuenta que no existe de verdad.
+usuarios que no entran, y la verificación de que un Listener ve menos que
+el Owner se apoyaría en una cuenta que no existe de verdad.
 
 Es exactamente el motivo por el que se descartó insertar la fila a mano: un
 `INSERT` se salta el hasheo Argon2id, así que el usuario resultante no podría
@@ -35,7 +35,7 @@ from tests.support.subject_digest import TEST_KEYRING
 _LOGIN_PATH = "/api/v1/auth/login"
 
 # No contiene el nombre del producto ni el de la instancia, que es lo que la
-# política de M3 rechaza por subcadena.
+# política de contraseñas rechaza por subcadena.
 _PASSWORD = "correcaminos-azul-42"
 
 

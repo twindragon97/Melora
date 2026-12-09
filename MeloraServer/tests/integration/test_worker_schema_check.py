@@ -1,4 +1,4 @@
-"""ADR-0010 §3.3.2: el worker no arranca si el esquema no coincide con el código.
+"""El worker no arranca si el esquema no coincide con el código.
 
 Migra `melora_ci` de verdad a la cabeza del código y después finge que el
 código espera una cabeza distinta, para comprobar que `check_schema_or_raise`

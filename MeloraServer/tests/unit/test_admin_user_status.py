@@ -1,4 +1,4 @@
-"""M24a-2 S3: `POST /admin/users/{id}/disable|enable` sin base (motor doble que registra sentencias).
+"""`POST /admin/users/{id}/disable|enable` sin base (motor doble que registra sentencias).
 
 La integración (sesiones reales, auditoría, línea del diario) es una pieza aparte.
 """
@@ -101,7 +101,7 @@ class _Engine:
         self.order: list[object] = []
         self.down = False
         self.pending: list[dict] = []  # invitaciones pendientes del objetivo
-        self.resets: list[dict] = []  # resets que devolvería el UPDATE de A3
+        self.resets: list[dict] = []  # resets que devolvería el UPDATE
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]

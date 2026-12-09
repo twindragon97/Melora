@@ -1,7 +1,7 @@
-"""`UserDeletionService` contra la `melora_ci` real y con el motor de `melora_app` (M24a-5 I1).
+"""`UserDeletionService` contra la `melora_ci` real y con el motor de `melora_app`.
 
 Las pruebas unitarias del servicio usan dobles; aqui se recorre el camino de produccion: el motor de
-`settings.app_database_url`, el `PermissionStore` real, el actor `user` con sesion (A2) y los GRANT de 0065.
+`settings.app_database_url`, el `PermissionStore` real, el actor `user` con sesion y los GRANT de 0065.
 La funcion SQL, la consola y los ataques ya tienen sus propios ficheros y no se repiten.
 """
 

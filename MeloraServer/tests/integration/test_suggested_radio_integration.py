@@ -1,4 +1,4 @@
-"""Artist mix y radio sugerida (`origin='system'`) de punta a punta contra PostgreSQL (M23c I-S6).
+"""Artist mix y radio sugerida (`origin='system'`) de punta a punta contra PostgreSQL.
 
 Siembra seis artistas con grafo (Seed0..Seed4 con 5 similares, `NoGraph` con 2) y pesos separados por 100 para que
 las escuchas locales no reordenen las semillas:

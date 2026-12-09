@@ -1,4 +1,4 @@
-"""Concurrencia del presupuesto de fondo de YouTube Music (M23b S8i) contra PostgreSQL real.
+"""Concurrencia del presupuesto de fondo de YouTube Music contra PostgreSQL real.
 
 Lo que un motor falso no prueba: que la reserva y el disyuntor son atómicos entre conexiones distintas.
 Se usa el rol worker, que es el que lo usará en producción. La fila `id = 1` (migración 0047) se restaura

@@ -1,4 +1,4 @@
-"""M15 S3d-IT: lo que la migración 0038 deja (y quita) a `melora_worker`.
+"""Lo que la migración 0038 deja (y quita) a `melora_worker`.
 
 Todo se ejecuta **conectado como `melora_worker`**, salvo lo que se dice. Postgres
 comprueba los privilegios de columna al analizar la sentencia, así que un `UPDATE`

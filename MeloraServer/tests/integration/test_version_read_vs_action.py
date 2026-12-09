@@ -1,8 +1,8 @@
-"""M19 S3-IT: una lectura empezada antes de una cancelación lleva una versión
+"""Una lectura empezada antes de una cancelación lleva una versión
 estrictamente menor que la respuesta de la cancelación.
 
-Es la garantía de servidor del criterio heredado de M14 («tras cancelar,
-ninguna fila se queda en Matching»): el cliente descarta toda respuesta con
+Es la garantía de servidor del criterio «tras cancelar, ninguna fila se queda
+en Matching»: el cliente descarta toda respuesta con
 versión menor que la de su acción, así que el servidor debe asegurar que una
 lectura cuya foto se tomó *antes* de la cancelación no pueda llevar una versión
 igual o mayor que la respuesta de la cancelación.

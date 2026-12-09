@@ -1,4 +1,4 @@
-"""ADR-0004 §7: toda columna `user_id` real está en `USER_SCOPED_TABLES`.
+"""Toda columna `user_id` real está en `USER_SCOPED_TABLES`.
 
 Contra un esquema real, no contra el registro leyéndose a sí mismo: una tabla
 con `user_id` que no esté declarada debe hacer fallar la build.

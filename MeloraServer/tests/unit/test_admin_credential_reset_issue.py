@@ -1,4 +1,4 @@
-"""M24a-4 S1b: `POST /admin/users/{id}/credential-reset` sin base (motor doble que registra sentencias).
+"""`POST /admin/users/{id}/credential-reset` sin base (motor doble que registra sentencias).
 
 La integración (fila real, índice único parcial, auditoría real) es una pieza aparte.
 """

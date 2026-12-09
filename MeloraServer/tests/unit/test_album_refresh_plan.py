@@ -1,4 +1,4 @@
-"""La decisión y la mezcla puras del refresco de una copia (saved-album-import.md §3.3)."""
+"""La decisión y la mezcla puras del refresco de una copia."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""H7: la cadena SQL de estados terminales no puede desincronizarse en silencio.
+"""La cadena SQL de estados terminales no puede desincronizarse en silencio.
 
 `acquisition/store.py::TERMINAL_STATES_SQL` es una cadena literal, escrita a
 mano y a propósito **sin derivarse** de `acquisition.models.TERMINAL_STATES`

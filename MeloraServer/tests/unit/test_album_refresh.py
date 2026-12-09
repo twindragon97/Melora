@@ -1,8 +1,8 @@
-"""Orquestador del refresco de una copia de álbum, sin base de datos (D-257 S5b2).
+"""Orquestador del refresco de una copia de álbum, sin base de datos.
 
 Motor, proveedor y carátulas son dobles; `plan_album_refresh` y `apply_refresh` ya
 tienen sus pruebas. Aquí importa el orden, quién llama a qué y con qué, y que el
-refresco no gaste el cupo por usuario. La reserva real contra PostgreSQL es de T3.
+refresco no gaste el cupo por usuario. La reserva real contra PostgreSQL es de las pruebas de integración.
 """
 
 from __future__ import annotations

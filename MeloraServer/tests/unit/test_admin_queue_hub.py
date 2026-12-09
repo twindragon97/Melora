@@ -1,4 +1,4 @@
-"""M24c-1b S2b-2a: hub de admin de la cola de descargas (spec m24c-downloads §1.4)."""
+"""Hub de admin de la cola de descargas."""
 
 from __future__ import annotations
 

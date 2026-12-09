@@ -1,4 +1,4 @@
-"""M24a-2 S4: `PUT /admin/users/{id}/role|permissions` sin base (motor doble que registra sentencias).
+"""`PUT /admin/users/{id}/role|permissions` sin base (motor doble que registra sentencias).
 
 La integración (filas reales, auditoría, línea del diario) es una pieza aparte.
 """
@@ -104,7 +104,7 @@ class _Engine:
         self.down = False
         self.revoked: set[str] = set()
         self.pending: list[dict] = []  # invitaciones pendientes del objetivo
-        self.resets: list[dict] = []  # resets que devolvería el UPDATE de A3
+        self.resets: list[dict] = []  # resets que devolvería el UPDATE
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -275,7 +275,7 @@ async def test_promoting_a_listener_revokes_nothing(owner: _Harness) -> None:
 async def test_withdrawing_invitations_manage_revokes_pending_invitations(
     owner: _Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Hoy sólo `downloads.request` es retirable; la regla de A4 cubre ya el día que se amplíe el conjunto.
+    # Hoy sólo `downloads.request` es retirable; la regla cubre ya el día que se amplíe el conjunto.
     monkeypatch.setattr(module, "check_permission_changes", lambda *_: _ALLOWED)
     owner.engine.pending = [_pending("listener")]
     owner.store.overrides[PEER_ADMIN_ID] = ROLE_PACKAGES[Role.ADMIN] - {Permission.INVITATIONS_MANAGE}

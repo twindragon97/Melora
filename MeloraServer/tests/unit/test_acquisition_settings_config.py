@@ -32,7 +32,7 @@ def test_sin_configurar_no_hay_cuota() -> None:
 
 
 def test_una_variable_vacia_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
-    """La trampa de M6: `docker-compose.yml` pasa `${VAR:-}`, así que "sin
+    """La trampa del compose: `docker-compose.yml` pasa `${VAR:-}`, así que "sin
     configurar" llega como `""`, no como variable ausente.
     """
     monkeypatch.setenv(MAX_ACTIVE_REQUESTS_PER_USER_ENV, "")
@@ -80,7 +80,7 @@ def test_sin_configurar_el_formato_preferido_es_aac() -> None:
 
 
 def test_un_formato_vacio_cuenta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Misma trampa de M6: compose pasa `${VAR:-}`, o sea `""`."""
+    """Misma trampa: compose pasa `${VAR:-}`, o sea `""`."""
     monkeypatch.setenv(PREFERRED_SOURCE_FORMAT_ENV, "")
 
     assert load_acquisition_settings().preferred_source_format is PreferredSourceFormat.AAC

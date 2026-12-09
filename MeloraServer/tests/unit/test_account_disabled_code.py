@@ -1,4 +1,4 @@
-"""M24a-2 fix C: `auth.account_disabled` distinto de `auth.session_revoked`.
+"""`auth.account_disabled` distinto de `auth.session_revoked`.
 
 Motores falsos: la decisión del código vive en la lógica de dominio, no en SQL.
 """

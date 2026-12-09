@@ -1,4 +1,4 @@
-"""M24c-4 S5c: el hub de cuentas de admin cableado en `HubRegistry`."""
+"""El hub de cuentas de admin cableado en `HubRegistry`."""
 
 from __future__ import annotations
 

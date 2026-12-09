@@ -1,4 +1,4 @@
-"""`PostgresTrackDurationStore` contra PostgreSQL real (M23b S3c-1). Rol del worker; el propietario lee."""
+"""`PostgresTrackDurationStore` contra PostgreSQL real. Rol del worker; el propietario lee."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M24a-2 S6: recepción de `melora_account_events` en cada `api` y cierre inmediato de streams."""
+"""Recepción de `melora_account_events` en cada `api` y cierre inmediato de streams."""
 
 from __future__ import annotations
 
