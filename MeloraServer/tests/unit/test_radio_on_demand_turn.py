@@ -1,4 +1,4 @@
-"""La radio `on_demand` en el worker (M23c S11, spec m23c-mixes §4.5): lógica pura del turno y del publicador."""
+"""La radio `on_demand` en el worker : lógica pura del turno y del publicador."""
 
 from __future__ import annotations
 
@@ -183,7 +183,7 @@ def test_la_entrada_va_la_primera_y_sin_duplicados() -> None:
 
 
 class _Result(SimpleNamespace):
-    """El resultado falso, iterable y vacío: `append` recorre las filas de la resolución de pistas vivas (S4c-1)."""
+    """El resultado falso, iterable y vacío: `append` recorre las filas de la resolución de pistas vivas."""
 
     def __iter__(self):
         return iter(())
@@ -234,7 +234,7 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> tuple[PostgresMixPublisherStore, 
 
 @pytest.mark.asyncio
 async def test_la_radio_on_demand_avisa_al_publicar_llenar_cerrar_y_borrar(monkeypatch: pytest.MonkeyPatch) -> None:
-    """C6: sin `personalization.invalidated` la pantalla se queda en «Building…». Cada escritura avisa."""
+    """Sin `personalization.invalidated` la pantalla se queda en «Building…». Cada escritura avisa."""
     store, announced = _store(monkeypatch)
     guard = LinkGuard(uuid.uuid4(), "user")
     tracks = list(_ids(8))

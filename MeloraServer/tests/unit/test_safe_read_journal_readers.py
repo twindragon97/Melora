@@ -1,4 +1,4 @@
-"""Los lectores del diario de seguridad abren sin seguir enlaces y solo ficheros corrientes (D-396, segunda mitad).
+"""Los lectores del diario de seguridad abren sin seguir enlaces y solo ficheros corrientes.
 
 Lo que cubre FIFO y enlaces solo existe en POSIX: en Windows estas pruebas se saltan y NO prueban nada aqui. Las que
 pueden colgarse llevan `signal.alarm(5)` para dar rojo en vez de bloquear la bateria si el codigo vuelve a ser vulnerable.

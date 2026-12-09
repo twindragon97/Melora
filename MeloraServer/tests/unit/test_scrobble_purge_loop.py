@@ -1,4 +1,4 @@
-"""Bucle de la purga del outbox (M22 S7): comparte `stop_event` y una excepción no lo tumba."""
+"""Bucle de la purga del outbox: comparte `stop_event` y una excepción no lo tumba."""
 
 from __future__ import annotations
 

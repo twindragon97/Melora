@@ -1,4 +1,4 @@
-"""`POST /api/v1/auth/reauth`: contraseña errónea es 403, nunca 401 (convención M24a §0.3).
+"""`POST /api/v1/auth/reauth`: contraseña errónea es 403, nunca 401.
 
 Un `401` que no sea de token hace que el `SessionInterceptor` del cliente dé la
 sesión por muerta y la cierre; reautenticarse mal no debe desconectar a nadie.

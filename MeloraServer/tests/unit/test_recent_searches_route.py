@@ -1,4 +1,4 @@
-"""`routes/recent_searches.py` (M7 S19) sin base: composición HTTP."""
+"""`routes/recent_searches.py` sin base: composición HTTP."""
 
 from __future__ import annotations
 

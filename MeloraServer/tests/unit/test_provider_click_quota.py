@@ -1,4 +1,4 @@
-"""El cupo de clics de `get_song_details` (M7 S7, ADR-0020 §6.1).
+"""El cupo de clics de `get_song_details`.
 
 Sin red. El cliente es un doble cuyo `get_song` se bloquea en un
 `threading.Event`, que es lo que hace un proveedor colgado. Para no esperar 5 s

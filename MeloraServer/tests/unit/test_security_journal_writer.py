@@ -1,6 +1,6 @@
-"""M24a-1a S4: `writer.py` con dobles de conexion y un directorio temporal.
+"""`writer.py` con dobles de conexion y un directorio temporal.
 
-El comportamiento contra la base real (dos escritores cruzados, N5) es I2.
+El comportamiento contra la base real (dos escritores cruzados) es de integracion.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ class FakeDatabase:
         self.entries: dict[int, dict] = {}
         self.statements: list[str] = []
         if initialized:
-            # H4: `stage` ya no deja un contador a 0 sin `journal_initialized`; la mayoria de pruebas
+            # `stage` ya no deja un contador a 0 sin `journal_initialized`; la mayoria de pruebas
             # parten del estado que deja `api` al arrancar (generacion 1).
             asyncio.run(stage(FakeConnection(self), "journal_initialized", {}, None, now=AT))
             self.statements.clear()
@@ -300,19 +300,19 @@ def test_flush_no_marca_si_el_instance_id_de_la_cola_es_otro(tmp_path: Path) -> 
 def test_flush_se_niega_LIMPIAMENTE_si_la_cola_trae_una_generacion_que_el_escritor_prohibe(
     tmp_path: Path,
 ) -> None:
-    """La asimetria lector/escritor de §6.6, cerrada por el extremo que importa: la FORMA de la negativa.
+    """La asimetria lector/escritor, cerrada por el extremo que importa: la FORMA de la negativa.
 
-    El arreglo del 2026-11-30 esta en `parse_line`, que lanza `JournalFormatError`. Lo que esta prueba mide es que
+    El arreglo esta en `parse_line`, que lanza `JournalFormatError`. Lo que esta prueba mide es que
     ese error no se asoma crudo: `_read_tail` lo convierte en `JournalCorrupt`, que es el unico tipo que el
     ARRANQUE sabe volver negativa limpia (`initialize_and_flush_journal` captura solo `JournalCorrupt`, asi que
     cualquier otro tipo cae en el `except Exception` generico con `logger.exception` y el operador ve una traza).
 
-    Donde NO importa, dicho porque yo escribi aqui lo contrario y era falso: los seis sitios de PETICION que llaman
+    Donde NO importa: los seis sitios de PETICION que llaman
     `flush_and_checkpoint` envuelven en `except Exception` y registran solo la clase, asi que por esa via nunca hubo
-    un 500 ni con el error crudo. Lo di por bueno de un informe sin comprobar que hacia el llamador con la excepcion.
+    un 500 ni con el error crudo.
 
     El `match` fija el motivo a proposito: `flush` levanta `JournalCorrupt` desde media docena de sitios, y sin el
-    «se nego» solo demostraria que algo fallo (`.claude/rules/testing.md`, 2026-11-30).
+    «se nego» solo demostraria que algo fallo.
     """
     database, _ = _flushed_two(tmp_path)
     forged = tmp_path / "generacion-cero.jsonl"
@@ -337,7 +337,7 @@ def test_flush_no_marca_si_la_cola_va_por_delante_del_espejo(tmp_path: Path) -> 
 
 
 def test_flush_se_queja_si_el_fichero_va_por_detras_de_lo_que_el_espejo_dio_por_anexado(tmp_path: Path) -> None:
-    """P1: truncado a la generacion 1 con la 2 ya anexada. Antes el bucle paraba en silencio y devolvia 0."""
+    """Truncado a la generacion 1 con la 2 ya anexada. Antes el bucle paraba en silencio y devolvia 0."""
     database, journal_file = _flushed_two(tmp_path)
     journal_file.write_bytes((_lines(journal_file)[0] + "\n").encode("utf-8"))  # write_text traduciria \n a \r\n
     _stage(database)  # pendiente 3: no es contigua a la cola 1
@@ -370,7 +370,7 @@ def _mirror_overridden_row(database: FakeDatabase, generation: int) -> dict:
 
 
 def test_flush_falla_cerrado_con_una_fila_tombstones_overridden_forjada_en_el_espejo(tmp_path: Path) -> None:
-    """M25 P9: la clase nace en el fichero; una pendiente de esa clase por encima de la cola se forjo por SQL."""
+    """La clase nace en el fichero; una pendiente de esa clase por encima de la cola se forjo por SQL."""
     database, journal_file = _flushed_two(tmp_path)
     forged = _mirror_overridden_row(database, 3)
 
@@ -405,7 +405,7 @@ def test_flush_sigue_anexando_una_pendiente_de_otra_clase_por_encima_de_la_cola(
 
 
 def test_flush_llama_a_on_appended_con_el_bloqueo_puesto(tmp_path: Path) -> None:
-    """N4: dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
+    """Dentro del callback otro descriptor no puede tomar el bloqueo, ni siquiera sin espera."""
     database = FakeDatabase()
     journal_file = tmp_path / "journal.jsonl"
     outcomes: list[str] = []
@@ -498,7 +498,7 @@ def test_una_doble_cancelacion_no_suelta_el_cerrojo_mientras_un_hilo_lee_el_desc
 def test_cancelar_durante_la_escritura_del_checkpoint_no_suelta_el_cerrojo_antes_de_que_acabe(
     tmp_path: Path,
 ) -> None:
-    """P2: el hilo que firma el checkpoint ocupa el testigo de uso; si `flush` soltara el cerrojo con el hilo
+    """El hilo que firma el checkpoint ocupa el testigo de uso; si `flush` soltara el cerrojo con el hilo
     huerfano vivo, ese hilo podria retroceder un checkpoint que otra replica ya avanzo."""
     database, journal_file = _flushed_two(tmp_path)
     writing, release = threading.Event(), threading.Event()
@@ -565,7 +565,7 @@ def test_la_cancelacion_no_espera_a_un_callback_colgado_en_la_base_de_datos(tmp_
 
 
 def test_el_lector_de_un_tramo_lee_el_fichero_una_sola_vez(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """P2: k lineas piden UNA pasada (un `lseek` a 0), no k. Es lo que evita lo cuadratico con el cerrojo puesto."""
+    """K lineas piden UNA pasada (un `lseek` a 0), no k. Es lo que evita lo cuadratico con el cerrojo puesto."""
     _, journal_file = _flushed_two(tmp_path)
     passes = 0
     original = writer_module._iter_capped_lines
@@ -660,7 +660,7 @@ def test_read_line_number_corta_en_una_linea_anterior_que_excede_el_tope(
 
 
 def test_flush_llama_a_on_appended_tambien_si_no_anexo_nada(tmp_path: Path) -> None:
-    """N2: un checkpoint atrasado se corrige aunque no haya pendientes."""
+    """Un checkpoint atrasado se corrige aunque no haya pendientes."""
     database, journal_file = _flushed_two(tmp_path)
     tails: list[object] = []
 
@@ -716,7 +716,7 @@ def test_flush_sin_pendientes_no_toca_el_fichero(tmp_path: Path) -> None:
     assert journal_file.read_bytes() == b""
 
 
-# --- preflight / clases B1 ---------------------------------------------------------
+# --- preflight / clases ---------------------------------------------------------
 
 
 def test_tabla_de_clases() -> None:

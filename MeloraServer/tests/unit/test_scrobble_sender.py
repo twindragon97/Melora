@@ -1,4 +1,4 @@
-"""S6c: el turno y el bucle del worker que envía scrobbles, con dobles de store, puerta y cliente."""
+"""El turno y el bucle del worker que envía scrobbles, con dobles de store, puerta y cliente."""
 
 from __future__ import annotations
 
@@ -371,7 +371,7 @@ async def test_bucle_sobrevive_a_una_excepcion_y_para_con_stop() -> None:
     assert turns == 3 and pauses == 3
 
 
-# --- CF4a: no se gastan fichas sin petición, y el cursor sólo avanza con permiso -------------------
+# --- No se gastan fichas sin petición, y el cursor sólo avanza con permiso -------------------
 
 
 class SimClock:
@@ -474,7 +474,7 @@ async def test_con_scrobbles_y_sin_loves_la_tasa_sostenida_es_la_aprobada() -> N
     clock, client = SimClock(), FakeClient()
     sender, _ = _real_pacer_sender(FakeStore(_batch()), client, clock)
     await _drive(sender, clock, 1000.0)
-    assert 0.78 <= len(client.calls) / 1000.0 <= 0.81  # D-304: 0,80 de fondo
+    assert 0.78 <= len(client.calls) / 1000.0 <= 0.81  # 0,80 de fondo
 
 
 async def test_la_interactiva_no_se_gasta_si_no_hay_loves() -> None:

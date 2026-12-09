@@ -1,4 +1,4 @@
-"""Reconstruccion del diario desde el espejo (M25 P9 S3, ADR-0004 §8.7). Nucleo sincrono, sin base."""
+"""Reconstruccion del diario desde el espejo. Nucleo sincrono, sin base."""
 
 from __future__ import annotations
 
@@ -308,7 +308,7 @@ def test_failed_write_on_a_preexisting_empty_file_truncates_it_back(
     assert journal_file.read_bytes() == b""
 
 
-# --- La otra mitad de D-403: la base SI se restauro y el punto de control sobrevivio por delante ---
+# --- La base SI se restauro y el punto de control sobrevivio por delante ---
 
 
 def _restored_rebuild(tmp_path: Path, count: int = 5, *, declared: bool = True) -> JournalRebuildResult:
@@ -620,7 +620,7 @@ def test_validate_refuses_a_live_journal(tmp_path: Path) -> None:
         _validate(tmp_path)
 
 
-# --- Las tres protecciones del apartado, heredadas de la importacion (M25 P9, re-cierre) ---
+# --- Las tres protecciones del apartado, heredadas de la importacion ---
 
 
 def _leave_orphan_set_aside(tmp_path: Path, generation: int = 9) -> tuple[Path, Path]:
@@ -741,7 +741,7 @@ def test_the_result_rejects_a_contradicting_checkpoint_that_was_reseeded() -> No
         )
 
 
-# --- M25 P9: el estado pendiente se deja ANTES de escribir el diario ---
+# --- El estado pendiente se deja ANTES de escribir el diario ---
 
 
 class _Interrupt(BaseException):
@@ -869,7 +869,7 @@ async def test_a_validation_failure_does_not_leave_the_state_pending(
     assert not (tmp_path / "instance" / "journal.jsonl").exists()
 
 
-# --- M25 P9: el `UPDATE` se relee; que no lance no prueba que escribiera ---
+# --- El `UPDATE` se relee; que no lance no prueba que escribiera ---
 
 
 async def test_a_missing_state_row_raises_and_writes_no_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -912,7 +912,7 @@ def test_the_not_left_pending_error_is_a_repeatable_reconciliation_error() -> No
     assert not issubclass(RestoreStateNotLeftPending, JournalWrittenButNotClosed)
 
 
-# --- M25 P9: el detector de apartados falla CERRADO si no puede listar el directorio ---
+# --- El detector de apartados falla CERRADO si no puede listar el directorio ---
 
 
 def _make_listing_fail(monkeypatch: pytest.MonkeyPatch, directory: Path) -> None:

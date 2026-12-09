@@ -1,4 +1,4 @@
-"""M23b S3c-2: las duraciones de los mixes dentro del turno de señales, con dobles (sin base ni red)."""
+"""Las duraciones de los mixes dentro del turno de señales, con dobles (sin base ni red)."""
 
 from __future__ import annotations
 

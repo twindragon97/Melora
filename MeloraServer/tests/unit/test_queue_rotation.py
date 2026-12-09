@@ -1,4 +1,4 @@
-"""Rotación de la cola (M15 S6b1), sin base real.
+"""Rotación de la cola, sin base real.
 
 La función pura se prueba con datos; el servicio, con las funciones de SQL del
 módulo sustituidas por dobles. Que el SQL haga lo que dice es de integración.
@@ -159,7 +159,7 @@ async def test_bulk_rotation_writes_positions_eff_revision_and_reports_version(
     written = world.calls["write_positions"].await_args.kwargs["new_positions"]
     assert written[queue[2].item_id] == 0
     assert world.calls["recompute_effective_rank"].await_count == 1
-    # Orden de §2.5: clave 5, luego filas; la versión se lee tras cerrar la transacción.
+    # Orden: clave 5, luego filas; la versión se lee tras cerrar la transacción.
     assert world.log.index("lock_active_request_quota") < world.log.index("lock_bulk_rows")
     assert world.log.index("write_positions") < world.log.index("bump_revision")
     assert world.log.index("exit") < world.log.index("read_download_version")
@@ -329,7 +329,7 @@ async def test_if_the_tapped_item_becomes_first_under_the_key_nothing_is_written
         assert world.calls[name].await_count == 0
 
 
-# --- D-243: «Matching…» entra en Q y se rota por external_video_id -----------------
+# --- «Matching…» entra en Q y se rota por external_video_id -----------------
 
 
 async def test_q_query_does_not_exclude_matching_deferred_items() -> None:

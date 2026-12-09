@@ -1,5 +1,4 @@
-"""`identity/refresh.py`: lógica pura de formato de token, sin base de datos
-(M4 §4.1).
+"""`identity/refresh.py`: lógica pura de formato de token, sin base de datos.
 
 Cubre las piezas de dominio que no necesitan una base real: la forma del
 token (`"<session_id sin guiones>.<secreto>"`), su hash y el prefijo que usa
@@ -84,7 +83,7 @@ def test_refresh_token_session_prefix_de_un_token_sin_punto_es_la_cadena_entera(
 
 
 def test_hash_refresh_token_acepta_cualquier_cadena_sin_reventar() -> None:
-    """Regresión del 500 no autenticado encontrado en la revisión de M4.
+    """Regresión del 500 no autenticado con un token arbitrario.
 
     El hash usaba `encode("ascii")`. Como el token que llega es una cadena
     arbitraria de quien llama, un solo carácter fuera del rango levantaba

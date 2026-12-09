@@ -1,4 +1,4 @@
-"""«Go to radio» (M23c S10): las reglas puras de `radio_request` (semilla, desalojo, demanda)."""
+"""«Go to radio»: las reglas puras de `radio_request` (semilla, desalojo, demanda)."""
 
 from __future__ import annotations
 

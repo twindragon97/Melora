@@ -108,7 +108,7 @@ def test_write_fixtures_writes_files_and_manifest(tmp_path: Path) -> None:
 
 
 def test_redacts_embed_authors_list() -> None:
-    # B4 de la auditoría de M20: el embed lleva el dueño visible en `entity.authors`.
+    # El embed lleva el dueño visible en `entity.authors`.
     embed = _embed()
     entity = embed["props"]["pageProps"]["state"]["data"]["entity"]
     entity["authors"] = [{"name": "Tercero Visible", "uri": "spotify:user:tercero"}]

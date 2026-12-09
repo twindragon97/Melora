@@ -1,4 +1,4 @@
-"""`routes/queue_rotation.py` (M15 S6b2), sin base real: traducción HTTP del servicio."""
+"""`routes/queue_rotation.py`, sin base real: traducción HTTP del servicio."""
 
 from __future__ import annotations
 

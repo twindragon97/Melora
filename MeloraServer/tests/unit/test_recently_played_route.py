@@ -1,4 +1,4 @@
-"""`routes/recently_played.py` (M8 S5) sin base: derivación de contextos."""
+"""`routes/recently_played.py` sin base: derivación de contextos."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M24c-2 S3b-1: `QueuePause` con un motor falso.
+"""`QueuePause` con un motor falso.
 
 Lo que depende de Postgres de verdad (que la segunda pausa no reescribe `paused_at`, el
 `lock_timeout` contra la reclamación del worker, el `LEFT JOIN` con un usuario borrado) es

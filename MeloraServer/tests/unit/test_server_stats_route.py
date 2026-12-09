@@ -1,4 +1,4 @@
-"""M24b S1: `GET /api/v1/server/stats` a nivel de ruta (sin base)."""
+"""`GET /api/v1/server/stats` a nivel de ruta (sin base)."""
 
 from __future__ import annotations
 

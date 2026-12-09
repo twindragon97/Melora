@@ -1,7 +1,7 @@
-"""Proveedor de importación de Spotify (M20 S3): U-P1..U-P5. Sin red: `httpx.MockTransport`.
+"""Proveedor de importación de Spotify. Sin red: `httpx.MockTransport`.
 
 Los datos son SINTÉTICOS (`tests/fixtures/spotify/synthetic/`, ver su README): la forma medida
-el 2026-10-28 y la supuesta se distinguen allí. Las grabaciones reales se probarán aparte.
+y la supuesta se distinguen allí. Las grabaciones reales se prueban en `test_spotify_import_recorded.py`.
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ def harness(fake: FakeSpotify) -> Harness:
     return Harness(fake, now=[1_000.0])
 
 
-# --- U-P1: validación de la URL ------------------------------------------------------
+# --- Validación de la URL ------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -295,7 +295,7 @@ async def test_cabecera_con_primera_pagina_y_muestra_de_diez(harness: Harness, f
     assert head.retrieval_path is RetrievalPath.GRAPHQL
 
 
-# --- U-P2: paginación y lectura completa o fallo entero -------------------------------
+# --- Paginación y lectura completa o fallo entero -------------------------------
 
 
 async def test_150_pistas_se_leen_en_dos_paginas_en_orden(harness: Harness, fake: FakeSpotify) -> None:
@@ -410,7 +410,7 @@ async def test_id_invalido_no_hace_peticiones(harness: Harness, fake: FakeSpotif
     assert fake.requests == []
 
 
-# --- U-P3: token --------------------------------------------------------------------
+# --- Token --------------------------------------------------------------------
 
 
 async def test_token_caducado_a_mitad_renueva_y_sigue(harness: Harness, fake: FakeSpotify) -> None:
@@ -493,7 +493,7 @@ async def test_el_token_no_aparece_en_logs_ni_en_errores(
     assert "spotify_import: id=" in caplog.text
 
 
-# --- U-P4: clasificación, reintentos, redirecciones -----------------------------------
+# --- Clasificación, reintentos, redirecciones -----------------------------------
 
 
 def _one_item_playlist(fake: FakeSpotify, data: dict, total: int = 1) -> None:
@@ -641,7 +641,7 @@ async def test_cuerpo_de_embed_por_encima_de_5mb_se_corta(harness: Harness, fake
     assert info.value.code is ImportErrorCode.PROVIDER_CHANGED
 
 
-# --- U-P5: recortes y mixes ---------------------------------------------------------
+# --- Recortes y mixes ---------------------------------------------------------
 
 
 async def test_recorte_por_puntos_de_codigo_con_emoji_en_el_borde(harness: Harness, fake: FakeSpotify) -> None:

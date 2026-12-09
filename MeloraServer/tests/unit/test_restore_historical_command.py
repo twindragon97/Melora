@@ -1,4 +1,4 @@
-"""Las guardas de `melora restore-historical` (M25 P9 S2a): bandera, servicios parados, `instance_id` y selección.
+"""Las guardas de `melora restore-historical`: bandera, servicios parados, `instance_id` y selección.
 
 Establece el patrón para probar `input()`: la fixture `typed` parchea `builtins.input` con respuestas en orden y
 **lanza `EOFError` cuando se agotan**, que es lo que hace un terminal cerrado. Así una prueba que olvida una respuesta
@@ -75,7 +75,7 @@ def _forbid(monkeypatch: pytest.MonkeyPatch, called: list[str], entries: tuple[t
 
 
 # Lo que la orden NUNCA llama, ni siquiera con efectos: la reconciliacion corre al arrancar `api`, no aqui, y el
-# override nace en el fichero (`stage_tombstones_overridden` se retiro el 2026-11-25, ficha de P9 §0.3).
+# override nace en el fichero.
 _NEVER_CALLED = (
     ("melora.platform.security_journal.reconcile", "contain_resurrected_identities"),
     ("melora.platform.security_journal.reconcile", "append_missing_tombstones"),
@@ -314,7 +314,7 @@ def test_sin_terminal_rechaza_sin_preguntar_ni_tocar_nada(
     effects: SimpleNamespace,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """D-404: `printf 'id\\nall\\nRESUCITAR TODAS\\n' | melora restore-historical ...` no cumple la ceremonia."""
+    """`printf 'id\\nall\\nRESUCITAR TODAS\\n' | melora restore-historical ...` no cumple la ceremonia."""
     seams.terminal.return_value = False
     prompts = typed(INSTANCE_ID, "all", "RESUCITAR TODAS")
 
@@ -647,7 +647,7 @@ def _last_status_for(path, digest: bytes) -> str:
 
 
 def test_el_plan_de_reaplicacion_termina_con_la_cuenta_desactivada_aunque_hubiera_un_user_enabled_posterior(tmp_path) -> None:
-    """Protege D-93 sobre el diario REAL: el 4B reaplica por generacion y gana la ultima linea de estado."""
+    """Sobre el diario REAL, la reaplicacion va por generacion y gana la ultima linea de estado."""
     from melora.platform.keyring import Keyring
     from melora.platform.security_journal.reconcile import append_overridden_to_journal
 

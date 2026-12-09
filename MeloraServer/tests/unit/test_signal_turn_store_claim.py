@@ -1,4 +1,4 @@
-"""U de M22b S4f-3: el claim de turno cuenta los loved que esperan duración, con un motor de doble."""
+"""El claim de turno cuenta los loved que esperan duración, con un motor de doble."""
 
 from __future__ import annotations
 

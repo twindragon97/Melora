@@ -192,7 +192,7 @@ _EMPTY_TAILS = {
 # ausente/inverificable no. Quien llame al helper debe pasar `last_file_generation=0`. NO se cubre un USABLE con
 # generacion 0 y sha GENESIS_PREV: en ese punto los dos lados divergen —`verify_checkpoint_against_tail` lo da por
 # CORRECT y `checkpoint_contradicts_journal` dice que contradice— y esa divergencia ya no es alcanzable escribiendo:
-# `write_checkpoint` se niega a atestiguar un diario vacio (guarda de `checkpoint.py`, 2026-11-30). El estado nace del
+# `write_checkpoint` se niega a atestiguar un diario vacio (guarda de `checkpoint.py`). El estado nace del
 # DISCO, asi que el arranque sigue teniendo que aguantarlo y por eso no se quita la cobertura de los demas casos.
 # `usable_at_the_ignored_tail` es el que distingue de verdad el forzado: coincide con la cola ignorada (45, "cc"),
 # asi que sin forzar el arranque lo daria por CORRECT.

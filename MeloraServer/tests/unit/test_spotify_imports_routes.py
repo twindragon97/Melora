@@ -1,6 +1,6 @@
-"""`routes/spotify_imports.py` (M20 S4), sin base ni red: servicio falso.
+"""`routes/spotify_imports.py`, sin base ni red: servicio falso.
 
-Se comprueba la traducción HTTP: códigos de §1.8, campos propios en la raíz del problem+json,
+Se comprueba la traducción HTTP: códigos HTTP, campos propios en la raíz del problem+json,
 permisos, limitador y que ninguna respuesta lleve URL pegada ni nada de Spotify salvo el enlace
 canónico derivado.
 """

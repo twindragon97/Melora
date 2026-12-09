@@ -1,4 +1,4 @@
-"""M23b S3b-2: las etiquetas del relleno dentro del turno de señales, con dobles (sin base ni red)."""
+"""Las etiquetas del relleno dentro del turno de señales, con dobles (sin base ni red)."""
 
 from __future__ import annotations
 

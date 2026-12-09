@@ -1,8 +1,8 @@
-"""Enlace de canción de Spotify (M20 S8, spec §1.7 y §9).
+"""Enlace de canción de Spotify.
 
 Datos SINTÉTICOS (`tests/fixtures/spotify/synthetic/embed_track.html`; la forma del embed de pista es
 supuesta, ver su README). Sin red ni base de datos: el servicio se prueba con sus accesos a base de
-datos sustituidos; el SQL lo cubre la integración (T4).
+datos sustituidos; el SQL lo cubre la integración.
 """
 
 from __future__ import annotations

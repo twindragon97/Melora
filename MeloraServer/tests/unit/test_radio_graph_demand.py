@@ -1,4 +1,4 @@
-"""M23c S11b: lo que la semilla de una radio `on_demand` pide a Last.fm, y su sitio en el turno de señales."""
+"""Lo que la semilla de una radio `on_demand` pide a Last.fm, y su sitio en el turno de señales."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""`SearchResultClick` (M7 S18, 2/2): el orden de los pasos 4 a 8, con dobles y sin red."""
+"""`SearchResultClick`: el orden de los pasos 4 a 8, con dobles y sin red."""
 
 from __future__ import annotations
 
@@ -279,7 +279,7 @@ async def test_cap_reached_inside_materialization_is_the_same_429() -> None:
 
 @pytest.mark.asyncio
 async def test_created_and_joined_have_the_same_code_and_result() -> None:
-    # ADR-0020 §3.3: R0 y RS no se distinguen por la respuesta. Un `joined`
+    # Una pista creada y una reutilizada no se distinguen por la respuesta. Un `joined`
     # (200) delataria que otro usuario pidio la pista hace poco.
     created = _Rig()
     created.kind = "created"
@@ -301,7 +301,7 @@ async def test_created_and_joined_have_the_same_code_and_result() -> None:
 
 @pytest.mark.asyncio
 async def test_joining_a_running_job_looks_like_a_fresh_admission() -> None:
-    # ADR-0020 §3.3: la respuesta inmediata es igual. El progreso de un job
+    # La respuesta inmediata es igual. El progreso de un job
     # ajeno ya en marcha delataria que alguien lo pidio antes.
     created = _Rig()
     joined = _Rig()

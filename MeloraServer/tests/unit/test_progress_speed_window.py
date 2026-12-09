@@ -1,4 +1,4 @@
-"""M16 S1: velocidad suavizada del `ProgressNotifier` (spec §1.1) y clave `v`."""
+"""Velocidad suavizada del `ProgressNotifier` y clave `v`."""
 
 from __future__ import annotations
 

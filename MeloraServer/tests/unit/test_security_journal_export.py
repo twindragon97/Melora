@@ -1,4 +1,4 @@
-"""Exportacion del diario de seguridad a una copia (M25 P2d-1)."""
+"""Exportacion del diario de seguridad a una copia."""
 
 from __future__ import annotations
 

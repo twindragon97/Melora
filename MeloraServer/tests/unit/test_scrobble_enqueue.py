@@ -1,4 +1,4 @@
-"""`lastfm/scrobble_enqueue.py` (M22 S5, E-1 y E-2) con una conexión de pega.
+"""`lastfm/scrobble_enqueue.py` con una conexión de pega.
 
 El SQL no se ejecuta aquí: la prueba de integración contra PostgreSQL es de `test-verifier`.
 """

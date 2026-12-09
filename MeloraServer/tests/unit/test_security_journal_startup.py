@@ -1,4 +1,4 @@
-"""M24a-1a S5: senal S4, `journal_initialized`, checkpoint con MAC y vaciado periodico (sin base de datos)."""
+"""Senal S4, `journal_initialized`, checkpoint con MAC y vaciado periodico (sin base de datos)."""
 
 from __future__ import annotations
 
@@ -160,7 +160,7 @@ def test_el_fichero_por_delante_del_espejo_no_es_s4_lo_detecta_la_compuerta_como
 
 
 def test_s2_con_el_espejo_atrasado_pero_sin_perdida_no_lo_tapa_la_comprobacion_simetrica(tmp_path: Path) -> None:
-    """P4: la nueva comprobacion (`max_anexado > ultima_del_fichero`) no puede tapar a la compuerta de
+    """La nueva comprobacion (`max_anexado > ultima_del_fichero`) no puede tapar a la compuerta de
     restauracion (`contador < ultima_del_fichero`). Juntas darian `contador < ultima < max_anexado <= contador`,
     imposible: `stage()` (`writer.py`) inserta la fila y sube el contador en la misma transaccion, asi que toda
     fila tiene `generation <= contador`. Son excluyentes; el escenario S2 sigue pasando por esta fase."""
@@ -175,7 +175,7 @@ def test_s4_instancia_del_owner_con_todo_en_45_no_se_niega(tmp_path: Path) -> No
     verify_journal_against_mirror(_state(generation=45, max_journaled=45), journal)
 
 
-# --- Checkpoint en el arranque (M25 P5 pieza 3) ---------------------------------------------------------------
+# --- Checkpoint en el arranque ---------------------------------------------------------------
 
 
 def _line_sha(journal: Path, generation: int) -> str:
@@ -479,7 +479,7 @@ def test_ventana_no_vacia_pide_las_filas_del_rango_y_las_contrasta(
 def test_arranque_sin_checkpoint_usable_con_el_espejo_contradiciendo_el_fichero_se_niega(
     checkpoint_state: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """P1: misma lista que el avance y la copia. Sin checkpoint usable el arranque contrasta (0, cola]: una cadena
+    """Misma lista que el avance y la copia. Sin checkpoint usable el arranque contrasta (0, cola]: una cadena
     reescrita y recalculada tras borrar o corromper el checkpoint ya no arranca."""
     truth = [_row(g) for g in range(1, 7)]
     forged = list(truth)
@@ -540,7 +540,7 @@ def test_arranque_sin_checkpoint_sobre_instancia_nueva_o_base_restaurada_arranca
 def test_el_testigo_del_vaciado_solo_acepta_el_lector_bajo_cerrojo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """P3: un callable cualquiera ya no firma sin testigo en silencio: el callback falla."""
+    """Un callable cualquiera ya no firma sin testigo en silencio: el callback falla."""
     target = tmp_path / "journal.checkpoint"
     tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
 
@@ -565,7 +565,7 @@ def test_el_testigo_del_vaciado_solo_acepta_el_lector_bajo_cerrojo(
 def test_un_fallo_de_la_base_al_arrancar_no_manda_a_reponer_el_fichero(
     database_failure: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """P3: el vencimiento del servidor (`DBAPIError`, no `OSError`) y el del cliente (`TimeoutError`, que SI es
+    """El vencimiento del servidor (`DBAPIError`, no `OSError`) y el del cliente (`TimeoutError`, que SI es
     `OSError`) culpan a la base, no al fichero: el operador no debe reponer un diario que esta bien."""
     truth = [_row(g) for g in range(1, 7)]
     journal = writer.journal_path(tmp_path)
@@ -632,7 +632,7 @@ def test_arranque_con_la_ventana_en_el_tope_se_contrasta_como_siempre(
 
 
 def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """H2: con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
+    """Con el bloqueo retenido por otro (p. ej. el break-glass anexando), S4 no lee: espera y se niega."""
     journal = tmp_path / "journal.jsonl"
     _write_journal(journal, INSTANCE)
     monkeypatch.setattr(writer, "LOCK_TIMEOUT_SECONDS", 0.2)
@@ -649,7 +649,7 @@ def test_s4_lee_la_cola_bajo_el_bloqueo_del_diario(tmp_path: Path, monkeypatch: 
 
 
 def test_con_la_bandera_de_cancelacion_el_sondeo_termina_enseguida(tmp_path: Path) -> None:
-    """N3: un hilo de `to_thread` ya no sondea (ni toca el descriptor) tras `cancel`, aunque quede tiempo."""
+    """Un hilo de `to_thread` ya no sondea (ni toca el descriptor) tras `cancel`, aunque quede tiempo."""
     journal = tmp_path / "journal.jsonl"
     journal.write_bytes(b"")
     flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
@@ -668,7 +668,7 @@ def test_con_la_bandera_de_cancelacion_el_sondeo_termina_enseguida(tmp_path: Pat
 
 
 def test_la_espera_del_bloqueo_tiene_limite_y_error_tipado(tmp_path: Path) -> None:
-    """L5: un bloqueo retenido por otro descriptor agota el limite con `JournalLockTimeout`, sin colgarse."""
+    """Un bloqueo retenido por otro descriptor agota el limite con `JournalLockTimeout`, sin colgarse."""
     journal = tmp_path / "journal.jsonl"
     journal.write_bytes(b"")
     flags = os.O_RDWR | getattr(os, "O_BINARY", 0)
@@ -787,7 +787,7 @@ def test_checkpoint_reemplaza_el_anterior(tmp_path: Path) -> None:
 
 
 def test_checkpoint_no_retrocede_con_escrituras_en_orden_inverso(tmp_path: Path) -> None:
-    """H2: llega primero la generacion 5 y despues la 3 (otro proceso, orden inverso): se queda la 5."""
+    """Llega primero la generacion 5 y despues la 3 (otro proceso, orden inverso): se queda la 5."""
     target = tmp_path / "journal.checkpoint"
     write_checkpoint(target, KEYRING, 5, "55" * 32)
     write_checkpoint(target, KEYRING, 3, "33" * 32)
@@ -829,7 +829,7 @@ def test_la_mac_cambia_con_el_contenido_y_con_la_clave() -> None:
 
 
 def test_la_mac_cambia_si_cambia_key_version() -> None:
-    """B4: la version va firmada. Se usa la misma clave maestra en v1 y v2 para aislar el campo del mensaje."""
+    """La version va firmada. Se usa la misma clave maestra en v1 y v2 para aislar el campo del mensaje."""
     master = bytes(range(32))
     keyring = Keyring(active_version=2, keys_by_version={1: master, 2: master})
     assert checkpoint_mac(keyring, 1, "aa" * 32, 1) != checkpoint_mac(keyring, 1, "aa" * 32, 2)
@@ -858,7 +858,7 @@ def test_checkpoint_antiguo_sin_key_version_se_reemplaza_aunque_sea_de_generacio
 
 
 def test_checkpoint_con_generacion_enorme_y_mac_basura_se_reemplaza(tmp_path: Path) -> None:
-    """L-A/N1: antes un fichero asi bloqueaba para siempre los checkpoints legitimos."""
+    """Antes un fichero asi bloqueaba para siempre los checkpoints legitimos."""
     target = tmp_path / "journal.checkpoint"
     target.write_text(
         json.dumps(
@@ -974,7 +974,7 @@ def test_el_instance_id_va_firmado() -> None:
 def test_flush_and_checkpoint_sin_anexar_pone_al_dia_un_checkpoint_atrasado(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """N2: la cola va por delante del checkpoint y no hay nada que anexar: el vaciado lo corrige igualmente."""
+    """La cola va por delante del checkpoint y no hay nada que anexar: el vaciado lo corrige igualmente."""
     target = tmp_path / "journal.checkpoint"
     write_checkpoint(target, KEYRING, 1, "aa" * 32)
     tail = writer._FileTail(5, "55" * 32, str(INSTANCE))
@@ -1054,7 +1054,7 @@ def test_vaciado_en_caliente_con_la_ventana_falsificada_no_avanza_el_checkpoint_
 def test_vaciado_con_la_cola_por_debajo_de_lo_anexado_no_firma_aunque_la_ventana_cuadre(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """P1: fichero truncado a la 4 con la 6 ya anexada. La ventana (3, 4] cuadra; solo lo ve el techo del espejo."""
+    """Fichero truncado a la 4 con la 6 ya anexada. La ventana (3, 4] cuadra; solo lo ve el techo del espejo."""
     truth = [_row(g) for g in range(1, 5)]
 
     outcome, target, shas = _flush_over_journal(monkeypatch, tmp_path, truth, truth, 3, ceiling=6)
@@ -1078,7 +1078,7 @@ def test_vaciado_con_el_techo_del_espejo_en_la_cola_si_avanza(
 def test_si_el_checkpoint_desaparece_entre_la_decision_de_la_ventana_y_la_firma_no_se_firma(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """P3: se contrasto (3, 6] con el checkpoint en la 3; si se borra durante la consulta, el tramo (0, 3] no se vio."""
+    """Se contrasto (3, 6] con el checkpoint en la 3; si se borra durante la consulta, el tramo (0, 3] no se vio."""
     truth = [_row(g) for g in range(1, 7)]
     target = tmp_path / "journal.checkpoint"
 
@@ -1120,7 +1120,7 @@ def test_vaciado_con_la_ventana_falsificada_no_devuelve_pareja_avalada(
 def test_vaciado_sin_checkpoint_con_la_cadena_recalculada_no_crea_el_checkpoint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """P1, el ataque real: se borra el checkpoint, se reescribe la linea 5 y se recalcula la cadena. El vaciado
+    """El ataque real: se borra el checkpoint, se reescribe la linea 5 y se recalcula la cadena. El vaciado
     periodico NO firma un checkpoint nuevo sobre la cadena falsificada y la cola queda sin avalar."""
     truth = [_row(g) for g in range(1, 7)]
     forged = list(truth)
@@ -1215,7 +1215,7 @@ def test_vaciado_con_una_ventana_por_encima_del_tope_no_avanza_ni_toma_el_cerroj
 
 
 def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch: pytest.MonkeyPatch) -> None:
-    """P3: con el cerrojo puesto, una base colgada no retiene el cerrojo indefinidamente."""
+    """Con el cerrojo puesto, una base colgada no retiene el cerrojo indefinidamente."""
     statements: list[tuple[str, object]] = []
 
     class _Result:
@@ -1251,7 +1251,7 @@ def test_la_consulta_de_filas_tiene_limite_de_servidor_y_de_cliente(monkeypatch:
 
     asyncio.run(_REAL_READ_MIRROR_WINDOW(_Engine(), 0, 3))  # type: ignore[arg-type]
 
-    # P2: el techo y las filas salen de UNA conexion, tras UN `SET LOCAL`.
+    # El techo y las filas salen de UNA conexion, tras UN `SET LOCAL`.
     assert len(connections) == 1
     assert "statement_timeout" in statements[0][0] and statements[0][1] == {"milliseconds": "5000"}
     assert "MAX(generation)" in statements[1][0]

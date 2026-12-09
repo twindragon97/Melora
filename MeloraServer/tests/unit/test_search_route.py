@@ -1,10 +1,10 @@
-"""`routes/search.py` (M7 S14), sin base ni red.
+"""`routes/search.py`, sin base ni red.
 
 Se sustituyen las tres búsquedas locales, el cargador de metadatos y el servicio
 externo por dobles: lo que se comprueba es la **composición HTTP** -- validación
 de `q` y `type`, qué se llama con cada chip, la forma del cuerpo, que un fallo
 externo no cambia el 200 y que `q` no se escribe en los registros. Las consultas
-SQL contra PostgreSQL real son la integración (T2).
+SQL contra PostgreSQL real son la integración.
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ class _Calls:
     # Quién tiene likeada `_TRACK_ID` y las llamadas al cargador de `user_state`.
     likers: set[UUID] = field(default_factory=set)
     states: list[tuple[UUID, list[UUID]]] = field(default_factory=list)
-    # Identidad de artistas (S2/S3): vacío por defecto = ningún artista tiene canal.
+    # Identidad de artistas: vacío por defecto = ningún artista tiene canal.
     browse_ids: dict[UUID, str] = field(default_factory=dict)
     resolved: dict[str, UUID] = field(default_factory=dict)
     artist_hits: list[LocalArtistHit] | None = None
@@ -489,7 +489,7 @@ async def test_pista_sin_album_sale_en_on_your_server_con_album_null(
 async def test_pista_propia_que_da_el_proveedor_y_la_local_no_trajo_sale_al_final_una_vez(
     calls: _Calls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M7 revisión (a) M1: antes `cross` descartaba `split.catalog` y la pista se perdía."""
+    """Regresión: `cross` descartaba `split.catalog` y la pista se perdía."""
     missing_id = uuid.uuid4()
     template = (await search_module.load_local_track_metadata(object(), [_TRACK_ID]))[_TRACK_ID]  # type: ignore[arg-type]
     projected: list[list[UUID]] = []
@@ -568,7 +568,7 @@ async def test_q_con_tildes_pasa(calls: _Calls) -> None:
     assert response.status_code == 200
 
 
-# --- S3 (M10 v2 §8.3): un artista, una fila, contrato aditivo -----------------------
+# --- Un artista, una fila, contrato aditivo -----------------------
 
 _LOCAL_WITH_CHANNEL = LocalArtistHit(id=uuid.uuid4(), name="AC/DC", disambiguation=None, similarity=0.9)
 _LOCAL_NO_CHANNEL = LocalArtistHit(id=uuid.uuid4(), name="Sin Canal", disambiguation="x", similarity=0.8)
@@ -660,7 +660,7 @@ async def test_local_sin_canal_se_queda_en_on_your_server_sin_cambios(calls: _Ca
     ]
 
 
-# --- M19 S3c: `version` en la raíz ----------------------------------------------
+# --- `version` en la raíz ----------------------------------------------
 
 
 def _all_keys_below_root(node: object) -> list[str]:
@@ -749,7 +749,7 @@ async def test_orden_proveedor_antes_de_la_version_y_todo_el_estado_en_su_conexi
 async def test_la_busqueda_pasa_la_cache_de_progreso_a_las_pistas_locales(
     calls: _Calls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M19 S7a2: sin esto las filas de búsqueda sólo llevan el progreso persistido."""
+    """Sin esto las filas de búsqueda sólo llevan el progreso persistido."""
     sentinel = object()
     received: list[object] = []
 
@@ -766,7 +766,7 @@ async def test_la_busqueda_pasa_la_cache_de_progreso_a_las_pistas_locales(
     assert received == [sentinel]
 
 
-# --- M27 S8b: carátulas de lo local -------------------------------------------
+# --- Carátulas de lo local -------------------------------------------
 
 
 @dataclass

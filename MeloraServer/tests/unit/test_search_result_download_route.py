@@ -1,4 +1,4 @@
-"""`routes/search_result_download.py` (M7 S18, 1/2): las barreras, con doble.
+"""`routes/search_result_download.py`: las barreras, con doble.
 
 El manejador es un doble; lo que se comprueba es el orden permiso -> cuerpo ->
 limitador -> clic en vuelo -> manejador, y que cada corte ocurre sin llamarlo.

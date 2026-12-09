@@ -1,4 +1,4 @@
-"""Pasos 1 y 2 de la reconciliacion: registros vigentes del diario (M25 P4-3)."""
+"""Pasos 1 y 2 de la reconciliacion: registros vigentes del diario."""
 
 from __future__ import annotations
 

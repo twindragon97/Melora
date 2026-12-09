@@ -1,4 +1,4 @@
-"""M23b S3b-2: `wanted_tags_for` sin la bandera o sin demanda no lee nada más que el estado."""
+"""`wanted_tags_for` sin la bandera o sin demanda no lee nada más que el estado."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class State:
         return self._state
 
 
-#: Sin la bandera sí se lee: las etiquetas del Genre mix se piden con cualquier demanda (M23c S5).
+#: Sin la bandera sí se lee: las etiquetas del Genre mix se piden con cualquier demanda.
 @pytest.mark.parametrize("state", [GenerationState(DEMAND_NONE, 0, True), GenerationState(DEMAND_NONE, 0, False)])
 def test_sin_demanda_no_se_lee_nada_mas(state: GenerationState) -> None:
     result = asyncio.run(

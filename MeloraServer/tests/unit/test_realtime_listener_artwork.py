@@ -1,4 +1,4 @@
-"""M27 S11a: escucha de `melora_artwork`, relectura en lote y costura hacia S11b."""
+"""Escucha de `melora_artwork`, relectura en lote y costura hacia el publicador."""
 
 from __future__ import annotations
 

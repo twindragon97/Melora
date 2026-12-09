@@ -1,4 +1,4 @@
-"""M19 S9d (A-S9-1): el aviso de `touch_last_seen` no lleva el `session_id`."""
+"""El aviso de `touch_last_seen` no lleva el `session_id`."""
 
 from __future__ import annotations
 

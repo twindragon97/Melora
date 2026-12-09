@@ -1,4 +1,4 @@
-"""`GET /reset` (M24a-4 S4): página pública con CSP por hash, `/reset/*` -> 404 genérico, redacción en registros."""
+"""`GET /reset`: página pública con CSP por hash, `/reset/*` -> 404 genérico, redacción en registros."""
 
 from __future__ import annotations
 

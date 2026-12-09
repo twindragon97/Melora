@@ -1,4 +1,4 @@
-"""M24a-1a S2: el digest del sujeto al crear usuarios y el relleno de las cuentas anteriores.
+"""El digest del sujeto al crear usuarios y el relleno de las cuentas anteriores.
 
 Con dobles: la integración contra la base real vive en `tests/integration`.
 """

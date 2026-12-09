@@ -1,6 +1,6 @@
 """Comparación SemVer: precedencia real, no orden de cadena.
 
-`is_client_version_too_old` es lo que la puerta de versión de M2 usa en
+`is_client_version_too_old` es lo que la puerta de versión usa en
 producción; se prueba aquí de forma aislada (sin app, sin HTTP) y de nuevo
 en `tests/integration/test_client_version_gate.py` a través de la puerta
 real.
@@ -62,7 +62,7 @@ def test_parse_semver_raises_on_invalid_configuration_value() -> None:
         parse_semver("1.2")
 
 
-# Revisión de seguridad de M2, A1: `try_parse_semver` levantaba `ValueError`
+# `try_parse_semver` levantaba `ValueError`
 # ("Exceeds the limit (4300 digits) for integer string conversion") con un
 # número de miles de dígitos en major/minor/patch o en un identificador
 # numérico de prerelease, pese a que su docstring promete "nunca levanta".

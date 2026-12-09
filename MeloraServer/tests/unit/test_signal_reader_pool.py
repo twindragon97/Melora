@@ -1,4 +1,4 @@
-"""M23b S3d: los `top_tracks` del pool de Discovery dentro del turno de señales, con dobles (sin base ni red)."""
+"""Los `top_tracks` del pool de Discovery dentro del turno de señales, con dobles (sin base ni red)."""
 
 from __future__ import annotations
 

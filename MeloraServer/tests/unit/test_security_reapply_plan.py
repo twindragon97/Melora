@@ -1,4 +1,4 @@
-"""Planificador de reaplicacion (M25 P4 ronda 2, B2-a): funcion pura, con un diario construido a mano."""
+"""Planificador de reaplicacion: funcion pura, con un diario construido a mano."""
 
 from __future__ import annotations
 

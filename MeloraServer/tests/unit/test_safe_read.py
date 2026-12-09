@@ -1,4 +1,4 @@
-"""Lector endurecido comun (`melora.platform.safe_read`, D-396)."""
+"""Lector endurecido comun (`melora.platform.safe_read`)."""
 
 from __future__ import annotations
 

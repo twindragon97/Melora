@@ -1,4 +1,4 @@
-"""`materialize_search_result` toma la clave 5 del usuario antes de contar el tope (R1b-H2)."""
+"""`materialize_search_result` toma la clave 5 del usuario antes de contar el tope."""
 
 from __future__ import annotations
 

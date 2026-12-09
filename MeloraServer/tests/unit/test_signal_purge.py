@@ -1,6 +1,6 @@
-"""S14: borrado de señales al desvincular, al cambiar de cuenta y al vencer la gracia.
+"""Borrado de señales al desvincular, al cambiar de cuenta y al vencer la gracia.
 
-El SQL real (los `DELETE`, los permisos, el `NOTIFY`) lo ejerce la integración (S14i) contra `melora_ci`.
+El SQL real (los `DELETE`, los permisos, el `NOTIFY`) lo ejerce la integración contra `melora_ci`.
 Aquí, con una conexión de doble, se fija lo que no es SQL: qué se ejecuta, en qué orden de bloqueos, qué
 no se toca nunca y cuándo se respeta la gracia.
 """
@@ -36,7 +36,7 @@ class _Result:
     # `scalar` por omision es 0 y NO None: los `scalar_one()` de estos caminos son `COUNT(*)`, que en produccion
     # es siempre un entero. Con None el doble emitia una forma que produccion no puede producir, y las cuatro
     # pruebas de `unlink` solo pasaban porque pytest no formatea los registros INFO: con el logging activo,
-    # `link_store.py:663` reventaba con «%d format: a real number is required, not NoneType». Medido el 2026-11-25
+    # `link_store.py:663` reventaba con «%d format: a real number is required, not NoneType». Medido
     # con `--log-level=INFO`, que es el barrido que lo encontro.
     def __init__(self, rows: list | None = None, scalar: object = 0, rowcount: int = 0) -> None:
         self._rows = rows or []

@@ -1,4 +1,4 @@
-"""`library/saved_album_store.py` y `followed_artist_store.py` (M10 S8) sin base.
+"""`library/saved_album_store.py` y `followed_artist_store.py` sin base.
 
 El orden real, `ON CONFLICT` y `album_count` contra datos reales son de
 `tests/integration/test_saves_store.py`.

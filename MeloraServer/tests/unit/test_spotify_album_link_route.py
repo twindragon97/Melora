@@ -1,4 +1,4 @@
-"""`POST /me/spotify-imports/album` (M20 S7, spec §1.6): traducción HTTP con servicios falsos."""
+"""`POST /me/spotify-imports/album`: traducción HTTP con servicios falsos."""
 
 from __future__ import annotations
 

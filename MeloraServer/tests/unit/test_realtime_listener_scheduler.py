@@ -1,4 +1,4 @@
-"""M24c-1b S2a: el listener escucha `melora_scheduler` (aviso vacío) y lo entrega al gancho de la API."""
+"""El listener escucha `melora_scheduler` (aviso vacío) y lo entrega al gancho de la API."""
 
 from __future__ import annotations
 

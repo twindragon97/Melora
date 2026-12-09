@@ -1,4 +1,4 @@
-"""Regla de elección de la pista de entrada de una radio pedida desde un álbum (M23c S11d, m23c §4.5)."""
+"""Regla de elección de la pista de entrada de una radio pedida desde un álbum."""
 
 from __future__ import annotations
 

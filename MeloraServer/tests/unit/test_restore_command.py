@@ -1,4 +1,4 @@
-"""Las guardas de `melora restore` (M25 P3-3): confirmación explícita y servicios parados."""
+"""Las guardas de `melora restore`: confirmación explícita y servicios parados."""
 
 from __future__ import annotations
 

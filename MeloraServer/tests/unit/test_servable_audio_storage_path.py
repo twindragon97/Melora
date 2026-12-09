@@ -1,7 +1,7 @@
 """`resolve_storage_path`: nunca sirve fuera de la raíz de medios.
 
 Prueba la función directamente, sin pasar por la ruta HTTP: así el caso de
-H3 (auditoría de seguridad M17) no depende de que un `byte_size` corrupto
+un `storage_ref` vacío no depende de que un `byte_size` corrupto
 coincida con el tamaño de un directorio para manifestarse.
 """
 
@@ -25,7 +25,7 @@ def test_una_referencia_normal_resuelve_dentro_de_la_raiz(tmp_path: Path) -> Non
 
 
 def test_storage_ref_vacio_no_resuelve_a_la_raiz_de_medios(tmp_path: Path) -> None:
-    """H3: `PurePosixPath("").parts` es `()`, así que sin esta comprobación el
+    """`PurePosixPath("").parts` es `()`, así que sin esta comprobación el
     candidato habría sido la propia raíz, que pasa la prueba de "está dentro
     de la raíz" por ser ella misma.
     """
@@ -61,7 +61,7 @@ def test_un_relativo_con_puntos_dobles_no_sale_de_la_raiz(tmp_path: Path) -> Non
 def test_puntos_dobles_con_separador_de_windows_tampoco_sale_de_la_raiz(
     tmp_path: Path,
 ) -> None:
-    """H2 (auditoría de seguridad M17): sin normalizar separadores,
+    """Sin normalizar separadores,
     `PurePosixPath` mete `..\\..\\..\\etc\\passwd` en una sola parte opaca y
     ni `".." in parts` ni `is_absolute()` la detectan. La comprobación final
     (`resolve` + `is_relative_to`) ya lo cerraba igualmente -- esto fija que
@@ -74,7 +74,7 @@ def test_puntos_dobles_con_separador_de_windows_tampoco_sale_de_la_raiz(
 
 
 def test_un_absoluto_de_windows_nunca_sale_de_la_raiz(tmp_path: Path) -> None:
-    """H2: `C:\\Windows\\win.ini` no es `is_absolute()` para `PurePosixPath`
+    """`C:\\Windows\\win.ini` no es `is_absolute()` para `PurePosixPath`
     (no empieza por `/`), así que el filtro temprano no lo detecta -- depende
     por completo de la comprobación final (`resolve` + `is_relative_to`).
 

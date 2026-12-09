@@ -1,4 +1,4 @@
-"""M24c-1b S2b-3b: los avisos `melora_scheduler` se agrupan antes de marcar sucios los hubs de usuario."""
+"""Los avisos `melora_scheduler` se agrupan antes de marcar sucios los hubs de usuario."""
 
 from __future__ import annotations
 

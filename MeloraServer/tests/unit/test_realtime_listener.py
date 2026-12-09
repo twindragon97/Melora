@@ -1,4 +1,4 @@
-"""M19 S6a: parseo estricto y bucle de escucha de `melora.realtime.listener`."""
+"""Parseo estricto y bucle de escucha de `melora.realtime.listener`."""
 
 from __future__ import annotations
 
@@ -102,7 +102,7 @@ def test_rejects_bad_speed(speed: object) -> None:
 
 
 def test_old_notice_without_speed_key_is_rejected() -> None:
-    """Spec §1.3: el conjunto de claves es exacto; worker y API se despliegan juntos."""
+    """El conjunto de claves es exacto; worker y API se despliegan juntos."""
     old = json.loads(_payload())
     del old["v"]
     assert parse_progress_payload(json.dumps(old, separators=(",", ":"))) is None

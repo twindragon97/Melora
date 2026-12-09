@@ -1,4 +1,4 @@
-"""Arranque, parada y sondeo de la cola del listener en el lifespan (M19 S6b)."""
+"""Arranque, parada y sondeo de la cola del listener en el lifespan."""
 
 from __future__ import annotations
 

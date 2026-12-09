@@ -1,4 +1,4 @@
-"""`melora seed` no existe fuera de development (M6 §5.1 guarda 4).
+"""`melora seed` no existe fuera de development.
 
 Puramente de parser: no toca base de datos. La guarda de contenido/entorno
 en tiempo de ejecución vive en `tests/integration/test_demo_seed.py`, porque

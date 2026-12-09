@@ -1,4 +1,4 @@
-"""Importacion de una exportacion del diario (M25 P9 S5a, ADR-0044 decision 7). Nucleo sincrono, sin base."""
+"""Importacion de una exportacion del diario. Nucleo sincrono, sin base."""
 
 from __future__ import annotations
 
@@ -1157,8 +1157,8 @@ def test_no_payload_nesting_makes_the_validation_raise_anything_but_a_journal_im
             # Alambre trampa, y HOY NO SE DISPARA: medido, el borde del forjado y el del parseo son el mismo (2995
             # los dos en esta maquina), asi que todos los `False` de la busqueda vienen de la rama «no se puede
             # forjar» y esta nunca se alcanza. Se queda porque no cuesta nada y avisaria si los dos bordes llegaran
-            # a separarse, pero NO demuestra nada hoy: lo escribi como si lo demostrara y no era cierto (lo midio
-            # la auditoria). Lo que de verdad vigila esta prueba es la banda de abajo.
+            # a separarse, pero NO demuestra nada hoy.
+            # Lo que de verdad vigila esta prueba es la banda de abajo.
             pytest.fail(f"un RecursionError se escapo de _validate_export_shape con anidamiento {nesting}")
         return True
 

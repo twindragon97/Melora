@@ -1,4 +1,4 @@
-"""M24a-1a S3: formato `v:1` del diario de seguridad (funciones puras)."""
+"""Formato `v:1` del diario de seguridad (funciones puras)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""M19 S9b: límites de streams y su orden exacto (sin HTTP ni base)."""
+"""Límites de streams y su orden exacto (sin HTTP ni base)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ async def test_el_nuevo_de_la_misma_sesion_desplaza_al_viejo_sin_503() -> None:
 
 
 async def test_el_desplazado_que_no_termina_sigue_contando_y_acumular_desplazados_acaba_en_503() -> None:
-    """R13-M2: un cliente que no lee y se desplaza una y otra vez no acumula sin tope."""
+    """Un cliente que no lee y se desplaza una y otra vez no acumula sin tope."""
     registry = StreamRegistry(max_per_user=4)
     tickets = [registry.admit(_session(1), USER) for _ in range(5)]
 

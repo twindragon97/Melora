@@ -1,4 +1,4 @@
-"""Enlace de álbum de Spotify (M20 S7, spec §1.6): lectura del embed y decisión saved/choose/not_found.
+"""Enlace de álbum de Spotify: lectura del embed y decisión saved/choose/not_found.
 
 Datos SINTÉTICOS (`tests/fixtures/spotify/synthetic/embed_album.html`; la forma del embed de álbum es
 supuesta, ver su README). Sin red ni base de datos.

@@ -1,6 +1,6 @@
 """`RateLimitMiddleware`: purga, tope duro de memoria y agrupamiento IPv6.
 
-Revisión de seguridad de M2, A2: `_windows` no purgaba nunca y crecía sin
+Sin la purga, `_windows` crecía sin
 límite (200 000 IPs -> 200 000 entradas, +47,4 MiB medidos sobre el
 middleware real), y como el límite es *por* IP, esas mismas peticiones nunca
 se limitaban entre sí. Estas pruebas ejercitan la clase directamente (sin

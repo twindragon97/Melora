@@ -1,4 +1,4 @@
-"""Proveedor de importación de Spotify contra las GRABACIONES REALES de F0. Sin red.
+"""Proveedor de importación de Spotify contra las GRABACIONES REALES. Sin red.
 
 Los ficheros de `tests/fixtures/spotify/` son el `__NEXT_DATA__` del embed y la respuesta JSON de
 `pathfinder`, ya saneados (sin token). El doble de transporte envuelve el embed en un HTML mínimo y
@@ -144,7 +144,7 @@ async def test_cancion_grabada() -> None:
 
 
 async def test_las_grabaciones_no_traen_locales_ni_episodios() -> None:
-    # Medido: ninguna playlist grabada los tenía. Siguen SIN medir en real (research §7).
+    # Medido: ninguna playlist grabada los tenía. Siguen SIN medir en real.
     for recorded, source_id in ((playlist_50(), PLAYLIST_50), (playlist_150(), PLAYLIST_150)):
         result = await recorded.provider().read_playlist(source_id)
         assert result.skipped_local == 0

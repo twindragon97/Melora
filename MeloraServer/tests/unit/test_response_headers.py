@@ -1,6 +1,6 @@
-"""`ResponseHeadersMiddleware`: quién elige `X-Request-Id` (A5).
+"""`ResponseHeadersMiddleware`: quién elige `X-Request-Id`.
 
-Revisión de seguridad de M2, A5: antes, un `X-Request-Id` entrante
+Sin ello, un `X-Request-Id` entrante
 aceptable se reflejaba tal cual en la respuesta, así que quien llama
 elegía el identificador que correlaciona sus propias peticiones con el
 log -- nada le impedía repetir el mismo valor en miles de peticiones

@@ -1,8 +1,7 @@
 """Planificador de `tombstones_overridden`: el lector que ya existe tiene que ver lo que se escribe.
 
-Estas pruebas escriben la linea del override **directamente en el fichero** del diario, y resulta que eso es el
-diseño correcto: la mitad que la anexaba por el espejo se retiro el 2026-11-25 al medir que no puede funcionar con
-una base restaurada (ficha de P9 §0.3). Lo que queda aqui es el planificador puro y la ida y vuelta con el lector.
+Estas pruebas escriben la linea del override **directamente en el fichero** del diario: anexarla por el
+espejo no puede funcionar con una base restaurada. Lo que hay aqui es el planificador puro y la ida y vuelta con el lector.
 """
 
 from __future__ import annotations
@@ -353,8 +352,8 @@ async def test_stage_rechaza_tombstones_overridden_porque_esa_linea_nace_en_el_f
     from melora.platform.security_journal.writer import stage
 
     # Esta prueba SI protege: solo pasa si `stage` lanza con ese mensaje exacto, asi que quitar la guarda la deja
-    # roja. Pero su rojo bajo mutacion NO es atribuible, y conviene saberlo antes de usarlo como evidencia: medido
-    # el 2026-11-25, con la guarda desactivada el rojo sale como
+    # roja. Pero su rojo bajo mutacion NO es atribuible, y conviene saberlo antes de usarlo como evidencia: medido,
+    # con la guarda desactivada el rojo sale como
     # `AttributeError: 'coroutine' object has no attribute 'subject_digest'`, o sea por la forma de este doble y no
     # por «no lanzo». Un doble completo daria el rojo limpio; no se ha hecho porque la proteccion ya esta.
     connection = AsyncMock()

@@ -1,4 +1,4 @@
-"""M24a-1a S6: alarma de salud del diario (sin base: el engine es un doble)."""
+"""Alarma de salud del diario (sin base: el engine es un doble)."""
 
 from __future__ import annotations
 
