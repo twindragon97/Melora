@@ -157,7 +157,9 @@ seguridad no la incluye por diseño**: guárdala aparte.
 
 Las contraseñas de PostgreSQL (superusuario y roles `owner`, `app`, `worker`, `backup`) **no van en el `.env`**: las
 genera `postgres` en el primer arranque, una por rol, en volúmenes `dbsecret-<rol>` (`/run/melora/db/<rol>/password`).
-Un fichero que ya tiene contenido no se regenera. Cada servicio monta, en sólo lectura, sólo los de los roles que usa:
+Un fichero que ya tiene contenido no se regenera; si pones uno a mano, guárdalo sin salto de línea al final de estilo
+Windows (CRLF): `postgres` se quedaría con el retorno de carro como parte de la contraseña, la API no, y la conexión
+se rechazaría. Cada servicio monta, en sólo lectura, sólo los de los roles que usa:
 `api` los de `owner`, `app` y `backup`; `worker` el de `worker`; `restore` el de `owner`; el del superusuario sólo lo
 ve `postgres`.
 

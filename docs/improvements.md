@@ -7294,7 +7294,9 @@ aviso. Paridad pendiente.
   Mejora posible: que el aviso diga que contiene la clave y que se borre.
 - **El remedio `chown -R` no lleva `-h`/`-P` explícito.** En GNU coreutils, la base actual de la imagen, `-R` ya
   implica `-P` y no sigue enlaces. Escribirlo explícito lo dejaría seguro ante otra base (busybox).
-- **`<PUID>:<PGID>` sin valor por defecto en el remedio.** El entrypoint usa 999:999 si no se fija; se podría decir.
+- **`<PUID>:<PGID>` sin valor por defecto en el remedio.** Con el compose publicado el valor es 1000:1000
+  (`PUID: ${PUID:-1000}`); el 999:999 del entrypoint sólo aplica a la imagen suelta sin `PUID`. Si se dice, que sea
+  el del compose. (Corregido en la revisión de P28: antes decía 999:999 sin matiz.)
 - **Orden de mensajes en un caso raro:** si `secret.key` es un fichero montado aparte en el mismo `st_dev` **y** de
   otro propietario, sale primero el remedio de propietario y sólo al repetir la orden el error de montaje.
 - **El fallo de la sonda culpa al montaje también ante EEXIST/EPERM.** Afecta al diagnóstico, no a la seguridad.
@@ -7504,3 +7506,17 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   alguien añade `-l`, un fallo dentro de `playlist_names` o de `first_sse_event` imprimiría el token de acceso (vida
   corta, pila efímera) como argumento. Remedio: fijar `--tb=short` para `tests/e2e` en la configuración de pytest, o
   pasar el token envuelto en un objeto con `__repr__` enmascarado.
+- U. (Auditoría de P28, baja, hipótesis.) `_read_key_file` y `_refuse_if_readable_by_others` en
+  `MeloraServer/src/melora/platform/keyring.py`, el camino normal de arranque, hacen `path.stat()` y luego
+  `path.read_text()` sobre la ruta: siguen enlaces y abren en bloqueante, al contrario que los lectores por
+  descriptor del mismo fichero. Quien tenga escritura en `/keyring` podría cambiar el fichero por un enlace o un FIFO
+  entre las dos llamadas y colgar el arranque o hacer leer otro fichero; hace falta el uid del servicio o root, así
+  que no hay ganancia de privilegio. Remedio: reutilizar `_read_regular_file_bounded` y comprobar dueño y modo sobre
+  el `fstat` del descriptor.
+- V. (Auditoría de P28, informativa.) El mensaje de error de `MELORA_PUBLIC_URL` muestra tal cual el identificador de
+  zona de un host IPv6 (`http://[::1%25zona]`). Sólo filtraría algo si alguien pusiera un secreto en la zona.
+  Remedio opcional: mostrar la dirección hasta el `%` o restringir la zona a `[A-Za-z0-9_.-]{1,16}`.
+- W. (Medido en P28.) El comentario del envoltorio de postgres («con la del superusuario en fichero, el entorno del
+  servidor definitivo tampoco la lleva») es cierto con `postgres:16-alpine`: con `POSTGRES_PASSWORD_FILE`, el proceso
+  1 no tiene ninguna variable `POSTGRES_PASSWORD*` ni en el primer arranque ni tras reiniciar (control positivo:
+  `PGDATA` sí está). Si se cambia de imagen base, repetir la medición.

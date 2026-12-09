@@ -355,10 +355,12 @@ def _without_owner_credentials(settings: Settings) -> Settings:
     `platform/config.py`)— entregaría la credencial del propietario del esquema, que es justo la que puede alterar
     tablas y desactivar disparadores.
 
-    Lo que este descarte garantiza es exactamente eso: ninguna lectura desde
-    Python vuelve a ver la contraseña, ni por la variable de entorno ni por
-    su fichero (`MELORA_DB_OWNER_PASSWORD_FILE` o la ruta por defecto):
-    `load_settings()` deja de leerlo una vez descartada. Si la contraseña
+    Lo que este descarte garantiza es más estrecho: ni `os.environ` ni
+    `load_settings()` vuelven a entregar la contraseña; `load_settings()` deja
+    de leer su fichero (`MELORA_DB_OWNER_PASSWORD_FILE` o la ruta por
+    defecto) una vez descartada. El fichero **sigue montado y legible** por
+    el proceso, así que un `open()` directo de esa ruta aún la lee: el
+    descarte cierra las vías de la configuración, no el fichero. Si la contraseña
     llegó por la variable, **no** se cierra la vía de `/proc/<pid>/environ`:
     `os.environ.pop` llama a `unsetenv`, que reordena el array `environ` del
     proceso pero no borra la cadena original de la región de memoria que

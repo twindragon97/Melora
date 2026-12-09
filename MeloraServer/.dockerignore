@@ -1,6 +1,8 @@
 # No secretos ni estado local en el contexto de build.
 .env
 .env.*
+*.key
+*.key.*
 .backups-dev/
 .venv/
 __pycache__/
