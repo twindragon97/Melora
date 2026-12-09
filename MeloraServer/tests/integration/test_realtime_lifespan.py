@@ -1,4 +1,4 @@
-"""El lifespan de la API arranca y para la escucha de avisos de verdad (M19 S6b)."""
+"""El lifespan de la API arranca y para la escucha de avisos de verdad."""
 
 from __future__ import annotations
 

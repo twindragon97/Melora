@@ -1,4 +1,4 @@
-"""El worker de la radio `on_demand` de punta a punta (M23c I-S11, spec m23c-mixes §4.5) contra PostgreSQL real.
+"""El worker de la radio `on_demand` de punta a punta contra PostgreSQL real.
 
 Reutiliza el arnés de `test_generation_turn_e2e` (turno real con el rol del worker, proveedor sin red, presupuesto de
 YouTube Music) y el `LISTEN` real de `test_mix_invalidation`. La prioridad de `claim_next` entre radio parcial y sin

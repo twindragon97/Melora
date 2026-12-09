@@ -1,4 +1,4 @@
-"""`/api/v1/me/recent-searches` (M7 S19) por HTTP contra PostgreSQL real."""
+"""`/api/v1/me/recent-searches` por HTTP contra PostgreSQL real."""
 
 from __future__ import annotations
 

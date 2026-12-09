@@ -1,4 +1,4 @@
-"""Reclamación de la reconciliación (ADR-0004 §8.4, paso 0) contra `melora_ci`.
+"""Reclamación de la reconciliación contra `melora_ci`.
 
 `melora_ci` es compartida: cada prueba restaura la fila única a lo que tenía, en un `finally`.
 """
@@ -33,7 +33,7 @@ pytestmark = pytest.mark.asyncio
 _COLUMNS = "state, claimed_by, lease_expires_at, heartbeat_at, last_reconciled_at, failed_step, error_code"
 _KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 # La instancia que usan las pruebas de la maquina de estados: la fija `_closed_instance` y es una
-# base restaurada (marcador S1 presente), que es lo que hace que reclamar tenga motivo.
+# base restaurada (con el marcador presente), que es lo que hace que reclamar tenga motivo.
 _instance: dict[str, Path] = {}
 
 
@@ -268,7 +268,7 @@ async def test_con_la_compuerta_abierta_no_se_reclama_y_no_es_esperar(engines, t
 
 @pytest.mark.parametrize("state", ["running", "failed"])
 async def test_un_reclamante_caducado_se_retoma_aunque_no_haya_marcador(engines, tmp_path: Path, state: str):
-    """S3 mantiene la compuerta cerrada: la reevaluacion no puede impedir retomar una reconciliacion abandonada."""
+    """Se mantiene la compuerta cerrada: la reevaluacion no puede impedir retomar una reconciliacion abandonada."""
     app, owner = engines
     open_instance = tmp_path / "sin-marcador"
     open_instance.mkdir()

@@ -1,4 +1,4 @@
-"""M23a S11i: integración de S11 (settings), S12 (clave `personalization`) y S13 (evento SSE).
+"""Integración de los ajustes, de la clave `personalization` y del evento SSE.
 
 Rutas con el rol `api` sobre `create_app` real y `melora_ci`; el SQL y los permisos de `api` se ejecutan
 de verdad. El evento se prueba con la escucha real: `NOTIFY` emitido con `notify_status_changed` dentro
@@ -257,7 +257,7 @@ async def test_con_fila_warming_y_fecha_con_la_forma_de_las_demas(stack: Stack, 
 
 
 async def test_lo_publicado_como_ready_se_sirve_tal_cual(stack: Stack, test_db_env: Settings) -> None:
-    """DM-22: el par lo decide `publish_state`, que sólo publica `ready` con un mix; la lectura no lo rehace."""
+    """El par lo decide `publish_state`, que sólo publica `ready` con un mix; la lectura no lo rehace."""
     user_id, header = await stack.login()
     await stack.seed_link(user_id)
     await _seed_readiness(test_db_env, user_id, published="ready", reason="ready", engine="ready")
@@ -475,7 +475,7 @@ async def test_medicion_un_cambio_perdido_con_la_escucha_caida_no_se_reavisa_al_
             await call.disconnect()
 
 
-# 5. Evento sin fila de readiness (M23a CF8) -------------------------------------------------------
+# 5. Evento sin fila de readiness -------------------------------------------------------
 
 LASTFM_URL = "/api/v1/me/integrations/lastfm"
 
@@ -547,7 +547,7 @@ async def test_purga_por_gracia_con_vinculo_entrega_insufficient_signals(
             purger = PostgresSignalPurger(engine)
             future = dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=8)
             assert await purger.purge_expired(future) == 1
-            # Desde M23b (S18) la purga avisa además `personalization.invalidated {all}`, y los dos
+            # La purga avisa además `personalization.invalidated {all}`, y los dos
             # avisos van por canales distintos: el orden entre ellos no está garantizado.
             blocks = [await call.next_block(), await call.next_block()]
             assert ("personalization.invalidated", {"scope": "all", "mix_ids": []}) in blocks
@@ -579,7 +579,7 @@ async def test_revincular_otra_cuenta_entrega_insufficient_signals(
 
 
 async def test_cf12_el_evento_con_fila_ready_se_traduce_como_get(realtime_on: None, test_db_env: Settings) -> None:
-    """Con fila y vínculo el evento entrega lo mismo que `GET`: lo publicado como `ready`, tal cual (DM-22)."""
+    """Con fila y vínculo el evento entrega lo mismo que `GET`: lo publicado como `ready`, tal cual."""
     owner, owner_id = await _account(test_db_env, "pz-ready")
     await _seed_link(test_db_env, owner_id)
     await _seed_readiness(test_db_env, owner_id, published="ready", reason="ready", engine="ready")

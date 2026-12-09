@@ -1,6 +1,6 @@
-"""M23c I-S10: `POST /api/v1/me/radios` contra `melora_ci`, con el rol real del `api`.
+"""`POST /api/v1/me/radios` contra `melora_ci`, con el rol real del `api`.
 
-El riesgo n.º 1 es de permisos de columna: el `UPDATE` de demanda lee `not_before` y 0052 sólo da
+El riesgo principal es de permisos de columna: el `UPDATE` de demanda lee `not_before` y 0052 sólo da
 `SELECT (demand)`. Cualquier prueba con fila en `mix_generation_state` lo ejercita.
 """
 

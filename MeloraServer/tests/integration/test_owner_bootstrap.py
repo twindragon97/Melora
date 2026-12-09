@@ -1,21 +1,20 @@
-"""Bootstrap del Owner (M3 §4, §7 paso 4): los tres caminos, contra `melora_ci`.
+"""Bootstrap del Owner: los tres caminos, contra `melora_ci`.
 
 1. No existe Owner y la configuración es válida -> se crea.
 2. Ya existe un Owner activo -> las variables se ignoran y se registra.
 3. No existe Owner y la configuración falta o es inválida -> el arranque falla.
 
 Cada camino comprueba además que la contraseña del Owner no aparece en
-ningún mensaje de log ni de excepción (M3, "tres cosas que es fácil que se
-cuelen", punto 3).
+ningún mensaje de log ni de excepción.
 
 **Aislado del `.env` real de la máquina** (fixture `_isolated_from_real_dotenv`,
 autouse): los caminos 1 y 2 fijan sus propias `MELORA_OWNER_*` con
 `monkeypatch.setenv` y no les afecta, pero el camino 3 depende de poder
 afirmar "faltan estas variables", y `bootstrap_owner` -> `load_owner_bootstrap_config`
 relee `.env` en cada llamada. Ver el docstring de
-`tests/conftest.py:isolate_from_real_dotenv` para la historia completa: es
-la misma fuga que rompió `tests/unit/test_owner_bootstrap_config.py` en
-cuanto el owner añadió sus propias `MELORA_OWNER_*` a `MeloraServer/.env`.
+`tests/conftest.py:isolate_from_real_dotenv`: es la misma fuga que afectaría a
+`tests/unit/test_owner_bootstrap_config.py` si el owner tuviera sus propias
+`MELORA_OWNER_*` en `MeloraServer/.env`.
 """
 
 from __future__ import annotations
@@ -52,7 +51,7 @@ _KEYRING = Keyring(active_version=1, keys_by_version={1: bytes(range(32))})
 
 
 async def bootstrap_owner(settings: Settings) -> None:
-    """`bootstrap_owner` con un llavero fijo (M24a-1a: el INSERT lleva el digest)."""
+    """`bootstrap_owner` con un llavero fijo (el INSERT lleva el digest)."""
     await _bootstrap_owner(settings, _KEYRING)
 
 _OWNER_ENV_NAMES = (
@@ -82,7 +81,7 @@ def _isolated_from_real_dotenv(
     isolate_from_real_dotenv(monkeypatch, tmp_path)
     for name in _OWNER_ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
-    # A6 valida la contraseña del Owner contra el nombre de instancia
+    # Se valida la contraseña del Owner contra el nombre de instancia
     # configurado (`MELORA_SERVER_NAME`): sin este `delenv`, un valor real
     # ya presente en el proceso (por ejemplo, inyectado por una prueba
     # anterior desde el `.env` real antes de que esta fixture cortara su
@@ -107,14 +106,9 @@ async def _truncate_identity_tables(settings: Settings) -> None:
                 # propietario puede truncarla; `TRUNCATE` no dispara los
                 # disparadores de fila.
                 #
-                # `match_resolution` (0011) se añadió aquí el 2026-10-03, y lo
-                # hizo **rompiendo esta prueba**, que es justo lo que el párrafo
-                # de arriba quería que pasara: referencia `app_user` por
-                # `requested_by_user_id`, y con `CASCADE` se habría vaciado sin
-                # que nadie se enterara.
-                #
-                # `recent_search` (0019, M7) volvió a romperla el 2026-10-14, y
-                # por lo mismo: referencia `app_user` por `user_id`.
+                # `match_resolution` (0011) referencia `app_user` por
+                # `requested_by_user_id` y `recent_search` (0019) por `user_id`:
+                # con `CASCADE` se habrían vaciado sin que nadie se enterara.
                 await connection.execute(
                     text(
                         "TRUNCATE catalog_merge_moved_row, catalog_merge, catalog_duplicate_dismissal, lastfm_loved_item,lastfm_loved_sync, mix_item, mix, mix_generation_state, recommendation_item, recommendation_set, playlist_item, playlist_import, personalization_signal, lastfm_signal_sync, personalization_readiness, personalization_settings, lastfm_love_sent, lastfm_love_queue, scrobble_outbox, lastfm_link_pending, lastfm_link, playlist, track_like, saved_album, followed_artist, followed_external_artist, bulk_download_item, bulk_download_request, listen, job_event, job_attempt, job_requester, acquisition_job, "
@@ -275,9 +269,7 @@ async def test_camino_2_ignora_las_variables_cuando_ya_hay_un_owner_activo(
 async def test_camino_2b_ignora_las_variables_cuando_ya_hay_un_owner_desactivado(
     test_db_env: Settings, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Revisión de código y auditoría de seguridad de M3, A2.
-
-    Un Owner `disabled` sigue siendo "el" Owner: el bootstrap no debe crear
+    """Un Owner `disabled` sigue siendo "el" Owner: el bootstrap no debe crear
     un segundo. Antes de la corrección, `_active_owner_id` filtraba por
     `status = 'active'` y este camino creaba un segundo Owner activo (o, si
     el username coincidía, reventaba el arranque contra

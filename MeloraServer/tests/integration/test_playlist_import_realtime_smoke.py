@@ -1,6 +1,6 @@
-"""Humo de M20 S6 contra PostgreSQL real: `NOTIFY melora_imports`, su relectura y los picks.
+"""Humo contra PostgreSQL real: `NOTIFY melora_imports`, su relectura y los picks.
 
-Lo que se mide es el SQL nuevo: qué avisos salen de cada transición, que la relectura exige el
+Lo que se mide es el SQL: qué avisos salen de cada transición, que la relectura exige el
 par (dueño, importación) y que los picks de importación aparecen sólo al dueño, uno por
 expediente y con el `display_snapshot` del expediente.
 """

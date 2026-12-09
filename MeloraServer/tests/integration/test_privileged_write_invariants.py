@@ -1,7 +1,7 @@
-"""Guardas permanentes de ADR-0043 sobre las escrituras privilegiadas, contra `melora_ci`.
+"""Guardas permanentes sobre las escrituras privilegiadas, contra `melora_ci`.
 
-Recorren **todas** las funciones `SECURITY DEFINER` del esquema `public`, no una lista, de modo que las
-funciones que M24d escribira en la migracion 0071 quedan cubiertas automaticamente: una funcion nueva mal
+Recorren **todas** las funciones `SECURITY DEFINER` del esquema `public`, no una lista, de modo que
+las funciones nuevas (como las del merge de duplicados) quedan cubiertas automaticamente: una funcion mal
 escrita (propietario distinto de `melora_owner`, `search_path` sin `pg_temp` al final o con `public`) falla sola.
 
 Tambien dejan dicha la dependencia del grant de 0039 (`track.artwork_id` para `melora_app`), que es lo unico

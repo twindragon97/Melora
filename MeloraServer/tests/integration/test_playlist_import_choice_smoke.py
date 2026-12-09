@@ -1,6 +1,6 @@
-"""Humo de M20 S5b contra PostgreSQL real: elección manual sin pista y lote de descarga perezoso.
+"""Humo contra PostgreSQL real: elección manual sin pista y lote de descarga perezoso.
 
-Como en S5a, el proveedor de YouTube Music y la materialización se sustituyen por dobles en
+Como en `test_playlist_import_runner_smoke`, el proveedor de YouTube Music y la materialización se sustituyen por dobles en
 `melora.matching.service`; lo que se mide es lo que escribe el SQL y la transacción.
 """
 

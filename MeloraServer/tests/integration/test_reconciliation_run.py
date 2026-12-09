@@ -79,14 +79,14 @@ async def _reset(owner: AsyncEngine) -> None:
 
 
 def _write_journal(path: Path, instance_id: uuid.UUID, mirror_rows: Mapping[int, Any], total: int) -> None:
-    """Autentico hasta el contador (L3): las pendientes que otras pruebas dejen tienen que coincidir con su linea."""
+    """Autentico hasta el contador: las pendientes que otras pruebas dejen tienen que coincidir con su linea."""
     lines = build_chain_lines(instance_id, mirror_rows, total)
     # `write_bytes`: `write_text` traduce el salto a CRLF en Windows y el diario exige `\n` exacto.
     path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 async def _closed_by_restore(owner: AsyncEngine, instance_directory: Path, *, marker: bool, journal_ahead: bool) -> None:
-    """Una base restaurada que llega en `idle`: la cierra el marcador (S1) o el diario por delante (S2)."""
+    """Una base restaurada que llega en `idle`: la cierra el marcador o el diario por delante."""
     async with owner.connect() as conn:
         state = (await conn.execute(text("SELECT journal_generation, instance_id FROM security_journal_state"))).one()
         mirror_rows = await read_mirror_rows(conn, state.journal_generation)
@@ -109,7 +109,7 @@ async def test_el_primer_reclamo_de_una_base_restaurada_en_idle_sigue_funcionand
 async def test_una_segunda_reconciliacion_sobre_una_instancia_ya_abierta_no_tira_las_sesiones(
     engines, tmp_path: Path
 ) -> None:
-    """La carrera de M2: A reconcilia y cierra; B, que vio la compuerta cerrada antes, reclama despues.
+    """La carrera: A reconcilia y cierra; B, que vio la compuerta cerrada antes, reclama despues.
 
     Se comprueba por el efecto: la sesion de un usuario sigue viva. El paso 4 revoca TODAS las de la instancia.
     """

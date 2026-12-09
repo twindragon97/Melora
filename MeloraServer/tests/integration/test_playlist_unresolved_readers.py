@@ -1,4 +1,4 @@
-"""M20 T3 (spec `m20-spotify-import.md` §5): los lectores con filas de playlist sin pista.
+"""Los lectores con filas de playlist sin pista.
 
 Una fila sin pista (`track_id IS NULL`, con `resolution_id`) no puede romper ni contar en
 ningún lector de playlists: el detalle las separa en `unresolved_items`, y el mosaico,
@@ -27,7 +27,7 @@ _RECENT = "/api/v1/me/recently-played"
 _LISTENS = "/api/v1/me/listens"
 _SPOTIFY_ID = "37i9dQZF1DXcBWIGoYBM5M"
 
-# Estado de `match_resolution` -> estado del contrato (spec §1.5 / ADR-0032 §2).
+# Estado de `match_resolution` -> estado del contrato.
 _EXPECTED_STATUS = {
     "queued": "pending",
     "transient_failure": "pending",

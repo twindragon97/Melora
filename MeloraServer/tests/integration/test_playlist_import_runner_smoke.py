@@ -1,4 +1,4 @@
-"""Humo de M20 S5a contra PostgreSQL real: `resolve_queued` y el SQL del runner.
+"""Humo contra PostgreSQL real: `resolve_queued` y el SQL del runner.
 
 El proveedor de YouTube Music no interviene: `rank_candidates` y la materialización se
 sustituyen por dobles en `melora.matching.service`. Lo que se mide aquí es lo que escribe el SQL.

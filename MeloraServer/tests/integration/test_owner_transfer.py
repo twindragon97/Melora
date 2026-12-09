@@ -1,4 +1,4 @@
-"""`OwnerTransferService` contra la `melora_ci` real y con el motor de `melora_app` (M24a-6 I1a).
+"""`OwnerTransferService` contra la `melora_ci` real y con el motor de `melora_app`.
 
 Las pruebas unitarias usan dobles; aqui se recorre el camino de produccion: el motor de
 `settings.app_database_url`, el `PermissionStore` real, el indice unico `ux_app_user_single_owner` y el diario.

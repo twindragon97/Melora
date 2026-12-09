@@ -173,11 +173,10 @@ async def test_melora_app_puede_leer_las_concesiones(test_db_env: Settings) -> N
 async def test_melora_app_no_puede_escribir_concesiones(
     test_db_env: Settings,
 ) -> None:
-    """M5 §2.2: la tabla se resuelve, no se escribe, hasta M24a.
+    """El rol de la app no puede escribir la columna `granted`.
 
-    Conceder hoy una escritura que ningún código usa es privilegio sin
-    consumidor, y un privilegio sin consumidor es el que nadie echa de menos
-    cuando se usa mal.
+    Sólo tiene `INSERT` sobre `user_id`, `permission` y `created_at`: un
+    privilegio de más es el que nadie echa de menos cuando se usa mal.
     """
     user_id = await _insert_user(test_db_env)
     engine = create_async_engine(test_db_env.app_database_url, poolclass=NullPool)
@@ -219,7 +218,7 @@ async def test_melora_worker_no_puede_ni_leer_las_concesiones(
 async def test_el_indice_de_dispositivo_existe_y_es_parcial(
     test_db_env: Settings,
 ) -> None:
-    """D-96: la consulta que importa es "¿tiene este usuario una sesión viva
+    """La consulta que importa es "¿tiene este usuario una sesión viva
     en este mismo aparato?". El índice es sobre `(user_id, device_id)` y **no
     único**: dos sesiones vivas del mismo aparato son un estado transitorio
     legítimo mientras la revocación de la anterior ocurre en la misma

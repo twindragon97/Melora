@@ -1,8 +1,6 @@
-"""M15 S8-IT: `queue_position`, `queue_wait` y el orden por proyección contra PostgreSQL real
-(ADR-0028 §5.2 y §6; docs/specifications/m15-queue.md, S8-IT).
+"""`queue_position`, `queue_wait` y el orden por proyección contra PostgreSQL real.
 
-`read_instance_wait_state` (store.py) sólo se había ejecutado dentro de la suite
-entera: aquí cada peldaño de `queue_wait` se fija con el propietario sobre
+Cada peldaño de `queue_wait` (`read_instance_wait_state`, en store.py) se fija con el propietario sobre
 `acquisition_scheduler` y se lee por HTTP. Los estados raros (solicitud pausada
 con el job en cola o en curso por otro usuario, diferido) se siembran con SQL del
 propietario.

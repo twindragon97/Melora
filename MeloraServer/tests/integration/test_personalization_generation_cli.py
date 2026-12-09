@@ -1,4 +1,4 @@
-"""`melora personalization show` (líneas de generación) y `generate` (M23b S19) contra PostgreSQL real.
+"""`melora personalization show` (líneas de generación) y `generate` contra PostgreSQL real.
 
 Corre la CLI de verdad (`cli._personalization`) con el rol propietario. La siembra y el motor de turnos vienen de
 `test_generation_turn_e2e`; el proveedor de YouTube Music es el falso de ese módulo.

@@ -97,7 +97,7 @@ async def _clear(settings: Settings) -> None:
 
 @pytest.fixture(autouse=True)
 def _interactive_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
-    # D-404: bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
+    # Bajo pytest la entrada no es un terminal y la orden la rechazaria antes de preguntar.
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: True)
 
 
@@ -571,9 +571,8 @@ def test_a_new_break_glass_is_unconsumed_even_though_an_older_login_exists(
 # disparador de `audit_event`; el testigo, el `INSERT` de `login.py` con
 # `now()`. Mientras `created_at` lo escribia el reloj del proceso api, el
 # predicado comparaba dos relojes y un desfase ordinario (NTP, un contenedor
-# pausado) rompia la garantia por los dos lados. Lo encontraron los dos gates
-# de M5b leyendo; ninguno lo ejecuto. Estas dos lo ejecutan, una por lado, y se
-# comprobo que cada una falla al devolver `created_at` al reloj de Python.
+# pausado) rompia la garantia por los dos lados. Estas dos pruebas lo ejecutan,
+# una por lado, y fallan si `created_at` vuelve al reloj de Python.
 
 
 def _api_clock_offset_by(skew: timedelta) -> Callable[[], datetime]:
@@ -694,7 +693,7 @@ def test_the_final_message_advises_changing_the_password_without_echoing_it(
 
     output = capsys.readouterr()
     assert "Cambie esta contraseña en cuanto el Owner haya vuelto a entrar" in output.out
-    # Sin M25 es un consejo, y el mensaje no finge lo contrario.
+    # Es un consejo, y el mensaje no finge que se obligue.
     assert "no obliga" in output.out
     assert _NEW_PASSWORD not in output.out + output.err
 

@@ -1,4 +1,4 @@
-"""Las SQL de reproducción de M17 con datos sembrados, contra PostgreSQL real.
+"""Las SQL de reproducción con datos sembrados, contra PostgreSQL real.
 
 Las pruebas unitarias de estas piezas usan un motor falso: comprueban qué se
 hace con el resultado, no qué devuelve la consulta. Aquí se siembran filas de
@@ -443,7 +443,7 @@ async def test_la_caducidad_de_la_sesion_se_mide_con_el_reloj_inyectado(
     assert await despues.require_alive(claims) == MediaTicketRejected(SESSION_NOT_ALIVE)
 
 
-# --- D-121: retirar `playback.use` corta la reproducción ---------------------
+# --- Retirar `playback.use` corta la reproducción -----------------------------
 #
 # Las pruebas unitarias de esto usan un motor falso, así que el `LEFT JOIN` con
 # `user_permission_grant` solo devuelve filas de concesión reales aquí.

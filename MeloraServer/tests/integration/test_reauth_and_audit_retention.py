@@ -1,5 +1,5 @@
 """`POST /api/v1/auth/reauth`, la frescura de 5 minutos y el ajuste de retención de
-la auditoría (M5b §6 paso 7, ADR-0006 §8 y §13.5) contra PostgreSQL real.
+la auditoría contra PostgreSQL real.
 
 Las cuentas y sus sesiones se insertan con el rol `melora_owner`, con contraseña
 conocida y con el `reauth_at` que cada prueba necesite: así la frescura se fija

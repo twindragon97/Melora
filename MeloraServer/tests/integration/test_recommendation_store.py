@@ -1,4 +1,4 @@
-"""`PostgresRecommendationStore` contra PostgreSQL real y con el rol del worker (M23b S13a)."""
+"""`PostgresRecommendationStore` contra PostgreSQL real y con el rol del worker."""
 
 from __future__ import annotations
 
@@ -108,7 +108,7 @@ async def test_tracks_with_audio_solo_devuelve_las_que_tienen_asset(e: E) -> Non
         await e.x("DELETE FROM audio_asset WHERE id = :a", a=asset)
 
 
-# --- «Because you played X» (M23b S13b) ---------------------------------------------------------------
+# --- «Because you played X» ---------------------------------------------------------------
 
 
 async def _albums(e: E, artist_id: uuid.UUID, count: int) -> list[uuid.UUID]:  # noqa: F811

@@ -1,4 +1,4 @@
-"""`PermissionStore.load_current` contra la `melora_ci` real y con el motor de `melora_app` (M24c-1b I3).
+"""`PermissionStore.load_current` contra la `melora_ci` real y con el motor de `melora_app`.
 
 `load_current` existe para que la relectura posterior a una anotacion use el rol *de ahora*, no el que leyo
 `require_session`. Aqui se comprueba contra filas reales: rol, estado y concesiones salen de una sola consulta.

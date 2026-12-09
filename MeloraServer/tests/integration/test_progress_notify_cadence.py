@@ -1,6 +1,6 @@
-"""Integración del aviso de progreso del worker (M19 S5-IT, spec §5).
+"""Integración del aviso de progreso del worker.
 
-Criterio heredado de M14, "la barra avanza de forma progresiva": con una
+Criterio: "la barra avanza de forma progresiva". Con una
 fuente falsa que emite 20 puntos repartidos en 5 s, el camino REAL del worker
 (`AcquisitionWorker.run_once`, `ProgressThrottle`, `LatestProgressWriter`,
 `ProgressNotifier`, `pg_notify` en AUTOCOMMIT) publica avisos repartidos en el

@@ -1,4 +1,4 @@
-"""Almacén de búsquedas recientes (M7 S19, `0019`) contra PostgreSQL real.
+"""Almacén de búsquedas recientes (`0019`) contra PostgreSQL real.
 
 Todo se ejecuta con el rol real de la aplicación (`melora_app`); el borrado de
 la cuenta usa el rol dueño, como lo haría la cascada.

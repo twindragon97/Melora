@@ -1,4 +1,4 @@
-"""Evaluador de readiness contra PostgreSQL real (M23a S10i).
+"""Evaluador de readiness contra PostgreSQL real.
 
 `PostgresReadinessEvaluator` es el real y corre con el rol del worker; el propietario siembra y lee. Los nombres
 de artista llevan una etiqueta propia por prueba porque `artist` y `lastfm_artist_cache` son compartidas.
@@ -307,7 +307,7 @@ async def test_todas_las_consultas_ejecutan_y_las_semillas_cuentan_similares_y_e
     assert result is not None
     row = await e.row(g)
     assert row["evaluated_at"] == NOW and row["engine_state"] == result.engine_state
-    # s0, s1 y s4: CF6 cuenta por filas, sin mirar el estado (s4 conserva sus filas tras un vacío espurio).
+    # s0, s1 y s4: se cuenta por filas, sin mirar el estado (s4 conserva sus filas tras un vacío espurio).
     assert await e.observed(g, "expandability") == pytest.approx(0.3)
     assert await e.observed(g, "tag_coverage") == pytest.approx(0.3)  # s0, s2 y s4
     assert await e.observed(g, "explicit_preference") == 2  # loved Uno == like Uno, más Dos
@@ -412,7 +412,7 @@ async def test_con_el_interruptor_apagado_las_escuchas_no_cuentan_pero_likes_y_s
     ]
 
 
-# 5. DM-11 -----------------------------------------------------------------------------------------------
+# 5. Sin señales de Last.fm ------------------------------------------------------------------------------
 
 
 async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_escuchas(e: E) -> None:
@@ -433,7 +433,7 @@ async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_
     assert "lastfm_signal" not in (await e.dims(g))["failed_prerequisites"]
 
 
-# 6. `ready` sólo con un mix publicado (DM-22) -------------------------------------------------------------
+# 6. `ready` sólo con un mix publicado -------------------------------------------------------------
 
 
 async def _seed_mix(e: E, guard: LinkGuard, *, generation: int = 1, with_item: bool = True) -> uuid.UUID:
@@ -597,7 +597,7 @@ async def test_plazos_cada_turno_hasta_el_barrido_inicial_y_luego_seis_horas(e: 
     await e.ev.evaluate(g.user_id, NOW)
     row = await e.row(g)
     assert row["initial_sweep_done_at"] is None, "la semilla aún no está sondeada"
-    # CF5: sin barrido hecho, sólo un turno con llamadas evalúa antes de `next_eval_at`.
+    # Sin barrido hecho, sólo un turno con llamadas evalúa antes de `next_eval_at`.
     assert await e.ev.evaluate_if_due(g.user_id, NOW) is None
     assert await e.ev.evaluate_if_due(g.user_id, NOW, reads_made=True) is not None
 
@@ -671,7 +671,7 @@ async def test_solo_sube_last_used_at_de_las_diez_semillas_de_ese_usuario(e: E) 
 
     await e.ev.evaluate(a.user_id, NOW)
 
-    # CF9: truncado al día, para que ninguna igualdad con `evaluated_at` agrupe las semillas de un usuario.
+    # Truncado al día, para que ninguna igualdad con `evaluated_at` agrupe las semillas de un usuario.
     today = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
     assert [await e.last_used(k) for k in a_keys[:10]] == [today] * 10
     assert [await e.last_used(k) for k in (*a_keys[10:], b_key)] == [OLD] * 3

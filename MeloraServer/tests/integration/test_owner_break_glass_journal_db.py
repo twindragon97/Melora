@@ -1,4 +1,4 @@
-"""El break-glass del Owner escribe en el diario de seguridad, contra la `melora_ci` real (M24a-1a, I3b).
+"""El break-glass del Owner escribe en el diario de seguridad, contra la `melora_ci` real.
 
 `tests/unit/test_owner_break_glass_journal.py` lo cubre con dobles; aqui se comprueba con la base de verdad y
 con el rol que usa en produccion (`owner_database_url`, el mismo de `cli.py`): la fila espejo, `journal_initialized`
@@ -7,10 +7,10 @@ de un Owner anterior a 0055.
 
 El contador del diario no baja nunca (0057), asi que las expectativas son relativas a `base`, el valor con que
 llega la base compartida. Si `base > 0` se siembra un fichero cuya cola concuerda con el espejo (como en
-`test_security_journal_concurrency.py`); si es 0 se ejerce H4 de verdad.
+`test_security_journal_concurrency.py`); si es 0 se ejerce de verdad la rama del contador a 0.
 
-La rama H4 (contador a 0: `journal_initialized` antes de `credential_changed`) solo es alcanzable en una base
-recien creada, porque el contador nunca baja (0057); en la `melora_ci` compartida normalmente se omite, y H4 la
+La rama del contador a 0 (`journal_initialized` antes de `credential_changed`) solo es alcanzable en una base
+recien creada, porque el contador nunca baja (0057); en la `melora_ci` compartida normalmente se omite, y la
 cubren los unitarios `tests/unit/test_security_journal_writer.py::test_stage_con_contador_a_cero_escribe_journal_initialized_antes_del_evento`
 y `::test_stage_de_journal_initialized_con_contador_a_cero_no_se_duplica`.
 """

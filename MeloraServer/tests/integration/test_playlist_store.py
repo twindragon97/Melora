@@ -1,4 +1,4 @@
-"""Store de playlists (M9 S2, `0024`) contra PostgreSQL real.
+"""Store de playlists (`0024`) contra PostgreSQL real.
 
 Todo con el rol de la aplicación (`melora_app`); las pistas se siembran con el
 rol dueño. Cada acción corre en su propia transacción con commit, como lo hará

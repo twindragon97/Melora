@@ -1,4 +1,4 @@
-"""M23b S15: `GET /api/v1/me/recommendations/home` contra `melora_ci`.
+"""`GET /api/v1/me/recommendations/home` contra `melora_ci`.
 
 Las superficies se siembran con el rol propietario (el servidor sólo las lee). Se comprueba el orden de
 Quick picks, `is_new` de «Because you played» con el cambio de semilla dentro y fuera de los 7 días, el

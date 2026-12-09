@@ -1,13 +1,13 @@
-"""M15 S7-IT1: la pausa propia por HTTP contra PostgreSQL real.
+"""La pausa propia por HTTP contra PostgreSQL real.
 
 Cubre «Pause all» / «Resume all»: solicitudes `active` <-> `paused`, `paused_at`,
-`version`, idempotencia sin escritura, la fila idéntica de D-233, la solicitud
+`version`, idempotencia sin escritura, la fila idéntica, la solicitud
 nueva durante la pausa, el drenador que no toca a un pausado y el
 despertar al reanudar, y el limitador compartido con `rotate`.
 
-S7-IT2 añade en este mismo fichero rotar, cancelar y la rama `failed`; los
-ayudantes de abajo (`_pair`, `_pause`, `_resume`, `_requester_states`, ...) están
-pensados para reutilizarse.
+Incluye también rotar, cancelar y la rama `failed`; los
+ayudantes de abajo (`_pair`, `_pause`, `_resume`, `_requester_states`) se
+reutilizan entre pruebas.
 """
 
 from __future__ import annotations
@@ -63,7 +63,7 @@ async def _migrated(test_db_env: Settings):
     await _owner_execute(test_db_env, _TRUNCATE)
 
 
-# --- Ayudantes (reutilizables por S7-IT2) --------------------------------------------
+# --- Ayudantes -----------------------------------------------------------------------
 
 
 def _pause(app, headers):
@@ -272,7 +272,7 @@ async def test_la_fila_del_pausado_es_identica_en_cola_y_en_curso_y_el_otro_ve_d
         await services.dispose()
 
 
-# --- 3. D-234: la solicitud nueva durante la pausa nace `active` ----------------------
+# --- 3. La solicitud nueva durante la pausa nace `active` ------------------------------
 
 
 async def test_una_solicitud_nueva_durante_la_pausa_nace_active_por_ensure_y_por_http(
@@ -438,9 +438,8 @@ async def test_la_peticion_31_en_un_minuto_da_429_mezclando_pausa_reanudar_y_rot
     assert other_user.status_code == 200
 
 
-# --- S7-IT2 ---------------------------------------------------------------------------
-# Rotar y cancelar «Paused by you» (D-233, D3-A-H.1) y la rama `failed`, contra
-# PostgreSQL real. El SQL de D-238 (S7b3) sólo se había probado con dobles.
+# --- Rotar y cancelar ----------------------------------------------------------------
+# Rotar y cancelar «Paused by you» y la rama `failed`, contra PostgreSQL real.
 
 
 def _stable(response: httpx.Response) -> tuple[int, dict]:
@@ -466,7 +465,7 @@ async def _variant_key(settings, job_id) -> str:
     return rows[0]["variant_key"]
 
 
-# --- 6. D-238: pausado sobre un job `failed` -----------------------------------------
+# --- 6. Pausado sobre un job `failed` ------------------------------------------------
 
 
 async def _paused_b_on_failed_job(settings, services, app) -> _Pair:
@@ -520,7 +519,7 @@ async def test_try_again_de_un_pausado_crea_job_nuevo_y_cierra_su_solicitud(
         response = await _try_again(app, pair, "retry")
 
         assert response.status_code in (200, 201), response.text
-        # M24c-5: el job viejo se queda failed; B queda con la solicitud vieja cancelada y
+        # El job viejo se queda failed; B queda con la solicitud vieja cancelada y
         # una activa sobre un job nuevo en queued.
         assert (await _job_row(test_db_env, pair.job))["state"] == "failed"
         states_b = await _requester_states(test_db_env, pair.user_b)

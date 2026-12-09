@@ -1,9 +1,9 @@
-"""Contexto de playlist en escuchas, historial y Recently played (M9 T2) contra PostgreSQL real.
+"""Contexto de playlist en escuchas, historial y Recently played contra PostgreSQL real.
 
-S7: `POST /me/listens` con `context: playlist` degrada a `other` cuando la
+`POST /me/listens` con `context: playlist` degrada a `other` cuando la
 playlist no es del usuario (sin oraculo: misma respuesta que un UUID
 inexistente); una propia se guarda aunque se borre luego.
-S8: `GET /me/recently-played` muestra la playlist viva del usuario con su
+`GET /me/recently-played` muestra la playlist viva del usuario con su
 nombre actual y se salta la borrada o ajena sin caer al album de la pista.
 """
 

@@ -1,4 +1,4 @@
-"""`melora personalization show` y `evaluate` contra PostgreSQL real (M23a S15i, spec m23a-signals §10, DM-4).
+"""`melora personalization show` y `evaluate` contra PostgreSQL real.
 
 Se invoca `main(...)` de la CLI, no las funciones sueltas: así se prueba también el cableado (rol propietario,
 códigos de salida, `hide_parameters`). El propietario siembra y lee. Los nombres inconfundibles llevan la etiqueta

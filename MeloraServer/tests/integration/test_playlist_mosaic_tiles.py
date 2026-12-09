@@ -1,4 +1,4 @@
-"""M28 T1: las teselas del mosaico de playlists en las consultas y rutas reales (`melora_ci`).
+"""Las teselas del mosaico de playlists en las consultas y rutas reales (`melora_ci`).
 
 Aislamiento por usuario y borrado, ventana de `MOSAIC_SCAN_LIMIT`, alias, 4 / 1-3 teselas,
 `PATCH`, `POST`, `recently-played`, la espera acotada que no las incluye y que el número

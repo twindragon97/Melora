@@ -1,6 +1,6 @@
-"""Rutas HTTP de playlists (M9 T1) contra PostgreSQL real.
+"""Rutas HTTP de playlists contra PostgreSQL real.
 
-Capa HTTP: aislamiento, `If-Match`, visibilidad D-150, duplicados, permisos y
+Capa HTTP: aislamiento, `If-Match`, visibilidad de pistas, duplicados, permisos y
 tope de cuerpo. Las posiciones densas a nivel de almacen ya las cubre
 `test_playlist_store.py`.
 """
@@ -225,7 +225,7 @@ async def test_if_match_ausente_o_viejo_en_patch_y_move_y_viejo_en_items_no_escr
 
 
 async def test_pista_no_visible_o_inexistente_da_422_y_no_escribe_nada(world: World) -> None:
-    oculta = await world.track()  # sin audio ni solicitud: D-150
+    oculta = await world.track()  # sin audio ni solicitud
     visible = await _visible_track(world)
     async with _client() as client:
         _uid, h = await _login(world, client)
@@ -406,7 +406,7 @@ async def test_las_filas_del_detalle_ofrecen_add_to_playlist_aunque_no_haya_audi
     assert "add_to_playlist" in row["available_actions"]
 
 
-# --- D-177: que se puede anadir sin audio (is_track_addable_by_user) ---------
+# --- Se puede anadir sin audio (is_track_addable_by_user) ---------------------
 
 
 async def _in_album_without_audio(world: World) -> uuid.UUID:

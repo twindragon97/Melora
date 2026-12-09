@@ -1,4 +1,4 @@
-"""M19 S9-IT: el canal en tiempo real de punta a punta, con la escucha real.
+"""El canal en tiempo real de punta a punta, con la escucha real.
 
 A diferencia de `test_events_stream.py`, aquí `MELORA_REALTIME_ENABLED=true`: el
 `lifespan` de la app arranca la escucha `LISTEN` de verdad, y los avisos llegan

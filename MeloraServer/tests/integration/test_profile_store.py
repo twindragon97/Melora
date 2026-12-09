@@ -1,4 +1,4 @@
-"""`PostgresProfileStore` contra PostgreSQL real (M23b S12a). Rol del worker; el propietario siembra."""
+"""`PostgresProfileStore` contra PostgreSQL real. Rol del worker; el propietario siembra."""
 
 from __future__ import annotations
 
