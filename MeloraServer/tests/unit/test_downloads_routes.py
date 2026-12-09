@@ -9,8 +9,8 @@ que les toca, y las dos garantías de aislamiento que no pueden depender de que
 quien llame se acuerde (el enmascaramiento de `cancel`; la ausencia de
 permiso nunca crea nada).
 
-La integración -- la misma ruta contra PostgreSQL real, con `AcquisitionService`
-de verdad -- está en las pruebas de integración.
+La misma ruta contra PostgreSQL real, con `AcquisitionService` de verdad, no
+se prueba aquí.
 """
 
 from __future__ import annotations

@@ -487,14 +487,11 @@ async def test_the_application_role_cannot_pseudonymize_at_all(
     evidencia. Se confirmo ejecutandolo
     (`scripts/attack_audit_triggers.py`), no leyendo el disparador.
 
-    La migracion `0009` le quito los dos privilegios. El unico camino de
-    produccion que seudonimiza corre como propietario
-    (`identity/user_deletion.py`), asi que no pierde nada.
-
-    Si `melora_app` llegara a necesitar seudonimizar, la forma correcta es una
-    funcion `SECURITY DEFINER` -- el patron de `audit_retention_days()` y de la
-    purga de `0008` --, no devolverle el privilegio directo. Esta prueba esta
-    aqui para que no se reabra el boquete sin darse cuenta.
+    La migracion `0009` le quito los dos privilegios. `melora_app` solo
+    seudonimiza a traves de `public.delete_user_account`, una funcion
+    `SECURITY DEFINER` que ata seudonimizar a borrar la cuenta; no tiene el
+    privilegio directo. Esta prueba esta aqui para que no se le devuelva sin
+    darse cuenta.
     """
     scenario = await _Scenario.create(test_db_env)
     victim_id = scenario.victim[0]

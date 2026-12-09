@@ -396,8 +396,8 @@ services:
       MELORA_WORKER_BACKOFF_BASE_SECONDS: ${MELORA_WORKER_BACKOFF_BASE_SECONDS:-}
       MELORA_WORKER_BACKOFF_CAP_SECONDS: ${MELORA_WORKER_BACKOFF_CAP_SECONDS:-}
       MELORA_WORKER_BACKOFF_JITTER_FRACTION: ${MELORA_WORKER_BACKOFF_JITTER_FRACTION:-}
-      # Mismas variables de clave que `api`: el worker descifrará secretos de
-      # instancia (credenciales de YouTube) cuando llegue quien los use.
+      # Mismas variables de clave que `api`: el worker descifra las claves de
+      # sesión de Last.fm para enviar los scrobbles.
       MELORA_SECRET_KEY_FILE: ${MELORA_SECRET_KEY_FILE:-}
       MELORA_SECRET_KEY: ${MELORA_SECRET_KEY:-}
       # Contacto del User-Agent de MusicBrainz. Vacio = capa

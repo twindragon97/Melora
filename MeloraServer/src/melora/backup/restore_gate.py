@@ -1,7 +1,7 @@
 """Compuerta de restauración: qué señales indican una reconciliación pendiente.
 
-Sólo evalúa; no decide qué hacer. La decisión (fallar el arranque hoy, reconciliar cuando
-exista) es del llamador. Evalúa S1, S2, S3 y S5.
+Sólo evalúa; no decide qué hacer. La decisión (reconciliar o fallar el
+arranque) es del llamador. Evalúa S1, S2, S3 y S5.
 
 S4 (diario ausente, ajeno o corrupto con el espejo ya inicializado) **no** está aquí a
 propósito: `verify_security_journal` la cubre antes de que esta compuerta corra, y

@@ -10,8 +10,9 @@
 #     aislada. Nunca sirve HTTP (lo verifica la batería de pruebas, no el
 #     build de la imagen).
 #
-# Probado en Windows con Docker Desktop (contenedores linux/amd64). No probado
-# en otras arquitecturas (p. ej. linux/arm64) ni en un host Linux/macOS nativo.
+# Probado en Windows con Docker Desktop (contenedores linux/amd64); en Linux lo
+# construye y levanta la prueba e2e del compose de la release. No probado en
+# linux/arm64 ni en macOS.
 
 # ---------------------------------------------------------------------------
 # Etapa "builder": resuelve dependencias con uv en un entorno con toolchain
@@ -98,7 +99,7 @@ COPY pyproject.toml README.md /app/
 COPY --chmod=0755 docker/melora-entrypoint.sh /usr/local/bin/melora-entrypoint
 
 # ---------------------------------------------------------------------------
-# Imagen "melora-api": sin ffmpeg, sin yt-dlp, sin runtime de JavaScript
+# Imagen "melora-api": sin ffmpeg, sin yt-dlp, sin runtime de JavaScript.
 # Solo sirve HTTP.
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-api
@@ -169,10 +170,13 @@ ENTRYPOINT ["melora-entrypoint", "melora", "api"]
 # verificada por hash de `toolchain/ytdlp-requirements.txt`: es la que se
 # usa por defecto y hace que el worker funcione sin red hacia PyPI.
 #
-# `/data/toolchain/ytdlp/<version>/` es el sitio de los entornos
-# **alternativos**, con un enlace `current` al activo. Es estado de la instancia
-# sin backup, montado como volumen y por tanto fuera de la imagen. Se usa
-# `current` si existe y, si no, se cae a la versión de la imagen.
+# `/data/toolchain/ytdlp/<version>/` es donde el actualizador del worker instala
+# versiones nuevas desde PyPI (al arrancar y luego cada 24 h), con un enlace
+# `current` al activo. Una versión nueva solo pasa a `current` si supera la
+# prueba de humo; ante cualquier fallo `current` no se toca, y lo que se
+# instala o se retira queda auditado. Es estado de la instancia sin backup,
+# montado como volumen y por tanto fuera de la imagen. Se usa `current` si
+# existe y, si no, se cae a la versión de la imagen.
 # ---------------------------------------------------------------------------
 FROM runtime-base AS melora-worker
 

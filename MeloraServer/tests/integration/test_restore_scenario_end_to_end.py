@@ -179,8 +179,8 @@ async def test_restoring_a_backup_older_than_a_deletion_reapplies_the_deletion(
             #
             # Se midio antes de dejarlo asi, porque "es inocuo" sin comprobarlo es lo que produce una
             # prueba que se rompe meses despues: `test_delete_user_account_function` exige recuentos EXACTOS de
-            # `user_tombstone` (== 0 dos veces y == 1 una), y en el peor orden --este escenario primero-- los 24
-            # casos pasan, porque su propio fixture hace `TRUNCATE audit_event, user_tombstone,
+            # `user_tombstone` (== 0 dos veces y == 1 una), y en el peor orden --este escenario primero-- esa
+            # prueba pasa entera, porque su propio fixture hace `TRUNCATE audit_event, user_tombstone,
             # security_journal_entry` (las dos tablas del par con FK a la vez, que es la forma que funciona). O sea
             # que la fuga esta ACOTADA: la reclama esa prueba, no crece sin limite.
             #
@@ -260,7 +260,7 @@ async def test_restoring_a_backup_older_than_an_ownership_transfer_and_the_old_o
     # La trampa solo salta si A es el **unico** Owner, asi que el Owner que haya dejado otra prueba se
     # degrada mientras dura esta y se restaura en el `finally`. Los demas usuarios heredados son
     # inofensivos. Antes se exigia `app_user` vacia, y eso ponia en rojo en la bateria completa una
-    # prueba que aislada pasaba: la bateria deja entre 55 y 179 filas segun el
+    # prueba que aislada pasaba: la bateria completa deja decenas de filas, segun el
     # orden. La precondicion real es la que impone `ux_app_user_single_owner`, no la tabla vacia.
     async with owner.begin() as conn:
         displaced_owner_id = (

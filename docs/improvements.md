@@ -7499,3 +7499,8 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   del catálogo llega no disponible y sin acciones, que era el estado del servidor cuando aún no había audio ni
   descargas. Contra un servidor actual falla. Los textos de sus `reason:` se limpiaron y ya no delatan que la prueba
   describe otra época: hay que reescribirla contra el contrato vigente o retirarla.
+- T. (Auditoría de P22, baja.) Que el e2e de la release (`MeloraServer/tests/e2e/test_release_compose.py`) no vuelque
+  un token en un fallo depende de que `release.yml` lo lance con `--tb=short`. En local con el modo por defecto, o si
+  alguien añade `-l`, un fallo dentro de `playlist_names` o de `first_sse_event` imprimiría el token de acceso (vida
+  corta, pila efímera) como argumento. Remedio: fijar `--tb=short` para `tests/e2e` en la configuración de pytest, o
+  pasar el token envuelto en un objeto con `__repr__` enmascarado.

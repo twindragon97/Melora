@@ -220,7 +220,7 @@ async def test_g2_26_deja_suspended_y_10_con_13_las_repuestas_se_limpian_al_arra
     assert await gate.clear_startup_stops()
     assert store.stop_reason is None
 
-    # Un 13 de auth no registra parada; solo la sonda del worker.
+    # Un 13 suelto de auth no registra parada; la registra quien confirma el 13.
     await gate.record_auth_failure(error(13, LastFmErrorKind.INSTANCE_REJECTED))
     assert store.stop_reason is None
     await gate.record_signature_stop()

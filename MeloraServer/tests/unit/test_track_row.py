@@ -392,9 +392,8 @@ def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> No
     deliberadamente que no lleva permiso son indistinguibles en tiempo de
     ejecución.
 
-    Con `SERVED_ACTIONS` vacío nada de esto se podría explotar -- ninguna
-    acción se emitiría--, pero en cuanto una acción se sirve, un olvido se
-    convierte en un botón sin autorización. Esta prueba obliga a que la
+    `SERVED_ACTIONS` ya sirve acciones, así que un olvido aquí se convierte
+    en un botón sin autorización. Esta prueba obliga a que la
     entrada exista.
     """
     sin_decidir = sorted(
