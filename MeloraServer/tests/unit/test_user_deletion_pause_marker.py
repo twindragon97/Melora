@@ -1,4 +1,4 @@
-"""`delete_user_in_transaction` marca como borrada la pausa de la cola que hizo la cuenta (M24c-2 S3b-3)."""
+"""`delete_user_in_transaction` marca como borrada la pausa de la cola que hizo la cuenta."""
 
 from __future__ import annotations
 

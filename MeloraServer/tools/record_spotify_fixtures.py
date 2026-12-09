@@ -1,7 +1,6 @@
-"""Graba respuestas reales de Spotify, saneadas, para las pruebas sin red de M20.
+"""Graba respuestas reales de Spotify, saneadas, para las pruebas sin red de la importación.
 
-Lo ejecuta el owner a mano (las pruebas nunca tocan la red). Escrito desde los
-hechos medidos en docs/research/spotify-import-2026-10.md; no deriva de Downtify.
+Lo ejecuta el owner a mano (las pruebas nunca tocan la red). No deriva de Downtify.
 
 Ejemplo (PowerShell, desde MeloraServer):
     .venv\\Scripts\\python.exe tools\\record_spotify_fixtures.py --playlist URL --album URL --track URL

@@ -1,4 +1,4 @@
-"""`acquisition_job` en la fila común (M14 QF3): job propio vivo frente a espera de cupo."""
+"""`acquisition_job` en la fila común: job propio vivo frente a espera de cupo."""
 
 from __future__ import annotations
 

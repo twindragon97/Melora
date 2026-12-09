@@ -1,4 +1,4 @@
-"""`user_state` en la fila común (M10 S4a, `m10-saves.md` §2.2.4), sin base de datos."""
+"""`user_state` en la fila común , sin base de datos."""
 
 from __future__ import annotations
 

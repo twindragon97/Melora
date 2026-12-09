@@ -161,12 +161,11 @@ async def test_la_duracion_sale_del_entero_y_si_no_del_texto() -> None:
 
 @pytest.mark.parametrize("raw", [0, "0:00", None, "", "no es una duracion"])
 async def test_una_duracion_de_cero_o_ilegible_es_desconocida_y_no_cero(raw: Any) -> None:
-    """§13.1: desconocida y cero no son lo mismo.
+    """Duración desconocida y cero no son lo mismo.
 
-    El baseline puntúa el 0 como si fuera una duración (`matching-baseline.md`
-    §6.1). Si aquí se tradujera a `0`, una pista sin duración competiría como si
-    midiera cero segundos, y además podría alcanzar banda Alta, que es
-    justamente lo que §13.1 prohíbe.
+    El matching puntúa el 0 como si fuera una duración. Si aquí se tradujera a
+    `0`, una pista sin duración competiría como si midiera cero segundos, y
+    además podría alcanzar banda Alta, que es justamente lo que no debe pasar.
     """
     client = _FakeClient(search_result=[_song_row(duration_seconds=raw, duration=raw)])
     provider = YouTubeMusicCatalogProvider(client)
@@ -187,7 +186,7 @@ async def test_una_duracion_de_cero_o_ilegible_es_desconocida_y_no_cero(raw: Any
 async def test_la_disponibilidad_tambien_se_lee_cuando_llega_como_texto(
     crudo: str, esperado: bool | None
 ) -> None:
-    """`ytmusicapi` no normaliza siempre el booleano (CR-20).
+    """`ytmusicapi` no normaliza siempre el booleano.
 
     Esta rama existía «por si acaso» y ninguna prueba la ejercitaba: todas
     pasaban booleanos de verdad. Un texto que no es ni sí ni no se lee como «no
@@ -205,10 +204,10 @@ async def test_la_disponibilidad_tambien_se_lee_cuando_llega_como_texto(
 
 
 async def test_solo_un_false_explicito_marca_no_disponible() -> None:
-    """D-108 descarta por `isAvailable is False`, no por ausencia del campo.
+    """Se descarta por `isAvailable is False`, no por ausencia del campo.
 
     Si la ausencia contara como no disponible, el día que el proveedor dejara de
-    mandar el campo la etapa E se quedaría sin candidatos en silencio.
+    mandar el campo nos quedaríamos sin candidatos en silencio.
     """
     client = _FakeClient(
         search_result=[
@@ -263,7 +262,7 @@ async def test_un_album_que_el_proveedor_no_conoce_es_none_y_no_un_fallo() -> No
 
 
 async def test_la_busqueda_de_albumes_conserva_el_artista_que_la_etapa_E_ignoraba() -> None:
-    """Ese artista es el dato que D-108 empieza a mirar.
+    """El artista del álbum es un dato que se consulta después.
 
     **La fila es la de verdad**, con las claves que devuelve `ytmusicapi` y en
     su forma: `artists`, una lista de `{name, id}`. Esta prueba ya existía y
@@ -321,8 +320,8 @@ async def test_el_artist_singular_de_una_fila_de_album_no_se_lee() -> None:
     Es la prueba que faltaba. Si alguien vuelve a leer `artist` en singular,
     esto se pone rojo: la fila lo trae puesto a un valor imposible y la lista
     vacía, así que leer el singular daría un artista y leer la lista no da
-    ninguno. Sin esto, el error era invisible -- la etapa E quedó apagada
-    durante todo M11 y ninguna prueba se enteró.
+    ninguno. Sin esto, el error era invisible: el filtro por artista quedaba
+    apagado y ninguna prueba se enteraba.
     """
     client = _FakeClient(
         search_result=[
@@ -373,11 +372,11 @@ async def test_un_fallo_del_proveedor_no_parece_una_lista_vacia() -> None:
 async def test_una_palabra_que_contiene_rate_no_es_un_limite_de_ritmo(
     mensaje: str,
 ) -> None:
-    """**CR-10**: `"rate"` se buscaba como subcadena suelta.
+    """`"rate"` se buscaba como subcadena suelta.
 
     Aparece dentro de «gene**rate**», «mode**rate**» y «sepa**rate**», así que
     cualquier fallo del upstream con esas palabras se clasificaba como límite de
-    ritmo. No es cosmético: la política de reintento de §8.4 es distinta para
+    ritmo. No es cosmético: la política de reintento es distinta para
     cada uno -- pausa y circuit breaker frente a backoff --, así que una caída se
     trataba como una cuota agotada y se dejaba de reintentar cuando tocaba.
     """
@@ -431,7 +430,7 @@ async def test_una_lista_con_basura_dentro_se_tolera() -> None:
     assert len(await provider.search_tracks("x", limit=5)) == 1
 
 
-# --- Entradas hostiles (auditoría de seguridad de M11) ----------------------
+# --- Entradas hostiles ----------------------
 #
 # `ytmusicapi` reconstruye una API interna por ingeniería inversa, y los datos
 # que sirve vienen de usuarios de YouTube Music. Un campo numérico puede traer
@@ -467,7 +466,7 @@ async def test_un_numero_con_espacios_alrededor_si_se_lee() -> None:
 @pytest.mark.parametrize("valor", _VALORES_NUMERICOS_HOSTILES)
 @pytest.mark.parametrize("campo", ["duration", "duration_seconds", "trackNumber"])
 async def test_un_numero_hostil_no_escapa_de_la_frontera(campo: str, valor: str) -> None:
-    """**M11-1**, confirmado ejecutando por la auditoría de seguridad.
+    """Un número hostil no escapa de la frontera del proveedor.
 
     `str.isdigit()` es `True` para caracteres que `int()` rechaza -- `"²"`, los
     dígitos árabes, las fracciones -- y `int()` aborta por encima de 4300
@@ -477,8 +476,8 @@ async def test_un_numero_hostil_no_escapa_de_la_frontera(campo: str, valor: str)
     Lo que lo hacía grave no es el `ValueError`: es que `resolver.py` solo
     captura `ProviderError`, así que ese fallo no acababa en
     `TRANSIENT_FAILURE` sino en excepción sin manejar -- sin expediente, sin
-    estado y sin posibilidad de reintento. Rompía la invariante 3 y la regla de
-    ADR-0002 §2.1.
+    estado y sin posibilidad de reintento. Rompía la promesa de que la
+    frontera del proveedor solo levanta `ProviderError`.
     """
     # Se envenenan **los dos** campos de duración a la vez cuando toca: con uno
     # solo, `_duration_s` prefiere el entero y 303 sería la respuesta correcta,
@@ -491,7 +490,7 @@ async def test_un_numero_hostil_no_escapa_de_la_frontera(campo: str, valor: str)
 
     candidates = await provider.search_tracks("x", limit=5)
 
-    # Exacto, no `is None or isinstance(..., int)` (hallazgo CR-19): aquella
+    # Exacto, no `is None or isinstance(..., int)`: aquella
     # aserción era vacía por tipado -- ningún valor podía violarla -- y todo el
     # valor del caso estaba en *alcanzar* la línea.
     assert len(candidates) == 1
@@ -523,10 +522,10 @@ async def test_un_numero_hostil_tampoco_escapa_por_la_ruta_de_album(valor: str) 
 async def test_un_fallo_inesperado_del_traductor_se_queda_dentro_de_la_frontera() -> None:
     """La **clase** del fallo, no el caso concreto.
 
-    Arreglar `int()` cierra el `ValueError` que encontró la auditoría. No cierra
+    Arreglar `int()` cierra el `ValueError`. No cierra
     que el próximo campo que sorprenda al traductor se escape igual: lee una
-    estructura que nadie controla. La frontera promete algo incondicional
-    (ADR-0002 §2.1), así que lo que la sostiene también lo es.
+    estructura que nadie controla. La frontera promete algo incondicional,
+    así que lo que la sostiene también lo es.
     """
 
     class _Explosivo(dict):
@@ -541,9 +540,9 @@ async def test_un_fallo_inesperado_del_traductor_se_queda_dentro_de_la_frontera(
 
 
 async def test_una_respuesta_enorme_se_recorta_antes_de_traducirla() -> None:
-    """**M11-2**: el `limit` que se pide es una petición, no un límite aplicado.
+    """El `limit` que se pide es una petición, no un límite aplicado.
 
-    La auditoría pidió 5 candidatos y recibió 200 000. Cada fila traducida pasa
+    Se pidieron 5 candidatos y llegaron 200 000. Cada fila traducida pasa
     después por un analizador de títulos que corre **en el bucle de eventos**,
     así que el proveedor decidía cuánto trabaja Melora.
     """
@@ -619,15 +618,13 @@ async def test_un_texto_enorme_se_trunca() -> None:
 async def test_un_browse_id_con_formato_raro_no_llega_al_proveedor(
     browse_id: str,
 ) -> None:
-    """**CR-9**: la corrección del hallazgo M11-9 no tenía ninguna prueba.
+    """La validación del `browse_id` tiene que quedar fijada por una prueba.
 
-    Todos los casos usaban `"MPREb_x"`, que es válido, así que borrar la
-    validación dejaba la batería verde -- una corrección de seguridad sin nada
-    que la fije.
+    Si todos los casos usaran `"MPREb_x"`, que es válido, borrar la validación
+    dejaría la batería verde.
 
-    Hoy el identificador solo viene de una respuesta del propio proveedor, así
-    que no es alcanzable desde fuera. El día que M12 o M13 expongan una ruta que
-    lo acepte del cliente, esto es inyección de parámetro hacia el upstream.
+    Si una ruta aceptara el identificador del cliente, sin esta validación
+    habría inyección de parámetro hacia el upstream.
     """
     client = _FakeClient(album_result={"title": "x", "tracks": []})
     provider = YouTubeMusicCatalogProvider(client)
@@ -662,7 +659,7 @@ async def test_la_llamada_bloqueante_no_corre_en_el_bucle_de_eventos() -> None:
 
 
 async def test_una_busqueda_colgada_no_ocupa_los_hilos_de_la_autenticacion() -> None:
-    """**M11-3**: era una escalada de «el matching va lento» a «nadie entra».
+    """Una búsqueda colgada no escala de «el matching va lento» a «nadie entra».
 
     `asyncio.to_thread` usa el executor **por defecto** del bucle, y
     `identity/passwords.py` lo usa también para hashear y verificar contraseñas
@@ -768,7 +765,7 @@ async def test_el_bucle_sigue_atendiendo_mientras_el_proveedor_tarda() -> None:
     )
 
 
-# --- search_artists (M7 S8) -------------------------------------------------
+# --- search_artists -------------------------------------------------
 
 #: Filas reales de `yt.search("AC/DC", filter="artists")` con ytmusicapi 1.12.3
 #: (miniaturas recortadas). Incluye un `browseId` con `_` tras el prefijo y una
@@ -909,7 +906,7 @@ async def test_un_fallo_del_proveedor_en_artistas_no_parece_una_lista_vacia() ->
         await provider.search_artists("x", limit=5)
 
 
-# --- get_artist (M7 S20) ----------------------------------------------------
+# --- get_artist ----------------------------------------------------
 
 _AC_DC = "UCVm4YdI3hobkwsHTTOMVJKg"
 
@@ -1084,7 +1081,7 @@ async def test_un_artista_inexistente_es_upstream_unavailable() -> None:
 
 # --- El identificador no admite un salto de línea final ----------------------
 # `^...$` con `re.match` acepta «id\n» porque `$` casa antes de un `\n` final;
-# S20 ya lo corrigió para los browse_id con `fullmatch`.
+# Los browse_id ya se validan con `fullmatch`.
 
 _VIDEO_ID_CON_RESTO = [
     pytest.param(f"{_VIDEO}\n", id="salto-de-linea"),
@@ -1118,11 +1115,11 @@ async def test_el_traductor_nunca_deja_pasar_un_video_id_con_resto_final(
     assert _VIDEO in [c.video_id for c in candidates]
 
 
-# --- get_song_details (M7 S6) ------------------------------------------------
+# --- get_song_details ------------------------------------------------
 
 
 def _song_payload(**details: Any) -> dict[str, Any]:
-    """La forma medida el 2026-10-14 con ytmusicapi 1.12.3 (Back in Black, audio oficial)."""
+    """La forma medida con ytmusicapi 1.12.3 (Back in Black, audio oficial)."""
     video_details: dict[str, Any] = {
         "videoId": _VIDEO,
         "title": "Back In Black",
@@ -1258,7 +1255,7 @@ async def test_get_song_details_video_id_invalido_lanza_sin_llamar_al_cliente(
 
 
 async def test_get_song_details_video_desconocido_devuelve_el_estado_sin_datos() -> None:
-    # Forma medida el 2026-10-15 con red real para ids inexistentes.
+    # Forma medida con red real para ids inexistentes.
     client = _FakeClient(
         song_result={
             "playabilityStatus": {"status": "ERROR", "reason": "Video unavailable"}
@@ -1470,7 +1467,7 @@ async def test_credito_fallo_del_cliente_es_provider_error_y_id_invalido_no_llam
     assert client.calls == []
 
 
-# --- descripción del artista (M10 v2 S5) -------------------------------------
+# --- descripción del artista -------------------------------------
 
 
 async def _description_of(raw: Any) -> str | None:
@@ -1525,7 +1522,7 @@ async def test_la_descripcion_justo_en_el_tope_no_se_toca() -> None:
     assert await _description_of("x" * 2_000) == "x" * 2_000
 
 
-# --- idioma de la página del artista (M10 v2 S6) -----------------------------
+# --- idioma de la página del artista -----------------------------
 
 
 def _provider_with_language_clients(

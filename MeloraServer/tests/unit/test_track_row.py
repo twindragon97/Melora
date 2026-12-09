@@ -1,5 +1,4 @@
-"""`interfaces/http/track_row.py`: proyección de fila por usuario (M6 §7 paso 4,
-ADR-0011 §10.2, §10.5, §10.6).
+"""`interfaces/http/track_row.py`: proyección de fila por usuario.
 
 Dominio puro -- sin FastAPI ni SQL -- así que se prueba entero aquí, sin
 PostgreSQL. Cubre los siete resultados de la precedencia y su orden, la
@@ -117,7 +116,7 @@ def test_solicitud_propia_activa_domina_sobre_un_fallo_previo() -> None:
 
 
 def test_sin_solicitud_propia_y_sin_audio_es_not_available_pase_lo_que_pase_global() -> None:
-    """D-83, escrito como prueba: esta función no tiene ningún dato del
+    """Esta función no tiene ningún dato del
     estado global del job -- ni lo recibe -- así que no hay forma de que la
     precedencia lo filtre. `RowAvailabilityInputs` es la prueba de que la
     privacidad no depende de que el llamador "se acuerde" de no mirar el
@@ -250,13 +249,13 @@ def test_con_download_servido_pero_sin_permiso_no_aparece() -> None:
 
 
 def test_matching_solo_ofrece_cancelar_aunque_todo_este_servido() -> None:
-    """`matching` no tiene fila en ADR-0011 §10.6, pero sí tiene job -- en
+    """`matching` no tiene fila propia de descarga, pero sí tiene job -- en
     fase `requested`/`resolving` -- y ese job es cancelable de verdad
     (`_UNCLAIMED_JOB_STATES`, `acquisition/service.py`). Antes esta fila no
     anunciaba nada y el cliente ofrecía Cancel por su cuenta: un
     parpadeo entre "aparece" y "desaparece sin que nada cambiara" en el
     estado más frecuente del flujo. El resto de la tabla de `matching` sigue
-    vacío a propósito, salvo `add_to_playlist` (M9 S6) y `like` (M10 S7): no dependen del audio.
+    vacío a propósito, salvo `add_to_playlist` y `like`: no dependen del audio.
     """
     todas_las_acciones = frozenset(
         {
@@ -328,7 +327,7 @@ def test_una_fila_not_available_solo_suma_en_total() -> None:
 
 
 def test_matching_cuenta_en_queued_sin_clave_propia() -> None:
-    """m14 §14 Q1: lo que se está identificando cuenta en `queued`."""
+    """Lo que se está identificando cuenta en `queued`."""
     resumen = download_summary([RowAvailability.MATCHING, RowAvailability.MATCHING])
     assert resumen["total"] == 2
     assert resumen["queued"] == 2
@@ -383,7 +382,7 @@ def test_lista_vacia_da_todo_a_cero() -> None:
 
 
 def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> None:
-    """La guarda que hace que M13 y M14 no puedan colarse sin decidir.
+    """La guarda que impide que una acción nueva se cuele sin decidir su permiso.
 
     `_ACTION_REQUIRED_PERMISSION` admite `None` como valor legítimo ("este
     contrato no exige permiso adicional"), y eso es útil pero peligroso: una
@@ -393,11 +392,10 @@ def test_toda_accion_de_la_tabla_tiene_una_decision_de_permiso_explicita() -> No
     deliberadamente que no lleva permiso son indistinguibles en tiempo de
     ejecución.
 
-    Mientras `SERVED_ACTIONS` estuvo vacío nada de esto se podía explotar --
-    ninguna acción se emitía--, pero M13 ya añadió `download` y
-    `cancel_own_request` (M14 añadirá las de bulk), y ese es exactamente el
-    momento en que un olvido se convierte en un botón sin autorización. Esta
-    prueba obliga a que la entrada exista.
+    Con `SERVED_ACTIONS` vacío nada de esto se podría explotar -- ninguna
+    acción se emitiría--, pero en cuanto una acción se sirve, un olvido se
+    convierte en un botón sin autorización. Esta prueba obliga a que la
+    entrada exista.
     """
     sin_decidir = sorted(
         action
@@ -437,15 +435,15 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
     uno hipotético pasado por parámetro como las pruebas anteriores.
 
     `POST /me/downloads` y `POST /me/downloads/{job_id}/cancel` ya existen
-    (M13, `routes/downloads.py`), así que `download` y `cancel_own_request`
+    (`routes/downloads.py`), así que `download` y `cancel_own_request`
     tienen que aparecer de verdad con el permiso adecuado -- sin esto, nada
     detecta que alguien vuelva a vaciar `SERVED_ACTIONS` por accidente, ya
     que las pruebas de arriba pasan `served_actions` explícito y nunca
     ejercitan el valor por defecto.
 
-    `reprioritize_own` sólo sale con `can_reprioritize_own=True` (M15 S7b1) y `try_again` (sin endpoint propio
-    hoy -- se pide con `on_failed` del mismo `POST /me/downloads`, deuda
-    contra ADR-0011 §92) siguen sin servirse a propósito.
+    `reprioritize_own` sólo sale con `can_reprioritize_own=True` y `try_again` (sin
+    endpoint propio -- se pide con `on_failed` del mismo `POST /me/downloads`)
+    sigue sin servirse a propósito.
     """
     assert available_actions(
         RowAvailability.NOT_AVAILABLE,
@@ -475,7 +473,7 @@ def test_produccion_sirve_hoy_download_y_cancelacion_propia() -> None:
 def test_el_permiso_de_cada_accion_esta_fijado_uno_a_uno() -> None:
     """La guarda anterior comprobaba que **existe la clave**, nunca el valor.
 
-    La auditoría de M6 lo dijo con un ejemplo concreto: poner `try_again` a
+    Un ejemplo concreto: poner `try_again` a
     `None` dejaba toda la batería en verde, porque nada afirmaba cuál era su
     permiso. Comprobar que hay una entrada y comprobar que la entrada es la
     correcta no son lo mismo, y el docstring de la guarda prometía lo segundo.
@@ -513,7 +511,7 @@ def test_ninguna_accion_se_emite_sin_decision_de_permiso() -> None:
 
 
 def test_las_cinco_acciones_que_fallaban_abiertas_ahora_exigen_su_permiso() -> None:
-    """Regresión de la dirección del fallo (auditoría de M6, hallazgo C).
+    """Regresión de la dirección del fallo.
 
     `play`, `add_to_queue`, `like`, `add_to_playlist` y `choose_version`
     valían `None`, así que el día que entraran en `SERVED_ACTIONS` se habrían
@@ -544,7 +542,7 @@ def test_las_cinco_acciones_que_fallaban_abiertas_ahora_exigen_su_permiso() -> N
 
 @pytest.mark.parametrize("availability", list(RowAvailability))
 def test_add_to_playlist_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
-    """M9 S6: pertenecer a una playlist no depende del audio."""
+    """Pertenecer a una playlist no depende del audio."""
     con_permiso = available_actions(
         availability, permissions=frozenset({Permission.PLAYLISTS_MANAGE_OWN})
     )
@@ -560,7 +558,7 @@ def test_add_to_playlist_no_se_anuncia_sin_el_permiso(availability) -> None:
 
 
 def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
-    """D-178: el cuerpo externo no pasa por `available_actions` ni lleva la clave."""
+    """El cuerpo externo no pasa por `available_actions` ni lleva la clave."""
     from melora.interfaces.http.routes.external_pages import _external_track_body
 
     class _Externa:
@@ -578,7 +576,7 @@ def test_una_fila_externa_nunca_anuncia_add_to_playlist() -> None:
 
 @pytest.mark.parametrize("availability", list(RowAvailability))
 def test_like_se_anuncia_en_todos_los_estados_con_el_permiso(availability) -> None:
-    """M10 S7: dar like no depende del audio; una sola acción para los dos sentidos."""
+    """Dar like no depende del audio; una sola acción para los dos sentidos."""
     con_permiso = available_actions(
         availability, permissions=frozenset({Permission.LIBRARY_MANAGE_OWN})
     )
@@ -602,7 +600,7 @@ def test_like_esta_en_los_siete_estados_de_la_tabla_y_en_lo_servido() -> None:
 
 
 def test_una_fila_externa_nunca_anuncia_like() -> None:
-    """D-178: el cuerpo externo no pasa por `available_actions` ni lleva la clave."""
+    """El cuerpo externo no pasa por `available_actions` ni lleva la clave."""
     from melora.interfaces.http.routes.external_pages import _external_track_body
 
     class _Externa:

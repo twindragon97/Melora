@@ -1,8 +1,8 @@
-"""`POST /api/v1/catalog/track-rows/lookup` (M10 v2 S1), sin base ni red.
+"""`POST /api/v1/catalog/track-rows/lookup`, sin base ni red.
 
 Validación del cuerpo, `null` para lo desconocido o no visible y que la fila es la
 misma que pinta la página externa del álbum. Las consultas SQL reales son la
-integración (I1).
+integración.
 """
 
 from __future__ import annotations

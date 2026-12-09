@@ -1,4 +1,4 @@
-"""Reglas de objetivo ampliadas de M24a-2 S1 y tabla `actions`.
+"""Reglas de objetivo ampliadas y tabla `actions`.
 
 Dominio puro. Una prueba negativa por regla, con su código estable exacto.
 """
@@ -153,7 +153,7 @@ def test_reactivar_a_un_usuario_activo_se_deniega() -> None:
 
 
 def test_el_conjunto_revocable_es_exactamente_downloads_request() -> None:
-    """D-35: el único permiso retirable hoy. Escrito a mano, no derivado."""
+    """El único permiso retirable hoy. Escrito a mano, no derivado."""
     assert REVOCABLE_PERMISSIONS == frozenset({Permission.DOWNLOADS_REQUEST})
 
 

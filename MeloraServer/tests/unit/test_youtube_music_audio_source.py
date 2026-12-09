@@ -1,8 +1,8 @@
 """El adaptador de yt-dlp: el parseo, y solo el parseo -- sin red.
 
-ADR-0010 §3.5 exige yt-dlp como subproceso; estas pruebas nunca lo ejecutan
+yt-dlp corre como subproceso; estas pruebas nunca lo ejecutan
 de verdad, lo sustituyen por un doble que devuelve líneas de `stdout`/`stderr`
-grabadas (`m13-download.md` §4.4 y §4.5). Lo que se prueba es exactamente
+grabadas. Lo que se prueba es exactamente
 donde está el riesgo: que `NA` se trate como ausencia y no como cero, y que
 los tres patrones medidos de `stderr` se clasifiquen como se decidió --
 incluido que lo desconocido caiga en `upstream_changed`, nunca en
@@ -33,7 +33,7 @@ from melora.providers.youtube_music_audio import (
 
 _VIDEO_ID = "iKLU7z_xdYQ"
 
-# Los tres textos medidos contra la imagen del worker (m13-download.md §4.5).
+# Los tres textos medidos contra la imagen del worker.
 # Se fijan aquí literalmente: el día que yt-dlp cambie el texto, lo que tiene
 # que ponerse rojo es esta prueba, no una descarga en producción.
 _STDERR_INEXISTENTE = f"ERROR: [youtube] {_VIDEO_ID}: This video is unavailable"
@@ -48,9 +48,8 @@ _STDERR_HOST_INALCANZABLE = (
 )
 _STDERR_DESCONOCIDO = "ERROR: [youtube] algo que yt-dlp nunca ha dicho antes"
 
-# Los tres patrones que `m13-download.md` §4.5.1 añade porque no son
-# "desconocidos": dos estaban en la tabla de ADR-0005 §8 y el 403 se midió
-# en vivo contra el toolchain real (texto literal de esa medición).
+# Tres patrones que no son "desconocidos": tienen clasificación propia y el 403
+# se midió en vivo contra el toolchain real (texto literal de esa medición).
 _STDERR_403_ANTIBOT = "ERROR: unable to download video data: HTTP Error 403: Forbidden"
 _STDERR_429_RATE_LIMITED = "ERROR: [youtube] HTTP Error 429: Too Many Requests"
 _STDERR_BLOQUEO_GEOGRAFICO = (
@@ -58,14 +57,14 @@ _STDERR_BLOQUEO_GEOGRAFICO = (
     "not available in your country"
 )
 
-# Medido 2026-10-11 probando el orden de `player_client` de Downtify: con
+# Medido probando el orden de `player_client` de Downtify: con
 # esos clientes `bestaudio` no tiene ningún formato sólo-audio que ofrecer.
 _STDERR_FORMATO_NO_DISPONIBLE = (
     f"ERROR: [youtube] {_VIDEO_ID}: Requested format is not available.\n"
     "Use --list-formats for a list of available formats"
 )
 
-# Tabla de ADR-0005 §8, fila `Forbidden`: anti-bot persistente, no el 403
+# Fallo `Forbidden`: anti-bot persistente, no el 403
 # pasajero. El remedio es revisar credenciales de instancia.
 _STDERR_ANTIBOT_PERSISTENTE = (
     "ERROR: [youtube] {}: Sign in to confirm you're not a bot. Use "
@@ -131,7 +130,7 @@ class _FakeProcess:
 
 class _HangingStdout:
     """Nunca produce una línea: el cuelgue real que motiva el plazo global
-    de intento (m13-download.md §4.6) -- un yt-dlp que dejó de escribir
+    de intento -- un yt-dlp que dejó de escribir
     progreso sin cerrar su stdout, no uno que lanzó un error."""
 
     def __aiter__(self) -> "_HangingStdout":
@@ -175,7 +174,7 @@ def _patch_subprocess(
     llamadas (argv capturado) para que la prueba pueda inspeccionar los flags.
 
     `kwargs_sink`, si se da, recibe además los `kwargs` de cada llamada (p.
-    ej. `env=`) -- lo usan las pruebas de H-1, que no necesitan el argv."""
+    ej. `env=`) -- lo usan las pruebas de herencia de secretos, que no necesitan el argv."""
     calls: list[tuple] = []
 
     async def _fake_create_subprocess_exec(*args: object, **kwargs: object) -> _FakeProcess:
@@ -208,12 +207,12 @@ def test_clasifica_host_inalcanzable_como_transient() -> None:
 
 
 def test_un_patron_desconocido_es_upstream_changed_y_no_transient() -> None:
-    """La decisión deliberada de ADR-0005 §8: lo que no se reconoce no se
+    """Decisión deliberada: lo que no se reconoce no se
     reintenta en silencio, se marca como rotura y levanta alarma."""
     assert _classify_stderr(_STDERR_DESCONOCIDO).failure_class is FailureClass.UPSTREAM_CHANGED
 
 
-# --- _classify_stderr: los tres patrones de m13-download.md §4.5.1 ---------
+# --- _classify_stderr: los tres patrones añadidos ---------
 # No son "desconocidos": caían en upstream_changed por error, no por diseño.
 
 
@@ -234,27 +233,25 @@ def test_clasifica_bloqueo_geografico_como_forbidden() -> None:
 
 def test_los_tres_patrones_antiguos_siguen_clasificandose_igual() -> None:
     """Regresión del orden de evaluación: añadir los tres patrones nuevos no
-    puede desplazar a los tres medidos antes (m13-download.md §4.5)."""
+    puede desplazar a los tres medidos antes."""
     assert _classify_stderr(_STDERR_INEXISTENTE).failure_class is FailureClass.NOT_FOUND
     assert _classify_stderr(_STDERR_MALFORMADO).failure_class is FailureClass.NOT_FOUND
     assert _classify_stderr(_STDERR_HOST_INALCANZABLE).failure_class is FailureClass.TRANSIENT
 
 
 # --- _classify_stderr: formato ausente y anti-bot persistente --------------
-# Los dos patrones señalados como "vistos y no tocados" en el informe
-# anterior, ahora con respaldo: el primero medido en esta sesión, el
-# segundo ya estaba en la tabla de ADR-0005 §8.
+# El primero se midió contra el toolchain real.
 
 
 def test_clasifica_formato_no_disponible_como_not_found() -> None:
-    """`bestaudio` a secas (m13-download.md §4.1) puede no tener nada que
+    """`bestaudio` a secas puede no tener nada que
     ofrecer para un vídeo concreto: no es yt-dlp roto, es esa pista sin
     audio disponible -- igual que un id inexistente."""
     assert _classify_stderr(_STDERR_FORMATO_NO_DISPONIBLE).failure_class is FailureClass.NOT_FOUND
 
 
 def test_clasifica_antibot_persistente_como_forbidden() -> None:
-    """Tabla de ADR-0005 §8: anti-bot persistente es terminal y pide revisar
+    """Anti-bot persistente es terminal y pide revisar
     credenciales de instancia, no reintentar."""
     assert _classify_stderr(_STDERR_ANTIBOT_PERSISTENTE).failure_class is FailureClass.FORBIDDEN
 
@@ -484,9 +481,8 @@ async def test_acquire_pide_aac_por_defecto_y_nunca_bestaudio_best(
     format_index = argv.index("-f")
     assert argv[format_index + 1] == "bestaudio[ext=m4a][acodec=mp4a.40.2]/bestaudio"
     assert "bestaudio/best" not in argv
-    # Downtify debilita TLS y descarga un solver remoto; D-48, ADR-0010 §4.3
-    # y .claude/rules/security.md lo prohíben -- esta prueba falla si alguien
-    # los reintroduce.
+    # Downtify debilita TLS y descarga un solver remoto; Melora lo prohíbe --
+    # esta prueba falla si alguien los reintroduce.
     assert "--no-check-certificate" not in argv
     assert not any("nocheckcertificate" in str(arg) for arg in argv)
     assert not any("remote_components" in str(arg) for arg in argv)
@@ -589,7 +585,7 @@ async def test_acquire_mata_el_subproceso_si_lo_cancela_el_plazo_global(
     Mutación que esto detecta: quitar el `except asyncio.CancelledError` de
     `acquire()` (o vaciarlo de su `process.kill()`) deja `process.killed` en
     `False` -- la cancelación seguiría propagando sin tocar al hijo, que es
-    exactamente el hueco que `m13-download.md` §4.6 describe.
+    exactamente el hueco que este test cubre.
     """
     process = _KillableHangingProcess()
 
@@ -692,7 +688,7 @@ async def test_probe_lanza_cuando_no_puede_determinar_disponibilidad(
     assert excinfo.value.failure_class is expected
 
 
-# --- H-1 (auditoría de seguridad M13): el subproceso no hereda secretos -----
+# --- el subproceso no hereda secretos -----
 
 
 async def test_probe_y_acquire_pasan_env_explicito_sin_variables_melora(
@@ -755,7 +751,7 @@ def test_hay_un_selector_por_cada_valor_del_ajuste() -> None:
 def test_ningun_selector_cae_a_best_ni_fija_un_itag(
     preferred: PreferredSourceFormat,
 ) -> None:
-    """`/best` baja un `.mp4` con vídeo pegado (m13-download.md §4.1); y un
+    """`/best` baja un `.mp4` con vídeo pegado; y un
     `itag` fijado a mano (`-f 140`) se rompe en cuanto la fuente renumera."""
     selector = _FORMAT_SELECTORS[preferred]
 

@@ -1,4 +1,4 @@
-"""El motor del worker fija los límites de tiempo del rol (M15 S-ops, ADR-0028 §2.7)."""
+"""El motor del worker fija los límites de tiempo del rol."""
 
 from __future__ import annotations
 

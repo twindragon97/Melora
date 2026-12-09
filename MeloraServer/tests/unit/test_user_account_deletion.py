@@ -1,4 +1,4 @@
-"""M24a-5 S3a: `UserDeletionService` sin base (motor doble que registra el orden de las operaciones).
+"""`UserDeletionService` sin base (motor doble que registra el orden de las operaciones).
 
 La integración (borrado real, auditoría, función SQL) es una pieza aparte.
 """
@@ -180,7 +180,7 @@ async def test_borra_en_el_orden_de_la_spec_y_vacia_tras_el_commit(monkeypatch: 
     assert harness.engine.order == [
         "preflight:EXPANSIVE", "connect", "begin", "lock", "lock", "sessions", "delete", "notify", "commit", "flush",
     ]
-    # El actor lleva usuario y sesión (A2); las sesiones se recogieron antes de borrar.
+    # El actor lleva usuario y sesión; las sesiones se recogieron antes de borrar.
     assert harness.deleted[0]["actor"].session_id == SESSION_ID
     assert harness.notified == (LISTENER_ID, TARGET_SESSIONS, module.REVOKE_REASON_ACCOUNT_DELETED)
 

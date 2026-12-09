@@ -1,8 +1,8 @@
 """`entrypoints/api_entrypoint.py`: opciones explícitas al arrancar Uvicorn.
 
-Revisión de seguridad de M2:
+Endurecimiento de seguridad:
 
-- **A3**: `proxy_headers` es `True` por defecto en Uvicorn. Con eso, su
+- `proxy_headers` es `True` por defecto en Uvicorn. Con eso, su
   `ProxyHeadersMiddleware` reescribe `scope["client"]` a partir de
   `X-Forwarded-For` cuando el origen encaja con `forwarded_allow_ips`, lo
   que contradice el docstring de `rate_limit.py` ("no se lee
@@ -12,7 +12,7 @@ Revisión de seguridad de M2:
   tocar código de Melora): tres cabeceras `X-Forwarded-For` distintas caían
   en tres cubos distintos del limitador. `proxy_headers=False` explícito
   hace que esa decisión la sostenga el código, no un valor por defecto.
-- **A6 (punto 3)**: `server_header` es `True` por defecto; sin `False`
+- `server_header` es `True` por defecto; sin `False`
   explícito, toda respuesta anuncia `Server: uvicorn` a cualquier anónimo.
 
 No se puede arrancar el servidor de verdad en una prueba (abre un socket y
@@ -128,7 +128,7 @@ def test_uvicorn_no_activa_websockets_porque_registrarian_la_ip_completa(capture
 def test_la_app_se_pasa_construida_sin_factory_y_con_diez_segundos_de_cierre(
     captured: _Captured,
 ) -> None:
-    """M19 S9c: el evento de apagado tiene que ser el mismo en la app y en el servidor."""
+    """El evento de apagado tiene que ser el mismo en la app y en el servidor."""
     api_entrypoint.run(_settings())
 
     assert captured.config is not None and captured.server is not None
@@ -142,7 +142,7 @@ def test_la_app_se_pasa_construida_sin_factory_y_con_diez_segundos_de_cierre(
 def test_un_servidor_que_no_llega_a_started_sale_con_el_codigo_de_fallo_de_arranque(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """R13-M1: `uvicorn.run` sale con 3 si no arrancó; `Server.run()` directo no."""
+    """`uvicorn.run` sale con 3 si no arrancó; `Server.run()` directo no."""
 
     def _run_that_never_starts(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
         self.started = False
@@ -155,7 +155,7 @@ def test_un_servidor_que_no_llega_a_started_sale_con_el_codigo_de_fallo_de_arran
 def test_una_parada_por_restauracion_sale_con_su_propio_codigo_distinto_de_cero(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """M25 P4: aunque el servidor hubiera arrancado (`started`), parar por restauración no es salir con 0."""
+    """Aunque el servidor hubiera arrancado (`started`), parar por restauración no es salir con 0."""
 
     def _run_stopped_for_restore(self: api_entrypoint.ShutdownAwareServer, sockets: object = None) -> None:
         self.started = True
@@ -169,7 +169,7 @@ def test_una_parada_por_restauracion_sale_con_su_propio_codigo_distinto_de_cero(
 def test_un_fallo_de_arranque_no_se_tapa_con_el_codigo_de_restauracion(
     captured: _Captured, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A-5: si la señal de restauración llega mientras el arranque falla, manda el 3 (`STARTUP_FAILURE`)."""
+    """Si la señal de restauración llega mientras el arranque falla, manda el 3 (`STARTUP_FAILURE`)."""
 
     def _run_failing_while_restore_signalled(
         self: api_entrypoint.ShutdownAwareServer, sockets: object = None

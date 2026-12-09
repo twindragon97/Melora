@@ -1,7 +1,6 @@
-"""Mediciones M1-M12 y M14 de M22 contra la API real de Last.fm. Lo ejecuta el owner a mano.
+"""Mediciones M1-M12 y M14 contra la API real de Last.fm. Lo ejecuta el owner a mano.
 
-Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm.py). Especificación:
-docs/research/lastfm-official/guia-implementacion-m22.md §4.1 y §4.2.
+Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm.py).
 
 AVISO: M3, M4, M5 y M12 escriben ESCUCHAS PERMANENTES en el perfil público de Last.fm: no hay
 método de API para borrarlas. M2, M6 y M7 también, SI Last.fm no filtra "Unknown Artist". M8 deja un "Scrobbling now" un rato y M9 un corazón en la pista
@@ -66,7 +65,7 @@ MAX_WAIT_SECONDS = 600
 SESSION_POLL_SECONDS = 5
 SESSION_POLL_ATTEMPTS = 60  # 5 minutos
 BAD_SIGNATURE = "0" * 32
-ARTIST_IGNORED_CODE = "1"  # docs/research/lastfm-official/b-scrobbling.md: 1 = artista ignorado/filtrado
+ARTIST_IGNORED_CODE = "1"  # código de Last.fm: 1 = artista ignorado/filtrado
 # Método -> qué puede quedar si la petición se pierde por tiempo agotado.
 LOST_WRITE_EFFECT = {
     "track.scrobble": "la escucha PUDO llegar a Last.fm; mira tu perfil",

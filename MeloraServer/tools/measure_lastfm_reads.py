@@ -2,7 +2,7 @@
 
 Las pruebas nunca tocan la red (ver tests/unit/test_measure_lastfm_reads.py). Sólo GET, sin sesión
 ni firma: ningún método usado necesita `sk` ni `api_sig`, y no se escribe nada en ningún perfil.
-Única excepción: R8 hace un POST de artist.getSimilar, también sin firma ni `sk` (DM-5). R8 imprime
+Única excepción: R8 hace un POST de artist.getSimilar, también sin firma ni `sk`. R8 imprime
 árboles de claves y tipos de `user.*` y de `artist.*`, nunca valores (salvo números de paginación).
 
 Qué imprime: sólo formas (código HTTP, código de error de Last.fm, recuentos, mín/máx de `match`,
@@ -172,7 +172,7 @@ class Reader:
         return self._send(method, params, post=False)
 
     def post_unsigned(self, method: str, **params: Any) -> Reply | None:
-        """El único POST del guion (R8, DM-5): lectura sin firma ni sesión, con los parámetros en el cuerpo."""
+        """El único POST del guion (R8): lectura sin firma ni sesión, con los parámetros en el cuerpo."""
         if method not in POST_ALLOWED_METHODS or "sk" in params or "api_sig" in params:
             raise ValueError("POST no permitido")
         return self._send(method, params, post=True)

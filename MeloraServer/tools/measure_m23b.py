@@ -1,8 +1,8 @@
-"""Mediciones S0 de M23b (spec docs/specifications/m23b-generation.md §15 y §15.1). Lo ejecuta el owner a mano.
+"""Mediciones previas de la generación de mezclas. Lo ejecuta el owner a mano.
 
 SOLO LEE. La conexión a la base se abre en modo solo lectura (`default_transaction_read_only`) y, antes de
 medir, el guion comprueba que un DELETE falla; si no falla, aborta. No crea `match_resolution`, ni `DownloadJob`,
-ni materializa pistas: para YouTube Music usa `rank_candidates` + `decide` (DM-39), nunca `resolve_queued`.
+ni materializa pistas: para YouTube Music usa `rank_candidates` + `decide`, nunca `resolve_queued`.
 
 Rol y contenedor: `api`, rol `melora_owner` (`Settings.owner_database_url`, el mismo que usa
 `melora personalization show`). El rol `melora_app` de `api` solo tiene SELECT(user_id) sobre las señales y
@@ -64,7 +64,7 @@ TAG_FILL_DENYLIST = frozenset({"seen live"})
 ABORT_AFTER_CONSECUTIVE_TRANSIENT = 5
 ENOUGH_ROWS = 10
 MAX_UNKNOWN_AGE_SHARE = 0.5
-# Criterio de §15.1 (SUPOSICIÓN): proporciones mínimas de canciones con >= 10 filas.
+# Criterio (SUPOSICIÓN): proporciones mínimas de canciones con >= 10 filas.
 CRITERION_GLOBAL = 0.70
 CRITERION_PER_SOURCE = 0.50
 
@@ -139,7 +139,7 @@ class Seed:
 
 
 def affinity(a: str, b: str, graph: Mapping[str, Mapping[str, float]]) -> float:
-    """§3.3: max(match(a→b), match(b→a), jaccard(similares(a)+a, similares(b)+b))."""
+    """Afinidad: max(match(a→b), match(b→a), jaccard(similares(a)+a, similares(b)+b))."""
     similar_a = graph.get(a, {})
     similar_b = graph.get(b, {})
     left = set(similar_a) | {a}
@@ -171,7 +171,7 @@ def group_seeds(
     min_share: float = DAILY_MIN_SHARE,
     max_groups: int = DAILY_MAX_GROUPS,
 ) -> Grouping:
-    """Agrupación voraz con enlace medio de §3.3."""
+    """Agrupación voraz con enlace medio."""
     weight_of = {seed.key: seed.weight for seed in seeds}
     total_weight = sum(weight_of.values())
     eligible = sorted(
@@ -234,7 +234,7 @@ def choose_tags(
     count: int = TAG_FILL_TAGS,
     denylist: frozenset[str] = TAG_FILL_DENYLIST,
 ) -> list[tuple[str, float]]:
-    """§3.6: las `count` etiquetas con mayor Σ count(s,t)·peso(s). Devuelve (nombre, puntuación)."""
+    """Las `count` etiquetas con mayor Σ count(s,t)·peso(s). Devuelve (nombre, puntuación)."""
     scores: dict[str, float] = {}
     names: dict[str, str] = {}
     for seed, weight in seed_weights.items():

@@ -1,4 +1,4 @@
-"""M19 S8b/S8c: registro de hubs, marca de sucio agrupada, tarea del hub, alta
+"""Registro de hubs, marca de sucio agrupada, tarea del hub, alta
 atómica y progreso (sin base)."""
 
 from __future__ import annotations
@@ -745,7 +745,7 @@ async def test_d233_progreso_solo_al_usuario_cuya_solicitud_esta_activa(world) -
     assert [event.type for event in active.drain()] == ["download.progress"]
     assert paused.drain() == []
     # La foto del pausado (la misma lectura que `_snapshot_event` serializa) es la
-    # de D-233: en cola, sin fase ni progreso.
+    # en cola, sin fase ni progreso.
     (row,) = reader.readings[OTHER_USER].rows.values()
     assert row["row_state"] == "queued"
     assert row["state"] == "queued"

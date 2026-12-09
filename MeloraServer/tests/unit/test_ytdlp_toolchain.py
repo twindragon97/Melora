@@ -1,4 +1,4 @@
-"""Actualizador de yt-dlp: decisión pura y ficheros (ADR-0010 §4.2 punto 3)."""
+"""Actualizador de yt-dlp: decisión pura y ficheros."""
 
 from __future__ import annotations
 

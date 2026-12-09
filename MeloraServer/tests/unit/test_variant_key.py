@@ -3,8 +3,8 @@
 `variant_key` es la clave de convergencia de las descargas y parte pública
 del contrato: **no puede cambiar nunca** para la misma
 variante. Estos vectores están calculados a mano, fuera del módulo bajo
-prueba (`hashlib.sha1` directo sobre el payload literal de la fórmula de
-ADR-0001 §3), para que la prueba detecte una regresión del algoritmo y no
+prueba (`hashlib.sha1` directo sobre el payload literal de la fórmula),
+para que la prueba detecte una regresión del algoritmo y no
 solo una regresión frente a sí misma.
 """
 
@@ -26,7 +26,7 @@ def test_variante_original_explicit_sin_etiqueta_ni_remaster() -> None:
 
 
 def test_explicit_y_clean_son_variantes_distintas() -> None:
-    """La regla dura de ADR-0001 §3: `explicit` y `clean` nunca convergen."""
+    """Regla dura: `explicit` y `clean` nunca convergen."""
     explicit = VariantDescriptor(
         version_type="original",
         explicitness="explicit",
@@ -66,8 +66,7 @@ def test_etiqueta_no_ascii_con_acentos_y_raya_tipografica() -> None:
     El nombre importa aquí más que en ningún otro sitio: que **no** pase por
     `normalize_title` es justo lo que AT-8 protege
     (`tests/architecture/test_variant_key_normalizer_pin.py`), porque esa
-    función cambia en M11. Este docstring decía lo contrario, dentro del
-    fichero al que el siguiente lector vendrá a buscar la regla.
+    función puede cambiar.
     """
     descriptor = VariantDescriptor(
         version_type="live",
@@ -81,7 +80,7 @@ def test_etiqueta_no_ascii_con_acentos_y_raya_tipografica() -> None:
 
 
 def test_is_official_audio_no_participa_en_la_clave() -> None:
-    """ADR-0001 §3: "preferencia, no identidad". Cambiarlo no puede mover
+    """"Preferencia, no identidad". Cambiarlo no puede mover
     `variant_key`, o un rebind de asset cambiaría la clave de convergencia.
     """
     con_audio_no_oficial = VariantDescriptor(

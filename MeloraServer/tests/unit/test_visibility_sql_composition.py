@@ -1,4 +1,4 @@
-"""Las rutas de M8 reutilizan las reglas de visibilidad del catálogo, no las copian."""
+"""Las rutas reutilizan las reglas de visibilidad del catálogo, no las copian."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def test_anadir_a_playlist_reutiliza_los_fragmentos_y_no_toca_el_de_la_escucha()
     assert track_on_album_page_sql("t.id") in sql
     assert "FROM playlist_item" in sql
     assert "FROM listen" in sql
-    # La ingesta de `listen` sigue exigiendo audio o solicitud propia (H1 de M8).
+    # La ingesta de `listen` sigue exigiendo audio o solicitud propia.
     assert "album_track" not in str(listen_visibility.TRACK_VISIBLE_TO_USER_SQL)
 
 
@@ -45,5 +45,5 @@ def test_la_clausula_de_album_es_la_misma_que_la_del_artista() -> None:
 
 def test_anadir_a_playlist_acepta_lo_ya_likeado_por_el_usuario() -> None:
     assert "FROM track_like" in str(listen_visibility.TRACK_ADDABLE_TO_PLAYLIST_SQL)
-    # La ingesta de `listen` no gana la clausula (H1 de M8).
+    # La ingesta de `listen` no gana la clausula.
     assert "track_like" not in str(listen_visibility.TRACK_VISIBLE_TO_USER_SQL)

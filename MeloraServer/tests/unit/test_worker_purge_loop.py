@@ -1,6 +1,6 @@
 """El bucle del worker ejecuta la purga de retención sin que un fallo lo tumbe.
 
-ADR-0006 §13.5 exige retención; `audit/retention.py` la implementa; este bucle
+La retención la implementa `audit/retention.py`; este bucle
 es lo que la hace correr. Las propiedades que importan son tres: la purga
 sigue su calendario (no corre en cada latido), una purga rota no mata al worker
 ni se calla, y el apagado no espera al intervalo de purga.
