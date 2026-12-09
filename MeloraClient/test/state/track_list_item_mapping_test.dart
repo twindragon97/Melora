@@ -17,8 +17,8 @@ TrackListItem _mapRow({Map<String, dynamic>? audio}) {
 }
 
 void main() {
-  test('el assetId del Track viene de la fila (item.assetId), no de track '
-      '(P7, M17)', () {
+  test('el assetId del Track viene de la fila (item.assetId), no de '
+      'track', () {
     final TrackListItem row = _mapRow(
       audio: <String, dynamic>{'asset_id': 'asset-42'},
     );
@@ -26,7 +26,7 @@ void main() {
     expect(row.track.assetId, 'asset-42');
   });
 
-  test('la duración medida del fichero (audio.duration_ms, D-126) gana sobre '
+  test('la duración medida del fichero (audio.duration_ms) gana sobre '
       'la del catálogo', () {
     // Catálogo: 200000 ms; fichero: 208409 ms, distintos a propósito.
     final TrackListItem row = _mapRow(

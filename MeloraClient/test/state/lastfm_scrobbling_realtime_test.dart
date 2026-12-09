@@ -121,7 +121,7 @@ void main() {
     );
   });
 
-  test('el evento relee §2.1 y §2.2', () async {
+  test('el evento relee el estado y los scrobbles recientes', () async {
     await start(_body());
     repository.onStatus = () async => _ok(_body(unconfirmed: 5));
 
@@ -132,7 +132,7 @@ void main() {
     expect(scrobbling()?.unconfirmed, 5);
   });
 
-  test('hello relee §2.1 y §2.2', () async {
+  test('hello relee el estado y los scrobbles recientes', () async {
     await start(_body());
     await emit(
       const RealtimeHello(
@@ -186,8 +186,8 @@ void main() {
     expect(calls('recentScrobbles'), 2);
   });
 
-  group('fallo de lectura (§9.7)', () {
-    test('con §2.1 ya cargada: señal y se conserva lo último', () async {
+  group('fallo de lectura', () {
+    test('con el estado ya cargado: señal y se conserva lo último', () async {
       await start(_body());
       repository.onStatus = () async =>
           const LastFmFailure<LastFmStatus>(LastFmErrorCode.network);
@@ -217,7 +217,7 @@ void main() {
     });
   });
 
-  group('cifra de «queued to retry» (§2.3)', () {
+  group('cifra de «queued to retry»', () {
     Future<LastFmActionResult> retry({required int discardedAfter}) async {
       await start(_body(unconfirmed: 5, discarded: 1));
       repository.onRetryScrobbles = () async =>

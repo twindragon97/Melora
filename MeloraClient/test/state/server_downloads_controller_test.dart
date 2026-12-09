@@ -388,7 +388,7 @@ void main() {
   });
 
   test('refresh con una lectura en vuelo: la lectura vieja que termina despues '
-      'no pisa la nueva (R1d-L1)', () async {
+      'no pisa la nueva', () async {
     repo.held = <Completer<DownloadListResult>>[];
     final ProviderContainer container = build();
     showRows(container);
@@ -496,7 +496,7 @@ void main() {
     ]);
   });
 
-  group('M19 C4a: almacen y cadencia', () {
+  group('almacen y cadencia', () {
     test(
       'una lectura con version 7 deja el suelo en 7 y las filas en orden',
       () async {
@@ -560,7 +560,7 @@ void main() {
     });
 
     test(
-      'R14-M3: canal abierto con foto, montar no lee y sale cargado',
+      'canal abierto con foto, montar no lee y sale cargado',
       () async {
         final ProviderContainer container = build();
         (container.read(realtimeChannelControllerProvider.notifier)
@@ -589,7 +589,7 @@ void main() {
       },
     );
 
-    test('R14-M3: sin canal, aunque haya foto, monta leyendo', () async {
+    test('sin canal, aunque haya foto, monta leyendo', () async {
       final ProviderContainer container = build();
       container
           .read(downloadSyncStoreProvider.notifier)
@@ -618,7 +618,7 @@ void main() {
     });
 
     test(
-      'cancel: si el removed del canal llega antes que la respuesta, la respuesta no borra la salida (M19 C9a, A1)',
+      'cancel: si el removed del canal llega antes que la respuesta, la respuesta no borra la salida',
       () async {
         repo.version = 3;
         final ProviderContainer container = build();
@@ -740,7 +740,7 @@ void main() {
       expect(summary.failed, 0);
     });
   });
-  group('M19 C4e: una lectura descartada se relee', () {
+  group('una lectura descartada se relee', () {
     test(
       'la primera lectura descartada no marca isLoaded y se relee a 1 s, una vez',
       () async {
@@ -794,7 +794,7 @@ void main() {
       );
     });
 
-    group('M19 C4h: la relectura respeta politica, errores y refresh', () {
+    group('la relectura respeta politica, errores y refresh', () {
       ProviderContainer discardingContainer({bool visible = true}) {
         repo.version = 9;
         final ProviderContainer container = build(visible: visible);
@@ -855,7 +855,7 @@ void main() {
     });
   });
 
-  group('M19 C4c: la insignia lee del almacen', () {
+  group('la insignia lee del almacen', () {
     test(
       'una lectura de summary alimenta el almacen sin tocar filas',
       () async {
@@ -943,9 +943,9 @@ void main() {
     });
   });
 
-  group('M19 C4i1: las respuestas de accion suben el suelo de filas', () {
+  group('las respuestas de accion suben el suelo de filas', () {
     for (final bool isCancel in <bool>[true, false]) {
-      test('M19 C4j: salir de la pantalla antes de la respuesta de '
+      test('salir de la pantalla antes de la respuesta de '
           '${isCancel ? 'cancelar' : 'reintentar'} no impide subir el suelo',
           () async {
         final ProviderContainer container = build();
@@ -975,7 +975,7 @@ void main() {
     }
 
     test(
-      'criterio M14: una lectura anterior al cancel no resucita la fila',
+      'una lectura anterior al cancel no resucita la fila',
       () async {
         final ProviderContainer container = build();
         final DownloadSyncStore store = container.read(

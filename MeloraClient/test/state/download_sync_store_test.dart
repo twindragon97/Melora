@@ -243,7 +243,7 @@ void main() {
       },
     );
 
-    test('carrera E2: foto v10 tras la respuesta de cancel v11 se ignora', () {
+    test('carrera: foto v10 tras la respuesta de cancel v11 se ignora', () {
       snapshot(9, <DownloadListRow>[row(rowState: 'downloading')]);
       store().applyActionResponse(
         version: 11,
@@ -269,7 +269,7 @@ void main() {
     });
   });
 
-  group('suelo por faceta (M19 C4e, B1)', () {
+  group('suelo por faceta', () {
     const List<Map<String, Object?>> noBulks = <Map<String, Object?>>[];
 
     test('(a) un resumen v11 no descarta un cambio de filas v10', () {
@@ -441,7 +441,7 @@ void main() {
       expect(current().rows, hasLength(1));
     });
 
-    test('un delta sin foto previa no marca la lista como cargada (C4k)', () {
+    test('un delta sin foto previa no marca la lista como cargada', () {
       store().applyActionResponse(version: 10, rows: true);
       snapshot(9, <DownloadListRow>[row(track: 't1')]);
       expect(current().hasRowsSnapshot, isFalse, reason: 'foto V9 descartada');
@@ -458,7 +458,7 @@ void main() {
 
   group('removed', () {
     test(
-      'el removed de un pick de importación (resolution_id) quita la fila viva resolution|id (M20 CF1)',
+      'el removed de un pick de importación (resolution_id) quita la fila viva resolution|id',
       () {
         snapshot(1, <DownloadListRow>[
           DownloadListRow.fromJson(<String, Object?>{
@@ -498,7 +498,7 @@ void main() {
     );
 
     test(
-      'la foto REST conserva lo que salio; solo quita lo que reaparece (M19 C7d, a)',
+      'la foto REST conserva lo que salio; solo quita lo que reaparece',
       () {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
         changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
@@ -514,7 +514,7 @@ void main() {
     );
 
     test(
-      'la foto del canal vacia departed aunque no traiga la fila (M19 C7d, a)',
+      'la foto del canal vacia departed aunque no traiga la fila',
       () async {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
         changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
@@ -528,7 +528,7 @@ void main() {
     );
 
     test(
-      'un upsert o la respuesta de una accion sobre la clave la quitan de departed (M19 C7d, a)',
+      'un upsert o la respuesta de una accion sobre la clave la quitan de departed',
       () {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
         changed(2, removed: const <RemovedDownloadRow>[t1Gone]);
@@ -552,7 +552,7 @@ void main() {
     );
 
     test(
-      'un removed cuyo video_id coincide con un upsert del mismo evento es un cambio de identidad, no una salida (M19 C7d, b)',
+      'un removed cuyo video_id coincide con un upsert del mismo evento es un cambio de identidad, no una salida',
       () {
         const RemovedDownloadRow externalGone = RemovedDownloadRow(
           trackId: null,
@@ -592,7 +592,7 @@ void main() {
     );
 
     test(
-      'resyncRevision sube con la foto del canal, no con la REST ni con el progreso (M19 C7d, c)',
+      'resyncRevision sube con la foto del canal, no con la REST ni con el progreso',
       () async {
         expect(current().resyncRevision, 0);
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
@@ -608,7 +608,7 @@ void main() {
     );
 
     test(
-      'el hello no toca el almacen: la autoridad es tener foto de filas, sin esperar la del canal (M19 C9a, A2)',
+      'el hello no toca el almacen: la autoridad es tener foto de filas, sin esperar la del canal',
       () async {
         snapshot(1, <DownloadListRow>[row(rowState: 'downloading')]);
         final DownloadSyncState before = current();
@@ -637,7 +637,7 @@ void main() {
     });
   });
 
-  group('índice video_id -> clave (M19 C7a)', () {
+  group('índice video_id -> clave', () {
     DownloadListRow identified({String rowState = 'downloading'}) =>
         DownloadListRow.fromJson(<String, Object?>{
           ...rowJson(rowState: rowState),
@@ -698,7 +698,7 @@ void main() {
     });
 
     test(
-      'la respuesta de la descarga externa quita también la clave identificada de departed (C9d-3b)',
+      'la respuesta de la descarga externa quita también la clave identificada de departed',
       () {
         changed(
           1,
@@ -783,7 +783,7 @@ void main() {
     });
   });
 
-  group('la foto no hace retroceder el progreso (M19 C4f, I1)', () {
+  group('la foto no hace retroceder el progreso', () {
     DownloadListRow photoRow({
       String rowState = 'downloading',
       String? jobId = 'j1',
@@ -864,7 +864,7 @@ void main() {
     });
   });
 
-  group('foto igual (M19 C9c-a, R14-M3)', () {
+  group('foto igual', () {
     test(
       'canal: una foto identica conserva mapas, no sube structuralRevision y si resyncRevision',
       () async {
@@ -880,7 +880,7 @@ void main() {
         expect(
           after.resyncRevision,
           before.resyncRevision + 1,
-          reason: 'la foto del canal siempre hace releer (R16-A1)',
+          reason: 'la foto del canal siempre hace releer',
         );
         expect(after.rowsFloor, 2, reason: 'el suelo sube igual');
       },
@@ -911,8 +911,7 @@ void main() {
       expect(current().resyncRevision, before.resyncRevision + 1);
     });
 
-    test('REST: una foto con el mismo contenido en otro orden corrige el orden '
-        '(R16-M3)', () {
+    test('REST: una foto con el mismo contenido en otro orden corrige el orden', () {
       snapshot(1, <DownloadListRow>[row(track: 'b')]);
       changed(2, upserts: <DownloadListRow>[row(track: 'a')]);
       expect(current().rows.keys.toList(), <String>[
@@ -942,7 +941,7 @@ void main() {
     });
 
     test('REST: la fila downloading con progreso mas viejo en la foto conserva '
-        'identidad y el progreso de memoria (B6-a, fija lo existente)', () {
+        'identidad y el progreso de memoria (fija lo existente)', () {
       final DownloadListRow downloading = DownloadListRow.fromJson(
         rowJson(
           rowState: 'downloading',
@@ -963,7 +962,7 @@ void main() {
     });
 
     test('mismas filas y lotes distintos suben structuralRevision y cambian la '
-        'identidad de bulks (B6-b, fija lo existente)', () {
+        'identidad de bulks (fija lo existente)', () {
       snapshot(1, <DownloadListRow>[row()]);
       final DownloadSyncState before = current();
       store().applySnapshot(
@@ -981,7 +980,7 @@ void main() {
     });
 
     test('mismas filas y solo otro resumen: el resumen entra y nada '
-        'estructural sube (B6-c, R16-B4)', () {
+        'estructural sube', () {
       snapshot(1, <DownloadListRow>[row()]);
       final DownloadSyncState before = current();
       store().applySnapshot(
@@ -997,7 +996,7 @@ void main() {
     });
   });
 
-  group('paused_by_you en los eventos (M15 C4b)', () {
+  group('paused_by_you en los eventos', () {
     Future<void> channelChanged(int version, {bool? pausedByYou}) async {
       _FakeChannelController.controller.add(
         DownloadsChangedEvent(
@@ -1050,8 +1049,8 @@ void main() {
     });
   });
 
-  group('suelos de la etiqueta y de los lotes (M15 F11)', () {
-    test('R4-M4: un changed que solo trae paused_by_you sube el suelo de '
+  group('suelos de la etiqueta y de los lotes', () {
+    test('un changed que solo trae paused_by_you sube el suelo de '
         'filas, y una lectura vieja no la devuelve', () {
       store().applyChanged(
         version: 10,
@@ -1073,7 +1072,7 @@ void main() {
       expect(current().pausedByYou, isTrue);
     });
 
-    test('R4-M3: tras una rotacion v10, los lotes v9 se rechazan', () {
+    test('tras una rotacion v10, los lotes v9 se rechazan', () {
       store().applyActionResponse(version: 10, rows: true, touchesBulks: true);
       expect(current().bulksFloor, 10);
 

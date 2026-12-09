@@ -432,7 +432,7 @@ void main() {
   });
 
   test(
-    'quedarse sin sesión vacía la memoria pero conserva el disco (D-301)',
+    'quedarse sin sesión vacía la memoria pero conserva el disco',
     () async {
       repo.script.add(_retry);
       outbox().enqueue(listen(1));

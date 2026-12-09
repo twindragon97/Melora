@@ -208,7 +208,7 @@ void main() {
   );
 
   test(
-    'C3b: 401 auth.account_disabled en una petición: texto de cuenta desactivada, sin refresco',
+    '401 auth.account_disabled en una petición: texto de cuenta desactivada, sin refresco',
     () async {
       await signIn();
       final int refreshesBefore = harness.requestsTo('/auth/refresh').length;
@@ -227,7 +227,7 @@ void main() {
   );
 
   test(
-    'C3b: 401 auth.account_disabled en el refresh: texto de cuenta desactivada',
+    '401 auth.account_disabled en el refresh: texto de cuenta desactivada',
     () async {
       await signIn();
       harness.onRequest = (RequestOptions options) =>
@@ -245,7 +245,7 @@ void main() {
   );
 
   test(
-    'C3b: 401 auth.session_revoked en una petición sigue con el texto genérico',
+    '401 auth.session_revoked en una petición sigue con el texto genérico',
     () async {
       await signIn();
       harness.onRequest = (RequestOptions options) =>
@@ -284,7 +284,7 @@ void main() {
   );
 
   test(
-    'F3: un status_changed falso con bootstrap 200 no cierra la sesión',
+    'un status_changed falso con bootstrap 200 no cierra la sesión',
     () async {
       await signIn();
       final int before = harness.requestsTo('/me/bootstrap').length;
@@ -304,7 +304,7 @@ void main() {
   );
 
   test(
-    'F3: un session.revoked propio falso con bootstrap 200 no cierra',
+    'un session.revoked propio falso con bootstrap 200 no cierra',
     () async {
       await signIn();
 

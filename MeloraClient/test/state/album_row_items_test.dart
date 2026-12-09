@@ -87,7 +87,7 @@ void main() {
         _permissions,
       );
       expect(row.availability, Availability.queued);
-      expect(row.downloadProgress, isNull, reason: 'D-37');
+      expect(row.downloadProgress, isNull);
       expect(row.availableActions, contains(TrackAction.cancelDownload));
       _expectNoUnservedActions(row);
     });

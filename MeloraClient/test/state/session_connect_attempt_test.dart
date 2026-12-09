@@ -33,7 +33,7 @@ void main() {
   // `changeServer` toca `PaintingBinding` al vaciar la caché de imágenes.
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('RS-2: changeServer durante el handshake no resucita la dirección ni '
+  test('changeServer durante el handshake no resucita la dirección ni '
       'el servidor', () async {
     final FakeTokenStore store = FakeTokenStore();
     final _Gates gates = _Gates()..hold(kHarnessServerUrl);
@@ -53,7 +53,7 @@ void main() {
     expect(harness.state.phase, ConnectionPhase.disconnected);
   });
 
-  test('RS-2: dos connect seguidos, gana el último aunque el primero '
+  test('dos connect seguidos, gana el último aunque el primero '
       'termine después', () async {
     const String first = 'https://first.example';
     const String second = 'https://second.example';
@@ -75,7 +75,7 @@ void main() {
     expect(harness.state.phase, ConnectionPhase.authRequired);
   });
 
-  test('RS-5 R0: un connect normal llega a authRequired y guarda la '
+  test('un connect normal llega a authRequired y guarda la '
       'dirección', () async {
     final FakeTokenStore store = FakeTokenStore();
     final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -88,7 +88,7 @@ void main() {
     expect(store.lastServerUrl, kHarnessServerUrl);
   });
 
-  test('RS-5 R0: un resume normal entra con sesión', () async {
+  test('un resume normal entra con sesión', () async {
     final FakeTokenStore store = FakeTokenStore();
     final SessionHarness first = SessionHarness(tokenStore: store);
     addTearDown(first.dispose);

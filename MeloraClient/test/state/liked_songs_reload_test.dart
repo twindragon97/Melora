@@ -126,7 +126,7 @@ void main() {
   });
 
   test(
-    'refreshHeader: una respuesta vieja no pisa a una nueva (M19 C7d, L3)',
+    'refreshHeader: una respuesta vieja no pisa a una nueva',
     () async {
       server.likedActiveBulk = const ActiveBulk(
         id: 'bulk-old',

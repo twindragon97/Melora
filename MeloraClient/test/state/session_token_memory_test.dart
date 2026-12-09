@@ -157,7 +157,7 @@ void main() {
     expect(logouts.single.bearerToken, 'access-ana-r1');
   });
 
-  test('R0: recordado reabre en un contenedor nuevo y refresca dos veces',
+  test('recordado reabre en un contenedor nuevo y refresca dos veces',
       () async {
     final SessionHarness first = SessionHarness();
     await first.signIn('joel', rememberDevice: true);

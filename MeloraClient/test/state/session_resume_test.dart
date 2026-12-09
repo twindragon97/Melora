@@ -63,7 +63,7 @@ void _expectNothingLeft(SessionHarness harness, FakeTokenStore store) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('RS-1: changeServer en cada espera de resume', () {
+  group('changeServer en cada espera de resume', () {
     test('durante la lectura del almacén', () async {
       final _ReadingStore store = await _storeWithRememberedSession();
       final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -134,7 +134,7 @@ void main() {
     });
   });
 
-  test('RS-3: rama 401 con changeServer durante el borrado no pisa '
+  test('rama 401 con changeServer durante el borrado no pisa '
       'disconnected', () async {
     final _ReadingStore store = await _storeWithRememberedSession();
     final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -160,7 +160,7 @@ void main() {
     expect(harness.container.read(sessionEndingProvider), isFalse);
   });
 
-  test('RS-3 R0: un 401 normal borra y pide contraseña sin mensaje', () async {
+  test('un 401 normal borra y pide contraseña sin mensaje', () async {
     final _ReadingStore store = await _storeWithRememberedSession();
     final SessionHarness harness = SessionHarness(tokenStore: store);
     addTearDown(harness.dispose);
@@ -176,7 +176,7 @@ void main() {
     expect(harness.container.read(sessionEndingProvider), isFalse);
   });
 
-  test('RS-4: dos resume a la vez hacen un solo refresco', () async {
+  test('dos resume a la vez hacen un solo refresco', () async {
     final _ReadingStore store = await _storeWithRememberedSession();
     final SessionHarness harness = SessionHarness(tokenStore: store);
     addTearDown(harness.dispose);
@@ -192,7 +192,7 @@ void main() {
     expect(harness.state.phase, ConnectionPhase.authenticated);
   });
 
-  test('F8-1: bootstrap fallido en resume borra tokens, conserva la '
+  test('bootstrap fallido en resume borra tokens, conserva la '
       'credencial y changeServer no envia logout', () async {
     final _ReadingStore store = await _storeWithRememberedSession();
     final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -217,7 +217,7 @@ void main() {
   });
 
   test(
-    'RS-4: si resume falla a medias, el siguiente no hereda el fallo',
+    'si resume falla a medias, el siguiente no hereda el fallo',
     () async {
       final _ReadingStore store = await _storeWithRememberedSession();
       final SessionHarness harness = SessionHarness(tokenStore: store);

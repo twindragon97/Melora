@@ -190,7 +190,7 @@ void main() {
   });
 
   test(
-    'primer plano con pendiente confirma una vez y vincula (D-290)',
+    'primer plano con pendiente confirma una vez y vincula',
     () async {
       await startPending();
       repository.onConfirm = () async =>
@@ -282,7 +282,7 @@ void main() {
     expect(statusCalls(), 0);
   });
 
-  test('al vincular se invalidan los providers dependientes (D-15)', () async {
+  test('al vincular se invalidan los providers dependientes', () async {
     await start(lastFmNotLinkedStatus);
 
     // El servidor dice «vinculado» y «listo»: el evento relee y el estado
@@ -379,7 +379,7 @@ void main() {
     expect(statusCalls(), 1);
   });
 
-  test('reconstruido ya en pending, el respaldo se arma (C-6)', () async {
+  test('reconstruido ya en pending, el respaldo se arma', () async {
     _FakeChannelController.connection = const RealtimeConnecting();
     await start(lastFmNotLinkedStatus);
     repository.onStatus = () async =>
@@ -396,7 +396,7 @@ void main() {
   });
 
   test(
-    'el respaldo se para tras expiresAt aunque siga pendiente (C-7)',
+    'el respaldo se para tras expiresAt aunque siga pendiente',
     () async {
       _FakeChannelController.connection = const RealtimeConnecting();
       final LastFmStatus expired = lastFmPendingStatus(

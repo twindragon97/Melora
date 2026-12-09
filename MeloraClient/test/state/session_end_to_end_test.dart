@@ -63,7 +63,7 @@ List<_Wire> _recordWire(SessionHarness harness) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('ST-1 (R0): un mismo usuario', () {
+  group('un mismo usuario', () {
     test(
       'expira, tres peticiones a la vez: un refresco y tres reintentos',
       () async {
@@ -168,7 +168,7 @@ void main() {
     });
   });
 
-  group('ST-2: entre cuentas y servidores', () {
+  group('entre cuentas y servidores', () {
     test(
       'ningún token de A llega a B ni al revés, en cabecera ni en cuerpo',
       () async {
@@ -274,7 +274,7 @@ void main() {
     );
   });
 
-  group('PE-2: guardado tardío tras cambiar de época', () {
+  group('guardado tardío tras cambiar de época', () {
     test('no borra de memoria el refresh token del usuario siguiente', () async {
       final FakeTokenStore store = FakeTokenStore();
       final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -307,7 +307,7 @@ void main() {
     });
   });
 
-  group('Riesgo de P7b: rotación mientras signIn escribe la credencial', () {
+  group('rotación mientras signIn escribe la credencial', () {
     // Regresión: la rotación ocurre con `state.rememberDevice == false`
     // (signIn lo fija hasta el final), así que antes `onTokensRefreshed` dejaba
     // `refresh-joel-r1` sólo en memoria y el guardado de signIn conservaba el

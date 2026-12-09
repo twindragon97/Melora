@@ -87,7 +87,7 @@ void main() {
     }
   }
 
-  group('requestPlay (D-09)', () {
+  group('requestPlay', () {
     test('available reproduce directamente', () {
       final PlayRequestOutcome outcome = controller().requestPlay(
         'track-back-in-black',
@@ -322,7 +322,7 @@ void main() {
   // "esto está sonando" que antes salía de `TrackListItem.playbackState`
   // (la foto que manda el servidor, y que en v1 nunca refleja Play en este
   // cliente).
-  group('isPlayingTrackId (D-122)', () {
+  group('isPlayingTrackId', () {
     test('true solo con la pista actual y el reproductor en marcha', () {
       controller().playTrack(
         'track-back-in-black',
@@ -358,7 +358,7 @@ void main() {
   // El controlador es la única fuente que lee la
   // interfaz, pero el número sale del motor para una pista real y del reloj
   // simulado para un mock -- nunca de las dos fuentes a la vez.
-  group('motor real vs. reloj simulado (M18 P2, D-124)', () {
+  group('motor real vs. reloj simulado', () {
     const Track realTrack = Track(
       id: 'server-track-real-asset',
       title: 'Real Asset Song',
@@ -514,7 +514,7 @@ void main() {
     });
 
     test('pista real: aunque la posición del motor alcance o supere la '
-        'duración del catálogo, el tick no la da por terminada (D-126), '
+        'duración del catálogo, el tick no la da por terminada, '
         'incluso sin que el motor haya cargado nada', () {
       controller().playTrack(realTrack.id, track: realTrack);
       // A propósito: sin `loadTrack()`, igual que arriba.
@@ -553,7 +553,7 @@ void main() {
     });
   });
 
-  group('fin de pista real (D-126: lo señala el motor, no la posición)', () {
+  group('fin de pista real (lo señala el motor, no la posición)', () {
     const Track realTrack = Track(
       id: 'server-track-real-asset',
       title: 'Real Asset Song',
@@ -571,7 +571,7 @@ void main() {
 
     test('repeat off, sin siguiente en la cola: el final real deja la '
         'pista en pantalla, pausada, en vez de "Nothing is playing right '
-        'now" (owner, medido en Android)', () {
+        'now" (medido en Android)', () {
       controller().playTrack(realTrack.id, track: realTrack);
       fakeRealAudio.loadTrack(realTrack.assetId!);
 
@@ -618,8 +618,8 @@ void main() {
       expect(fakeRealAudio.calls, contains('resume'));
     });
 
-    test('next() explícito con la cola agotada no hace nada (owner, '
-        '2026-10-13): sigue sonando la misma pista, nada se manda al motor '
+    test('next() explícito con la cola agotada no hace nada: '
+        'sigue sonando la misma pista, nada se manda al motor '
         '-- antes esto paraba del todo y vaciaba el reproductor', () {
       queue().setQueue(<String>[realTrack.id]);
       controller().playTrack(realTrack.id, track: realTrack);
@@ -814,7 +814,7 @@ void main() {
   // `_retreatQueue` sepan qué `assetId` pedir sin preguntarle a ningún
   // catálogo (que hoy no sabe resolver una pista del servidor por id).
   group('next()/previous() arrancan audio real si la cola conoce el '
-      'assetId (D-125 ampliada, 2026-10-13)', () {
+      'assetId', () {
     const Track realTrack = Track(
       id: 'server-track-real-asset',
       title: 'Real Asset Song',
@@ -905,8 +905,8 @@ void main() {
     });
 
     test('el final natural de una pista con otra real detrás SÍ pide la '
-        'carga al motor (D-125 revertida, owner 2026-10-13: que siga '
-        'sonando la siguiente)', () {
+        'carga al motor, para que siga '
+        'sonando la siguiente', () {
       queue().setQueue(
         <String>[realTrack.id, realTrack2.id],
         startIndex: 0,
@@ -1229,7 +1229,7 @@ void main() {
   // motor; aquí se cubren `RepeatMode.all`, el caso sin repetir con una cola
   // de más de una pista, y que un fallo del motor al cargar la siguiente
   // encadenada se comporte igual que un fallo tras una pulsación explícita).
-  group('encadenado real (D-125 revertida): la siguiente suena de verdad', () {
+  group('encadenado real: la siguiente suena de verdad', () {
     const Track realTrack = Track(
       id: 'server-track-real-asset',
       title: 'Real Asset Song',
@@ -1308,7 +1308,7 @@ void main() {
     });
 
     test('pausar durante la ventana de carga del encadenado no deja sonando '
-        'la pista nueva (prioridad 1, revisión M18)', () async {
+        'la pista nueva ', () async {
       queue().setQueue(
         <String>[realTrack.id, realTrack2.id],
         startIndex: 0,
@@ -1397,7 +1397,7 @@ void main() {
     });
 
     test('si la carga de la pista encadenada falla, se reintenta esa misma '
-        'pista (D-140); al agotar el tope queda en "error" sobre ella y '
+        'pista; al agotar el tope queda en "error" sobre ella y '
         'pulsar play reintenta la carga', () {
       queue().setQueue(
         <String>[realTrack.id, realTrack2.id],
@@ -1477,7 +1477,7 @@ void main() {
     }
 
     test('una cadena de fallos consecutivos se detiene al llegar al tope, '
-        'sobre la misma pista (D-140), sin tocar el resto de la cola', () {
+        'sobre la misma pista, sin tocar el resto de la cola', () {
       setUpChainQueue(5);
 
       fakeRealAudio.failPlayback(); // 1er fallo: reintenta chain-track-0

@@ -314,7 +314,7 @@ void main() {
     });
   });
 
-  group('escrituras en serie (M23a C3)', () {
+  group('escrituras en serie', () {
     /// Servidor simulado: guarda lo que se le confirma, en el orden en que
     /// se le contesta. Contesta cada ronda al revés (la más nueva primero) y,
     /// si [failFirstAnswered], la primera que contesta falla. Sigue hasta que
@@ -549,7 +549,7 @@ void main() {
     });
   });
 
-  group('respuesta perdida (M23a C5, M1)', () {
+  group('respuesta perdida', () {
     /// Servidor simulado que guarda cada PUT que le llega. La respuesta del
     /// primer PUT se pierde si [loseFirstPutResponse]: se aplicó, pero el
     /// cliente sólo ve un fallo de red. Devuelve el valor final del servidor.
@@ -765,7 +765,7 @@ void main() {
     }
 
     test(
-      'C6: reabrir y leer el valor intentado apaga la duda y el fallo',
+      'reabrir y leer el valor intentado apaga la duda y el fallo',
       () async {
         await leaveOutcomeUnknown(attempted: true);
 
@@ -780,7 +780,7 @@ void main() {
       },
     );
 
-    test('C6: reabrir y leer otro valor apaga la duda y deja la marca de '
+    test('reabrir y leer otro valor apaga la duda y deja la marca de '
         '"put back"', () async {
       await leaveOutcomeUnknown(attempted: true);
 
@@ -795,8 +795,8 @@ void main() {
     });
   });
 
-  group('marca de fallo y excepciones (M23a C5, M2 y B1)', () {
-    test('M2: la relectura al reabrir no borra la marca de fallo', () async {
+  group('marca de fallo y excepciones', () {
+    test('la relectura al reabrir no borra la marca de fallo', () async {
       await loaded(serverValue: true);
       unawaited(controller().set(useListeningHistory: false));
       await _settle();
@@ -814,7 +814,7 @@ void main() {
     });
 
     test(
-      'B1: una Error no deja las banderas atascadas gracias a los finally',
+      'una Error no deja las banderas atascadas gracias a los finally',
       () async {
         final _ThrowingRepository repository = _ThrowingRepository(
           StateError('inesperado'),
@@ -847,7 +847,7 @@ void main() {
     );
 
     test(
-      'B1: una excepción inesperada no deja el interruptor atascado',
+      'una excepción inesperada no deja el interruptor atascado',
       () async {
         final _ThrowingRepository repository = _ThrowingRepository(
           Exception('inesperado'),

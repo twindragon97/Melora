@@ -509,7 +509,7 @@ void main() {
     );
   });
 
-  test('una petición que falla no para el sondeo vivo de la fila (R17-B3)',
+  test('una petición que falla no para el sondeo vivo de la fila',
       () async {
     final FakeExternalDownloadRepository repository =
         FakeExternalDownloadRepository(acceptedExternalDownload)
@@ -555,7 +555,7 @@ void main() {
     expect(scheduler.cancelled, 1);
   });
 
-  test('el resultado de un sondeo del job viejo no pisa al job nuevo (A17-H1)',
+  test('el resultado de un sondeo del job viejo no pisa al job nuevo',
       () async {
     final FakeExternalDownloadRepository repository =
         FakeExternalDownloadRepository(acceptedExternalDownload)

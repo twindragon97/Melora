@@ -163,7 +163,7 @@ void main() {
     );
 
     test(
-      'CF-14: un connect pedido durante la escritura del token también gana',
+      'un connect pedido durante la escritura del token también gana',
       () async {
         final FakeTokenStore store = FakeTokenStore(
           initialRefreshToken: 'refresh-old',
@@ -210,7 +210,7 @@ void main() {
     );
   });
 
-  group('4: «Sign out everywhere» y la época (CF-14)', () {
+  group('«Sign out everywhere» y la época', () {
     test('el 200 de ana no borra el almacén de berta ni la expulsa', () async {
       final FakeTokenStore store = FakeTokenStore();
       final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -234,7 +234,7 @@ void main() {
       expect(store.hasRefreshToken, isTrue);
     });
 
-    test('R0: el mismo usuario sigue saliendo como siempre', () async {
+    test('el mismo usuario sigue saliendo como siempre', () async {
       final FakeTokenStore store = FakeTokenStore();
       final SessionHarness harness = SessionHarness(tokenStore: store);
       addTearDown(harness.dispose);
@@ -302,7 +302,7 @@ void main() {
   });
 
   test(
-    'CF-15: un 401 de otra petición antes del 200 no impide borrar lo prometido',
+    'un 401 de otra petición antes del 200 no impide borrar lo prometido',
     () async {
       final List<String> deletedKeys = <String>[];
       const MethodChannel channel = MethodChannel(
@@ -341,7 +341,7 @@ void main() {
     },
   );
 
-  test('CF-17: el 200 llega mientras onSessionEnded aún borra: se borra lo '
+  test('el 200 llega mientras onSessionEnded aún borra: se borra lo '
       'prometido', () async {
     final List<String> deletedKeys = <String>[];
     const MethodChannel channel = MethodChannel(
@@ -391,7 +391,7 @@ void main() {
     );
   });
 
-  group('5: rotación en la ventana de cierre (CF-14)', () {
+  group('rotación en la ventana de cierre', () {
     RefreshResponse rotated() => const RefreshResponse(
       accessToken: 'access-rotated',
       tokenType: 'Bearer',
@@ -422,7 +422,7 @@ void main() {
     });
 
     test(
-      'CF-15: con el cierre en curso la memoria recibe el token nuevo',
+      'con el cierre en curso la memoria recibe el token nuevo',
       () async {
         final FakeTokenStore store = FakeTokenStore();
         final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -448,7 +448,7 @@ void main() {
       },
     );
 
-    test('R0: sin cierre en curso, la rotación se guarda', () async {
+    test('sin cierre en curso, la rotación se guarda', () async {
       final FakeTokenStore store = FakeTokenStore();
       final SessionHarness harness = SessionHarness(tokenStore: store);
       addTearDown(harness.dispose);

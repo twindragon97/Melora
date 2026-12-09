@@ -73,7 +73,7 @@ void main() {
     );
 
     test(
-      'una descarga ajena aparece como no disponible y sin progreso (D-83)',
+      'una descarga ajena aparece como no disponible y sin progreso',
       () {
         // `track-fade-to-black` está `downloading` globalmente, pero su único
         // solicitante es `marta`.

@@ -123,7 +123,7 @@ void main() {
     expect(await remaining('user-bob'), 5);
   });
 
-  test('R0: refrescar el token del mismo usuario no pierde su cola', () async {
+  test('refrescar el token del mismo usuario no pierde su cola', () async {
     harness.expiredAccessTokens.add('access-alice');
     await harness.probe();
 

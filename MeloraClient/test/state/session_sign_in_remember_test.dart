@@ -30,7 +30,7 @@ void main() {
     },
   );
 
-  test('SI-3: sin vaciar de verdad, rememberDevice es falso, token en memoria '
+  test('sin vaciar de verdad, rememberDevice es falso, token en memoria '
       'y aviso de la credencial retenida', () async {
     final FakeTokenStore store = FakeTokenStore()
       ..forcedClearResult = TokenStoreClearResult.retained;
@@ -74,7 +74,7 @@ void main() {
     expect(_toast(harness), AppStrings.accountRememberDeviceUnavailable);
   });
 
-  test('sin "recordar" y credencial ajena retenida, avisa (F4)', () async {
+  test('sin "recordar" y credencial ajena retenida, avisa', () async {
     final FakeTokenStore store = FakeTokenStore()
       ..forcedClearResult = TokenStoreClearResult.retained;
     final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -97,7 +97,7 @@ void main() {
     expect(_toast(harness), isNull);
   });
 
-  test('SI-6: si el bootstrap rotó el token, se guarda el rotado', () async {
+  test('si el bootstrap rotó el token, se guarda el rotado', () async {
     final FakeTokenStore store = FakeTokenStore();
     final SessionHarness harness = SessionHarness(tokenStore: store);
     addTearDown(harness.dispose);

@@ -81,7 +81,7 @@ void main() {
     addTearDown(container.dispose);
   });
 
-  test('M1: tras un fallo, volver a abrir el mix vuelve a pedirlo', () async {
+  test('tras un fallo, volver a abrir el mix vuelve a pedirlo', () async {
     repository.failDetail = true;
     final ProviderSubscription<AsyncValue<MixDetail>> first = container.listen(
       mixDetailProvider('a'),
@@ -103,7 +103,7 @@ void main() {
     expect(repository.detailCalls, 2);
   });
 
-  test('M2: un cambio de sesiones activas o de token no relanza', () async {
+  test('un cambio de sesiones activas o de token no relanza', () async {
     final ProviderSubscription<AsyncValue<Object?>> list = container.listen(
       mixesProvider,
       (_, _) {},
@@ -131,7 +131,7 @@ void main() {
     expect(repository.homeCalls, 1);
   });
 
-  test('M2: otro usuario en el mismo servidor sí relanza', () async {
+  test('otro usuario en el mismo servidor sí relanza', () async {
     final ProviderSubscription<AsyncValue<Object?>> list = container.listen(
       mixesProvider,
       (_, _) {},

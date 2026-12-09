@@ -128,7 +128,7 @@ Track _track(String id) => Track(
 );
 
 void main() {
-  test('D-140: con repetir apagado, el ticket rechazado de la pista A la '
+  test('con repetir apagado, el ticket rechazado de la pista A la '
       'reintenta en vez de saltar a B; al agotar el tope queda en error '
       'sobre A con la cola sin mover', () async {
     final Track trackA = _track('a');

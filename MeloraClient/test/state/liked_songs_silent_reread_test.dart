@@ -104,7 +104,7 @@ void main() {
     },
   );
 
-  test('R112: una relectura que acaba en medio de un reload de varias páginas '
+  test('una relectura que acaba en medio de un reload de varias páginas '
       'no duplica filas y la lista refleja lo último', () async {
     final Completer<void> gate = Completer<void>();
     server.holdLikedReadAtCursor = '50';
@@ -127,7 +127,7 @@ void main() {
     expect(state().isLoading, isFalse);
   });
 
-  test('R113: un resultado de descarga aplicado durante la relectura no se '
+  test('un resultado de descarga aplicado durante la relectura no se '
       'pierde', () async {
     final Completer<void> gate = server.holdNextLikedRead = Completer<void>();
     final Future<void> reading = controller.refreshInPlace();
@@ -162,7 +162,7 @@ void main() {
   });
 
   test(
-    'R116: una pista que sólo está en la página que llega durante la '
+    'una pista que sólo está en la página que llega durante la '
     'relectura y se descarga a mitad: la relectura se vuelve a pedir',
     () async {
       // La pista nueva va la primera: la página 1 de la relectura se lee (y
@@ -208,7 +208,7 @@ void main() {
     },
   );
 
-  test('R117: un aviso durante el primer reload, antes de la primera página, '
+  test('un aviso durante el primer reload, antes de la primera página, '
       'se pospone y no se pierde', () async {
     final ProviderContainer fresh = ProviderContainer(
       overrides: [
@@ -246,7 +246,7 @@ void main() {
     );
   });
 
-  test('R114: la relectura entera correcta borra un error viejo', () async {
+  test('la relectura entera correcta borra un error viejo', () async {
     server.failLikedTracksAtCursor = '50';
     await controller.reload();
     expect(state().error, isNotNull);

@@ -185,7 +185,7 @@ void main() {
   test('con RepeatMode.one, una pista que suena bien una vez y luego señala '
       'final instantáneo en cada giro se para en error en vez de girar '
       'indefinidamente (defecto confirmado: seek+resume no rearmaba el guard '
-      'de D-139)', () async {
+      'del guard)', () async {
     final _FakeAudioEngine engine = _FakeAudioEngine();
     final _ManualClock clock = _ManualClock();
     final _ManualScheduler scheduler = _ManualScheduler();

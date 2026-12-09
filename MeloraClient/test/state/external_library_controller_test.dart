@@ -183,7 +183,7 @@ void main() {
     });
   });
 
-  group('fusión de artistas (D-205)', () {
+  group('fusión de artistas', () {
     test('un externo con pareja seguida en el catálogo es una sola tarjeta '
         'que abre la página viva', () async {
       await start();

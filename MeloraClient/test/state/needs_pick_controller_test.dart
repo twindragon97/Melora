@@ -205,7 +205,7 @@ void main() {
     expect(
       estado.discardedExpanded,
       isFalse,
-      reason: 'el desplegable de descartadas tiene que nacer cerrado (D-110)',
+      reason: 'el desplegable de descartadas tiene que nacer cerrado',
     );
   });
 
@@ -438,7 +438,7 @@ void main() {
     expect(estado.error, MatchingErrorCode.forbidden);
   });
 
-  test('la banda llega del servidor y no se calcula aquí (D-33)', () {
+  test('la banda llega del servidor y no se calcula aquí', () {
     // Una banda desconocida cae a `low`, que es el lado seguro: se pregunta.
     // Nunca a `high`, que asociaría sola.
     expect(MatchBand.fromWire('high'), MatchBand.high);
@@ -587,7 +587,7 @@ void main() {
     expect(estado.serverState, 'resolved_auto');
   });
 
-  test('M19 C4i2: elegir con version sube el suelo de filas; sin version no '
+  test('elegir con version sube el suelo de filas; sin version no '
       'lo mueve', () async {
     ResolutionReadResult dossier() => ResolutionReadSuccess(
       ResolutionResponse(
@@ -636,7 +636,7 @@ void main() {
     expect(withoutVersion.read(downloadSyncStoreProvider).rowsFloor, isNull);
   });
 
-  test('M19 C4i2: pedir la identificacion con version sube el suelo de filas',
+  test('pedir la identificacion con version sube el suelo de filas',
       () async {
     final ProviderContainer container = _container(
       _FakeMatchingRepository(
@@ -656,7 +656,7 @@ void main() {
     expect(container.read(downloadSyncStoreProvider).rowsFloor, 7);
   });
 
-  test('M19 C4j: la respuesta de identificar sube el suelo aunque se haya '
+  test('la respuesta de identificar sube el suelo aunque se haya '
       'abierto otra pista', () async {
     final Completer<void> gate = Completer<void>();
     final ProviderContainer container = _container(
@@ -694,7 +694,7 @@ void main() {
     );
   });
 
-  test('M19 C4j: la respuesta de elegir sube el suelo aunque se haya abierto '
+  test('la respuesta de elegir sube el suelo aunque se haya abierto '
       'otra pista', () async {
     final Completer<void> gate = Completer<void>();
     final ProviderContainer container = _container(
@@ -773,7 +773,7 @@ void main() {
     );
   });
 
-  test('B3: dismissed y resolved_manual tienen su propio mensaje', () {
+  test('dismissed y resolved_manual tienen su propio mensaje', () {
     String messageFor(String serverState) => needsPickMessageFor(
       const NeedsPickState.initial().copyWith(
         status: NeedsPickStatus.settled,
@@ -791,7 +791,7 @@ void main() {
     }, hasLength(3));
   });
 
-  test('B4: si la recarga tras el 409 falla se conserva el error del 409 y la '
+  test('si la recarga tras el 409 falla se conserva el error del 409 y la '
       'versión ocupada sale de la lista', () async {
     final ResolutionReadSuccess dossier = ResolutionReadSuccess(
       ResolutionResponse(
@@ -837,7 +837,7 @@ void main() {
     expect(estado.candidates.map((c) => c.videoId), <String>['bbbbbbbbbbb']);
   });
 
-  test('B-1: con una sola candidata, el 409 y una recarga fallida cierran la '
+  test('con una sola candidata, el 409 y una recarga fallida cierran la '
       'hoja como expired y conservan el 409', () async {
     final _FakeMatchingRepository repo = _FakeMatchingRepository(
       requestResult: const ResolutionRequestSuccess(
@@ -879,7 +879,7 @@ void main() {
     expect(needsPickMessageFor(estado), AppStrings.needsPickExpired);
   });
 
-  test('B-2: el resultado de una elección de la pista anterior no toca la '
+  test('el resultado de una elección de la pista anterior no toca la '
       'lista de la nueva', () async {
     final Completer<void> gate = Completer<void>();
     final ResolutionReadSuccess dossier = ResolutionReadSuccess(

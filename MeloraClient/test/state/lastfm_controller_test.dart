@@ -404,7 +404,7 @@ void main() {
     });
   });
 
-  group('derivados (D-14, D-15, D-49)', () {
+  group('derivados', () {
     test('sin vincular, mixes y recomendaciones están vacíos', () async {
       await loaded(lastFmNotLinkedStatus);
       expect(
@@ -414,7 +414,7 @@ void main() {
     });
 
     test('un cambio de preparación invalida los mixes y las recomendaciones '
-        'del servidor (D-15)', () async {
+        'del servidor', () async {
       await loaded(lastFmLinkedStatus);
       await container.read(mixesProvider.future);
       await container.read(homeRecommendationsProvider.future);
@@ -429,7 +429,7 @@ void main() {
       expect(recommendationsBuilds, 2);
     });
 
-    test('con ready no se enseña ninguna maqueta (M23a)', () async {
+    test('con ready no se enseña ninguna maqueta', () async {
       await loaded(lastFmLinkedStatus);
       controller().setReadiness(PersonalizationReadiness.ready);
       expect(
@@ -439,7 +439,7 @@ void main() {
     });
 
     test('al desvincular, la preparación vuelve a insufficient sin '
-        'reiniciar (A5)', () async {
+        'reiniciar', () async {
       await loaded(lastFmLinkedStatus);
       controller().setReadiness(PersonalizationReadiness.warming);
       repository.onStatus = () async =>

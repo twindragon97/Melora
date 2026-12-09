@@ -151,7 +151,7 @@ void main() {
   });
 
   test(
-    'refresh con el lote conocido ya terminado adopta uno activo de otro id del almacen (M19 C7d, M-c)',
+    'refresh con el lote conocido ya terminado adopta uno activo de otro id del almacen',
     () async {
       FakeSignedInSession.userId = 'user-a';
       final _CountingBulkRepository repository = _CountingBulkRepository();

@@ -583,7 +583,7 @@ void main() {
   SessionController notifier() =>
       container.read(sessionControllerProvider.notifier);
 
-  group('connect: mapeo del handshake a la fase (m2-handshake.md §3.2)', () {
+  group('connect: mapeo del handshake a la fase', () {
     test('200, product_id correcto, versión al día -> authRequired', () async {
       await notifier().connect(_serverUrl);
       final SessionState state = container.read(sessionControllerProvider);
@@ -595,7 +595,7 @@ void main() {
     });
 
     test(
-      'B5 (revisión M2): server_features llega al estado, no se tira',
+      'server_features llega al estado, no se tira',
       () async {
         final ProviderContainer c = _containerWith(
           (_) async => HandshakeResult.success(
@@ -732,7 +732,7 @@ void main() {
       },
     );
 
-    test('B4 (revisión M2): 426 api.version_unsupported -> incompatible, no '
+    test('426 api.version_unsupported -> incompatible, no '
         'serverError', () async {
       // Una mayor de API que el cliente no
       // habla es "no compatible", el mismo cubo que `client.too_old`, no
@@ -788,7 +788,7 @@ void main() {
       );
     });
 
-    test('B1 (revisión M2), capa 3: una excepción inesperada del repositorio '
+    test('una excepción inesperada del repositorio '
         'no deja la fase colgada en checking', () async {
       // Red de seguridad final: aunque las capas de abajo (parseo
       // tolerante, catch de último recurso en `fetchHandshake`) fallaran,
@@ -809,7 +809,7 @@ void main() {
     });
   });
 
-  group('detectSecurity (D-48)', () {
+  group('detectSecurity', () {
     test('HTTPS remoto es válido', () {
       expect(
         notifier().detectSecurity('https://music.melora.io'),
@@ -897,7 +897,7 @@ void main() {
   });
 
   group(
-    'signIn: mapeo de resultados (docs/specifications/m3-login.md §6.2)',
+    'signIn: mapeo de resultados',
     () {
       test('LoginSuccess: autentica, carga las sesiones activas y guarda el '
           'token en el estado', () async {
@@ -985,7 +985,7 @@ void main() {
       });
 
       test('LoginUnreachable: sigue en authRequired, no salta a serverError '
-          '(decisión de §6.2, a diferencia del handshake de M2)', () async {
+          '(a diferencia del handshake)', () async {
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
           loginHandler: alwaysReturning(const LoginUnreachable()),
@@ -1058,9 +1058,9 @@ void main() {
     },
   );
 
-  group('B1 (revisión M3): sin servidor conectado, signIn falla cerrado', () {
+  group('sin servidor conectado, signIn falla cerrado', () {
     test('no llama al repositorio y el estado refleja el error, no el host de '
-        'demostración de M0', () async {
+        'demostración', () async {
       // Antes de la corrección, `signIn` caía a
       // `mock_users.currentServerInfo.url`
       // (`https://music.melora.io`, un dominio que este proyecto no
@@ -1109,7 +1109,7 @@ void main() {
   });
 
   group(
-    'B2 (revisión M3): copyWith(errorMessage: null) no puede ser un no-op',
+    'copyWith(errorMessage: null) no puede ser un no-op',
     () {
       test('connect limpia el errorMessage de un login anterior al entrar en '
           'checking, no solo cuando termina', () async {
@@ -1288,7 +1288,7 @@ void main() {
   });
 
   group('signOut', () {
-    test('vacía la caché de carátulas (D-249)', () async {
+    test('vacía la caché de carátulas', () async {
       int clears = 0;
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -1353,8 +1353,7 @@ void main() {
     });
 
     test(
-      'llama a POST /auth/logout con la sesión ya autenticada '
-      '(docs/specifications/m4-sessions.md §7.3)',
+      'llama a POST /auth/logout con la sesión ya autenticada',
       () async {
         int logoutCalls = 0;
         final ProviderContainer c = _containerWith(
@@ -1381,7 +1380,7 @@ void main() {
 
     test(
       'un fallo del logout en el servidor no impide cerrar sesión en el '
-      'cliente (§7.3: el objetivo es del cliente, no del servidor)',
+      'cliente (el objetivo es del cliente, no del servidor)',
       () async {
         final ProviderContainer c = _containerWith(
           _authRequiredHandler,
@@ -1406,7 +1405,7 @@ void main() {
   });
 
   group(
-    'onSessionEnded (R-C5): reacción a la muerte de sesión detectada por '
+    'onSessionEnded: reacción a la muerte de sesión detectada por '
     'SessionInterceptor',
     () {
       test(
@@ -1480,7 +1479,7 @@ void main() {
     },
   );
 
-  group('gestión de sesiones activas (D-28)', () {
+  group('gestión de sesiones activas', () {
     Future<void> signIn() async {
       await notifier().connect(_serverUrl);
       await notifier().signIn(
@@ -1676,7 +1675,7 @@ void main() {
   });
 
 
-  group('D-249 / R-H3: toda salida de sesión vacía la caché de carátulas', () {
+  group('toda salida de sesión vacía la caché de carátulas', () {
     const ServerArtwork pendingArtwork = ServerArtwork(
       artworkId: 'art-previous-user',
       state: ServerArtworkState.pending,
@@ -1754,7 +1753,7 @@ void main() {
     }
   });
 
-  group('CF6 (RA-1, H-2, H-3): lo que se reconstruye al cerrar sesión', () {
+  group('lo que se reconstruye al cerrar sesión', () {
     const String idA = '11111111-2222-3333-4444-555555555555';
     const String idB = '66666666-7777-8888-9999-000000000000';
     late Directory cacheDirectory;
@@ -1876,7 +1875,7 @@ void main() {
       },
     );
 
-    test('CF16: lo que A fusiona tras bajar la bandera de cierre no llega al '
+    test('lo que A fusiona tras bajar la bandera de cierre no llega al '
         'almacén de B', () async {
       final ProviderContainer c = await signedIn();
       await c.read(sessionControllerProvider.notifier).onSessionEnded();
@@ -1896,7 +1895,7 @@ void main() {
       expect(c.read(artworkStoreProvider.notifier).lookup(idA), isNull);
     });
 
-    test('H-2: el lote del renovador en cola no sale tras el cierre', () async {
+    test('el lote del renovador en cola no sale tras el cierre', () async {
       final ProviderContainer c = await signedIn();
       c
           .read(artworkTicketRenewerProvider)
@@ -1912,7 +1911,7 @@ void main() {
       expect(ticketsAdapter.requested, isEmpty);
     });
 
-    test('CF11 (RA3-2): una renovación en vuelo al cerrar no fusiona su '
+    test('una renovación en vuelo al cerrar no fusiona su '
         'respuesta en el almacén del siguiente', () async {
       final Completer<void> release = Completer<void>();
       ticketsAdapter = _ArtworkAdapter((RequestOptions _) async {
@@ -1950,7 +1949,7 @@ void main() {
       expect(c.read(artworkStoreProvider), isEmpty);
     });
 
-    test('D-249: cerrar sesión vacía la caché de imágenes de Flutter', () async {
+    test('cerrar sesión vacía la caché de imágenes de Flutter', () async {
       final ProviderContainer c = await signedIn();
       PaintingBinding.instance.imageCache.maximumSize = 10;
       final Object key = Object();
@@ -1968,7 +1967,7 @@ void main() {
       expect(PaintingBinding.instance.imageCache.containsKey(key), isFalse);
     });
 
-    test('H-3: una descarga en vuelo al cerrar no recrea ficheros', () async {
+    test('una descarga en vuelo al cerrar no recrea ficheros', () async {
       final Completer<void> release = Completer<void>();
       bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
         await release.future;
@@ -1999,7 +1998,7 @@ void main() {
       expect(hasFiles, isFalse);
     });
 
-    test('CF10 (RA3-1): una descarga que acaba durante el borrado del '
+    test('una descarga que acaba durante el borrado del '
         'disco no recrea el directorio', () async {
       final Completer<void> release = Completer<void>();
       bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
@@ -2030,7 +2029,7 @@ void main() {
       expect(_artworkFilesIn(cacheDirectory), isEmpty);
     });
 
-    test('CF12 (RA4-1): un cargador reconstruido mientras el cierre espera '
+    test('un cargador reconstruido mientras el cierre espera '
         'a tokenStore.clear() no descarga ni escribe', () async {
       final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
@@ -2060,7 +2059,7 @@ void main() {
       expect(_artworkFilesIn(cacheDirectory), isEmpty);
     });
 
-    test('CF12 (H3-a): un artwork.changed tardío tras cerrar sesión no se '
+    test('un artwork.changed tardío tras cerrar sesión no se '
         'fusiona', () async {
       final ProviderContainer c = await signedIn();
       final ArtworkStore store = c.read(artworkStoreProvider.notifier);
@@ -2075,7 +2074,7 @@ void main() {
       expect(c.read(artworkStoreProvider), isEmpty);
     });
 
-    test('CF14 (RA5-1): una respuesta de biblioteca que llega en la ventana '
+    test('una respuesta de biblioteca que llega en la ventana '
         'del cierre no rellena el almacén ni habilita el cargador', () async {
       final _HeldClearTokenStore tokenStore = _HeldClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
@@ -2101,7 +2100,7 @@ void main() {
       expect(_artworkFilesIn(cacheDirectory), isEmpty);
     });
 
-    test('CF14: la bandera de cierre baja al volver a authRequired y B puede '
+    test('la bandera de cierre baja al volver a authRequired y B puede '
         'entrar y cargar', () async {
       final ProviderContainer c = await signedIn();
       await c.read(sessionControllerProvider.notifier).onSessionEnded();
@@ -2115,7 +2114,7 @@ void main() {
       expect(c.read(artworkLoaderProvider), isNotNull);
     });
 
-    test('CF17 (R7-3): resume con RefreshSuccess arranca con el almacen de '
+    test('resume con RefreshSuccess arranca con el almacen de '
         'caratulas vacio', () async {
       final FakeTokenStore tokenStore = FakeTokenStore();
       final ProviderContainer c = await signedIn(
@@ -2157,7 +2156,7 @@ void main() {
       expect(c.read(artworkStoreProvider), isEmpty);
     });
 
-    test('CF15 (R6-1): resume que acaba en RefreshSessionEnded baja la bandera '
+    test('resume que acaba en RefreshSessionEnded baja la bandera '
         'y B puede entrar y cargar', () async {
       final FakeTokenStore tokenStore = FakeTokenStore();
       final ProviderContainer c = await signedIn(
@@ -2190,7 +2189,7 @@ void main() {
       expect(c.read(artworkLoaderProvider), isNotNull);
     });
 
-    test('CF18: con la caché de carátulas descendiente de la sesión, que el '
+    test('con la caché de carátulas descendiente de la sesión, que el '
         'servidor termine la sesión llega a authRequired', () async {
       final ProviderContainer c = await signedIn(cacheDependsOnSession: true);
 
@@ -2202,7 +2201,7 @@ void main() {
       expect(c.read(sessionEndingProvider), isFalse);
     });
 
-    test('CF18: con la caché de carátulas descendiente de la sesión, Sign out '
+    test('con la caché de carátulas descendiente de la sesión, Sign out '
         'llega a authRequired', () async {
       final ProviderContainer c = await signedIn(cacheDependsOnSession: true);
 
@@ -2215,7 +2214,7 @@ void main() {
       expect(c.read(sessionEndingProvider), isFalse);
     });
 
-    test('CF15 (R6-2, D-300 Q3): si tokenStore.clear() lanza, signOut no lanza, '
+    test('si tokenStore.clear() lanza, signOut no lanza, '
         'sale, baja la bandera y deja forgetFailed', () async {
       final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
@@ -2229,7 +2228,7 @@ void main() {
       expect(after.forgetFailed, isTrue);
     });
 
-    test('CL-2: signOut con clear() en retained sale y deja forgetFailed; '
+    test('signOut con clear() en retained sale y deja forgetFailed; '
         'con cleared no', () async {
       final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
@@ -2251,7 +2250,7 @@ void main() {
       expect(normal.read(sessionControllerProvider).forgetFailed, isFalse);
     });
 
-    test('CL-2: changeServer con clear() que lanza o retained termina en '
+    test('changeServer con clear() que lanza o retained termina en '
         'disconnected con forgetFailed', () async {
       for (final bool throwing in <bool>[true, false]) {
         final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
@@ -2270,7 +2269,7 @@ void main() {
       }
     });
 
-    test('CL-3: onSessionEnded con retained no marca forgetFailed', () async {
+    test('onSessionEnded con retained no marca forgetFailed', () async {
       final _FailingClearTokenStore tokenStore = _FailingClearTokenStore();
       final ProviderContainer c = await signedIn(tokenStore: tokenStore);
       tokenStore.retainOnClear = true;
@@ -2282,7 +2281,7 @@ void main() {
       expect(after.forgetFailed, isFalse);
     });
 
-    test('CF15 (H2): si el reinicio lanza, la bandera de cierre baja igual', () async {
+    test('si el reinicio lanza, la bandera de cierre baja igual', () async {
       final ProviderContainer c = await signedIn(
         extraOverrides: <Override>[
           toastControllerProvider.overrideWith(_ThrowingDismissToast.new),
@@ -2297,7 +2296,7 @@ void main() {
       expect(c.read(sessionEndingProvider), isFalse);
     });
 
-    test('CF14 (RA5-1a): una descarga empezada en la ventana y acabada tras '
+    test('una descarga empezada en la ventana y acabada tras '
         'el reinicio no deja ficheros', () async {
       final Completer<void> release = Completer<void>();
       bytesAdapter = _ArtworkAdapter((RequestOptions _) async {
@@ -2336,7 +2335,7 @@ void main() {
     });
   });
 
-  group('cerrar sesión no deja datos privados detrás (D-03, D-83)', () {
+  group('cerrar sesión no deja datos privados detrás', () {
     /// Deja huella en todo lo que pertenece a la persona que entra.
     Future<void> leaveTracesOfCurrentUser() async {
       await notifier().connect(_serverUrl);
@@ -2468,7 +2467,7 @@ void main() {
       expect(estado.error, isNull);
     });
 
-    group('Download externo (revisión (i), M1)', () {
+    group('Download externo', () {
       late Completer<void> gate;
       late ProviderContainer c;
 
@@ -2538,7 +2537,7 @@ void main() {
         expect(c.read(toastControllerProvider).message, isNull);
       });
 
-      test('M-1: sin nadie escuchando el provider (la búsqueda desmontada), la '
+      test('sin nadie escuchando el provider (la búsqueda desmontada), la '
           'respuesta de A tampoco toca el estado de B ni lanza aviso', () async {
         final Future<bool> pending = c
             .read(externalDownloadControllerProvider.notifier)
@@ -2858,7 +2857,7 @@ void main() {
     },
   );
 
-  group('§8.4 arranque de la app: resume()', () {
+  group('arranque de la app: resume()', () {
     // Esta parte decide si el usuario vuelve a escribir su contraseña.
     RefreshResponse refreshResponse() => const RefreshResponse(
       accessToken: 'resumed-access-token',
@@ -2941,7 +2940,7 @@ void main() {
       expect(state.errorMessage, isNull);
     });
 
-    test('un fallo de red conserva la credencial y avisa (R-C6)', () async {
+    test('un fallo de red conserva la credencial y avisa', () async {
       final FakeTokenStore store = await storeWithCredential();
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -2985,7 +2984,7 @@ void main() {
     });
   });
 
-  group('ADR-0017 punto 4: el almacén seguro no está disponible', () {
+  group('el almacén seguro no está disponible', () {
     test(
       'se avisa al usuario de que "Remember this device" no se va a cumplir',
       () async {
@@ -3032,7 +3031,7 @@ void main() {
     });
   });
 
-  group('§4 los permisos vienen del servidor, no del usuario de demostración', () {
+  group('los permisos vienen del servidor, no del usuario de demostración', () {
     test('un oyente entra con siete permisos y ninguno de administración', () async {
       // Un oyente no debe heredar los permisos de Owner de un usuario de
       // demostración, ni de ningún otro usuario.
@@ -3089,7 +3088,7 @@ void main() {
     });
 
     test(
-      'si el bootstrap falla no se entra: error visible y sin sesión (P3)',
+      'si el bootstrap falla no se entra: error visible y sin sesión',
       () async {
         // La alternativa era adivinar, y adivinar aquí produciría una app que
         // funciona, se ve bien y esconde media instancia sin explicar por
@@ -3211,7 +3210,7 @@ void main() {
     );
   });
 
-  group('D-96: un identificador de aparato, estable entre arranques', () {
+  group('un identificador de aparato, estable entre arranques', () {
     test('el login lo manda, y el segundo login manda el mismo', () async {
       // Que sea **el mismo** es toda la función: un identificador nuevo en
       // cada arranque no agruparía nada, y convertiría cada inicio de sesión
@@ -3309,7 +3308,7 @@ void main() {
     });
   });
 
-  group('D-97: la dirección del servidor se recuerda', () {
+  group('la dirección del servidor se recuerda', () {
     test('conectar con éxito la guarda, aunque no se marque "recordar"', () async {
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = _containerWith(
@@ -3365,7 +3364,7 @@ void main() {
     });
   });
 
-  group('CF-6: sesiones de usuarios distintos, con interceptor real', () {
+  group('sesiones de usuarios distintos, con interceptor real', () {
     late List<String> refreshSent;
 
     RefreshHandler recordingRefresh({
@@ -3391,7 +3390,7 @@ void main() {
           rememberDevice: rememberDevice,
         );
 
-    test('H5: el refresh token en memoria de A no viaja al servidor 2', () async {
+    test('el refresh token en memoria de A no viaja al servidor 2', () async {
       String who = 'a';
       final ProviderContainer c = _containerWithRealInterceptor(
         transport: (RequestOptions options) => _tokenExpired401(),
@@ -3424,7 +3423,7 @@ void main() {
       );
     });
 
-    test('H5: tras cambiar de servidor, un 401 no refresca con el token de A', () async {
+    test('tras cambiar de servidor, un 401 no refresca con el token de A', () async {
       final ProviderContainer c = _containerWithRealInterceptor(
         transport: (RequestOptions options) => _tokenExpired401(),
         refreshHandler: recordingRefresh(),
@@ -3445,7 +3444,7 @@ void main() {
     });
 
     test(
-      'M2: el refresco de A que termina tras cerrar sesión no deja tokens',
+      'el refresco de A que termina tras cerrar sesión no deja tokens',
       () async {
         final Completer<void> refreshEntered = Completer<void>();
         final Completer<void> refreshGate = Completer<void>();
@@ -3485,7 +3484,7 @@ void main() {
     );
 
     test(
-      'M1/M2: el 401 tardío de una petición lanzada tras el cierre no toca a B',
+      'el 401 tardío de una petición lanzada tras el cierre no toca a B',
       () async {
         final Completer<void> gate = Completer<void>();
         String who = 'a';
@@ -3544,7 +3543,7 @@ void main() {
     });
   });
 
-  group('CF-8: una respuesta tardía no actúa sobre la sesión siguiente', () {
+  group('una respuesta tardía no actúa sobre la sesión siguiente', () {
     Future<void> signInWith(ProviderContainer c, {required bool remember}) => c
         .read(sessionControllerProvider.notifier)
         .signIn(
@@ -3563,7 +3562,7 @@ void main() {
 
     Future<void> settle() => Future<void>.delayed(Duration.zero);
 
-    test('F1: refreshActiveSessions pendiente + changeServer => initial', () async {
+    test('refreshActiveSessions pendiente + changeServer => initial', () async {
       bool hold = false;
       final Completer<void> gate = Completer<void>();
       final ProviderContainer c = _containerWith(
@@ -3592,7 +3591,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('F2: login pendiente + changeServer + 200 => almacen vacio y disconnected', () async {
+    test('login pendiente + changeServer + 200 => almacen vacio y disconnected', () async {
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = _containerWith(
@@ -3625,7 +3624,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('F2: bootstrap pendiente + changeServer + respuesta => no escribe la credencial', () async {
+    test('bootstrap pendiente + changeServer + respuesta => no escribe la credencial', () async {
       final Completer<void> entered = Completer<void>();
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
@@ -3653,7 +3652,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('F2: login pendiente y otro servidor entretanto => el Bearer no sale hacia el', () async {
+    test('login pendiente y otro servidor entretanto => el Bearer no sale hacia el', () async {
       final Completer<void> gate = Completer<void>();
       final List<String> bearerSentTo = <String>[];
       final ProviderContainer c = _containerWithRealInterceptor(
@@ -3700,7 +3699,7 @@ void main() {
       expect(c.read(sessionControllerProvider).tokens, isNull);
     });
 
-    test('M1: un refresco que vuelve durante el borrado no reescribe la credencial', () async {
+    test('un refresco que vuelve durante el borrado no reescribe la credencial', () async {
       final Completer<void> refreshEntered = Completer<void>();
       final Completer<void> refreshGate = Completer<void>();
       final Completer<void> sweepEntered = Completer<void>();
@@ -3750,7 +3749,7 @@ void main() {
       expect(store.hasRefreshToken, isFalse);
     });
 
-    test('M2: onSessionEnded en espera + changeServer terminado => sigue initial', () async {
+    test('onSessionEnded en espera + changeServer terminado => sigue initial', () async {
       final Completer<void> sweepEntered = Completer<void>();
       final Completer<void> sweepGate = Completer<void>();
       bool firstSweep = true;
@@ -3791,7 +3790,7 @@ void main() {
       );
     }
 
-    test('CF-9 M-1: changeServer durante la escritura del refresh token => sin resumeInfo', () async {
+    test('changeServer durante la escritura del refresh token => sin resumeInfo', () async {
       final _GatedTokenStore store = _GatedTokenStore();
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -3812,7 +3811,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-9 M-2: resume con refresco pendiente + changeServer => almacen vacio y sin tokens', () async {
+    test('resume con refresco pendiente + changeServer => almacen vacio y sin tokens', () async {
       final Completer<void> entered = Completer<void>();
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
@@ -3840,7 +3839,7 @@ void main() {
       expect(c.read(sessionControllerProvider).tokens, isNull);
     });
 
-    test('CF-9 M-2: resume con bootstrap pendiente + changeServer => no queda authenticated', () async {
+    test('resume con bootstrap pendiente + changeServer => no queda authenticated', () async {
       final Completer<void> entered = Completer<void>();
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
@@ -3868,7 +3867,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-10: resume con RefreshSessionEnded tardio + changeServer => no borra la credencial posterior', () async {
+    test('resume con RefreshSessionEnded tardio + changeServer => no borra la credencial posterior', () async {
       final Completer<void> entered = Completer<void>();
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
@@ -3896,7 +3895,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-10: resume con RefreshUnavailable tardio + changeServer => no pisa disconnected', () async {
+    test('resume con RefreshUnavailable tardio + changeServer => no pisa disconnected', () async {
       final Completer<void> entered = Completer<void>();
       final Completer<void> gate = Completer<void>();
       final FakeTokenStore store = FakeTokenStore();
@@ -3923,7 +3922,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-10: changeServer durante la escritura del refresh token de resume => no queda authenticated', () async {
+    test('changeServer durante la escritura del refresh token de resume => no queda authenticated', () async {
       final _GatedTokenStore store = _GatedTokenStore();
       await storeResumable(store);
       store.holdRefreshWrite = true;
@@ -3945,7 +3944,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-9 B-1:signIn que entra durante clearLastServerUrl => no instala nada', () async {
+    test('signIn que entra durante clearLastServerUrl => no instala nada', () async {
       final _GatedTokenStore store = _GatedTokenStore();
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -3969,7 +3968,7 @@ void main() {
       expectInitial(c);
     });
 
-    test('CF-9 B-3: un fallo tardio de signIn no pisa disconnected', () async {
+    test('un fallo tardio de signIn no pisa disconnected', () async {
       final Completer<void> gate = Completer<void>();
       final ProviderContainer c = _containerWith(
         _authRequiredHandler,
@@ -4037,7 +4036,7 @@ void main() {
   });
 
   // Cambiar de servidor olvida la sesión.
-  group('CF-6 punto 4 (medición): changeServer y la credencial recordada', () {
+  group('changeServer y la credencial recordada', () {
     Future<RefreshResult> Function({
       required String baseUrl,
       required String refreshToken,
@@ -4077,7 +4076,7 @@ void main() {
       return c;
     }
 
-    test('solo cambiar de servidor (D-297): el almacén queda vacío y resume() no entra', () async {
+    test('solo cambiar de servidor: el almacén queda vacío y resume() no entra', () async {
       final FakeTokenStore store = FakeTokenStore();
       final ProviderContainer c = await rememberedA(store);
       await c.read(sessionControllerProvider.notifier).changeServer();

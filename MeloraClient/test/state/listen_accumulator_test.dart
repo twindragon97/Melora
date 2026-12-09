@@ -306,7 +306,7 @@ void main() {
     expect(listens.last.clientListenId, isNot(listens.first.clientListenId));
   });
 
-  test('el mock de M0 no emite', () {
+  test('el mock no emite', () {
     play(_track(const Duration(seconds: 40), assetId: null));
     // Reloj simulado: cada tick suma 1 s.
     for (int s = 1; s <= 25; s++) {

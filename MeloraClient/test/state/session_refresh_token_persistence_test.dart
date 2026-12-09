@@ -54,7 +54,7 @@ void main() {
   });
 
   test(
-    'PE-1: almacén caído con "recordar", el refresco usa el de memoria',
+    'almacén caído con "recordar", el refresco usa el de memoria',
     () async {
       final FakeTokenStore store = FakeTokenStore();
       final SessionHarness harness = SessionHarness(tokenStore: store);
@@ -72,7 +72,7 @@ void main() {
     },
   );
 
-  test('B6: un 401 refrescable durante el bootstrap de resume no borra la '
+  test('un 401 refrescable durante el bootstrap de resume no borra la '
       'credencial', () async {
     final FakeTokenStore store = FakeTokenStore(
       initialRefreshToken: 'refresh-stored',

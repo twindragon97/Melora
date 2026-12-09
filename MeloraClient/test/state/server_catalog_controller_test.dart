@@ -145,7 +145,7 @@ void main() {
   // El detalle de álbum y de artista lleva estado privado
   // (guardado, seguido). La respuesta que A pidió y que llega con B dentro
   // no puede aplicarse.
-  group('respuesta tardía tras cerrar sesión (auditoría de M10)', () {
+  group('respuesta tardía tras cerrar sesión', () {
     Future<void> signOutAndInAgain(ProviderContainer container) async {
       await container.read(sessionControllerProvider.notifier).signOut();
       await _signIn(container);
