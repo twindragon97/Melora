@@ -41,6 +41,28 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         items[:] = selected
 
 
+SHELL_VARIABLE_PREFIXES = ("MELORA_", "COMPOSE_")
+SHELL_VARIABLE_NAMES = ("PUID", "PGID")
+
+
+def compose_subprocess_environment(
+    base: Mapping[str, str] | None = None,
+) -> dict[str, str]:
+    """Entorno para docker/compose sin variables de la aplicación ni de compose.
+
+    Una variable exportada en el shell gana sobre `--env-file`, así que se colaría en las pilas
+    desechables y las pruebas medirían la configuración del desarrollador, no la que escriben ellas.
+    """
+    source = os.environ if base is None else base
+    inherited = {
+        name: value
+        for name, value in source.items()
+        if not name.upper().startswith(SHELL_VARIABLE_PREFIXES)
+        and name.upper() not in SHELL_VARIABLE_NAMES
+    }
+    return {**inherited, "MSYS_NO_PATHCONV": "1"}
+
+
 def free_tcp_port() -> int:
     """Pide al sistema operativo un puerto libre en el bucle local."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
@@ -98,7 +120,7 @@ class ComposeStack:
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=compose_subprocess_environment(),
         )
         if check and result.returncode != 0:
             raise RuntimeError(
@@ -169,7 +191,7 @@ def e2e_images() -> None:
             cwd=SERVER_ROOT,
             timeout=BUILD_TIMEOUT_SECONDS,
             check=True,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=compose_subprocess_environment(),
         )
 
 
