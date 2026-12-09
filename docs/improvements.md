@@ -7505,7 +7505,8 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
   un token en un fallo depende de que `release.yml` lo lance con `--tb=short`. En local con el modo por defecto, o si
   alguien añade `-l`, un fallo dentro de `playlist_names` o de `first_sse_event` imprimiría el token de acceso (vida
   corta, pila efímera) como argumento. Remedio: fijar `--tb=short` para `tests/e2e` en la configuración de pytest, o
-  pasar el token envuelto en un objeto con `__repr__` enmascarado.
+  pasar el token envuelto en un objeto con `__repr__` enmascarado. **Resuelto en P28** con la segunda opción: los
+  helpers de `tests/e2e` reciben token y contraseñas como `Secret` y comparan fuera del `assert`.
 - U. (Auditoría de P28, baja, hipótesis.) `_read_key_file` y `_refuse_if_readable_by_others` en
   `MeloraServer/src/melora/platform/keyring.py`, el camino normal de arranque, hacen `path.stat()` y luego
   `path.read_text()` sobre la ruta: siguen enlaces y abren en bloqueante, al contrario que los lectores por
