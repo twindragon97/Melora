@@ -59,22 +59,28 @@ def _states(stack) -> dict[str, str]:
     return dict(item.split("=", 1) for item in ps.stdout.split())
 
 
-def _wait_worker_failed(stack) -> None:
+def _wait_worker_failed(stack) -> str:
+    """Devuelve el estado del worker con el que se dio por caído.
+
+    Con `restart: unless-stopped` el worker vuelve a `running` entre reinicios, así que hay que
+    conservar el estado visto en el momento de la caída y no consultarlo otra vez después.
+    """
     deadline = time.monotonic() + WORKER_FAILURE_WAIT_SECONDS
+    last = ""
     while time.monotonic() < deadline:
-        states = _states(stack)
-        if any(states.get(name, "").split("/")[0] in FAILED_STATES for name in ("api", "worker")):
-            return
+        last = _states(stack).get("worker", "")
+        if last.split("/")[0] in FAILED_STATES:
+            return last
         time.sleep(2)
+    return last
 
 
 def _inspect(stack, up, *, worker_should_fail: bool) -> dict[str, str]:
     observed: dict[str, str] = {"up_returncode": str(up.returncode)}
-    if worker_should_fail:
-        _wait_worker_failed(stack)
+    failed_worker_state = _wait_worker_failed(stack) if worker_should_fail else None
     states = _states(stack)
     observed["api"] = states.get("api", "")
-    observed["worker"] = states.get("worker", "")
+    observed["worker"] = failed_worker_state if failed_worker_state is not None else states.get("worker", "")
     for service in ("api", "worker"):
         logs = stack.compose("logs", "--no-color", "--tail", "40", service, check=False)
         observed[f"log_{service}"] = " ".join((logs.stdout + logs.stderr).split())
@@ -135,8 +141,8 @@ def _assert_worker_refuses(observed: dict[str, str], *, folder_owner: str) -> No
     assert "No se puede escribir en /data/media (Permission denied)" in log
     assert "propietario 0:0, modo 0755" in log
     assert "Usuario efectivo del proceso: 1000:1000" in log
-    assert "PUID=0 PGID=0" in log
-    assert "chown 1000:1000" in log
+    assert "Arreglo, en el anfitrión: chown 1000:1000" in log
+    assert "PUID=0" not in log
 
 
 def test_case1_root_0755(compose_stack_factory, tmp_path):
