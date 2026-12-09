@@ -366,7 +366,7 @@ async def test_quien_pidio_la_descarga_ve_la_fila_queued_y_otro_usuario_no(
     cuerpo_ajena = respuesta_ajena.json()
     item_ajena = cuerpo_ajena["items"][0]
     assert item_ajena["availability"] == "not_available", (
-        "D-83: un usuario sin relación con el job no puede deducir, por la "
+        "un usuario sin relación con el job no puede deducir, por la "
         f"fila, que otro lo está descargando; vio {item_ajena['availability']!r}"
     )
     assert cuerpo_ajena["download_summary"]["queued"] == 0
@@ -420,7 +420,7 @@ async def test_quien_tuvo_un_intento_fallido_ve_la_fila_failed_y_otro_usuario_no
     cuerpo_ajena = respuesta_ajena.json()
     item_ajena = cuerpo_ajena["items"][0]
     assert item_ajena["availability"] == "not_available", (
-        "D-83: un fallo ajeno no se puede deducir desde la fila, igual que "
+        "un fallo ajeno no se puede deducir desde la fila, igual que "
         f"no se puede deducir una descarga ajena; vio {item_ajena['availability']!r}"
     )
     assert cuerpo_ajena["download_summary"]["failed"] == 0

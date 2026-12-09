@@ -57,7 +57,7 @@ _CASOS = (
             album="Jazz",
             duration_s=209,
         ),
-        "apóstrofo: el baseline falla aquí si la grafía no coincide (FN-2)",
+        "apóstrofo: el baseline falla aquí si la grafía no coincide",
     ),
     Caso(
         MatchTarget(

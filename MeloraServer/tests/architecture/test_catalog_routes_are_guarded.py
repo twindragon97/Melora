@@ -52,7 +52,8 @@ def test_las_tres_rutas_de_catalogo_estan_en_el_registro_auditado() -> None:
 
     assert not missing, (
         "estas rutas de catálogo no están en el registro que recorren "
-        f"AT-4/AT-6/AT-7: {missing}. Con la ruta ausente esas tres "
+        f"las comprobaciones de rutas auditadas: {missing}. "
+        "Con la ruta ausente esas tres "
         "comprobaciones siguen en verde sin haber mirado nada."
     )
 

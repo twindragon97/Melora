@@ -97,7 +97,7 @@ def test_at2_worker_tree_has_no_web_framework_imports() -> None:
     assert not violations, (
         "Importaciones del framework web en el árbol del proceso worker "
         "(worker/, cli.py, worker_entrypoint.py; el worker nunca sirve "
-        "HTTP, ADR-0010 §2.3):\n" + "\n".join(violations)
+        "HTTP):\n" + "\n".join(violations)
     )
 
 

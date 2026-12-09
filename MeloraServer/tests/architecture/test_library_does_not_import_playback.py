@@ -58,7 +58,7 @@ def _offending_files() -> list[Path]:
 def test_library_no_importa_playback() -> None:
     offenders = sorted(path.relative_to(SRC_ROOT).as_posix() for path in _offending_files())
     assert not offenders, (
-        "`melora.library` no puede importar `melora.playback` (M9 §2.1); lo que "
+        "`melora.library` no puede importar `melora.playback`; lo que "
         f"comparten vive en `platform/`. Lo importan: {offenders}"
     )
 

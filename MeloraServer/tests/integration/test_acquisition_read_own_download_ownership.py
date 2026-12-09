@@ -201,8 +201,8 @@ async def test_usuario_sin_relacion_con_el_job_no_obtiene_su_estado(
         await service._engine.dispose()
 
     assert snapshot_para_b is None, (
-        "B no tiene relación con este job y no puede obtener su estado "
-        f"(D-83), pero obtuvo {snapshot_para_b!r}"
+        "B no tiene relación con este job y no puede obtener su estado, "
+        f"pero obtuvo {snapshot_para_b!r}"
     )
 
     assert snapshot_para_a is not None, (

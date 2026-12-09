@@ -124,8 +124,7 @@ DATA_IN_DUMP = frozenset(
 _HOW_TO_FIX = (
     "Clasifica la tabla en DATA_IN_DUMP o en DATA_NOT_IN_DUMP (tests/integration/test_backup_table_classification.py). "
     "Si guarda material de sesion (credenciales, tokens de un solo uso, permisos temporales) hay que anadirla "
-    "tambien a EXCLUDED_TABLE_DATA (src/melora/backup/database_dump.py) y PREGUNTAR AL OWNER: es decision suya "
-    "(D-389 y D-390 lo fueron)."
+    "tambien a EXCLUDED_TABLE_DATA (src/melora/backup/database_dump.py) y PREGUNTAR AL OWNER: es decision suya."
 )
 
 

@@ -349,6 +349,6 @@ async def test_resolving_200_playlists_of_50_items_stays_within_a_generous_ceili
     elapsed = time.perf_counter() - started
 
     with capsys.disabled():
-        print(f"\n[M28 T1] resolve_playlist_tiles 200x50: {elapsed * 1000:.0f} ms")
+        print(f"\nresolve_playlist_tiles 200x50: {elapsed * 1000:.0f} ms")
     assert len(result) == 200 and all(len(tiles) == 4 for tiles in result.values())
     assert elapsed < 10.0

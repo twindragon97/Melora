@@ -52,7 +52,7 @@ def _reads_outside_a_permit(path: Path) -> list[int]:
 
 
 def test_las_lecturas_solo_salen_del_modulo_de_senales() -> None:
-    assert _outside_signal_modules() == [], "`LastFmClient.read` fuera del módulo de señales (M23a §5.1)"
+    assert _outside_signal_modules() == [], "`LastFmClient.read` fuera del módulo de señales"
 
 
 def test_toda_lectura_del_modulo_de_senales_esta_dentro_de_un_permiso_del_pacer() -> None:

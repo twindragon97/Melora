@@ -318,7 +318,7 @@ async def test_retencion_inicial_es_730_dias(test_db_env: Settings) -> None:
     su constante de la misma fuente.
     """
     assert _MIGRATION_SEEDED_RETENTION_DAYS == 730, (
-        "D-103 fija 730 dias para una instancia nueva; la migracion `0007` siembra "
+        "una instancia nueva debe partir de 730 dias; la migracion `0007` siembra "
         f"{_MIGRATION_SEEDED_RETENTION_DAYS}"
     )
     # Y que la tabla tenga exactamente una fila: el ajuste es global (una fila

@@ -134,8 +134,8 @@ _MERGED_INTO_WHAT_TO_DO = (
     "Solo la fusion redirige: `merged_into_id` la escriben las funciones de fusion y deshacer, y nada mas. Una fila "
     "nacida ya redirigida (un `INSERT` que nombra la columna) es invisible en los listados y resuelve a otra fila "
     "SIN que ninguna fusion lo explique, y el deshacer no la puede revertir porque no hay fusion en el diario "
-    "(`docs/improvements.md` §52: los privilegios de la base lo permiten, tambien a `melora_app`, asi que lo "
-    "sostiene este guardian). Si la columna es de otra tabla con otro significado (como `artwork`) o es la funcion "
+    "(los privilegios de la base lo permiten, tambien a `melora_app`, asi que lo sostiene este guardian). "
+    "Si la columna es de otra tabla con otro significado (como `artwork`) o es la funcion "
     "de fusion legitima, anadela a `_MERGED_INTO_WRITERS` con la cuenta y el motivo."
 )
 
@@ -143,7 +143,7 @@ _WHAT_TO_DO = (
     "Un escritor de las columnas de artista que el merge reescribe tiene que partir de un artista vivo resuelto CON "
     "bloqueo en la misma transaccion: `catalog.artist_identity.resolve_artist_for_insert` / `record_ref_for_artist`, "
     "o `lock_live_artist_ids`. Sin eso, el merge deja un MBID colgado del absorbido (deshacer choca con "
-    "`ux_artist_provider_ref_one_mbid`) o un follow sobre un artista muerto (spec m24d §4.4). Si el id te llega "
+    "`ux_artist_provider_ref_one_mbid`) o un follow sobre un artista muerto. Si el id te llega "
     "ya bloqueado, anadelo a `_ALLOWED` nombrando la fuente en el motivo."
 )
 
@@ -173,7 +173,7 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     ),
     "scripts/seed_real_tracks_for_m12.py": (
         3,
-        "`INSERT INTO track`, `track_artist` y `album` de un script manual (M12): NO bloquea y su id de artista sale "
+        "`INSERT INTO track`, `track_artist` y `album` de un script manual: NO bloquea y su id de artista sale "
         "de un `SELECT` por nombre normalizado, no de `resolve_artist_for_insert`. Excepcion aceptada por el modo de "
         "uso, NO por el entorno: su propio docstring lo invoca con `MELORA_DB_NAME=melora`, o sea que **si** corre "
         "contra la base del owner. Lo que lo hace seguro es que lo lanza una persona a mano y nada mas escribe a la "

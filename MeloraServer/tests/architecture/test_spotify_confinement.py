@@ -32,7 +32,7 @@ def _offenders() -> list[str]:
 
 def test_nada_de_spotify_fuera_de_su_proveedor() -> None:
     assert _offenders() == [], (
-        "hosts o claves de Spotify fuera de `providers/spotify_import*.py` (M20 spec §2.1)"
+        "hosts o claves de Spotify fuera de `providers/spotify_import*.py`"
     )
 
 

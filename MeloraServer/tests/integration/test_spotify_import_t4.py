@@ -286,7 +286,7 @@ async def test_pick_es_estable_no_busca_dos_veces_y_elegir_lo_convierte_en_open_
     assert final.json()["outcome"] == "open"
     assert final.json()["row"]["track"]["id"] == str(doubles.track_id)
     assert len(spotify.track_reads) == reads_before and len(rank_calls) == 1
-    assert await nothing_downloaded(world, owner), "elegir versión de un enlace no descarga (D-282.2)"
+    assert await nothing_downloaded(world, owner), "elegir versión de un enlace no descarga"
 
 
 async def test_el_expediente_abierto_es_propio_y_unico_por_usuario(

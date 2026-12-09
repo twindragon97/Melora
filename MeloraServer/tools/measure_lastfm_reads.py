@@ -449,7 +449,7 @@ def run_r8(reader: Reader, out: Callable[[str], None], user: str) -> None:
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Mide lecturas de Last.fm (M23)")
+    parser = argparse.ArgumentParser(description="Mide lecturas de Last.fm")
     parser.add_argument("--usuario", default="", help="usuario de Last.fm (necesario para R6)")
     parser.add_argument("--pasos", default=",".join(ALL_STEPS))
     parser.add_argument("--solo-privado", action="store_true", help="repite sólo R6")

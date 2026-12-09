@@ -175,7 +175,7 @@ async def test_elegir_rellena_todas_las_filas_del_expediente_sin_subir_la_revisi
         item = (await _rows(world, "SELECT track_id FROM playlist_item WHERE playlist_id = :p", p=playlist))[0]
         assert item.track_id == track
         after = (await _rows(world, "SELECT revision FROM playlist WHERE id = :p", p=playlist))[0].revision
-        assert after == before[playlist], "rellenar una casilla no sube `playlist.revision` (ADR-0032 §2)"
+        assert after == before[playlist], "rellenar una casilla no sube `playlist.revision`"
     dossier = (
         await _rows(
             world,
@@ -408,7 +408,7 @@ async def test_un_expediente_caducado_no_se_adopta_y_no_es_la_respuesta_de_nadie
         adopted = await matching_store.adopt_resolved_mapping(
             connection, resolution_id=resolution_id, mapped_resolution_id=resolution_id, track_id=track
         )
-    assert adopted == -1, "un expediente que ya no está abierto no se adopta (S-N1)"
+    assert adopted == -1, "un expediente que ya no está abierto no se adopta"
 
     async with world.engine.begin() as connection:
         await connection.execute(
@@ -417,5 +417,5 @@ async def test_un_expediente_caducado_no_se_adopta_y_no_es_la_respuesta_de_nadie
         )
     async with engine.connect() as connection:
         found = await matching_store.find_resolved_mapping(connection, f"spotify:track:{source}")
-    assert found is None, "un expediente descartado nunca es la respuesta de todos (S-N3)"
+    assert found is None, "un expediente descartado nunca es la respuesta de todos"
     await engine.dispose()

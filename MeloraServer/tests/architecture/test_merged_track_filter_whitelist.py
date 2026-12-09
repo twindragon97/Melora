@@ -39,15 +39,15 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     "catalog/duplicate_candidates.py": (
         5,
         "Listado de catalogo de administracion: los candidatos a duplicado son pares de pistas VIVAS (a y b) y de "
-        "artistas VIVOS (a y b, S12-1); una absorbida ya no es candidata a fusionarse. Ademas define "
-        "`ARTIST_TRACK_COUNT_SQL` (1, S14/D-378): el recuento de pistas del catalogo de un artista no cuenta las "
-        "absorbidas, y lo comparten la lista y la vista previa. Sin datos del usuario (spec m24d-merge §5.3).",
+        "artistas VIVOS (a y b); una absorbida ya no es candidata a fusionarse. Ademas define "
+        "`ARTIST_TRACK_COUNT_SQL` (1): el recuento de pistas del catalogo de un artista no cuenta las "
+        "absorbidas, y lo comparten la lista y la vista previa. Sin datos del usuario.",
     ),
     "catalog/merge_preview.py": (
         2,
-        "Vista previa de administracion (S6c): solo las pistas VIVAS, porque una ya fusionada responde 404 (1). "
-        "Vista previa de artistas (S12-4): solo los artistas VIVOS por el mismo motivo (1). El recuento de "
-        "pistas se importa de `duplicate_candidates` (S14). Sin datos del usuario (spec m24d-merge §2.2).",
+        "Vista previa de administracion: solo las pistas VIVAS, porque una ya fusionada responde 404 (1). "
+        "Vista previa de artistas: solo los artistas VIVOS por el mismo motivo (1). El recuento de "
+        "pistas se importa de `duplicate_candidates`. Sin datos del usuario.",
     ),
     "acquisition/visible_tracks.py": (
         1,
@@ -56,8 +56,8 @@ _ALLOWED: dict[str, tuple[int, str]] = {
     "catalog/artist_visibility.py": (
         1,
         "Tabla `artist`, no `track`: `artist_visible_sql` es un predicado de LISTADO (catalogo, busqueda, pagina "
-        "de artista) y de validacion de escritura cuyo id ya se resolvio en el borde (S10a-1..4). Un artista "
-        "fusionado no se lista (invariante de S10a-5, antes accidental: §52). Sin datos del usuario.",
+        "de artista) y de validacion de escritura cuyo id ya se resolvio en el borde. Un artista "
+        "fusionado no se lista (invariante, antes accidental). Sin datos del usuario.",
     ),
     "interfaces/http/artist_on_server.py": (
         3,
@@ -68,7 +68,7 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         4,
         "Cuatro llamadas a `artist_visible_sql`: listado de artistas, de albumes por artista, ficha y resumen "
         "por ids. Son lecturas de CATALOGO: un artista fusionado no se lista y el id viejo se resolvio en el "
-        "borde (S10a-1). Sin datos del usuario.",
+        "borde. Sin datos del usuario.",
     ),
     "interfaces/http/local_catalog_search.py": (
         1,
@@ -83,11 +83,11 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         3,
         "Dos predicados que componen `NOT_MERGED_CONDITION_SQL` y una llamada a `artist_visible_sql` "
         "(`ARTIST_VISIBLE_SQL`). Lo usan escrituras y validaciones (aceptar una escucha, now-playing, playlist, "
-        "like) y §2.6.1 decide resolver el salto en el borde de la ruta, no aqui.",
+        "like); el salto se resuelve en el borde de la ruta, no aqui.",
     ),
     "matching/target_source.py": (
         1,
-        "Origen de un match: el id que llega de un cliente ya fue resuelto en el borde de la ruta (S4a); una "
+        "Origen de un match: el id que llega de un cliente ya fue resuelto en el borde de la ruta; una "
         "absorbida no es un destino de descarga valido.",
     ),
     "lastfm/recent_accepted.py": (
@@ -164,7 +164,7 @@ _WHAT_TO_DO = (
     "`_ALLOWED` en este test con el numero de apariciones y el MOTIVO.\n"
     "  2. Son datos del usuario: no quites el filtro a secas, resuelve el salto "
     "(`COALESCE(t.merged_into_id, t.id)` en la consulta, o `resolve_live_track_ids` en `acquisition/store.py`) y "
-    "SUMA las filas que resuelvan a la misma B si agrupas (spec docs/specifications/m24d-merge.md §4.7.1)."
+    "SUMA las filas que resuelvan a la misma B si agrupas."
 )
 
 

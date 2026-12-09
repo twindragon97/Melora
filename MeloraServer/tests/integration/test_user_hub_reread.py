@@ -108,7 +108,7 @@ async def test_cancelar_un_job_propio_llega_como_removed_solo_al_hub_de_su_dueno
             "needs_pick": 0,
             "failed": 0,
         }
-        assert other_inbox.events.empty(), "el otro usuario no ve ni un evento (D-83)"
+        assert other_inbox.events.empty(), "el otro usuario no ve ni un evento"
     finally:
         await asyncio.wait_for(registry.shutdown(), TIMEOUT)
         await services.dispose()

@@ -125,7 +125,7 @@ def test_i17_base_brake_starts_nothing_before_brake_until_and_absorbs_in_flight_
         f"{[(a['video_id'], a['started_at']) for a in before_brake_until]}"
     )
     assert all(a["ended_at"] is not None for a in before_brake_until), (
-        "D-235: lo que estaba en vuelo con el freno puesto debía terminar"
+        "lo que estaba en vuelo con el freno puesto debía terminar"
     )
     assert any(a["video_id"] in later for a in attempts), "tras el freno nada arrancó (caso vacío)"
     run.assert_every_active_requester_has_scheduler_state()
@@ -355,15 +355,15 @@ def test_i17_forgetting_waits_for_the_end_of_the_brake_and_then_returns_to_the_b
     assert braked["brake_span_s"] == pytest.approx(FORGETTING_BASE_SECONDS, abs=0.01)
     assert during_brake["db_now"] < brake_until, "la muestra de mitad de freno llegó tarde"
     assert during_brake["brake_level"] == 1, (
-        f"D-236: olvidó con el freno activo (nivel {during_brake['brake_level']})"
+        f"olvidó con el freno activo (nivel {during_brake['brake_level']})"
     )
     assert during_brake["brake_signal_jobs"] == [run.job_id_of(first)]
     assert before_decay["db_now"] < brake_until + timedelta(seconds=FORGETTING_DECAY_SECONDS)
     assert before_decay["brake_level"] == 1, (
-        "D-236: olvidó antes de brake_decay_s desde el fin del freno "
+        "olvidó antes de brake_decay_s desde el fin del freno "
         f"(nivel {before_decay['brake_level']})"
     )
-    assert rebraked["brake_level"] == 1, f"D-236: tras olvidar escaló a {rebraked['brake_level']}"
+    assert rebraked["brake_level"] == 1, f"tras olvidar escaló a {rebraked['brake_level']}"
     assert rebraked["brake_span_s"] == pytest.approx(FORGETTING_BASE_SECONDS, abs=0.01)
     assert rebraked["brake_signal_jobs"] == [run.job_id_of(second)]
     run.assert_every_active_requester_has_scheduler_state()
@@ -508,7 +508,7 @@ def test_i17_streak_of_unavailable_from_a_single_user_does_not_brake(
 
     final = rows[-1]
     assert [row["brake_level"] for row in rows] == [0, 0, 0, 0], (
-        f"A-H2: un solo usuario frenó la instancia: {[row['brake_level'] for row in rows]}"
+        f"un solo usuario frenó la instancia: {[row['brake_level'] for row in rows]}"
     )
     assert final["brake_until"] is None and final["brake_reason"] is None
     assert len(final["unavailable_streak_jobs"]) == 2, "la racha no se acotó al descartar"
@@ -529,7 +529,7 @@ def test_i17_streak_of_unavailable_from_two_users_brakes_at_the_base_level(
     assert [row["brake_level"] for row in rows[:2]] == [0, 0], "frenó antes del tercero"
     assert len(rows[1]["unavailable_streak_jobs"]) == 2
     final = rows[2]
-    assert final["brake_level"] == 1, f"A-H2: nivel {final['brake_level']}, esperado 1"
+    assert final["brake_level"] == 1, f"nivel {final['brake_level']}, esperado 1"
     assert final["brake_reason"] == "unavailable_streak"
     assert final["brake_span_s"] == pytest.approx(BASE_BRAKE_SECONDS, abs=0.01)
     assert final["unavailable_streak_jobs"] == [] and final["brake_signal_jobs"] == []

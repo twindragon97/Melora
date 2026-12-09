@@ -156,7 +156,7 @@ async def test_dos_materializaciones_concurrentes_del_mismo_video_dejan_una_pist
         test_db_env, app_engine, monkeypatch, _ROUNDS
     )
 
-    print(f"\nT5.1 rondas={_ROUNDS} RS+RS-perdida={lost_rounds} RS+R0={plain_r0_rounds}")
+    print(f"\nrondas={_ROUNDS} RS+RS-perdida={lost_rounds} RS+R0={plain_r0_rounds}")
     assert violations == []
     # La barrera mete a los dos en el paso 3 con R0 vacio: sin la carrera real
     # esto seria RS+R0 y la prueba no probaria nada.
@@ -199,7 +199,7 @@ async def test_sin_el_indice_unico_la_prueba_de_carrera_se_pone_roja(
             f"CREATE UNIQUE INDEX {_RECORDING_INDEX} ON track_recording (video_id)",
         )
 
-    print(f"\nT5.1 mutacion (sin indice) violaciones: {violations}")
+    print(f"\nmutacion (sin indice) violaciones: {violations}")
     assert violations != []
 
 
@@ -321,7 +321,7 @@ async def test_el_exceso_del_tope_esta_acotado_y_cada_clic_que_pasa_tiene_su_aud
     rejected = clicks - passed
     audit = await _audit_counts(test_db_env, user)
 
-    print(f"\nT5.4: cap={cap} clics={clicks} pasan={passed} rechazados={rejected}")
+    print(f"\ncap={cap} clics={clicks} pasan={passed} rechazados={rejected}")
     # La clave 5 serializa los clics del mismo usuario: cada uno cuenta tras el
     # commit del anterior, así que pasan exactamente `cap` (antes, `cap <= passed`).
     assert passed == cap

@@ -128,7 +128,7 @@ async def test_app_role_can_lock_track_rows_for_update(test_db_env: Settings) ->
 
     assert locked == track_id, (
         "melora_app no puede hacer SELECT ... FOR UPDATE sobre track: el grant track.artwork_id (0039) "
-        "es lo que lo habilita y el merge de M24d lo necesita"
+        "es lo que lo habilita y el merge de duplicados lo necesita"
     )
 
 
@@ -146,7 +146,8 @@ async def test_column_update_grants_on_catalog_tables_are_exactly_the_known_set(
     assert actual == _EXPECTED_CATALOG_COLUMN_UPDATE_GRANTS, (
         "cambio en los UPDATE de columna sobre track/artist/album. Ojo: track.artwork_id para melora_app "
         "(0039) es lo que habilita el bloqueo de filas (FOR UPDATE / FOR KEY SHARE) del merge; retirarlo "
-        f"rompe M24d en tiempo de ejecucion. Faltan: {sorted(_EXPECTED_CATALOG_COLUMN_UPDATE_GRANTS - actual)}; "
+        "rompe el merge de duplicados en tiempo de ejecucion. "
+        f"Faltan: {sorted(_EXPECTED_CATALOG_COLUMN_UPDATE_GRANTS - actual)}; "
         f"sobran: {sorted(actual - _EXPECTED_CATALOG_COLUMN_UPDATE_GRANTS)}"
     )
 

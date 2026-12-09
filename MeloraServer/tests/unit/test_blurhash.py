@@ -163,4 +163,4 @@ def test_tiempo_a_32_por_32_queda_por_debajo_del_umbral_de_la_adr() -> None:
     milliseconds = (time.perf_counter() - started) * 1000 / runs
 
     print(f"blurhash 32x32: {milliseconds:.2f} ms por hash")
-    assert milliseconds < 10, f"{milliseconds:.2f} ms: la ADR-0029 §2.4 dispara el plan B por encima de 10 ms"
+    assert milliseconds < 10, f"{milliseconds:.2f} ms: supera el limite de 10 ms para calcular el blurhash"

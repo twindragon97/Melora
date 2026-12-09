@@ -39,7 +39,7 @@ def _get_info_allowed(rel: str) -> bool:
 def test_get_similar_y_player_station_no_aparecen_en_src() -> None:
     for needle in _NEVER:
         assert not _files_containing(needle), (
-            f"`{needle}` no puede aparecer en `src/` (M23b §10), ni en comentarios: "
+            f"`{needle}` no puede aparecer en `src/`, ni en comentarios: "
             f"{_files_containing(needle)}"
         )
 
@@ -48,8 +48,8 @@ def test_track_get_info_solo_en_la_lista_blanca() -> None:
     offenders = [rel for rel in _files_containing(_GET_INFO) if not _get_info_allowed(rel)]
     assert not offenders, (
         "`track.getInfo` sólo puede aparecer en providers/lastfm_client.py, "
-        "providers/lastfm_signal_parsers.py, worker/signal_reader.py y lastfm/ "
-        f"(M23b §10). Aparece en: {offenders}"
+        "providers/lastfm_signal_parsers.py, worker/signal_reader.py y lastfm/. "
+        f"Aparece en: {offenders}"
     )
 
 

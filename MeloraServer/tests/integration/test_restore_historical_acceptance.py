@@ -140,7 +140,7 @@ async def test_restore_historical_spares_the_chosen_account_and_purges_the_other
         # 2. La fila se puso `active` antes de reconciliar, asi que `disabled` aqui solo puede venir del 4B
         # aplicando la linea `user_disabled` del diario (si no, el `user_enabled` posterior la dejaria `active`).
         final_status = await _scalar_text(owner, "SELECT status FROM app_user WHERE id = :i", {"i": chosen_id})
-        assert final_status == "disabled", "el 4B volvio a activar a la cuenta resucitada: falta su user_disabled (D-93)"
+        assert final_status == "disabled", "el 4B volvio a activar a la cuenta resucitada: falta su user_disabled"
 
         # 3. El paso 7 pasa, medido aparte contra el estado final (si fallara, la reconciliacion no habria cerrado).
         records = read_effective_records(journal_file, _KEYRING)

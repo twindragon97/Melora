@@ -78,7 +78,7 @@ def test_personalization_no_importa_acquisition_ni_lastfm_client() -> None:
     offenders = _relative_names(_imports_forbidden)
     assert not offenders, (
         "`melora.personalization` no puede importar `melora.acquisition` ni "
-        f"`melora.providers.lastfm_client` (M23b §10). Lo importan: {offenders}"
+        f"`melora.providers.lastfm_client`. Lo importan: {offenders}"
     )
 
 
@@ -86,7 +86,7 @@ def test_personalization_no_escribe_en_match_resolution() -> None:
     offenders = _relative_names(_writes_match_resolution)
     assert not offenders, (
         "`melora.personalization` no puede escribir en `match_resolution` "
-        f"(M23b §10). Literales SQL de escritura en: {offenders}"
+        f"Literales SQL de escritura en: {offenders}"
     )
 
 

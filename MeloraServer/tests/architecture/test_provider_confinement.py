@@ -48,7 +48,7 @@ def test_ninguna_biblioteca_de_proveedor_se_importa_fuera_de_providers() -> None
         offenders = sorted(path.relative_to(SRC_ROOT).as_posix() for path in _offending_files(library))
         assert not offenders, (
             f"`{library}` es una biblioteca de proveedor y solo puede vivir dentro de "
-            f"`providers/` (ADR-0002 §2.1). La importan: {offenders}"
+            f"`providers/`. La importan: {offenders}"
         )
 
 

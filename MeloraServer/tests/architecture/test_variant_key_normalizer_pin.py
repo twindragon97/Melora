@@ -115,7 +115,7 @@ def test_variant_py_no_menciona_el_normalizador_vigente() -> None:
     assert not mentions, (
         "catalog/variant.py usa el normalizador vigente "
         f"({', '.join(mentions)}) en vez de {_FROZEN_NORMALIZER}. "
-        "variant_key no puede cambiar nunca; la versión vigente sí cambia en M11."
+        "variant_key no puede cambiar nunca; la versión vigente sí puede cambiar."
     )
 
 

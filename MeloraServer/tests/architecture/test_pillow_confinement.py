@@ -61,4 +61,4 @@ def test_nada_usa_la_exportacion_arrow_ni_fija_pillow_alignment() -> None:
         if needle in path.read_text(encoding="utf-8", errors="replace")
     )
 
-    assert not offenders, f"GHSA-654x-cwwv-5j9c (ADR-0029 §1.4): {offenders}"
+    assert not offenders, f"GHSA-654x-cwwv-5j9c: {offenders}"

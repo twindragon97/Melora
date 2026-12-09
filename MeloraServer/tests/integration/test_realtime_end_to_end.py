@@ -292,7 +292,7 @@ async def test_una_foto_de_10000_items_llega_entera_y_cabe_en_32_mib(
             event, snapshot = await call.next_sized_block(SNAPSHOT_TIMEOUT)
             elapsed = time.monotonic() - started
             size = call.last_block_bytes
-            print(f"\nS9-IT foto: {len(snapshot['rows'])} filas, {size} bytes, {elapsed:.2f} s")
+            print(f"\nsnapshot: {len(snapshot['rows'])} filas, {size} bytes, {elapsed:.2f} s")
             assert event == "downloads.snapshot"
             assert len(snapshot["rows"]) == BIG_BATCH_ITEMS
             assert size < MAX_SNAPSHOT_BYTES

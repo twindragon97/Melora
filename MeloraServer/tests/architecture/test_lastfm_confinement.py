@@ -29,7 +29,7 @@ def _offenders() -> list[str]:
 
 
 def test_nada_de_hosts_ni_firma_de_lastfm_fuera_de_su_proveedor() -> None:
-    assert _offenders() == [], "hosts o `api_sig` de Last.fm fuera de `providers/lastfm_client.py` (M21 §2.4)"
+    assert _offenders() == [], "hosts o `api_sig` de Last.fm fuera de `providers/lastfm_client.py`"
 
 
 def _gateway_calls_outside_the_gate() -> list[int]:

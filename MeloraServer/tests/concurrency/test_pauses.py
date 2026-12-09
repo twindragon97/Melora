@@ -354,7 +354,7 @@ def test_i18_rl1_a_job_whose_only_active_requester_pauses_is_not_claimed(
     try:
         _expect_claimed(run, handles, set(), "único solicitante pausado")
         charged = _charges(run)
-        assert charged == {0: (0.0, 0)}, f"R-L1: se cobró a un usuario pausado: {charged}"
+        assert charged == {0: (0.0, 0)}, f"se cobró a un usuario pausado: {charged}"
     finally:
         run.stop_selectors(handles, stop_event)
 
@@ -400,8 +400,8 @@ def test_i18_rl1_a_job_shared_by_a_paused_and_an_active_requester_is_claimed_and
     finally:
         run.stop_selectors(handles, stop_event)
     charged = _charges(run)
-    assert charged[0] == (0.0, 0), f"R-L1: se cobró al solicitante pausado: {charged[0]}"
-    assert charged[1] == (1.0, 1), f"R-L1: el solicitante activo debía pagar una vez: {charged[1]}"
+    assert charged[0] == (0.0, 0), f"se cobró al solicitante pausado: {charged[0]}"
+    assert charged[1] == (1.0, 1), f"el solicitante activo debía pagar una vez: {charged[1]}"
     assert _requester_states(run) == {0: "paused", 1: "active"}
 
 
@@ -567,10 +567,10 @@ def test_i18_rh1_concurrent_pauses_while_selectors_claim_cause_no_deadlock(
     deadlocks_after = _deadlock_count(run)
 
     assert deadlocks_after - deadlocks_before == 0, (
-        f"R-H1: {deadlocks_after - deadlocks_before} interbloqueos (40P01) durante la fase"
+        f"hubo {deadlocks_after - deadlocks_before} interbloqueos (40P01) durante la fase"
     )
-    assert failures == [], f"R-H1: pausas o reanudaciones que fallaron: {failures[:5]}"
-    assert mismatched == [], f"R-H1: paused_at y solicitudes discrepan: {mismatched}"
+    assert failures == [], f"pausas o reanudaciones que fallaron: {failures[:5]}"
+    assert mismatched == [], f"paused_at y solicitudes discrepan: {mismatched}"
     rows = query_rows(run.settings, _CHARGE_VS_ATTEMPTS_SQL)
     assert len(rows) == CONCURRENT_USERS, f"I6: se esperaban {CONCURRENT_USERS} usuarios, hay {len(rows)}"
     wrong = [row for row in rows if row["claims_charged"] != row["confirmed_claims"]]

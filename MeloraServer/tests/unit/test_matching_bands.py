@@ -130,7 +130,7 @@ def test_cada_degradacion_obligatoria_baja_de_banda_alta(
     assert esperado in degradaciones, f"{caso}: salieron {degradaciones}"
     assert banda is not Band.HIGH, (
         f"{caso}: degradó con «{esperado}» y aun así quedó en banda Alta, "
-        "que es justo lo que §13.2 prohíbe"
+        "pero una degradación así no puede dejarlo ahí"
     )
 
 

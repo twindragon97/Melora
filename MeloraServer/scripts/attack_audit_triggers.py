@@ -147,7 +147,7 @@ async def _llamar_borrado(c, objetivo) -> None:
 
 async def _atacar_borrado_de_cuentas(owner, app, worker) -> None:
     """`public.delete_user_account` (0064) solo borra con una entrada `users.delete` en la misma tx."""
-    print("\n== M24a-5: borrado de cuentas (delete_user_account) ==")
+    print("\n== borrado de cuentas (delete_user_account) ==")
     await _limpiar_borrado(owner)
     x = await _sembrar_usuario(owner)
     y = await _sembrar_usuario(owner)
@@ -490,7 +490,7 @@ async def main() -> int:
     if ROTOS:
         print(f"{len(ROTOS)} promesas NO se cumplen: {', '.join(ROTOS)}")
         return 1
-    print("Todas las promesas de ADR-0006 13.6 se cumplen contra la base real.")
+    print("Todas las promesas de los disparadores de auditoria se cumplen contra la base real.")
     return 0
 
 

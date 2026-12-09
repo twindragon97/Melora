@@ -241,7 +241,7 @@ async def test_un_genre_vencido_cuya_etiqueta_sigue_siendo_candidata_pero_no_tie
     await _expire_and_regenerate(e, guard, runner, metalcore["id"])
 
     still = await e.q("SELECT id FROM mix WHERE id = :i", i=metalcore["id"])
-    assert still, "D-325.2: un Genre vencido cuya etiqueta sigue siendo candidata se conserva (se reintenta después)"
+    assert still, "un Genre vencido cuya etiqueta sigue siendo candidata se conserva (se reintenta después)"
 
 
 async def test_un_genre_vencido_cuya_etiqueta_ya_no_es_candidata_se_borra(e: E) -> None:  # noqa: F811

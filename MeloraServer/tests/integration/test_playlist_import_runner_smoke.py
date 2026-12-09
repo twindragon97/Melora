@@ -147,7 +147,7 @@ async def test_confianza_alta_rellena_la_fila_en_el_sitio_sin_subir_la_revision(
     item = (await _rows(world, "SELECT track_id FROM playlist_item WHERE playlist_id = :p", p=playlist_id))[0]
     assert item.track_id == track
     after = (await _rows(world, "SELECT revision FROM playlist WHERE id = :p", p=playlist_id))[0].revision
-    assert after == before, "resolver una fila no puede subir `playlist.revision` (ADR-0032 §2)"
+    assert after == before, "resolver una fila no puede subir `playlist.revision`"
     dossier = (
         await _rows(
             world,

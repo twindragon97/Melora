@@ -142,7 +142,7 @@ def effects(monkeypatch: pytest.MonkeyPatch, tmp_path) -> SimpleNamespace:
         disable_subjects: bool = False,
         on_written: Callable[[], None] | None = None,
     ) -> list[int]:
-        assert disable_subjects, "la orden debe pedir las lineas user_disabled (D-93 frente al 4B)"
+        assert disable_subjects, "la orden debe pedir las lineas user_disabled; sin ellas el 4B reactiva la cuenta"
         events.append("append")
         effects.instance_ids.append(instance_id)
         effects.generations.append(sorted(generations))

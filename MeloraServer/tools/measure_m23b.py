@@ -779,7 +779,7 @@ async def measure_6(deps: Deps) -> list[str]:
     seeds = snapshot.seeds
     grouping = group_seeds(seeds, snapshot.similar, DAILY_AFFINITY)
     weight_of = {seed.key: seed.weight for seed in seeds}
-    lines = [f"M6 etiquetas de §3.6 por grupo Daily (afinidad {DAILY_AFFINITY}) y tag.getTopTracks limit=50"]
+    lines = [f"M6 etiquetas por grupo Daily (afinidad {DAILY_AFFINITY}) y tag.getTopTracks limit=50"]
     queried: dict[str, str] = {}
     for number, members in enumerate(grouping.members, start=1):
         group_weights = {key: weight_of[key] for key in members}
@@ -1056,7 +1056,7 @@ def build_resolver(
 
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Mediciones S0 de M23b (solo lectura)")
+    parser = argparse.ArgumentParser(description="Mediciones de Last.fm para las mezclas (solo lectura)")
     parser.add_argument("--user", required=True, help="usuario de Melora (p. ej. joel)")
     parser.add_argument("--solo", type=int, choices=ALL_MEASUREMENTS, help="repite una sola medición")
     parser.add_argument("--limite-total-segundos", type=int, default=DEFAULT_TOTAL_LIMIT_SECONDS)

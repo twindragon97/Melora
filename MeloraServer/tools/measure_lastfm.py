@@ -56,7 +56,7 @@ import httpx
 
 from melora.providers.lastfm_client import API_URL, AUTHORIZE_URL, sign_params
 
-USER_AGENT = "Melora-M22-measure/1.0 (self-hosted; owner-run measurement)"
+USER_AGENT = "Melora-measure/1.0 (self-hosted; owner-run measurement)"
 REQUEST_TIMEOUT = httpx.Timeout(10.0)
 DEFAULT_TOTAL_LIMIT_SECONDS = 1500
 MAX_TOTAL_LIMIT_SECONDS = 3600
@@ -668,7 +668,7 @@ def run_m14(m: Measurer, wait_seconds: int, sleep: Callable[[float], None]) -> b
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Mediciones M22 de Last.fm (ver docstring del fichero).")
+    parser = argparse.ArgumentParser(description="Mediciones de Last.fm (ver docstring del fichero).")
     parser.add_argument("--pasos", required=True, help="Pasos en secuencia, p. ej. M1,M2,M7")
     parser.add_argument("--acepto-perfil-publico", action="store_true", help="Permite los pasos que escriben en tu perfil público")
     parser.add_argument("--espera-segundos", type=int, default=DEFAULT_WAIT_SECONDS, help="Espera de M14 (por defecto 120)")

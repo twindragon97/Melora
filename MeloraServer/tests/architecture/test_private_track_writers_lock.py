@@ -37,7 +37,7 @@ _WRITE = re.compile(
 _WHAT_TO_DO = (
     "Un escritor de `track_like`, `playlist_item` o `lastfm_love_queue` tiene que resolver la pista viva CON "
     "bloqueo en la misma transaccion: `melora.platform.live_track.lock_live_track_id` / `lock_live_track_ids` "
-    "(`FOR KEY SHARE`), y usar el id que devuelve (spec m24d §4.6). Si de verdad no necesita resolver, "
+    "(`FOR KEY SHARE`), y usar el id que devuelve. Si de verdad no necesita resolver, "
     "anadelo a `_ALLOWED` con el motivo. No lo resuelvas con `resolve_live_track_id`: es un `SELECT` normal y "
     "no espera al merge."
 )
