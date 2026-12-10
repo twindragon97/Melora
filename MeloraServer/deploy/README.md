@@ -28,7 +28,10 @@ Todos los parámetros, con su valor por defecto y su efecto, están en [`PARAMET
    `latest`.
 4. **Las carpetas.** Las pistas van en `/DATA/AppData/melora/media` y las copias en `/DATA/AppData/melora/backups`.
    No hace falta crearlas ni darles dueño (apartado 3). Si quieres otra ruta, por ejemplo un disco externo para las
-   copias, cámbiala en el compose; las copias en otro disco son lo recomendable.
+   copias, cámbiala en el compose; las copias en otro disco son lo recomendable. **Cada ruta está repetida en varios
+   servicios y hay que cambiarla igual en todos**: la de pistas en `api` (sólo lectura) y `worker`, y también en
+   `restore` (en `docker-compose.restore.yml`); la de copias en `api` y en `restore`. Si la cambias sólo en `api`,
+   el `worker` descarga en otra carpeta y las pistas nunca se reproducen, sin ningún error visible.
 
 **TLS.** La API escucha en **HTTP plano**. No la expongas a Internet sin un proxy inverso con TLS delante; úsala
 sólo dentro de tu red local o por VPN. Si la publicas con un proxy, pon su dirección `https://...` en
@@ -55,6 +58,10 @@ base de datos puede llevar alrededor de un minuto, y `api` no se declara sana ha
 
 Si la carpeta de pistas o la de copias no existe, Docker la crea como root. Melora lo resuelve sola (apartado 3).
 
+**Comprueba antes que el disco de `/DATA/AppData/melora` está montado.** Si esa carpeta está en un disco que no está
+montado cuando arranca Docker, Docker crea la carpeta vacía en el disco del sistema; Melora, al arrancar, se la
+adjudica como a cualquier carpeta vacía de root, y las pistas y las copias irían al disco del sistema sin ningún aviso.
+
 ## 3. En ZimaOS
 
 Medido en un ZimaOS real con las rutas `/DATA`: el compose se importa tal cual, las variables y las rutas se editan en
@@ -68,7 +75,9 @@ compruébalos en la tuya.
    Las contraseñas de la base no hacen falta: las genera `postgres`.
 3. Instala y espera: la primera creación de la base tarda alrededor de un minuto.
 4. Las carpetas `/DATA/AppData/melora/media` y `/DATA/AppData/melora/backups` se ven en la aplicación **Archivos** de
-   ZimaOS.
+   ZimaOS. El formulario muestra los volúmenes **por servicio**: si cambias una carpeta, cámbiala igual en `api` y
+   `worker` (pistas) y en `api` (copias), y también en `restore`, que está en `docker-compose.restore.yml`; si no,
+   `worker` descargaría en otra carpeta y las pistas nunca se reproducirían, sin error visible.
 5. El icono sale de `https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png`; el
    repositorio debe ser público para que cargue. Las imágenes de GHCR también deben serlo para descargarse sin iniciar
    sesión.
@@ -95,6 +104,16 @@ Docker normalmente `0755`). Al arrancar, Melora se adjudica **sólo esa raíz** 
 cuando está **vacía** y es **de root**: nunca de forma recursiva, nunca con contenido y sin cambiar el modo. Lo hace
 `worker` con las pistas y `api` con las copias, y lo deja en el registro. Una carpeta con contenido de otro dueño no se
 toca: la comprobación de acceso del arranque avisa y da las dos órdenes de arreglo (apartado 4).
+
+Dos recomendaciones:
+
+- **Disco sin montar.** Si `/DATA/AppData/melora` está en un disco que no está montado cuando arranca Docker, Docker
+  crea la carpeta vacía en el disco del sistema y Melora, al arrancar, se la adjudica como a cualquier carpeta vacía de
+  root: pistas y copias irían al disco del sistema sin aviso. Comprueba que el disco está montado antes de arrancar.
+- **Permisos en ZimaOS.** Allí las carpetas nuevas de `/DATA` nacen abiertas a todos (`0777`) y Melora no cambia el
+  modo. Si lo prefieres, restringe la de copias tras el primer arranque, por ejemplo
+  `chmod 750 /DATA/AppData/melora/backups`: otras apps que monten `/DATA` podrían escribir ahí. Es una recomendación
+  de endurecimiento, no un fallo de Melora.
 
 ## 4. Primera ejecución
 

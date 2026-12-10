@@ -287,6 +287,14 @@ En ZimaOS exige SSH; la guía **no** recomienda editar el compose que ZimaOS gua
 en la interfaz y `-p` con el proyecto que ZimaOS creó. El prefijo de volúmenes y de red que crea ZimaOS **sigue sin
 medirse** (quita `name:` del YAML visible): lo anota el owner en la primera instalación.
 
+#### Enmienda a D4 y D7: `profiles` obligatorio en `restore`
+
+`docker-compose.restore.yml` lleva **`profiles: [restore]` obligatorio** en `restore`, y en `docker-compose.yml`
+`profiles` sigue prohibido. Motivo: sin perfil, un `up` del par fusionado arrancaba `restore`, y así lo medía una
+prueba e2e. `run --rm restore` activa el perfil del servicio nombrado, así que la orden de arriba no cambia. La prueba
+`test_profiles_are_forbidden_in_main_and_required_on_restore` lo vigila (la lista de D7 que prohíbe `profiles` vale
+sólo para el compose principal).
+
 ### D5. Assets de la release: sólo los clientes
 
 `gh release create` adjunta sólo APK, instalador de Windows y AppImage. Se retiran `melora-docker-compose.yml`,

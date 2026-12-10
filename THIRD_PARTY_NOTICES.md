@@ -207,7 +207,7 @@ canal en el destructor; obtener los controles multimedia del sistema desde la ve
 Método:
 
 - Imágenes: lectura de `MeloraServer/Dockerfile`, `MeloraServer/toolchain/ytdlp-requirements.txt` y
-  `MeloraServer/deploy/docker-compose.yml`. Las versiones de yt-dlp, yt-dlp-ejs y Deno son las fijadas en ese
+  `docker-compose.yml` de la raíz. Las versiones de yt-dlp, yt-dlp-ejs y Deno son las fijadas en ese
   requirements. No se construyó ninguna imagen, así que las versiones de paquetes de Debian y de PostgreSQL 16.x son
   las que resuelva la construcción.
 - Python: clausura de dependencias desde `uv.lock` (grupo `dev` excluido); la licencia de cada paquete se leyó de los

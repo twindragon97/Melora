@@ -536,7 +536,7 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
 
 ### Marcador sin editar
 
-- `<variable> parece un marcador de env.example sin editar (llegaron <N> caracteres); sustitúyelo por un valor real.`
+- `<variable> parece un marcador sin editar (llegaron <N> caracteres); sustitúyelo por un valor real en el docker-compose.yml de la raíz.`
   - Causa: dejaste un valor tipo `<...>` sin sustituir. Se comprueba en casi todas las variables (también
     `MELORA_MUSICBRAINZ_CONTACT`); la contraseña del Owner no.
   - Arreglo: pon un valor real. El mensaje no muestra el valor.
