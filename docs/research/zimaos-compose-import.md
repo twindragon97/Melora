@@ -47,6 +47,13 @@ no es el comportamiento estándar del demonio, que crea 0755; lo hace la capa de
 En un Docker corriente sí bloquea. Consecuencia para el diseño: el compose de la raíz funciona en ZimaOS sin tocar el
 entrypoint; para Docker genérico la pieza 1c (o una instrucción de crear las carpetas) sigue haciendo falta.
 
+### Prueba G (2026-12-10): red propia del proyecto (`networks:`)
+
+Tres servicios en una red `propia` declarada en el compose, sin `links`. Resultado en ZimaOS al importar:
+**`RED-PROPIA: CONECTA por nombre`**. O sea, en la importación ZimaOS **respeta `networks:`** y no fuerza la red puente
+(la opción 3 de D8 es viable al importar). Pendiente: comprobar que **sigue igual tras editar y guardar**, porque al
+guardar B ZimaOS añadió `network_mode: bridge`, que es incompatible con `networks:`.
+
 ## 0. Lo que más importa
 
 1. **El gestor de ZimaOS 1.7+ no es público en su forma actual.** `CasaOS-AppManagement` (Go, público) es el gestor de
