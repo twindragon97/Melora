@@ -4699,6 +4699,32 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-458 · Compose en la raíz importable en ZimaOS (2026-12-09/10, decidida)
+
+El compose de `v1.0.0-rc.3` **no se importa en ZimaOS**. El importador no resuelve `${VAR:-x}` (el puerto aparece como
+`-8000>`) y toma `<rol>`/`<ROL>` como huecos por rellenar. El owner pide también que los adjuntos de la release
+sean solo los clientes y que haya un `docker-compose.yml` en la raíz del repositorio. Lo que se decidió, con las
+mediciones de las pruebas A-G en su ZimaOS (`docs/research/zimaos-compose-import.md`):
+
+1. **La release lleva solo clientes como adjuntos:** APK, instalador de Windows y AppImage, más el código fuente que
+   pone GitHub. El `docker-compose.yml` va en la raíz y se enlaza desde el README. `PARAMETERS.md` y los avisos de
+   terceros se quedan en el repositorio.
+2. **Compose corto, sin scripts incrustados** (imagen `melora-postgres`), con una **etiqueta fija** y nunca `latest`.
+3. **Instalación limpia:** en el ZimaOS no hay nada instalado, así que no hace falta migración.
+4. **Medios y copias en carpetas de `/DATA`** por defecto, visibles desde Archivos.
+5. **Sin `.env.example`** en la raíz.
+6. `restore` va en su propio fichero. La subida de etiqueta del compose es su propio commit antes de cada tag. Las
+   dos, con la recomendación del ADR-0053.
+7. **Red: red propia del proyecto** (`networks:`). Medido: ZimaOS la respeta al importar y al editar y guardar, y la
+   base de datos queda aislada de los demás contenedores del equipo. Elegida frente a la red puente con `links`.
+8. **Permisos: Melora prepara sus carpetas.** Al arrancar, si la raíz montada está **vacía y es de root**, el
+   entrypoint le pone el usuario de Melora como dueño. Solo esa raíz, nunca una carpeta con contenido. Enmienda la
+   prohibición de `chown` del ADR-0051 en ese caso acotado. En ZimaOS no hace falta (crea las carpetas 0777); en un
+   Docker corriente sí (medido: 0755 de root y `Permission denied`).
+
+Además, del mismo conjunto de mediciones: la base tarda unos 50-60 s en crearse en ese equipo, así que hace falta
+`start_period` amplio en los healthchecks.
+
 ### D-457 · M26 APROBADO y publicación de v1.0.0-rc.3 (2026-12-09, decidida)
 
 El owner da su **APROBADO** a M26 (endurecimiento y release) y pide publicar la versión. Elige, con la opción
