@@ -1,4 +1,4 @@
-"""Los marcadores `<...>` de env.example en las variables del Owner se rechazan antes de migrar."""
+"""Los marcadores `<...>` sin editar en las variables del Owner se rechazan antes de migrar."""
 
 from __future__ import annotations
 

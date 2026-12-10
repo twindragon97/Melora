@@ -59,7 +59,7 @@ def stack(compose_stack_factory):
 def proxy(stack) -> Iterator[tuple[str, str]]:
     """Contenedor en la red del compose; devuelve (nombre, IP). Se retira antes de que la pila se desmonte."""
     name = f"{stack.project}-proxy"
-    network = f"{stack.project}_default"
+    network = stack.network
     try:
         docker(
             "run", "-d", "--rm", "--name", name, "--network", network,

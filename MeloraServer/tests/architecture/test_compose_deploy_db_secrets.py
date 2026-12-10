@@ -7,14 +7,20 @@ fichero que la alineación de roles aplicaría como contraseña.
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 
 import pytest
 import yaml
 
 from tests.architecture._source_tree import SRC_ROOT
 
-_DEPLOY_COMPOSE = SRC_ROOT.parents[1] / "deploy" / "docker-compose.yml"
+# El compose publicado vive en la raíz del repositorio y `restore` en su fichero aparte. La variable
+# permite apuntar la prueba a una copia modificada para comprobar que se pone en rojo.
+_PUBLISHED_ROOT = Path(os.environ.get("MELORA_TEST_PUBLISHED_COMPOSE_DIR", SRC_ROOT.parents[2]))
+_DEPLOY_COMPOSE = _PUBLISHED_ROOT / "docker-compose.yml"
+_RESTORE_COMPOSE = _PUBLISHED_ROOT / "docker-compose.restore.yml"
 _SECRETS_ROOT = "/run/melora/db"
 
 _EXPECTED_MOUNTS: dict[str, dict[str, str]] = {
@@ -32,7 +38,10 @@ _EXPECTED_MOUNTS: dict[str, dict[str, str]] = {
 
 
 def _services() -> dict:
-    return yaml.safe_load(_DEPLOY_COMPOSE.read_text(encoding="utf-8"))["services"]
+    services: dict = {}
+    for compose_path in (_DEPLOY_COMPOSE, _RESTORE_COMPOSE):
+        services |= yaml.safe_load(compose_path.read_text(encoding="utf-8"))["services"]
+    return services
 
 
 def _normalized_mount(entry: str | dict) -> tuple[str, str, str]:
@@ -117,12 +126,11 @@ def test_no_service_loads_an_env_file() -> None:
         assert "env_file" not in service, f"{name} declara env_file"
 
 
-def test_postgres_starts_through_the_wrapper_and_runs_postgres() -> None:
-    postgres = _services()["postgres"]
-    assert postgres["entrypoint"] == ["bash", "/usr/local/bin/melora-postgres-entrypoint.sh"]
-    assert postgres["command"] == ["postgres"]
-    assert {
-        "source": "postgres_entrypoint",
-        "target": "/usr/local/bin/melora-postgres-entrypoint.sh",
-        "mode": 0o555,
-    } in postgres["configs"]
+def test_postgres_uses_the_image_wrapper_without_overriding_entrypoint_or_command() -> None:
+    """El envoltorio va dentro de la imagen; sobrescribirlo desde el compose lo saltaría o lo duplicaría."""
+    compose = yaml.safe_load(_DEPLOY_COMPOSE.read_text(encoding="utf-8"))
+    postgres = compose["services"]["postgres"]
+    assert "melora-postgres:" in postgres["image"]
+    for overridden in ("entrypoint", "command", "configs"):
+        assert overridden not in postgres, overridden
+    assert "configs" not in compose

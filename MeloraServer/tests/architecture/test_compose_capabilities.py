@@ -17,6 +17,7 @@ Ampliar la lista exige medirlo y cambiar esta prueba a propósito.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -26,22 +27,32 @@ import yaml
 from tests.architecture._source_tree import SRC_ROOT
 
 _SERVER_ROOT = SRC_ROOT.parents[1]
+# El publicado vive en la raíz del repositorio y `restore` en su fichero aparte. La variable permite
+# apuntar la prueba a una copia modificada para comprobar que se pone en rojo.
+_PUBLISHED_ROOT = Path(os.environ.get("MELORA_TEST_PUBLISHED_COMPOSE_DIR", _SERVER_ROOT.parent))
 _COMPOSES = {
-    "desarrollo": _SERVER_ROOT / "docker-compose.yml",
-    "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
+    "desarrollo": [_SERVER_ROOT / "docker-compose.yml"],
+    "publicado": [
+        _PUBLISHED_ROOT / "docker-compose.yml",
+        _PUBLISHED_ROOT / "docker-compose.restore.yml",
+    ],
 }
 _ENTRYPOINT = _SERVER_ROOT / "docker" / "melora-entrypoint.sh"
 _REQUIRED_SETPRIV_ARGUMENTS = ("--no-new-privs", "--inh-caps=-all", "--bounding-set=-all")
 _HARDENED_SERVICES = ("api", "worker", "restore")
 _EXPECTED_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "SETGID", "SETPCAP", "SETUID"]
 # El arranque oficial de postgres corrige como root el propietario (CHOWN) y el modo (FOWNER) de
-# sus carpetas de datos; el envoltorio del publicado necesita lo mismo para su directorio temporal.
+# sus carpetas de datos; el envoltorio de la imagen del publicado necesita lo mismo para su directorio temporal.
 _EXPECTED_POSTGRES_CAP_ADD = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
 
 
-def _service(compose_path: Path, name: str) -> dict[str, Any]:
-    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-    return document["services"][name]
+def _service(compose_paths: list[Path], name: str) -> dict[str, Any]:
+    """Busca el servicio en los ficheros del compose, que pueden repartirse sus servicios."""
+    for compose_path in compose_paths:
+        services = yaml.safe_load(compose_path.read_text(encoding="utf-8"))["services"]
+        if name in services:
+            return services[name]
+    raise KeyError(f"{name} no está en {[str(path) for path in compose_paths]}")
 
 
 @pytest.mark.parametrize("compose_name", sorted(_COMPOSES))

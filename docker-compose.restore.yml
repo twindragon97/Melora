@@ -1,0 +1,38 @@
+# Restauración de una copia de seguridad. Nunca se usa solo: se fusiona con docker-compose.yml, que declara
+# la red y los volúmenes. Lleva un perfil propio, así que un up del par fusionado no lo arranca; se
+# ejecuta a mano con api y worker parados (run sobre el servicio nombrado activa su perfil):
+#
+#   docker compose -p melora -f docker-compose.yml -f docker-compose.restore.yml run --rm restore /backups/NOMBRE_DE_LA_COPIA --yes
+#
+# api monta las pistas en sólo lectura y restaurar escribe, de ahí el servicio propio.
+
+services:
+  restore:
+    profiles: [restore]
+    image: ghcr.io/twindragon97/melora-api:1.0.0-rc.4
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
+    entrypoint: ["melora-entrypoint", "melora", "restore"]
+    networks: [melora-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MELORA_DB_HOST: postgres
+      MELORA_DB_PORT: "5432"
+      MELORA_DB_NAME: melora
+      MELORA_DB_OWNER_USER: melora_owner
+      MELORA_DB_APP_USER: melora_app
+      MELORA_DB_WORKER_USER: melora_worker
+      PUID: "1000"
+      PGID: "1000"
+    volumes:
+      - dbsecret-owner:/run/melora/db/owner:ro
+      - /DATA/AppData/melora/media:/data/media
+      - artwork:/data/artwork
+      - instance:/data/instance
+      # Con escritura: restore con una clave aportada la instala aquí, apartando la anterior.
+      - keyring:/keyring
+      # Sólo lectura: una restauración no debe poder estropear la copia de la que lee.
+      - /DATA/AppData/melora/backups:/backups:ro

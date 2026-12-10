@@ -58,11 +58,32 @@ Las imágenes están en el registro de GitHub, sólo para `linux/amd64`:
 ```
 ghcr.io/twindragon97/melora-api
 ghcr.io/twindragon97/melora-worker
+ghcr.io/twindragon97/melora-postgres
 ```
 
-Los pasos completos están en [`MeloraServer/deploy/README.md`](MeloraServer/deploy/README.md): el compose de
-despliegue, las variables y la primera puesta en marcha. En ZimaOS se importa ese compose como app personalizada.
-El icono es [`branding/melora-logo.png`](branding/melora-logo.png).
+El servidor se instala con el [`docker-compose.yml`](docker-compose.yml) de la raíz de este repositorio. Todos sus
+valores son literales: **no hay `.env`**. Se edita el propio fichero (o el formulario de la app, en ZimaOS), y como
+mínimo hay que poner el primer Owner en el servicio `api` (`MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL` y
+`MELORA_OWNER_PASSWORD`).
+
+- **ZimaOS:** en la tienda de apps, **Instalar una app personalizada → Importar**, con ese compose tal cual. Las
+  pistas y las copias quedan en `/DATA/AppData/melora/media` y `/DATA/AppData/melora/backups`.
+- **Docker en la línea de órdenes:** descarga el compose, edita el Owner y arranca. Para una versión concreta usa el
+  enlace fijo a su etiqueta, no `main` (la de este ejemplo es la `1.0.0-rc.4`):
+
+  ```sh
+  curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.4/docker-compose.yml
+  docker compose up -d
+  ```
+
+- **Restaurar una copia:** el servicio `restore` está en `docker-compose.restore.yml` y se lanza fusionado con el
+  principal, con el proyecto nombrado:
+  `docker compose -p melora -f docker-compose.yml -f docker-compose.restore.yml run --rm restore /backups/<copia> --yes`.
+
+Los pasos completos, la red propia `melora-net` (la base de datos sólo es alcanzable desde ella) y la primera puesta
+en marcha están en [`MeloraServer/deploy/README.md`](MeloraServer/deploy/README.md), y cada parámetro en
+[`MeloraServer/deploy/PARAMETERS.md`](MeloraServer/deploy/PARAMETERS.md). El icono es
+[`branding/melora-logo.png`](branding/melora-logo.png).
 
 ### La app
 

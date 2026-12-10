@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from .conftest import OVERRIDE_COMPOSE, SERVER_ROOT, compose_subprocess_environment
+from .conftest import SERVER_ROOT, compose_subprocess_environment, read_env_file, write_stack_override
 from .secret import Secret
 
 pytestmark = pytest.mark.e2e
@@ -22,7 +22,17 @@ ALIGNED_MARKER = "contraseña alineada"
 DATABASE_NAME = "melora"
 APP_ROLE = "melora_app"
 POSTGRES_IMAGE = "postgres:16-alpine"
-DEPLOY_COMPOSE_PATH = "MeloraServer/deploy/docker-compose.yml"
+# Sólo las imágenes construidas en local para api y worker; postgres queda con la oficial del compose anterior.
+PREVIOUS_OVERRIDE = """\
+services:
+  api:
+    image: melora-e2e/api:latest
+    pull_policy: never
+  worker:
+    image: melora-e2e/worker:latest
+    pull_policy: never
+"""
+DEPLOY_COMPOSE_PATH ="MeloraServer/deploy/docker-compose.yml"
 # Línea que sólo tenía el compose de despliegue que pedía las contraseñas de la base en el `.env`. Se busca
 # el commit que la retiró en vez de fijar un hash, que cambiaría si se reescribe el historial.
 LEGACY_PASSWORD_LINE = "MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?"
@@ -50,12 +60,15 @@ def aligned_count(stack) -> int:
     return logs.count(ALIGNED_MARKER)
 
 
-def run_psql(stack, password: Secret) -> subprocess.CompletedProcess[str]:
-    """Entra como el rol de app por TCP desde otro contenedor: dentro de postgres el bucle local es `trust`."""
+def run_psql(stack, password: Secret, network: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Entra como el rol de app por TCP desde otro contenedor: dentro de postgres el bucle local es `trust`.
+
+    `network` sólo se indica para el compose anterior, cuyos servicios están en la red por defecto del proyecto.
+    """
     __tracebackhide__ = True
     return subprocess.run(
         [
-            "docker", "run", "--rm", "--network", f"{stack.project}_default",
+            "docker", "run", "--rm", "--network", network or stack.network,
             "-e", "PGPASSWORD", "-e", "PGCONNECT_TIMEOUT=10",
             POSTGRES_IMAGE,
             "psql", "-h", "postgres", "-U", APP_ROLE, "-d", DATABASE_NAME,
@@ -175,6 +188,10 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
     }
     upgrading = compose_stack_factory(start=False, extra_env=legacy_passwords)
     previous_compose = previous_compose_file(tmp_path / "docker-compose.yml")
+    # El compose anterior usaba la imagen oficial de postgres y no tiene `restore`: la sobrescritura
+    # compartida de las pruebas (que fija la imagen propia de postgres) no encaja con esa forma.
+    previous_override = tmp_path / "previous.override.yml"
+    previous_override.write_text(PREVIOUS_OVERRIDE, encoding="utf-8")
 
     # Que el entorno del proceso no tape al env-file: las contraseñas viejas deben venir sólo de él.
     inherited_environment = {
@@ -188,7 +205,7 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
             [
                 "docker", "compose", "-p", upgrading.project,
                 "--env-file", str(upgrading.env_file),
-                "-f", str(previous_compose), "-f", str(OVERRIDE_COMPOSE), *args,
+                "-f", str(previous_compose), "-f", str(previous_override), *args,
             ],
             cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace",
             timeout=400, env=inherited_environment,
@@ -199,30 +216,49 @@ def test_upgrade_of_existing_install_realigns_roles_to_generated_passwords(
                 f"stderr: {result.stderr[-3000:]}"
             )
 
-    compose_previous("up", "-d", "--wait", "--wait-timeout", "180")
-    assert service_health(upgrading)["api"] == "healthy"
-    # El compose anterior no tiene volúmenes de secretos: es una instalación genuinamente previa.
-    assert read_volume_names(upgrading.project, "dbsecret") == []
-    # Sin esto, el rechazo posterior de la contraseña vieja no probaría nada: tiene que haber entrado antes.
-    legacy_app_password = Secret(legacy_passwords["MELORA_DB_APP_PASSWORD"])
-    legacy_login = run_psql(upgrading, legacy_app_password)
-    assert (legacy_login.returncode, legacy_login.stdout.strip()) == (0, APP_ROLE)
-    compose_previous("down")
+    try:
+        compose_previous("up", "-d", "--wait", "--wait-timeout", "180")
+        assert service_health(upgrading)["api"] == "healthy"
+        # El compose anterior no tiene volúmenes de secretos: es una instalación genuinamente previa.
+        assert read_volume_names(upgrading.project, "dbsecret") == []
+        # Sin esto, el rechazo posterior de la contraseña vieja no probaría nada: tiene que haber entrado antes.
+        legacy_app_password = Secret(legacy_passwords["MELORA_DB_APP_PASSWORD"])
+        previous_network = f"{upgrading.project}_default"
+        legacy_login = run_psql(upgrading, legacy_app_password, network=previous_network)
+        assert (legacy_login.returncode, legacy_login.stdout.strip()) == (0, APP_ROLE)
+        compose_previous("down")
 
-    # El mismo proyecto y sus volúmenes, ahora con el compose actual y el `.env` que aún lleva las viejas.
-    upgrading.up()
+        # El mismo proyecto y sus volúmenes, ahora con el compose actual y el `.env` que aún lleva las viejas.
+        # El compose actual no interpola el `.env`; la sobrescritura del arnés sí copiaría esas contraseñas a los
+        # servicios, así que se regenera sin ellas para que sigan viniendo sólo del env-file, como en una subida real.
+        current_values = {
+            name: value for name, value in read_env_file(upgrading.env_file).items()
+            if name not in legacy_passwords
+        }
+        write_stack_override(upgrading.override_file, current_values, upgrading.media_dir, upgrading.backups_dir)
+        upgrading.up()
 
-    health = service_health(upgrading)
-    assert health["api"] == "healthy"
-    assert health["worker"] == "running"
-    assert aligned_count(upgrading) == len(ROLES)
+        health = service_health(upgrading)
+        assert health["api"] == "healthy"
+        assert health["worker"] == "running"
+        assert aligned_count(upgrading) == len(ROLES)
 
-    generated = read_passwords(upgrading)
-    generated_has_expected_shape = bool(PASSWORD_PATTERN.fullmatch(generated["app"].value))
-    assert generated_has_expected_shape
-    app_password_was_replaced = generated["app"] != legacy_app_password
-    assert app_password_was_replaced
-    assert_app_login(upgrading, accepted=generated["app"], rejected=legacy_app_password)
+        generated = read_passwords(upgrading)
+        generated_has_expected_shape = bool(PASSWORD_PATTERN.fullmatch(generated["app"].value))
+        assert generated_has_expected_shape
+        app_password_was_replaced = generated["app"] != legacy_app_password
+        assert app_password_was_replaced
+        assert_app_login(upgrading, accepted=generated["app"], rejected=legacy_app_password)
+    finally:
+        # El compose anterior declara volúmenes (backups, media) que el actual no conoce, así que el `down -v`
+        # del arnés no los retira. Se quitan aquí, y sólo los de este proyecto.
+        upgrading.down()
+        leftovers = read_volume_names(upgrading.project, "_")
+        if leftovers:
+            subprocess.run(
+                ["docker", "volume", "rm", "-f", *leftovers],
+                check=False, capture_output=True, text=True, timeout=60,
+            )
 
 
 def read_volume_names(project: str, fragment: str) -> list[str]:

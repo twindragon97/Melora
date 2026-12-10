@@ -12,7 +12,7 @@ import yaml
 
 from tests.architecture._source_tree import SRC_ROOT
 
-_DEPLOY_COMPOSE = SRC_ROOT.parents[1] / "deploy" / "docker-compose.yml"
+_DEPLOY_COMPOSE = SRC_ROOT.parents[2] / "docker-compose.yml"
 
 _DATABASE = {
     "MELORA_DB_HOST",
@@ -76,4 +76,6 @@ def test_postgres_receives_nothing_from_the_application() -> None:
 
 
 def test_postgres_still_receives_the_database_names_it_needs() -> None:
-    assert _DATABASE <= _environment(_services()["postgres"])
+    # El anfitrión y el puerto los usan los clientes de la base, no la base misma.
+    needed = _DATABASE - {"MELORA_DB_HOST", "MELORA_DB_PORT"}
+    assert needed <= _environment(_services()["postgres"])

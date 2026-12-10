@@ -1,0 +1,200 @@
+# Melora: API, worker de descargas y PostgreSQL, con las imágenes publicadas en GHCR.
+#
+# Todos los valores son literales: este fichero se puede importar tal cual en ZimaOS, que no resuelve
+# variables ni admite huecos con corchetes angulares. Se edita aquí o en la interfaz de la plataforma.
+# Los parámetros y su significado se explican en MeloraServer/deploy/PARAMETERS.md.
+
+name: melora
+
+x-casaos:
+  architectures:
+    - amd64
+  main: api
+  index: /
+  port_map: "8000"
+  scheme: http
+  category: Media
+  icon: https://raw.githubusercontent.com/twindragon97/Melora/main/branding/melora-logo.png
+  title:
+    en_us: Melora
+    es_es: Melora
+  tagline:
+    en_us: Self-hosted multi-user music platform
+    es_es: Plataforma de música multiusuario autoalojada
+  description:
+    en_us: Melora is a self-hosted, multi-user music server. This app runs the API, the download worker and PostgreSQL.
+    es_es: Melora es un servidor de música autoalojado y multiusuario. Esta aplicación ejecuta la API, el worker de descargas y PostgreSQL.
+
+services:
+  postgres:
+    # La imagen lleva dentro el envoltorio del punto de entrada y el script que crea los roles y la base.
+    # Las contraseñas las genera ella en los volúmenes dbsecret y cada servicio monta sólo las que necesita.
+    image: ghcr.io/twindragon97/melora-postgres:1.0.0-rc.4
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    networks: [melora-net]
+    environment:
+      MELORA_DB_NAME: melora
+      MELORA_DB_OWNER_USER: melora_owner
+      MELORA_DB_APP_USER: melora_app
+      MELORA_DB_WORKER_USER: melora_worker
+      POSTGRES_DB: postgres
+      POSTGRES_USER: postgres
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dbsecret-superuser:/run/melora/db/superuser
+      - dbsecret-owner:/run/melora/db/owner
+      - dbsecret-app:/run/melora/db/app
+      - dbsecret-worker:/run/melora/db/worker
+      - dbsecret-backup:/run/melora/db/backup
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      # La primera creación de la base puede tardar un minuto o más en equipos modestos.
+      start_period: 300s
+
+  api:
+    image: ghcr.io/twindragon97/melora-api:1.0.0-rc.4
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
+    networks: [melora-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MELORA_DB_HOST: postgres
+      MELORA_DB_PORT: "5432"
+      MELORA_DB_NAME: melora
+      MELORA_DB_OWNER_USER: melora_owner
+      MELORA_DB_APP_USER: melora_app
+      MELORA_DB_WORKER_USER: melora_worker
+      PUID: "1000"
+      PGID: "1000"
+      # Owner inicial: sólo se lee si aún no hay un Owner activo; vacío, api no arranca y lo dice en su registro.
+      # Tras el primer arranque conviene vaciar la contraseña.
+      MELORA_OWNER_USERNAME: ""
+      MELORA_OWNER_EMAIL: ""
+      MELORA_OWNER_PASSWORD: ""
+      # Dirección pública con la que los clientes alcanzan el servidor (opcional).
+      MELORA_PUBLIC_URL: ""
+      # Credenciales de Last.fm (opcionales).
+      MELORA_LASTFM_API_KEY: ""
+      MELORA_LASTFM_SHARED_SECRET: ""
+      # Redes (CIDR, separadas por comas) de los proxies inversos de confianza. Vacío, ninguno.
+      MELORA_TRUSTED_PROXIES: ""
+      # Copia de seguridad nocturna automática (true o false).
+      MELORA_NIGHTLY_BACKUP_ENABLED: "true"
+      # Zona horaria de la copia nocturna, por ejemplo Europe/Madrid. Vacío, UTC.
+      MELORA_BACKUP_TIMEZONE: ""
+    ports:
+      - "8000:8000"
+    volumes:
+      # Pistas: api sólo las lee.
+      - /DATA/AppData/melora/media:/data/media:ro
+      - artwork:/data/artwork
+      - cache:/data/cache
+      - instance:/data/instance
+      - keyring:/keyring
+      # Copias: sólo api escribe.
+      - /DATA/AppData/melora/backups:/backups
+      # Contraseñas de base de sólo lectura: api migra como owner, sirve como app y copia como backup.
+      # No recibe la del worker.
+      - dbsecret-owner:/run/melora/db/owner:ro
+      - dbsecret-app:/run/melora/db/app:ro
+      - dbsecret-backup:/run/melora/db/backup:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 180s
+      retries: 5
+    x-casaos:
+      envs:
+        - container: MELORA_OWNER_USERNAME
+          description:
+            en_us: Username of the first Owner account. Only read while no Owner exists.
+            es_es: Nombre de usuario del primer Owner. Sólo se lee mientras no exista un Owner.
+        - container: MELORA_OWNER_EMAIL
+          description:
+            en_us: Email of the first Owner account.
+            es_es: Correo del primer Owner.
+        - container: MELORA_OWNER_PASSWORD
+          description:
+            en_us: Password of the first Owner account. Empty it after the first start.
+            es_es: Contraseña del primer Owner. Vacíala tras el primer arranque.
+        - container: MELORA_PUBLIC_URL
+          description:
+            en_us: Public address of the server, if it is reached from outside the local network.
+            es_es: Dirección pública del servidor, si se accede desde fuera de la red local.
+      ports:
+        - container: "8000"
+          description:
+            en_us: Melora API and web address.
+            es_es: Puerto de la API de Melora.
+      volumes:
+        - container: /data/media
+          description:
+            en_us: Folder where downloaded tracks are stored.
+            es_es: Carpeta donde se guardan las pistas descargadas.
+        - container: /backups
+          description:
+            en_us: Folder where backups are written.
+            es_es: Carpeta donde se escriben las copias de seguridad.
+
+  worker:
+    image: ghcr.io/twindragon97/melora-worker:1.0.0-rc.4
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, SETGID, SETPCAP, SETUID]
+    networks: [melora-net]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    environment:
+      MELORA_DB_HOST: postgres
+      MELORA_DB_PORT: "5432"
+      MELORA_DB_NAME: melora
+      MELORA_DB_OWNER_USER: melora_owner
+      MELORA_DB_APP_USER: melora_app
+      MELORA_DB_WORKER_USER: melora_worker
+      PUID: "1000"
+      PGID: "1000"
+      MELORA_PUBLIC_URL: ""
+      MELORA_LASTFM_API_KEY: ""
+      MELORA_LASTFM_SHARED_SECRET: ""
+      # Descargas que el worker procesa a la vez.
+      MELORA_WORKER_SLOTS: "4"
+    volumes:
+      - /DATA/AppData/melora/media:/data/media
+      - cache:/data/cache
+      - instance:/data/instance:ro
+      - toolchain:/data/toolchain
+      # El worker sólo ve la contraseña de melora_worker: ni owner, ni app, ni backup.
+      - dbsecret-worker:/run/melora/db/worker:ro
+      # Sólo lectura: quien genera la clave es api.
+      - keyring:/keyring:ro
+
+networks:
+  melora-net:
+
+volumes:
+  pgdata:
+  dbsecret-superuser:
+  dbsecret-owner:
+  dbsecret-app:
+  dbsecret-worker:
+  dbsecret-backup:
+  artwork:
+  cache:
+  instance:
+  keyring:
+  toolchain:

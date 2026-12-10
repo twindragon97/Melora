@@ -38,7 +38,8 @@ def _docker(*args: str) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.fixture(scope="module")
-def image() -> str:
+def image(e2e_images: None) -> str:
+    # `e2e_images` construye las imágenes; así la prueba no depende de que otra las haya construido antes.
     if shutil.which("docker") is None or _docker("image", "inspect", IMAGE).returncode != 0:
         pytest.skip(f"hace falta docker y la imagen {IMAGE}")
     return IMAGE

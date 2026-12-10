@@ -44,15 +44,18 @@ import yaml
 from tests.architecture._source_tree import SRC_ROOT
 
 _SERVER_ROOT = SRC_ROOT.parents[1]
+_REPO_ROOT = _SERVER_ROOT.parent
 
+# Cada compose es una tupla de ficheros que se leen fusionados: el publicado vive en la raíz del repositorio y
+# su servicio `restore` en un segundo fichero que sólo se usa junto al primero.
 _FULL_COMPOSES = {
-    "desarrollo": _SERVER_ROOT / "docker-compose.yml",
-    "publicado": _SERVER_ROOT / "deploy" / "docker-compose.yml",
+    "desarrollo": (_SERVER_ROOT / "docker-compose.yml",),
+    "publicado": (_REPO_ROOT / "docker-compose.yml", _REPO_ROOT / "docker-compose.restore.yml"),
 }
 
 _AUXILIARY_COMPOSES = {
-    "desarrollo-auxiliar": _SERVER_ROOT / "docker-compose.dev.yml",
-    "pruebas-e2e": _SERVER_ROOT / "tests" / "e2e" / "compose.override.yml",
+    "desarrollo-auxiliar": (_SERVER_ROOT / "docker-compose.dev.yml",),
+    "pruebas-e2e": (_SERVER_ROOT / "tests" / "e2e" / "compose.override.yml",),
 }
 
 _COMPOSES = {**_FULL_COMPOSES, **_AUXILIARY_COMPOSES}
@@ -61,29 +64,36 @@ _EXPECTED_WRITERS = {"api", "restore"}
 
 _KEYRING_VOLUME = "keyring"
 
-# Orígenes interpolados admitidos, con su motivo. Ruta de copias de seguridad en el anfitrión
-# (valor por defecto: volumen `backups`); no es el llavero y `restore` la monta en solo lectura.
-# Ruta de las pistas en el anfitrión (valor por defecto: volumen `media`); tampoco es el llavero.
+# Orígenes interpolados admitidos en el compose de desarrollo, con su motivo. Ruta de copias de seguridad en el
+# anfitrión (valor por defecto: volumen `backups`); no es el llavero y `restore` la monta en solo lectura.
+# El compose publicado no admite ninguna: sus rutas del anfitrión son literales.
 _ALLOWED_INTERPOLATED_SOURCES = {
     "${MELORA_BACKUP_HOST_PATH:-backups}",
-    "${MELORA_MEDIA_HOST_PATH:-media}",
 }
 
-_compose_params = pytest.mark.parametrize("compose_path", list(_COMPOSES.values()), ids=list(_COMPOSES))
+_compose_params = pytest.mark.parametrize("compose_files", list(_COMPOSES.values()), ids=list(_COMPOSES))
 _full_compose_params = pytest.mark.parametrize(
-    "compose_path", list(_FULL_COMPOSES.values()), ids=list(_FULL_COMPOSES)
+    "compose_files", list(_FULL_COMPOSES.values()), ids=list(_FULL_COMPOSES)
 )
 
 
-def _document(compose_path: Path) -> dict[str, Any]:
-    document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
-    assert isinstance(document, dict), f"{compose_path} no es un mapa YAML"
-    return document
+def _document(compose_files: tuple[Path, ...]) -> dict[str, Any]:
+    """Los ficheros fusionados: servicios y volúmenes se unen; `include` y demás claves se conservan."""
+    merged: dict[str, Any] = {}
+    for compose_path in compose_files:
+        document = yaml.safe_load(compose_path.read_text(encoding="utf-8"))
+        assert isinstance(document, dict), f"{compose_path} no es un mapa YAML"
+        for key, value in document.items():
+            if isinstance(value, dict) and isinstance(merged.get(key), dict):
+                merged[key] = {**merged[key], **value}
+            else:
+                merged[key] = value
+    return merged
 
 
-def _services(compose_path: Path) -> dict[str, dict[str, Any]]:
-    services = _document(compose_path).get("services")
-    assert isinstance(services, dict) and services, f"sin bloque `services:` en {compose_path}"
+def _services(compose_files: tuple[Path, ...]) -> dict[str, dict[str, Any]]:
+    services = _document(compose_files).get("services")
+    assert isinstance(services, dict) and services, f"sin bloque `services:` en {compose_files}"
     return services
 
 
@@ -108,13 +118,15 @@ def _is_interpolated(source: str) -> bool:
     return "$" in source.replace("$$", "")
 
 
-def _interpolated_source_offenders(services: dict[str, dict[str, Any]]) -> list[str]:
+def _interpolated_source_offenders(
+    services: dict[str, dict[str, Any]], allowed: set[str] = frozenset(_ALLOWED_INTERPOLATED_SOURCES)
+) -> list[str]:
     """`servicio: origen` de cada montaje con origen interpolado que no coincide exactamente con uno admitido."""
     return sorted(
         f"{name}: {source}"
         for name, service in services.items()
         for mount in service.get("volumes") or []
-        if _is_interpolated(source := _source_text(mount)) and source not in _ALLOWED_INTERPOLATED_SOURCES
+        if _is_interpolated(source := _source_text(mount)) and source not in allowed
     )
 
 
@@ -133,13 +145,13 @@ def _is_writable_mount(mount: Any) -> bool | None:
     raise AssertionError(f"montaje con una forma inesperada: {mount!r}")
 
 
-def _keyring_mounts(compose_path: Path) -> dict[str, bool]:
+def _keyring_mounts(compose_files: tuple[Path, ...]) -> dict[str, bool]:
     """Devuelve `{servicio: con_escritura}` para cada servicio que monta el volumen `keyring`.
 
     Un servicio con varios montajes de `keyring` cuenta como escritor si alguno escribe.
     """
     mounts: dict[str, bool] = {}
-    for name, service in _services(compose_path).items():
+    for name, service in _services(compose_files).items():
         for mount in service.get("volumes") or []:
             writable = _is_writable_mount(mount)
             if writable is not None:
@@ -148,8 +160,8 @@ def _keyring_mounts(compose_path: Path) -> dict[str, bool]:
 
 
 @_compose_params
-def test_no_service_inherits_mounts_with_volumes_from(compose_path: Path) -> None:
-    offenders = sorted(name for name, service in _services(compose_path).items() if "volumes_from" in service)
+def test_no_service_inherits_mounts_with_volumes_from(compose_files: tuple[Path, ...]) -> None:
+    offenders = sorted(name for name, service in _services(compose_files).items() if "volumes_from" in service)
     assert not offenders, (
         f"servicios con `volumes_from`: {offenders}. Heredar los montajes de `api` o `restore` "
         "daría acceso de escritura al llavero sin que el servicio mencione `keyring`, y esta "
@@ -158,8 +170,8 @@ def test_no_service_inherits_mounts_with_volumes_from(compose_path: Path) -> Non
 
 
 @_compose_params
-def test_no_service_uses_extends(compose_path: Path) -> None:
-    offenders = sorted(name for name, service in _services(compose_path).items() if "extends" in service)
+def test_no_service_uses_extends(compose_files: tuple[Path, ...]) -> None:
+    offenders = sorted(name for name, service in _services(compose_files).items() if "extends" in service)
     assert not offenders, (
         f"servicios con `extends`: {offenders}. `yaml.safe_load` no lo resuelve: un servicio que "
         "extienda a `api` heredaría su escritura sobre `keyring` sin mencionarlo, y esta "
@@ -168,16 +180,16 @@ def test_no_service_uses_extends(compose_path: Path) -> None:
 
 
 @_compose_params
-def test_compose_has_no_top_level_include(compose_path: Path) -> None:
-    assert "include" not in _document(compose_path), (
+def test_compose_has_no_top_level_include(compose_files: tuple[Path, ...]) -> None:
+    assert "include" not in _document(compose_files), (
         "`include` trae servicios y volúmenes de otros ficheros que esta prueba no lee: podrían "
         "montar `keyring` con escritura sin aparecer aquí."
     )
 
 
 @_compose_params
-def test_top_level_volumes_cannot_alias_another_physical_volume(compose_path: Path) -> None:
-    volumes = _document(compose_path).get("volumes") or {}
+def test_top_level_volumes_cannot_alias_another_physical_volume(compose_files: tuple[Path, ...]) -> None:
+    volumes = _document(compose_files).get("volumes") or {}
     problems: list[str] = []
     for name, spec in volumes.items():
         spec = spec or {}
@@ -197,13 +209,25 @@ def test_top_level_volumes_cannot_alias_another_physical_volume(compose_path: Pa
     )
 
 
-@_compose_params
-def test_interpolated_mount_sources_are_allow_listed(compose_path: Path) -> None:
-    offenders = _interpolated_source_offenders(_services(compose_path))
+@pytest.mark.parametrize(
+    "compose_files",
+    [files for name, files in _COMPOSES.items() if name != "publicado"],
+    ids=[name for name in _COMPOSES if name != "publicado"],
+)
+def test_interpolated_mount_sources_are_allow_listed(compose_files: tuple[Path, ...]) -> None:
+    offenders = _interpolated_source_offenders(_services(compose_files))
     assert not offenders, (
         f"montajes con origen interpolado fuera de la lista de excepciones: {offenders}. Una "
         "variable puede resolverse a `keyring` al desplegar y dar escritura sin que esta prueba "
         "lo vea; si es legítimo, añadirlo a `_ALLOWED_INTERPOLATED_SOURCES` con su motivo."
+    )
+
+
+def test_published_compose_mount_sources_are_never_interpolated() -> None:
+    offenders = _interpolated_source_offenders(_services(_FULL_COMPOSES["publicado"]), allowed=set())
+    assert not offenders, (
+        f"montajes con origen interpolado en el compose publicado: {offenders}. Ese compose se importa "
+        "tal cual en plataformas que no resuelven variables y sus rutas del anfitrión son literales."
     )
 
 
@@ -218,6 +242,7 @@ def _synthetic_services(*mounts: Any) -> dict[str, dict[str, Any]]:
         "${MELORA_BACKUP_HOST_PATH:-backups}${KR2}:/k2",
         "${MELORA_BACKUP_HOST_PATH:-backups}x:/k",
         "x${MELORA_BACKUP_HOST_PATH:-backups}:/k",
+        "${MELORA_MEDIA_HOST_PATH:-media}:/data/media",
         {"type": "volume", "source": "$KR", "target": "/keyring"},
     ],
 )
@@ -239,16 +264,16 @@ def test_interpolated_source_check_accepts_allowed_and_escaped_sources(mount: An
 
 
 @_compose_params
-def test_no_unexpected_service_mounts_keyring_writable(compose_path: Path) -> None:
-    writers = {name for name, writable in _keyring_mounts(compose_path).items() if writable}
+def test_no_unexpected_service_mounts_keyring_writable(compose_files: tuple[Path, ...]) -> None:
+    writers = {name for name, writable in _keyring_mounts(compose_files).items() if writable}
     assert writers <= _EXPECTED_WRITERS, (
         f"escritores del llavero: {sorted(writers)}, sólo se admiten {sorted(_EXPECTED_WRITERS)}."
     )
 
 
 @_full_compose_params
-def test_exactly_the_expected_services_mount_keyring_writable(compose_path: Path) -> None:
-    mounts = _keyring_mounts(compose_path)
+def test_exactly_the_expected_services_mount_keyring_writable(compose_files: tuple[Path, ...]) -> None:
+    mounts = _keyring_mounts(compose_files)
     writers = {name for name, writable in mounts.items() if writable}
     assert writers == _EXPECTED_WRITERS, (
         f"escritores del llavero: {sorted(writers)}, esperados {sorted(_EXPECTED_WRITERS)}. "
@@ -258,8 +283,8 @@ def test_exactly_the_expected_services_mount_keyring_writable(compose_path: Path
 
 
 @_full_compose_params
-def test_restore_mounts_keyring_writable(compose_path: Path) -> None:
-    mounts = _keyring_mounts(compose_path)
+def test_restore_mounts_keyring_writable(compose_files: tuple[Path, ...]) -> None:
+    mounts = _keyring_mounts(compose_files)
     assert mounts.get("restore") is True, (
         "`restore` debe montar el volumen `keyring` con escritura: `restore --key-file` instala "
         "ahí la clave aportada, apartando la anterior."
@@ -267,8 +292,8 @@ def test_restore_mounts_keyring_writable(compose_path: Path) -> None:
 
 
 @_full_compose_params
-def test_worker_mounts_keyring_read_only(compose_path: Path) -> None:
-    mounts = _keyring_mounts(compose_path)
+def test_worker_mounts_keyring_read_only(compose_files: tuple[Path, ...]) -> None:
+    mounts = _keyring_mounts(compose_files)
     assert mounts.get("worker") is False, (
         "`worker` debe montar `keyring` en solo lectura: ejecuta yt-dlp y no debe poder "
         "fabricar una segunda clave en un volumen vacío."

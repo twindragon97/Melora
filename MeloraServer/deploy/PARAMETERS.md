@@ -1,11 +1,13 @@
 # Parámetros de Melora
 
-Esta guía recoge lo que se puede configurar en un despliegue con `docker-compose.yml` de este directorio. El
-`README.md` explica cómo instalar; aquí está cada parámetro, su valor por defecto y qué pasa si lo cambias.
+Esta guía recoge lo que se puede configurar en un despliegue con el `docker-compose.yml` de la raíz del repositorio.
+El `README.md` de este directorio explica cómo instalar; aquí está cada parámetro, su valor por defecto y qué pasa si
+lo cambias.
 
-Todos los parámetros son variables de entorno que se escriben en el `.env` de este directorio (se parte de
-`env.example`). Una línea con el valor vacío (`NOMBRE=`) cuenta como «no definida» y se usa el valor por defecto.
-`.env` nunca se versiona ni se comparte: puede contener secretos.
+No hay `.env`: el compose lleva todos sus valores escritos tal cual (ZimaOS no resuelve variables). Un parámetro se
+cambia editando su línea en el compose, o en el formulario de la app si instalas en ZimaOS. Un valor entre comillas
+vacías (`NOMBRE: ""`) cuenta como «no definido» y se usa el valor por defecto. El compose puede contener secretos
+(la contraseña del Owner, las claves de Last.fm): no lo compartas relleno.
 
 ## 1. Imprescindibles
 
@@ -15,50 +17,50 @@ Sin estos, la instalación no arranca o no es utilizable:
 |---|---|
 | `MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL`, `MELORA_OWNER_PASSWORD` | El primer Owner. Ver el apartado 6. |
 
-Todo lo demás tiene un valor por defecto que sirve. Si no cambias nada más, Melora funciona con: la API en el
-puerto 8000 del anfitrión, la clave maestra generada en el primer arranque, la copia nocturna encendida (03:00 UTC),
-4 descargas simultáneas y los datos en volúmenes con nombre. Un valor que dejes tal como viene en `env.example`
-entre `<` y `>` (por ejemplo `<USUARIO_OWNER>`) es un marcador sin editar y se rechaza.
+Todo lo demás tiene un valor que sirve. Si no cambias nada más, Melora funciona con: la API en el puerto 8000 del
+anfitrión, la clave maestra generada en el primer arranque, la copia nocturna encendida (03:00 UTC), 4 descargas
+simultáneas, las pistas en `/DATA/AppData/melora/media`, las copias en `/DATA/AppData/melora/backups` y el resto de
+los datos en volúmenes con nombre. Un valor que dejes entre `<` y `>` (por ejemplo `<USUARIO_OWNER>`) es un marcador
+sin editar y se rechaza.
 
 ## 2. Ajustes habituales
 
-Son los que el compose ya pasa al contenedor, de modo que basta con ponerlos en el `.env`:
+Son los que el compose ya trae escritos; se cambian en su línea del compose (o en el formulario de ZimaOS):
 
-| Variable | Defecto | Efecto | Lee |
+| Parámetro | Valor en el compose | Efecto | Dónde se edita |
 |---|---|---|---|
-| `MELORA_VERSION` | `latest` | Etiqueta de las imágenes. `latest` es la última versión estable; fija un número (p. ej. `1.0.0`) para decidir tú cuándo actualizas. | compose |
-| `MELORA_API_PUBLISHED_PORT` | `8000` | Puerto del anfitrión donde se publica la API. Dentro del contenedor sigue siendo el 8000. | compose |
+| Etiqueta de las imágenes | `1.0.0-rc.4` | Versión de `melora-api`, `melora-worker` y `melora-postgres`; las tres llevan la misma. Para actualizar se cambia en los servicios `postgres`, `api` y `worker` y en el servicio `restore` del fichero de restauración. Las pre-releases no tienen `latest`. | `image:` de cada servicio |
+| Puerto de la API | `"8000:8000"` | El primer número es el puerto del anfitrión; dentro del contenedor sigue siendo el 8000. | `ports:` de `api` |
+| Carpeta de pistas | `/DATA/AppData/melora/media` | Carpeta del anfitrión para las pistas. Ruta absoluta; se escribe igual en `api`, `worker` y `restore`. | `volumes:` de `api`, `worker` y `restore` |
+| Carpeta de copias | `/DATA/AppData/melora/backups` | Carpeta del anfitrión para las copias. Recomendable un disco distinto del de los datos. Igual en `api` y `restore`. | `volumes:` de `api` y `restore` |
 | `MELORA_PUBLIC_URL` | vacío | Dirección con la que los clientes llegan al servidor (`http://192.168.1.10:8000` o `https://musica.example.org`). Se usa en los enlaces de invitación, de restablecimiento y en el retorno de Last.fm. Sólo `http` o `https`, sin usuario, sin parámetros ni `#`; admite una ruta si el proxy cuelga Melora de un subdirectorio. Con `http` el log lo avisa: todo viaja sin cifrar, contraseñas incluidas; aceptable sólo en una red local de confianza. | api, worker |
 | `MELORA_TRUSTED_PROXIES` | vacío | Proxies inversos de confianza (apartado 5). | api |
 | `MELORA_NIGHTLY_BACKUP_ENABLED` | `true` | Copia nocturna automática (`true`/`false`). | api |
 | `MELORA_BACKUP_TIMEZONE` | vacío (UTC) | Zona horaria IANA (p. ej. `Europe/Madrid`) en la que se calcula la hora de la copia nocturna (03:00 de esa zona). Un nombre que no existe impide arrancar. | api |
 | `MELORA_WORKER_SLOTS` | `4` | Descargas que el worker procesa a la vez. Entero, mínimo 1. | worker |
-| `MELORA_MEDIA_HOST_PATH` | vacío (volumen `media`) | Carpeta del anfitrión para las pistas. Ruta absoluta; sin `/` se toma como nombre de volumen y compose falla. | compose |
-| `MELORA_BACKUP_HOST_PATH` | vacío (volumen `backups`) | Carpeta del anfitrión para las copias. Recomendable un disco distinto del de los datos. | compose |
-| `PUID`, `PGID` | `1000` | Usuario y grupo con los que corren `api` y `worker` (apartado 12). | compose |
-| `MELORA_DB_SUPERUSER_USER` | `postgres` | Nombre del superusuario de PostgreSQL; sólo lo usa el contenedor `postgres`. | compose |
+| `PUID`, `PGID` | `"1000"` | Usuario y grupo con los que corren `api` y `worker` (apartado 12). | `environment:` de `api`, `worker` y `restore` |
 
 ## 3. Cómo añadir otro parámetro
 
-El compose sólo pasa a cada contenedor las variables que aparecen en su `environment`. **Una variable que esté en el
-`.env` pero no en el `environment` del servicio no llega al contenedor**, y el servidor la ignora sin avisar.
+El compose sólo pasa a cada contenedor las variables que aparecen en su `environment`. **Una variable que no esté
+en el `environment` del servicio no llega al contenedor**, y el servidor la ignora sin avisar.
 
-Para ajustar un parámetro de las tablas del apartado 15, añade una línea al `environment` del servicio que lo lee
-(la columna «Lee» dice cuál; si dice «api, worker», a los dos):
+Para ajustar un parámetro de las tablas del apartado 15, añade al `environment` del servicio que lo lee (la columna
+«Lee» dice cuál; si dice «api, worker», a los dos) una línea con su **valor literal**:
 
 ```yaml
   api:
     environment:
       # ...las líneas que ya hay...
-      MELORA_LOG_LEVEL: ${MELORA_LOG_LEVEL:-}
+      MELORA_LOG_LEVEL: "DEBUG"
 ```
 
-y pon el valor en el `.env` (`MELORA_LOG_LEVEL=DEBUG`). Con `:-` vacío se usa el valor por defecto del servidor. En
-lugar de editar el compose puedes crear un `docker-compose.override.yml` en este directorio con sólo ese bloque
-(`services: api: environment: ...`); Compose lo une al principal solo. Después, `docker compose up -d` recrea los
-contenedores afectados.
+No uses `${...}` ni `<...>`: ZimaOS no los resuelve y el compose publicado no los lleva. Los valores van entre
+comillas, también los números y `true`/`false`. En ZimaOS, la línea nueva se añade editando la app (en su formulario
+de variables, o en el compose de la app si tu versión permite editarlo); por línea de órdenes, se edita el fichero.
+Después, `docker compose up -d` recrea los contenedores afectados.
 
-**No uses `env_file:`** en `api` ni en `worker`: metería todo el `.env` en ese contenedor, secretos incluidos
+**No uses `env_file:`** en `api` ni en `worker`: metería todos sus valores en ese contenedor, secretos incluidos
 (contraseña del Owner, claves de Last.fm, clave maestra), y el reparto de secretos entre servicios deja de valer.
 
 ## 4. Qué no se puede cambiar después del primer arranque
@@ -71,11 +73,12 @@ contenedores afectados.
 | El Owner inicial | Sólo se lee mientras no exista un Owner activo; cambiar las variables después no hace nada. |
 | `MELORA_ENVIRONMENT` | Debe ser `production` (el valor por defecto). `development` es sólo para quien desarrolla Melora. |
 
-Se pueden cambiar sin riesgo (recrear los contenedores basta): `MELORA_VERSION`, las rutas de carpetas del anfitrión
-(moviendo antes los datos), puerto publicado, proxy, copias y todo el ajuste fino. `PUID`/`PGID` también, salvo que
-las pistas o las copias estén en una carpeta del anfitrión: el contenedor no le cambia el dueño. Si son las pistas y
-no puede escribir, el worker no arranca; si son las copias, `api` arranca, deja la advertencia en su log y en la
-pantalla de copias de Administración, y las copias fallan (apartado 12).
+Se pueden cambiar sin riesgo (recrear los contenedores basta): la etiqueta de las imágenes, las rutas de carpetas del
+anfitrión (moviendo antes los datos), el puerto publicado, el proxy, las copias y todo el ajuste fino. `PUID`/`PGID`
+también, pero las pistas y las copias están en carpetas del anfitrión y el contenedor no les cambia el dueño
+(salvo la raíz vacía de root, apartado 12): si el nuevo usuario no puede escribir en las pistas, el worker no arranca;
+si no puede escribir en las copias, `api` arranca, deja la advertencia en su log y en la pantalla de copias de
+Administración, y las copias fallan.
 
 ## 5. Red y proxy
 
@@ -86,16 +89,22 @@ TLS delante.
 la cabecera `X-Forwarded-For` para saber la IP real del cliente (la usa para los límites de intentos de login y de
 peticiones). Vacío, el valor por defecto, significa ninguno. Cómo declararlo bien:
 
-- **Pon sólo la IP del proxy tal como la ve `api`** (una IP o un `/32`), no la red entera del compose ni tu LAN.
-  Cuanto más amplia la lista, más gente puede hacerse pasar por otra IP. Se rechazan `*`, `0.0.0.0/0` y `::/0`, las
-  redes más amplias que `/8` (IPv4) o `/16` (IPv6) y las IPv6 que incrustan IPv4 de forma equivalente. Una entrada con
-  un valor inválido impide arrancar.
+- **Pon sólo la IP exacta del proxy tal como la ve `api`** (una IP o un `/32`), **nunca la subred de `melora-net`**
+  ni tu LAN: todo contenedor de esa red podría falsificar su IP de cliente y saltarse los límites por IP. Cuanto más
+  amplia la lista, más gente puede hacerse pasar por otra IP. Se rechazan `*`, `0.0.0.0/0` y `::/0`, las redes más
+  amplias que `/8` (IPv4) o `/16` (IPv6) y las IPv6 que incrustan IPv4 de forma equivalente. Una entrada con un valor
+  inválido impide arrancar.
+- **Aislamiento de la base.** `postgres` sólo se alcanza desde `melora-net`, la red propia del proyecto: ningún otro
+  contenedor del equipo llega a `postgres:5432`, tampoco en ZimaOS. Un proxy en otro contenedor que se una a
+  `melora-net` para llegar a `api` pasa a estar en esa red, y desde ahí sí vería la base (sin la contraseña no entra,
+  pero está al alcance): úsalo sólo si confías en él. La IP de un contenedor puede cambiar al recrearlo, así que
+  tras recrear el proxy comprueba que sigue siendo la que pusiste. El nombre real de la red lleva el del proyecto como
+  prefijo (`docker network ls`).
 - **Con proxy activo, el puerto de `api` no debe ser alcanzable sin pasar por él.** Según dónde esté el proxy:
-  - **Proxy en un contenedor de la red del compose** (lo recomendable): pon la IP de ese contenedor y **quita** la
-    línea `ports:` de `api`; el proxy llega por la red interna. Su IP puede cambiar al recrearlo: fíjala con
-    `ipv4_address` dentro de una subred que declares en `networks:` del compose.
+  - **Proxy en un contenedor unido a `melora-net`** (lo recomendable): pon la IP de ese contenedor y **quita** la
+    línea `ports:` de `api`; el proxy llega por la red interna.
   - **Proxy instalado en el propio anfitrión**: publica el puerto sólo en el bucle local (cambia en el compose
-    `"${MELORA_API_PUBLISHED_PORT:-8000}:8000"` por `"127.0.0.1:${MELORA_API_PUBLISHED_PORT:-8000}:8000"`). `api`
+    `"8000:8000"` por `"127.0.0.1:8000:8000"`). `api`
     verá al proxy con la IP de la pasarela del bridge, y ésa es la que hay que poner. Ten en cuenta que entonces
     cualquier proceso del anfitrión puede falsificar su IP. Publicar en `127.0.0.1` sólo protege de la LAN con
     Docker Engine 28 o posterior; con una versión anterior, los equipos de tu red podían llegar a un puerto
@@ -126,8 +135,9 @@ sólo si no existe ya un Owner activo (nunca se sobrescribe). Si faltan y no hay
 
 - Cada una admite una variante `_FILE` (`MELORA_OWNER_USERNAME_FILE`, `MELORA_OWNER_EMAIL_FILE`,
   `MELORA_OWNER_PASSWORD_FILE`) con la ruta de un fichero montado dentro del contenedor. No definas una variable y su `_FILE` a la vez: es un error de configuración.
-- Para no dejar la contraseña en el `.env`, vacíala **y** recrea `api` (`docker compose up -d`); si sólo la vacías,
-  el contenedor en marcha la conserva. Evita comillas y espacios en la contraseña.
+- Para no dejar la contraseña en el compose, vacíala (`MELORA_OWNER_PASSWORD: ""`) **y** recrea `api`
+  (`docker compose up -d`); si sólo la vacías sin recrear, el contenedor en marcha la conserva. Evita comillas y
+  espacios en la contraseña.
 - Después entra desde la app con esa cuenta e invita a los demás usuarios.
 
 ## 7. Clave maestra
@@ -155,8 +165,8 @@ seguridad no la incluye por diseño**: guárdala aparte.
 
 ## 8. Contraseñas internas y sus volúmenes
 
-Las contraseñas de PostgreSQL (superusuario y roles `owner`, `app`, `worker`, `backup`) **no van en el `.env`**: las
-genera `postgres` en el primer arranque, una por rol, en volúmenes `dbsecret-<rol>` (`/run/melora/db/<rol>/password`).
+Las contraseñas de PostgreSQL (superusuario y roles `owner`, `app`, `worker`, `backup`) **no se escriben en el
+compose**: las genera `postgres` en el primer arranque, una por rol, en volúmenes `dbsecret-<rol>` (`/run/melora/db/<rol>/password`).
 Un fichero que ya tiene contenido no se regenera; si pones uno a mano, guárdalo sin salto de línea al final de estilo
 Windows (CRLF): `postgres` se quedaría con el retorno de carro como parte de la contraseña, la API no, y la conexión
 se rechazaría. Cada servicio monta, en sólo lectura, sólo los de los roles que usa:
@@ -171,7 +181,7 @@ No montes un volumen `dbsecret-*` en un servicio que no lo necesita.
 Las variables `MELORA_DB_OWNER_PASSWORD`, `MELORA_DB_APP_PASSWORD`, `MELORA_DB_WORKER_PASSWORD`,
 `MELORA_DB_BACKUP_PASSWORD` y sus variantes `MELORA_DB_OWNER_PASSWORD_FILE`, `MELORA_DB_APP_PASSWORD_FILE`,
 `MELORA_DB_WORKER_PASSWORD_FILE` y `MELORA_DB_BACKUP_PASSWORD_FILE` existen para otros despliegues; con este compose
-no se pasan al contenedor y se ignoran: no las rellenes. Si vienes de una instalación que las tenía en el `.env`, ver «Actualizar» en `README.md`.
+no se pasan al contenedor y se ignoran: no las añadas.
 
 `MELORA_DB_HOST` (`postgres`) y `MELORA_DB_PORT` (`5432`) los fija el compose; no los cambies.
 
@@ -182,8 +192,9 @@ La copia nocturna usa `MELORA_NIGHTLY_BACKUP_ENABLED` y `MELORA_BACKUP_TIMEZONE`
 explicados en `README.md`. Recuerda:
 
 - Guarda la clave maestra aparte (apartado 7).
-- `restore` se ejecuta con `docker compose run --rm restore /backups/<copia>`; sin `--yes` sólo muestra lo que
-  restauraría. Sus códigos de salida están en `README.md`.
+- `restore` está en `docker-compose.restore.yml` y se ejecuta con
+  `docker compose -p melora -f docker-compose.yml -f docker-compose.restore.yml run --rm restore /backups/<copia>`;
+  sin `--yes` sólo muestra lo que restauraría. Sus códigos de salida están en `README.md`.
 - Tras restaurar se revocan todas las sesiones: los usuarios tendrán que volver a entrar.
 
 ## 10. Last.fm
@@ -220,26 +231,30 @@ envío de escuchas se ajustan en el apartado 15.
 
 | Dentro del contenedor | Volumen | Lo escribe | Contiene |
 |---|---|---|---|
-| `/data/media` | `media` (o `MELORA_MEDIA_HOST_PATH`) | `worker` | pistas; `api` las ve en sólo lectura |
+| `/data/media` | carpeta `/DATA/AppData/melora/media` del anfitrión | `worker` | pistas; `api` las ve en sólo lectura |
 | `/data/artwork` | `artwork` | `api` | carátulas |
 | `/data/cache`, `/data/instance` | `cache`, `instance` | `api` (`cache` también `worker`) | caché e identidad de la instancia; `worker` ve `instance` en sólo lectura |
 | `/data/toolchain` | `toolchain` | `worker` | yt-dlp |
 | `/keyring` | `keyring` | `api` | clave maestra |
-| `/backups` | `backups` (o `MELORA_BACKUP_HOST_PATH`) | `api` | copias |
+| `/backups` | carpeta `/DATA/AppData/melora/backups` del anfitrión | `api` | copias |
 | `/var/lib/postgresql/data` | `pgdata` | `postgres` | la base |
 
 `PUID` y `PGID` fijan con qué usuario y grupo corren `api` y `worker`. El punto de entrada de la imagen ajusta la
 cuenta `melora` a esos ids, reasigna el propietario de las carpetas de datos y baja privilegios (sin capacidades y
-con `no-new-privileges`). Si usas una carpeta propia para las pistas o las copias, pon en `PUID`/`PGID` el usuario y
-grupo de su dueño (`id -u`, `id -g` en Linux): el contenedor **no cambia nunca el propietario de una carpeta del
-anfitrión montada en `/data/media` o `/backups`**. En cambio, una carpeta del anfitrión montada con un override en
+con `no-new-privileges`). Las pistas y las copias están en carpetas del anfitrión, y el contenedor **no cambia el
+propietario de esas carpetas, con una única excepción**: si la carpeta de pistas o la de copias no existía, Docker la
+crea como root; al arrancar, Melora se adjudica **sólo esa raíz** (sin recursión y sin tocar el modo) cuando está
+vacía y es de root, y lo deja en el registro. Una carpeta con contenido, o de otro dueño, no se toca: si el usuario
+`PUID`/`PGID` no puede escribir en ella, la comprobación de acceso lo avisa (apartado 17). En ese caso pon en
+`PUID`/`PGID` el usuario y grupo de su dueño (`id -u`, `id -g` en Linux) o cambia el dueño de la carpeta. En
+cambio, una carpeta del anfitrión montada con un override en
 otra ruta de datos (`/data/artwork`, `/data/cache`, `/data/instance`, `/keyring`, `/data/toolchain`) sí se reasigna
 entera, con todo lo que contenga: usa siempre una carpeta vacía dedicada sólo a eso.
 
-Con una excepción que conviene conocer: el punto de entrada decide que `/data/media` o `/backups` es un volumen con
-nombre de Docker (y entonces reasigna su propietario de forma recursiva) **por la forma de la ruta de origen**: si
-termina en `…/volumes/<algo>/_data`. Una carpeta del anfitrión cuya ruta tenga esa forma se trata como volumen y se
-le reasigna el propietario entero. No uses una carpeta así.
+Una advertencia más: el punto de entrada decide que `/data/media` o `/backups` es un volumen con nombre de Docker (y
+entonces reasigna su propietario de forma recursiva) **por la forma de la ruta de origen**: si termina en
+`…/volumes/<algo>/_data`. Una carpeta del anfitrión cuya ruta tenga esa forma se trata como volumen y se le reasigna
+el propietario entero. No uses una carpeta así.
 
 Si quieres entrar en un contenedor con el mismo usuario con el que corre el servicio, usa
 `docker compose exec --user melora api sh`; sin `--user`, entras como root.
@@ -420,37 +435,37 @@ columna «Rango» indica el mínimo y, cuando existe, el máximo.
 
 ## 16. ZimaOS paso a paso
 
-**Esta sección todavía no está probada en un ZimaOS real.** El compose publicado lleva al principio un bloque
-`x-casaos` con los datos que la tienda de apps de ZimaOS/CasaOS muestra, y ZimaOS permite editar desde su interfaz las
-variables que el compose lista en `environment`. Los nombres exactos de menús y botones cambian entre versiones:
-donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de ZimaOS).
+Medido en un ZimaOS real: el compose de la raíz se importa tal cual desde la interfaz de apps (instalación
+personalizada, importar), las variables y las rutas se editan en el formulario de la app y editar y guardar funciona.
+El compose lleva al principio un bloque `x-casaos` con los datos que la tienda muestra. Los nombres exactos de menús y
+botones cambian entre versiones: donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de ZimaOS).
 
-1. **Importa el compose.** Instala una app personalizada a partir del contenido de `deploy/docker-compose.yml`
-   (compruébalo en tu versión de ZimaOS). Debe conservar todo el fichero, incluidos los servicios `postgres`, `api` y
-   `worker` y los volúmenes.
-2. **Rellena el Owner antes del primer arranque.** En la configuración de la app, en las variables de entorno,
-   define `MELORA_OWNER_USERNAME`, `MELORA_OWNER_EMAIL` y `MELORA_OWNER_PASSWORD` (apartado 6) con valores reales, no
-   con los marcadores `<...>`. Sin ellas `api` no arranca la primera vez.
+1. **Importa el compose.** Instala una app personalizada a partir del `docker-compose.yml` de la raíz del
+   repositorio (el enlace fijo a la versión está en las notas de la release). Debe conservar todo el fichero,
+   incluidos los servicios `postgres`, `api` y `worker`, la red `melora-net` y los volúmenes.
+2. **Rellena el Owner antes del primer arranque.** En el formulario de la app, define `MELORA_OWNER_USERNAME`,
+   `MELORA_OWNER_EMAIL` y `MELORA_OWNER_PASSWORD` (apartado 6) con valores reales. Sin ellas `api` no arranca la
+   primera vez.
 3. **Pon la dirección pública.** `MELORA_PUBLIC_URL` con el formato `http://<IP-del-NAS>:8000` (o `https://...` si
    publicas con proxy). Se aceptan comillas y se quita la barra final, y puede llevar una ruta si el proxy cuelga
    Melora de un subdirectorio; no puede llevar usuario, parámetros, `?`, `#` ni `@` (apartado 17 si se rechaza).
    **No expongas ese puerto a Internet** (acceso remoto de ZimaOS o reenvío de puertos del router) sin `https`: con
    `http` viajan sin cifrar las contraseñas y los tokens de sesión.
-4. **Elige las carpetas.** Por defecto las pistas y las copias viven en volúmenes con nombre de Docker. Si quieres
-   que estén en una carpeta de tu NAS, define `MELORA_MEDIA_HOST_PATH` (pistas) y, si quieres, `MELORA_BACKUP_HOST_PATH`
-   (copias) con la ruta **absoluta** de la carpeta del anfitrión. Debe existir antes de arrancar. Esas dos variables
-   sólo aparecen en `volumes:` del compose, no en `environment:`, así que la interfaz de ZimaOS puede no
-   ofrecerlas: si no aparecen, edita el compose de la app (compruébalo en tu versión de ZimaOS).
-5. **Pon `PUID` y `PGID` del dueño de esa carpeta.** El contenedor no cambia el propietario de una carpeta del
-   anfitrión montada en `/data/media` o `/backups` (apartado 12): si la carpeta es de otro usuario (por ejemplo la de
-   un usuario concreto de ZimaOS) y `PUID`/`PGID` no coinciden con su dueño, con las pistas el `worker` se niega a
-   arrancar («No se puede leer ...» o «No se puede escribir en ...», apartado 17); con las copias `api` arranca, deja
-   el aviso en su log y en la pantalla de copias de Administración, y las copias fallan. Con acceso por SSH, `id -u <usuario>` e `id -g <usuario>` dan los
-   valores; también se ven con `ls -ln <carpeta>`. Si el propietario o el grupo de la carpeta es 0 (root; `0:0` es
-   lo habitual si la creó Docker o en muchos NAS), `PUID`/`PGID` 0 no se admiten: usa `chown` sobre la carpeta
-   (apartado 17).
-6. **Primer arranque.** Arranca la app y mira el registro de `api`. La primera vez genera la clave maestra y lo
-   avisa. Si el arranque falla, el registro dice por qué: busca el texto en el apartado 17.
+4. **Las carpetas.** Las pistas van en `/DATA/AppData/melora/media` y las copias en `/DATA/AppData/melora/backups`;
+   no hace falta crearlas, y se ven en la aplicación Archivos de ZimaOS. Si quieres otra ruta (por ejemplo un disco
+   externo para las copias), cámbiala en el formulario de la app en `api` y `restore` (copias) o en `api`, `worker` y
+   `restore` (pistas). Si ZimaOS no ofrece la ruta en el formulario, edita el compose de la app (compruébalo en tu
+   versión de ZimaOS).
+5. **`PUID` y `PGID`.** Por defecto `1000`, y no suele hacer falta tocarlos: una carpeta nueva la crea Docker como
+   root y Melora se adjudica sola su raíz vacía (apartado 12). Sólo si una carpeta ya existía con contenido y es de otro
+   usuario, el contenedor no la cambia: con las pistas el `worker` se niega a arrancar («No se puede leer ...» o «No
+   se puede escribir en ...», apartado 17); con las copias `api` arranca, deja el aviso en su log y en la pantalla de
+   copias de Administración, y las copias fallan. Con acceso por SSH, `id -u <usuario>` e `id -g <usuario>` dan los
+   valores; también se ven con `ls -ln <carpeta>`. Si el propietario o el grupo de la carpeta es 0 (root) y tiene
+   contenido, `PUID`/`PGID` 0 no se admiten: usa `chown` sobre la carpeta (apartado 17).
+6. **Primer arranque.** Arranca la app y mira el registro de `api`. La primera creación de la base tarda alrededor
+   de un minuto. La primera vez `api` genera la clave maestra y lo avisa. Si el arranque falla, el registro dice por
+   qué: busca el texto en el apartado 17.
 7. **Copia la clave maestra.** Guarda `/keyring/secret.key` (volumen `keyring`) fuera del NAS (apartado 7): las copias
    no la incluyen y sin ella no se pueden descifrar los secretos guardados. La copia debe quedar protegida: cifrada
    o en un sitio de acceso restringido.
@@ -460,12 +475,15 @@ donde dependa de la interfaz lo dice el texto (compruébalo en tu versión de Zi
    estuvo a la vista (ZimaOS puede conservar copias anteriores de la configuración), cámbiala desde la app tras el
    primer acceso.
 9. **Entra desde la app** con la cuenta Owner del paso 2 e invita al resto de usuarios.
-10. **Actualizar.** Descarga las imágenes nuevas y recrea la app desde la interfaz (compruébalo en tu versión de
-   ZimaOS), o con `docker compose pull` y `docker compose up -d` por SSH. Si cambias variables, recrea la app: reiniciar
-   no las relee. Los pasos de actualización completos están en «Actualizar» en `README.md`.
+10. **Actualizar.** Cambia la etiqueta de las imágenes en el compose de la app (en `postgres`, `api` y `worker`) y
+   recrea la app desde la interfaz (compruébalo en tu versión de ZimaOS), o con `docker compose pull` y
+   `docker compose up -d` por SSH. Si cambias variables, recrea la app: reiniciar no las relee. Los pasos de
+   actualización completos están en «Actualizar» en `README.md`.
 
 **Aviso de red.** `x-casaos` declara `port_map: "8000"` y ZimaOS puede publicar ese puerto en todas las interfaces.
-Si pones un proxy inverso delante, revisa el apartado 5: el puerto de `api` no debe ser alcanzable sin pasar por él.
+Si pones un proxy inverso delante, revisa el apartado 5: el puerto de `api` no debe ser alcanzable sin pasar por él, y
+`MELORA_TRUSTED_PROXIES` lleva la IP exacta del proxy, nunca la subred de `melora-net`. La base de datos no tiene
+puerto publicado y sólo se alcanza desde `melora-net`.
 
 ## 17. Solución de problemas por mensaje
 
@@ -487,9 +505,10 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
     pantalla de copias de Administración, y las copias fallarán. El aviso no desaparece hasta reiniciar `api`
     después de arreglar la carpeta.
 - `No se puede leer /data/media (<motivo>). La carpeta: no existe. ... Crea la carpeta del anfitrión montada en /data/media ...`
-  - Causa: `MELORA_MEDIA_HOST_PATH` (o `MELORA_BACKUP_HOST_PATH`) apunta a una ruta que no existe. Ojo: con la sintaxis
-    corta de `volumes:` Docker crea la ruta que falta en el anfitrión, como root, así que lo que verás normalmente
-    es el mensaje de propietario `0:0` de arriba, no éste.
+  - Causa: la ruta de pistas o de copias del compose apunta a una carpeta que no existe. Ojo: con la sintaxis
+    corta de `volumes:` Docker crea la ruta que falta en el anfitrión, como root, y Melora se adjudica sola esa raíz
+    si está vacía (apartado 12), así que lo normal es no ver ninguno de los dos mensajes. Lo verás con una ruta cuyo
+    padre no se pueda crear, o con una carpeta de otro dueño y con contenido (mensaje de propietario de arriba).
   - Arreglo: corrige la ruta, o crea la carpeta y dale dueño con `chown` como en la entrada anterior.
 - `No se puede escribir en /data/media ...` al restaurar: `restore` imprime el mismo texto seguido de
   `No se ha hecho nada.` Se arregla igual.
@@ -518,7 +537,7 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
 ### Marcador sin editar
 
 - `<variable> parece un marcador de env.example sin editar (llegaron <N> caracteres); sustitúyelo por un valor real.`
-  - Causa: dejaste un valor tipo `<...>` de `env.example`. Se comprueba en casi todas las variables (también
+  - Causa: dejaste un valor tipo `<...>` sin sustituir. Se comprueba en casi todas las variables (también
     `MELORA_MUSICBRAINZ_CONTACT`); la contraseña del Owner no.
   - Arreglo: pon un valor real. El mensaje no muestra el valor.
 

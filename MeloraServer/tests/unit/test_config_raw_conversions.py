@@ -87,8 +87,10 @@ def test_unedited_placeholder_is_rejected(
     monkeypatch.setenv(variable, "  <cambia-esto> ")
 
     with pytest.raises(
-        ConfigurationError, match=f"{variable} parece un marcador de env.example sin editar"
+        ConfigurationError,
+        match=f"{variable} parece un marcador sin editar.*docker-compose.yml",
     ) as excinfo:
         load_settings()
 
     assert "cambia-esto" not in str(excinfo.value)
+    assert "env.example" not in str(excinfo.value)

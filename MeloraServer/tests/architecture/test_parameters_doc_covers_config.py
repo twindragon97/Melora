@@ -18,9 +18,13 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import yaml
+
 from tests.architecture._source_tree import SRC_ROOT, iter_python_files
 
 PARAMETERS_DOC = Path(__file__).resolve().parents[2] / "deploy" / "PARAMETERS.md"
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+PUBLISHED_COMPOSES = (_REPO_ROOT / "docker-compose.yml", _REPO_ROOT / "docker-compose.restore.yml")
 
 _FULL_NAME = re.compile(r'"(MELORA_[A-Z0-9_]*[A-Z0-9])"')
 _PREFIXED_NAME = re.compile(r'f"\{_ENV_PREFIX\}([A-Z0-9_]*[A-Z0-9])"')
@@ -71,3 +75,27 @@ def test_parameters_md_nombra_toda_variable_que_el_codigo_lee() -> None:
     )
 
     assert missing == [], f"faltan en deploy/PARAMETERS.md: {missing}"
+
+
+def _published_compose_variables() -> set[str]:
+    """Variables `MELORA_*` que el compose publicado fija en el entorno de algún servicio."""
+    variables: set[str] = set()
+    for compose_path in PUBLISHED_COMPOSES:
+        services = yaml.safe_load(compose_path.read_text(encoding="utf-8"))["services"]
+        for service in services.values():
+            variables.update(name for name in service.get("environment") or {} if name.startswith("MELORA_"))
+    return variables
+
+
+def test_las_variables_del_compose_publicado_las_lee_el_codigo_y_las_documenta_parameters_md() -> None:
+    declared = _published_compose_variables()
+    assert len(declared) >= 10, declared
+
+    unread = sorted(declared - _read_variables())
+    assert unread == [], f"el compose publicado fija variables que el código no lee: {unread}"
+
+    documented = PARAMETERS_DOC.read_text(encoding="utf-8")
+    undocumented = sorted(
+        name for name in declared if re.search(rf"(?<![A-Z0-9_]){name}(?![A-Z0-9_])", documented) is None
+    )
+    assert undocumented == [], f"faltan en deploy/PARAMETERS.md: {undocumented}"

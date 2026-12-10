@@ -331,15 +331,16 @@ def discard_env_variable(name: str) -> None:
 
 
 def reject_unedited_placeholder(name: str, value: str) -> None:
-    """Rechaza un valor con forma `<...>`: el marcador que `env.example` deja para
-    que el operador lo sustituya. Dejarlo pasar arrancaría el servidor con un
-    valor que nadie eligió. No se repite el valor en el mensaje.
+    """Rechaza un valor con forma `<...>`: un marcador que el operador debía
+    sustituir. Dejarlo pasar arrancaría el servidor con un valor que nadie eligió.
+    No se repite el valor en el mensaje.
     """
     stripped = value.strip()
     if len(stripped) >= 2 and stripped.startswith("<") and stripped.endswith(">"):
         raise ConfigurationError(
-            f"{name} parece un marcador de env.example sin editar "
-            f"(llegaron {len(value)} caracteres); sustitúyelo por un valor real."
+            f"{name} parece un marcador sin editar "
+            f"(llegaron {len(value)} caracteres); sustitúyelo por un valor real "
+            "en el docker-compose.yml de la raíz."
         )
 
 

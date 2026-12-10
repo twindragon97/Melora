@@ -4,7 +4,8 @@ El origen del bind es una ruta POSIX dentro de la VM de Docker (ext4 con propiet
 de Windows daría verdes falsos. Las carpetas se preparan y se borran con un contenedor auxiliar.
 
 El compose de despliegue arranca los procesos como UID/GID 1000 salvo que `PUID`/`PGID` digan otra cosa.
-Si el proceso no puede usar la carpeta, el worker se niega a arrancar y explica qué hacer.
+Si el proceso no puede usar la carpeta, el worker se niega a arrancar y explica qué hacer; una carpeta
+vacía y de root, como la que crea Docker al montar una ruta inexistente, el arranque la asigna a ese usuario.
 """
 
 from __future__ import annotations
@@ -120,7 +121,7 @@ def _run_case(compose_stack_factory, tmp_path, label, prepare, services, *, fold
         _helper(f"rm -rf /host/{HOST_ROOT[len('/var/lib/'):]}/{label}-*")
 
 
-ALL = ("api", "worker", "restore")
+ALL = ("api", "worker")
 API_HEALTHY = "running/healthy/0"
 WORKER_RUNNING = "running//0"
 
@@ -150,8 +151,12 @@ def _assert_worker_refuses(observed: dict[str, str], *, folder_owner: str) -> No
 
 
 def test_case1_root_0755(compose_stack_factory, tmp_path):
-    """Carpeta de root con el usuario por defecto (1000): el worker no arranca y no se cambia el propietario."""
-    observed = _run_case(compose_stack_factory, tmp_path, "c1", "chown 0:0 {d} && chmod 755 {d}", ALL,
+    """Carpeta de root con una pista dentro y el usuario por defecto (1000): el worker no arranca y no se cambia el propietario.
+
+    Con la carpeta vacía el arranque la prepara; con contenido no la toca, y el aviso del worker es el único camino.
+    """
+    observed = _run_case(compose_stack_factory, tmp_path, "c1",
+                         "chown 0:0 {d} && chmod 755 {d} && echo pista > {d}/pista.mp3", ALL,
                          worker_should_fail=True)
     _assert_worker_refuses(observed, folder_owner="0:0")
 
@@ -174,10 +179,11 @@ def test_case3_uid999_with_explicit_puid(compose_stack_factory, tmp_path):
 
 
 def test_case4_nonexistent(compose_stack_factory, tmp_path):
-    """Carpeta inexistente: Docker la crea como root y el worker no arranca."""
-    observed = _run_case(compose_stack_factory, tmp_path, "c4", "true", ALL, folder_exists=False,
-                         worker_should_fail=True)
-    _assert_worker_refuses(observed, folder_owner="0:0")
+    """Carpeta inexistente: Docker la crea como root, vacía, y el arranque del worker se la asigna a 1000:1000."""
+    observed = _run_case(compose_stack_factory, tmp_path, "c4", "true", ALL, folder_exists=False)
+    _assert_worker_writes(observed)
+    assert observed["folder_owner"] == "1000:1000"
+    assert "carpeta vacia del anfitrion /data/media" in observed["log_worker"]
 
 
 def test_case5_empty_after_volume(compose_stack_factory, tmp_path):

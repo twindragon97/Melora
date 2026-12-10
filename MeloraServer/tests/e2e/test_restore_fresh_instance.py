@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from .conftest import BACKUPS_TARGET, MEDIA_TARGET, REPOSITORY_ROOT, yaml_scalar
 from .secret import Secret
 from .test_db_secrets import POSTGRES_IMAGE, assert_app_login, read_passwords, service_health
 
@@ -68,8 +70,30 @@ def make_real_backup(stack) -> None:
     raise AssertionError(f"api no dejó ninguna copia: {state}")
 
 
-def container_id(stack, service: str) -> str:
-    return stack.compose("ps", "--all", "-q", service).stdout.strip()
+RESTORE_COMPOSE = REPOSITORY_ROOT / "docker-compose.restore.yml"
+
+
+def restore_override(directory: Path, stack) -> Path:
+    """Sobrescritura de `restore` para la pila de prueba: imagen local y las carpetas temporales de la pila."""
+    lines = [
+        "services:",
+        "  restore:",
+        "    image: melora-e2e/api:latest",
+        "    pull_policy: never",
+        # Sin perfil, el `up` de la pila arrancaría también `restore`; `run` lo levanta igualmente por su nombre.
+        "    profiles: [restore]",
+        "    volumes:",
+        "      - type: bind",
+        f"        source: {yaml_scalar(stack.media_dir.resolve().as_posix())}",
+        f"        target: {MEDIA_TARGET}",
+        "      - type: bind",
+        f"        source: {yaml_scalar(stack.backups_dir.resolve().as_posix())}",
+        f"        target: {BACKUPS_TARGET}",
+        "        read_only: true",
+    ]
+    path = directory / "restore.override.yml"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
 
 
 def docker(*args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
@@ -121,28 +145,22 @@ def source(compose_stack_factory):
 
 
 def test_backup_of_one_instance_restores_into_a_fresh_one(source, compose_stack_factory, tmp_path: Path) -> None:
-    exported = tmp_path / "backups"
-    exported.mkdir()
-    docker("cp", f"{container_id(source, 'api')}:/backups/.", str(exported))
+    exported = source.backups_dir
     assert any(exported.iterdir())
 
     # Paso 1 del procedimiento: B se instala y arranca una vez (genera su propia clave) y luego se paran
     # `api` y `worker`. Cada pila genera su propia contraseña de Owner: que la de A valga en B al final sólo
     # puede venir de la copia. Pasarle a B la contraseña de A dejaría vacía esa comprobación.
     fresh = compose_stack_factory(start=False)
+    fresh.extra_compose_files = (RESTORE_COMPOSE, restore_override(tmp_path, fresh))
     fresh.up()
     fresh.compose("stop", "api", "worker", timeout=300)
     own_key_hash = volume_key_hash(f"{fresh.project}_keyring")
     source_key_hash = volume_key_hash(f"{source.project}_keyring")
     assert own_key_hash != source_key_hash
 
-    # Paso 2: la copia queda en /backups. `docker cp` desde el anfitrión deja los ficheros ilegibles para el
-    # usuario de la imagen (uid 1000), y `restore` los lee sin privilegios: hay que devolverles el propietario.
-    docker("cp", f"{exported}{os.sep}.", f"{container_id(fresh, 'api')}:/backups")
-    docker(
-        "run", "--rm", "-v", f"{fresh.project}_backups:/backups", POSTGRES_IMAGE,
-        "sh", "-c", "chown -R 1000:1000 /backups",
-    )
+    # Paso 2: la copia queda en la carpeta de copias de B, que es la que `restore` monta en /backups.
+    shutil.copytree(exported, fresh.backups_dir, dirs_exist_ok=True)
 
     # Paso 3, variante `--key-file`: la clave de A llega como fichero de sólo lectura, de PUID y con modo 600.
     # En Docker Desktop no se puede contar con que un bind-mount de un fichero del anfitrión llegue con ese dueño y

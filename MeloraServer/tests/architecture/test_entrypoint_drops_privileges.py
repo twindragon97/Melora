@@ -15,14 +15,16 @@ from tests.architecture._source_tree import SRC_ROOT
 
 _SERVER_ROOT = SRC_ROOT.parents[1]
 _DOCKERFILE = _SERVER_ROOT / "Dockerfile"
-_DEPLOY_COMPOSE = _SERVER_ROOT / "deploy" / "docker-compose.yml"
+_DEPLOY_COMPOSE = _SERVER_ROOT.parent / "docker-compose.yml"
+_RESTORE_COMPOSE = _SERVER_ROOT.parent / "docker-compose.restore.yml"
 
 _WRAPPER = "melora-entrypoint"
 
 
 def _service_block(name: str) -> str:
-    text = _DEPLOY_COMPOSE.read_text(encoding="utf-8")
-    match = re.search(rf"^  {name}:\n(.*?)(?=^  \S|^\S)", text, re.M | re.S)
+    compose = _RESTORE_COMPOSE if name == "restore" else _DEPLOY_COMPOSE
+    text = compose.read_text(encoding="utf-8")
+    match = re.search(rf"^  {name}:\n(.*?)(?=^  \S|^\S|\Z)", text, re.M | re.S)
     assert match, f"servicio {name} no encontrado en el compose de despliegue"
     return match.group(1)
 
@@ -47,7 +49,8 @@ def test_dockerfile_does_not_pin_a_final_user() -> None:
 @pytest.mark.parametrize("service", ["api", "worker", "restore"])
 def test_compose_services_receive_puid_and_pgid(service: str) -> None:
     block = "\n".join(_active_lines(_service_block(service)))
-    assert "*melora-user-env" in block, f"{service} no recibe PUID/PGID"
+    assert re.search(r"^\s+PUID:", block, re.M), f"{service} no recibe PUID"
+    assert re.search(r"^\s+PGID:", block, re.M), f"{service} no recibe PGID"
 
 
 @pytest.mark.parametrize("service", ["api", "worker"])

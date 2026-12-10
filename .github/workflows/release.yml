@@ -65,6 +65,33 @@ jobs:
             echo "prerelease=$PRERELEASE"
           } >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Los composes de la raíz llevan una etiqueta fija por imagen de Melora. Al publicar, tienen que ser la versión
+      # del tag; en un ensayo basta con que sean iguales entre sí.
+      - name: Puerta de versión de los composes
+        env:
+          PUBLISH: ${{ steps.meta.outputs.publish }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          tags=$(grep -hoE 'image:[[:space:]]*ghcr\.io/twindragon97/melora-[a-z]+:[^[:space:]#"]+' \
+            docker-compose.yml docker-compose.restore.yml | sed -E 's/.*://' | sort -u)
+          if [ -z "$tags" ]; then
+            echo "::error::No se encontró ninguna imagen de Melora con etiqueta en los composes de la raíz."
+            exit 1
+          fi
+          if [ "$(printf '%s\n' "$tags" | wc -l)" -ne 1 ]; then
+            echo "::error::Los composes de la raíz usan etiquetas distintas: $(printf '%s ' $tags)"
+            exit 1
+          fi
+          if [ "$PUBLISH" = "true" ] && [ "$tags" != "$VERSION" ]; then
+            echo "::error::La etiqueta de los composes ($tags) no coincide con la versión del tag ($VERSION)."
+            exit 1
+          fi
+          echo "Etiqueta de los composes: $tags"
+
   # Levanta el compose de la release con imágenes que construye la propia prueba. Si falla, no se publica nada.
   compose-e2e:
     name: Prueba e2e del compose de la release
@@ -97,7 +124,7 @@ jobs:
         env:
           MELORA_E2E: "1"
         # `--tb=short` no imprime los argumentos de las funciones: la contraseña generada del Owner no sale al log.
-        run: uv run --frozen pytest tests/e2e/test_release_compose.py -q -p no:cacheprovider --tb=short
+        run: uv run --frozen pytest tests/e2e/test_release_compose.py tests/e2e/test_root_compose_network.py tests/e2e/test_fresh_host_folders.py tests/e2e/test_entrypoint_empty_root.py -q -p no:cacheprovider --tb=short
 
   # Las imágenes se publican sólo cuando los tres clientes han construido y el compose ha pasado su prueba.
   images:
@@ -161,6 +188,25 @@ jobs:
             org.opencontainers.image.version=${{ needs.meta.outputs.version }}
           cache-from: type=gha,scope=melora-worker
           cache-to: type=gha,mode=max,scope=melora-worker
+
+      - name: Imagen melora-postgres
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: MeloraServer/docker
+          file: MeloraServer/docker/postgres/Dockerfile
+          platforms: linux/amd64
+          push: ${{ needs.meta.outputs.publish == 'true' }}
+          tags: |
+            ghcr.io/twindragon97/melora-postgres:${{ needs.meta.outputs.version }}
+            ${{ needs.meta.outputs.prerelease == 'false' && 'ghcr.io/twindragon97/melora-postgres:latest' || '' }}
+          labels: |
+            org.opencontainers.image.source=${{ env.REPO_URL }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.title=melora-postgres
+            org.opencontainers.image.description=Melora: PostgreSQL con el arranque y los roles de la base de Melora
+            org.opencontainers.image.version=${{ needs.meta.outputs.version }}
+          cache-from: type=gha,scope=melora-postgres
+          cache-to: type=gha,mode=max,scope=melora-postgres
 
   android:
     name: Cliente Android (APK firmado)
@@ -424,12 +470,6 @@ jobs:
           VERSION="${TAG#v}"
           BASE_TAG="${TAG%%-*}"
 
-          cp MeloraServer/deploy/docker-compose.yml dist/melora-docker-compose.yml
-          cp MeloraServer/deploy/env.example dist/melora.env.example
-          cp MeloraServer/deploy/PARAMETERS.md dist/melora-PARAMETERS.md
-          cp THIRD_PARTY_NOTICES.md dist/THIRD_PARTY_NOTICES.md
-          cp branding/melora-logo.png dist/melora-logo.png
-
           if [ -f "docs/releases/${TAG}.md" ]; then
             NOTES=(--notes-file "docs/releases/${TAG}.md")
           elif [ -f "docs/releases/${BASE_TAG}.md" ]; then
@@ -449,9 +489,4 @@ jobs:
             "${NOTES[@]}" "${PRERELEASE[@]}" \
             dist/Melora-"${VERSION}".apk \
             dist/Melora-"${VERSION}"-setup.exe \
-            dist/Melora-"${VERSION}"-x86_64.AppImage \
-            dist/melora-docker-compose.yml \
-            dist/melora.env.example \
-            dist/melora-PARAMETERS.md \
-            dist/THIRD_PARTY_NOTICES.md \
-            dist/melora-logo.png
+            dist/Melora-"${VERSION}"-x86_64.AppImage
