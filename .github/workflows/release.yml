@@ -70,27 +70,51 @@ jobs:
           persist-credentials: false
 
       # Los composes de la raíz llevan una etiqueta fija por imagen de Melora. Al publicar, tienen que ser la versión
-      # del tag; en un ensayo basta con que sean iguales entre sí.
+      # del tag; en un ensayo basta con que sean iguales entre sí. Se lee el YAML ya parseado (así comillas y
+      # comentarios no engañan) y cualquier imagen de Melora que no sea exactamente ghcr.io/twindragon97/melora-X:etiqueta
+      # (digest, otro registro, otro propietario) falla en vez de quedar fuera de la cuenta. PyYAML viene en la imagen
+      # del runner; si faltara, el import falla y la puerta se cierra.
       - name: Puerta de versión de los composes
         env:
           PUBLISH: ${{ steps.meta.outputs.publish }}
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          tags=$(grep -hoE 'image:[[:space:]]*ghcr\.io/twindragon97/melora-[a-z]+:[^[:space:]#"]+' \
-            docker-compose.yml docker-compose.restore.yml | sed -E 's/.*://' | sort -u)
-          if [ -z "$tags" ]; then
-            echo "::error::No se encontró ninguna imagen de Melora con etiqueta en los composes de la raíz."
-            exit 1
-          fi
-          if [ "$(printf '%s\n' "$tags" | wc -l)" -ne 1 ]; then
-            echo "::error::Los composes de la raíz usan etiquetas distintas: $(printf '%s ' $tags)"
-            exit 1
-          fi
-          if [ "$PUBLISH" = "true" ] && [ "$tags" != "$VERSION" ]; then
-            echo "::error::La etiqueta de los composes ($tags) no coincide con la versión del tag ($VERSION)."
-            exit 1
-          fi
-          echo "Etiqueta de los composes: $tags"
+          python3 - <<'PY'
+          import os
+          import re
+          import sys
+
+          import yaml
+
+          FILES = ["docker-compose.yml", "docker-compose.restore.yml"]
+          EXACT = re.compile(r"ghcr\.io/twindragon97/melora-[a-z0-9-]+:([A-Za-z0-9_][A-Za-z0-9_.-]*)")
+
+          def fail(message):
+              print("::error::" + message)
+              sys.exit(1)
+
+          tags = set()
+          for path in FILES:
+              with open(path, encoding="utf-8") as handle:
+                  document = yaml.safe_load(handle)
+              for name, service in (document.get("services") or {}).items():
+                  image = (service or {}).get("image")
+                  if not isinstance(image, str) or "melora-" not in image:
+                      continue
+                  found = EXACT.fullmatch(image)
+                  if found is None:
+                      fail(f"{path}: el servicio {name} usa {image!r}; una imagen de Melora debe ser exactamente ghcr.io/twindragon97/melora-<nombre>:<etiqueta>.")
+                  tags.add(found.group(1))
+
+          if not tags:
+              fail("No se encontró ninguna imagen de Melora con etiqueta en los composes de la raíz.")
+          if len(tags) != 1:
+              fail("Los composes de la raíz usan etiquetas distintas: " + " ".join(sorted(tags)))
+          tag = tags.pop()
+          if os.environ["PUBLISH"] == "true" and tag != os.environ["VERSION"]:
+              fail(f"La etiqueta de los composes ({tag}) no coincide con la versión del tag ({os.environ['VERSION']}).")
+          print("Etiqueta de los composes:", tag)
+          PY
 
   # Levanta el compose de la release con imágenes que construye la propia prueba. Si falla, no se publica nada.
   compose-e2e:

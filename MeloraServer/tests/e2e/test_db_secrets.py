@@ -32,7 +32,7 @@ services:
     image: melora-e2e/worker:latest
     pull_policy: never
 """
-DEPLOY_COMPOSE_PATH ="MeloraServer/deploy/docker-compose.yml"
+DEPLOY_COMPOSE_PATH = "MeloraServer/deploy/docker-compose.yml"
 # Línea que sólo tenía el compose de despliegue que pedía las contraseñas de la base en el `.env`. Se busca
 # el commit que la retiró en vez de fijar un hash, que cambiaría si se reescribe el historial.
 LEGACY_PASSWORD_LINE = "MELORA_DB_APP_PASSWORD: ${MELORA_DB_APP_PASSWORD:?"

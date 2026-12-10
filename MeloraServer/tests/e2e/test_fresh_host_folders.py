@@ -86,17 +86,21 @@ def _owner(path: str) -> str:
     return _helper(f"stat -c %u:%g /host/{path[len('/var/lib/'):]}").strip()
 
 
-def _cleanup(stack) -> None:
+def _cleanup(stack, *folders: str) -> None:
+    """Retira la pila y solo las carpetas de esta prueba, para no pisar otra ejecución concurrente."""
     stack.down()
-    _helper(f"rm -rf /host/{HOST_ROOT[len('/var/lib/'):]}/fresh-*")
+    for folder in folders:
+        _helper(f"rm -rf /host/{folder[len('/var/lib/'):]}")
 
 
 def test_missing_folders_are_created_by_docker_and_claimed_at_start(compose_stack_factory, tmp_path) -> None:
     stack = None
+    folders: tuple[str, ...] = ()
     try:
         stack, up, media, backups = _start_with_missing_folders(
             compose_stack_factory, tmp_path, worker_entrypoint=None
         )
+        folders = (media, backups)
         observed = _inspect(stack, up, worker_should_fail=False)
         assert observed["up_returncode"] == "0", observed["log_worker"]
         assert observed["api"] == API_HEALTHY
@@ -106,16 +110,18 @@ def test_missing_folders_are_created_by_docker_and_claimed_at_start(compose_stac
         assert _owner(backups) == "1000:1000"
     finally:
         if stack is not None:
-            _cleanup(stack)
+            _cleanup(stack, *folders)
 
 
 def test_without_the_claim_the_worker_refuses_the_root_owned_folder(compose_stack_factory, tmp_path) -> None:
     """Contraprueba: con la preparación desactivada, la misma instalación limpia deja caído al worker."""
     stack = None
+    folders: tuple[str, ...] = ()
     try:
-        stack, up, media, _ = _start_with_missing_folders(
+        stack, up, media, backups = _start_with_missing_folders(
             compose_stack_factory, tmp_path, worker_entrypoint=_without_claim(tmp_path)
         )
+        folders = (media, backups)
         observed = _inspect(stack, up, worker_should_fail=True)
         assert observed["worker"].split("/")[0] in FAILED_STATES, observed
         assert "No se puede escribir en /data/media (Permission denied)" in observed["log_worker"]
@@ -123,4 +129,4 @@ def test_without_the_claim_the_worker_refuses_the_root_owned_folder(compose_stac
         assert _owner(media) == "0:0"
     finally:
         if stack is not None:
-            _cleanup(stack)
+            _cleanup(stack, *folders)

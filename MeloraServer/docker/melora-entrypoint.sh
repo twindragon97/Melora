@@ -119,7 +119,12 @@ claim_tree() {
 # carpeta tiene contenido o es de otro usuario.
 claim_empty_root() {
     [ "$(stat -c %u "$1")" = "0" ] || return 0
-    if [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+    # Si find falla, su salida vacia no prueba que la carpeta este vacia: no se reclama.
+    if ! first_entry=$(find "$1" -mindepth 1 -maxdepth 1 -print -quit); then
+        log "no se puede leer la carpeta $1; no se reclama"
+        return 0
+    fi
+    if [ -n "$first_entry" ]; then
         return 0
     fi
     if chown "$uid:$gid" "$1"; then

@@ -32,6 +32,14 @@ stat -c 'file %n %u:%g' /backups/inside.txt /data/media/inside.txt 2>/dev/null
 exit 0
 """
 
+# Falla solo en la consulta de la primera entrada (`-quit`); el resto de usos de find sigue igual.
+FAILING_FIND = """#!/bin/sh
+for arg in "$@"; do
+    [ "$arg" = "-quit" ] && exit 1
+done
+exec /usr/bin/find "$@"
+"""
+
 
 def _docker(*args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(["docker", *args], capture_output=True, text=True, timeout=120, check=False)
@@ -68,13 +76,17 @@ def _seed(image: str, host_dir: str, owner: str, with_file: bool) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def _run(image: str, stub: Path, host_dir: str, command: str, target: str, mode: str = "") -> dict[str, str]:
+def _run(
+    image: str, stub: Path, host_dir: str, command: str, target: str, mode: str = "", extra_mounts: tuple[str, ...] = ()
+) -> dict[str, str]:
     """Arranca el entrypoint como root con `host_dir` montada en `target`; devuelve `{linea: salida}`."""
     mount = f"{host_dir}:{target}{mode}"
+    extra = [arg for spec in extra_mounts for arg in ("-v", spec)]
     result = _docker(
         "run", "--rm", "-e", f"PUID={PUID}", "-e", f"PGID={PGID}",
         "-v", f"{SCRIPT}:/usr/local/bin/melora-entrypoint:ro",
         "-v", f"{stub}:/app/.venv/bin/melora:ro",
+        *extra,
         "-v", mount, "--entrypoint", "melora-entrypoint", image, "melora", command,
     )
     assert result.returncode == 0, result.stderr
@@ -104,13 +116,25 @@ def test_empty_dir_of_another_uid_is_left_alone(image: str, stub: Path, host_dir
     assert "carpeta vacia del anfitrion" not in seen["log"]
 
 
-def test_claiming_the_root_is_not_recursive(image: str, stub: Path, host_dir: str) -> None:
-    # Una raiz preparada esta vacia por definicion, asi que lo que se comprueba es que el
-    # fichero de otro uid nunca cambia de dueno, ni siquiera si la raiz fuera de root.
+def test_root_with_content_is_left_alone_in_restore(image: str, stub: Path, host_dir: str) -> None:
+    # Una raiz que se reclama esta vacia por definicion, asi que la no recursividad no se puede
+    # observar: lo que se comprueba es que, en restore, una raiz de root con contenido no se toca
+    # y el fichero de otro uid conserva su dueno.
     _seed(image, host_dir, "0:0", with_file=True)
     seen = _run(image, stub, host_dir, "restore", "/data/media")
     assert seen["file /data/media/inside.txt"] == f"{OTHER_UID}:{OTHER_UID}"
     assert seen["root /data/media"] == "0:0"
+
+
+def test_failing_find_does_not_claim_the_root(image: str, stub: Path, host_dir: str, tmp_path: Path) -> None:
+    # Un `find` que falla sin imprimir nada no debe leerse como "carpeta vacia".
+    fake_find = tmp_path / "find"
+    fake_find.write_text(FAILING_FIND, encoding="utf-8", newline="\n")
+    _seed(image, host_dir, "0:0", with_file=False)
+    seen = _run(image, stub, host_dir, "api", "/backups", extra_mounts=(f"{fake_find}:/usr/local/bin/find:ro",))
+    assert seen["root /backups"] == "0:0"
+    assert "no se puede leer la carpeta /backups; no se reclama" in seen["log"]
+    assert "carpeta vacia del anfitrion" not in seen["log"]
 
 
 def test_read_only_mount_is_not_attempted(image: str, stub: Path, host_dir: str) -> None:
