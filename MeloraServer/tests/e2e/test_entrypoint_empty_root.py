@@ -57,6 +57,8 @@ def image(e2e_images: None) -> str:
 def stub(tmp_path: Path) -> Path:
     path = tmp_path / "melora"
     path.write_text(STUB, encoding="utf-8", newline="\n")
+    # En un anfitrion Linux el bind conserva el modo del fichero: sin bit de ejecucion no corre.
+    path.chmod(0o755)
     return path
 
 
@@ -82,9 +84,13 @@ def _run(
     """Arranca el entrypoint como root con `host_dir` montada en `target`; devuelve `{linea: salida}`."""
     mount = f"{host_dir}:{target}{mode}"
     extra = [arg for spec in extra_mounts for arg in ("-v", spec)]
+    # El script del arbol es 0644 en git y se ejecuta directamente como entrypoint: se monta una copia ejecutable.
+    entrypoint = stub.parent / "melora-entrypoint"
+    shutil.copyfile(SCRIPT, entrypoint)
+    entrypoint.chmod(0o755)
     result = _docker(
         "run", "--rm", "-e", f"PUID={PUID}", "-e", f"PGID={PGID}",
-        "-v", f"{SCRIPT}:/usr/local/bin/melora-entrypoint:ro",
+        "-v", f"{entrypoint}:/usr/local/bin/melora-entrypoint:ro",
         "-v", f"{stub}:/app/.venv/bin/melora:ro",
         *extra,
         "-v", mount, "--entrypoint", "melora-entrypoint", image, "melora", command,
@@ -130,6 +136,7 @@ def test_failing_find_does_not_claim_the_root(image: str, stub: Path, host_dir: 
     # Un `find` que falla sin imprimir nada no debe leerse como "carpeta vacia".
     fake_find = tmp_path / "find"
     fake_find.write_text(FAILING_FIND, encoding="utf-8", newline="\n")
+    fake_find.chmod(0o755)
     _seed(image, host_dir, "0:0", with_file=False)
     seen = _run(image, stub, host_dir, "api", "/backups", extra_mounts=(f"{fake_find}:/usr/local/bin/find:ro",))
     assert seen["root /backups"] == "0:0"

@@ -69,6 +69,8 @@ def _without_claim(tmp_path: Path) -> Path:
         encoding="utf-8",
         newline="\n",
     )
+    # El entrypoint se ejecuta directamente; en un anfitrion Linux el bind conserva el modo 0644 y daria EACCES.
+    path.chmod(0o755)
     return path
 
 

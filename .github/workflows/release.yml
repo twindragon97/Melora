@@ -98,10 +98,9 @@ jobs:
               with open(path, encoding="utf-8") as handle:
                   document = yaml.safe_load(handle)
               for name, service in (document.get("services") or {}).items():
+                  # Todos los servicios de estos composes son de Melora: no se admite ninguna otra forma.
                   image = (service or {}).get("image")
-                  if not isinstance(image, str) or "melora-" not in image:
-                      continue
-                  found = EXACT.fullmatch(image)
+                  found = EXACT.fullmatch(image) if isinstance(image, str) else None
                   if found is None:
                       fail(f"{path}: el servicio {name} usa {image!r}; una imagen de Melora debe ser exactamente ghcr.io/twindragon97/melora-<nombre>:<etiqueta>.")
                   tags.add(found.group(1))
