@@ -33,6 +33,20 @@ Lo que eso establece:
 5. Consecuencia de seguridad a revisar: en la red puente por defecto, **cualquier otro contenedor del equipo** alcanza a
    los de Melora por IP (ya no hay red propia del proyecto).
 
+### Prueba F (2026-12-10): permisos de una carpeta `/DATA` que no existe
+
+Un servicio con `user: "1000:1000"` monta `/DATA/AppData/melora-prueba-f/media`, que no existía, y trata de escribir.
+
+| dónde | dueño de la carpeta creada | modo | uid 1000 escribe |
+|---|---|---|---|
+| Docker Desktop (Windows) | `0 0` | `drwxr-xr-x` | **NO** (`Permission denied`) |
+| ZimaOS del owner | `0 0` | **`drwxrwxrwx`** | **SÍ** |
+
+O sea: **en ZimaOS P2 no bloquea**. La carpeta nace de root, pero **abierta a todos** (0777, con cuenta de enlaces 1:
+no es el comportamiento estándar del demonio, que crea 0755; lo hace la capa de ZimaOS o su sistema de ficheros).
+En un Docker corriente sí bloquea. Consecuencia para el diseño: el compose de la raíz funciona en ZimaOS sin tocar el
+entrypoint; para Docker genérico la pieza 1c (o una instrucción de crear las carpetas) sigue haciendo falta.
+
 ## 0. Lo que más importa
 
 1. **El gestor de ZimaOS 1.7+ no es público en su forma actual.** `CasaOS-AppManagement` (Go, público) es el gestor de
