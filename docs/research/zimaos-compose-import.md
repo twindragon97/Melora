@@ -51,8 +51,12 @@ entrypoint; para Docker genérico la pieza 1c (o una instrucción de crear las c
 
 Tres servicios en una red `propia` declarada en el compose, sin `links`. Resultado en ZimaOS al importar:
 **`RED-PROPIA: CONECTA por nombre`**. O sea, en la importación ZimaOS **respeta `networks:`** y no fuerza la red puente
-(la opción 3 de D8 es viable al importar). Pendiente: comprobar que **sigue igual tras editar y guardar**, porque al
-guardar B ZimaOS añadió `network_mode: bridge`, que es incompatible con `networks:`.
+(la opción 3 de D8 es viable al importar).
+
+**Tras editar y guardar** (el owner cambió el puerto 18086 → 18087): guarda sin error, el contenedor `web` se recrea
+(nuevo arranque de nginx a las 17:53:40) y `por-nombre` sigue en **`CONECTA por nombre`**. La red propia **sobrevive a
+la edición**; ZimaOS no le impone `network_mode: bridge` cuando el compose declara `networks:`. (El YAML guardado no se
+copió; la conclusión sale del comportamiento.)
 
 ## 0. Lo que más importa
 
