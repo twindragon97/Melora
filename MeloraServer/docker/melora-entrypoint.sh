@@ -112,6 +112,23 @@ claim_tree() {
     log "propietario de $tree_root ajustado: $((entries + 1)) entradas"
 }
 
+# Una carpeta del anfitrion que Docker crea al montarla nace de root. Si esta
+# vacia (ni siquiera entradas ocultas) y es de root, se le asigna solo la raiz al
+# usuario elegido para que la comprobacion de acceso posterior no falle en una
+# instalacion limpia. Nunca es recursivo, no cambia el modo y no hace nada si la
+# carpeta tiene contenido o es de otro usuario.
+claim_empty_root() {
+    [ "$(stat -c %u "$1")" = "0" ] || return 0
+    if [ -n "$(find "$1" -mindepth 1 -maxdepth 1 -print -quit)" ]; then
+        return 0
+    fi
+    if chown "$uid:$gid" "$1"; then
+        log "carpeta vacia del anfitrion $1: propietario 0:0 -> $uid:$gid"
+    else
+        log "no se puede asignar la carpeta vacia $1 a $uid:$gid"
+    fi
+}
+
 # Zona de trabajo del contenedor: se vacia en cada arranque, asi que no se
 # recorre ni se reasigna su contenido; solo la raiz queda del usuario elegido.
 # Por eso no debe montarse ahi una carpeta del anfitrion con contenido que se
@@ -126,18 +143,22 @@ reset_scratch() {
 # Las carpetas que se reasignan las fija este script segun el comando, no el
 # entorno: una variable de entorno no puede ampliar la lista.
 owned_paths=
+empty_root_paths=
 scratch_path=
 case "${1:-} ${2:-}" in
     "melora api")
         owned_paths="/data/artwork /data/cache /data/instance /keyring /backups"
+        empty_root_paths="/backups"
         scratch_path=/data/tmp
         ;;
     "melora worker")
         owned_paths="/data/toolchain /data/cache /data/media"
+        empty_root_paths="/data/media"
         scratch_path=/data/tmp
         ;;
     "melora restore")
         owned_paths="/data/artwork /data/instance /data/media"
+        empty_root_paths="/data/media"
         ;;
 esac
 
@@ -162,6 +183,9 @@ for owned_path in $owned_paths; do
                         */volumes/*/_data) ;;
                         *)
                             log "$owned_path es una carpeta del anfitrion: no se toca"
+                            case " $empty_root_paths " in
+                                *" $owned_path "*) claim_empty_root "$owned_path" ;;
+                            esac
                             continue
                             ;;
                     esac
