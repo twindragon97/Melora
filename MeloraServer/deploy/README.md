@@ -112,10 +112,11 @@ Dos recomendaciones:
   root: pistas y copias irían al disco del sistema sin aviso. Comprueba que el disco está montado antes de arrancar.
 - **Permisos en ZimaOS.** Allí las carpetas nuevas de `/DATA` nacen abiertas a todos (`0777`) y Melora no cambia el
   modo. Si lo prefieres, restringe la de copias tras el primer arranque: otras apps que monten `/DATA` podrían
-  escribir ahí. Antes, comprueba con `ls -ld /DATA/AppData/melora/backups` que su dueño es `1000:1000` (tu
-  `PUID:PGID`); si no lo es, Melora sólo puede escribir gracias al `0777` y un `chmod 750` dejaría de guardar copias.
-  En ese caso, pon antes el dueño: `chown 1000:1000 /DATA/AppData/melora/backups`. Después,
-  `chmod 750 /DATA/AppData/melora/backups`. Es una recomendación de endurecimiento, no un fallo de Melora.
+  escribir ahí. Antes, comprueba con `ls -ld /DATA/AppData/melora/backups` que es un directorio (la línea empieza
+  por `d`, no por `l`) y que su dueño es tu `PUID:PGID` (`1000:1000` en el compose). Si el dueño no coincide, Melora
+  sólo puede escribir gracias al `0777` y un `chmod 750` dejaría de guardar copias: pon antes el dueño con
+  `chown <PUID>:<PGID> /DATA/AppData/melora/backups` (en ZimaOS, con `sudo`). Después, `chmod 750 /DATA/AppData/melora/backups`. Es una
+  recomendación de endurecimiento, no un fallo de Melora.
 
 ## 4. Primera ejecución
 

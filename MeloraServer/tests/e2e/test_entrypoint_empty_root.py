@@ -1,7 +1,7 @@
 """El entrypoint prepara la raiz de una carpeta del anfitrion si esta vacia y es de root.
 
-Usa contenedores efimeros de una imagen ya construida (no levanta el compose): el script
-del arbol se monta sobre el de la imagen y un `melora` de mentira imprime los propietarios
+Usa contenedores efimeros de una imagen ya construida (no levanta el compose): una copia
+ejecutable del script del arbol se monta sobre el de la imagen y un `melora` de mentira imprime los propietarios
 que ve despues de que el script haya actuado. Las carpetas del anfitrion viven en el
 sistema de ficheros del demonio de Docker, porque un `chown` sobre una carpeta de Windows
 no se comporta como en Linux.
