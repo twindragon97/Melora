@@ -135,6 +135,8 @@ Docker):
   - En la primera vez, el `start_period: 60s` de `api` (`docker-compose.yml:126`) puede quedarse corto. Eso retrasa al
     `worker` (`:159-160`) pero no mata nada.
 - **`media` y `/backups`: nunca un `chown` de una carpeta del anfitrión.**
+  - **Enmendado por ADR-0053 D10 (D-458, 2026-12-10):** excepción acotada. Si la **raíz** montada está **vacía y es de
+    root**, se le pone el dueño de Melora; nunca recursivo y nunca una carpeta con contenido.
   - Sólo se re-`chown`an si `/proc/self/mountinfo` demuestra que son un **volumen con nombre**: la raíz del montaje
     acaba en `/volumes/<nombre>/_data`.
   - Ante la duda, no se toca nada y sólo se comprueba el acceso (punto 4).
