@@ -24,7 +24,7 @@ Antes Melora lo trataba como un fallo de lectura más, reintentaba en silencio y
 |---|---|
 | Unidad + arquitectura del servidor | 10150 verdes; las 2 rojas de arquitectura que causó la serie, arregladas (arquitectura 472) |
 | Integración completa, sola | 3437 verdes; 3 rojas de contrato (campo nuevo, migración nueva) arregladas y re-medidas (15 verdes) |
-| Cliente completo | 5718 verdes; el arreglo final, 195 verdes en las pruebas de Last.fm, `analyze` limpio |
+| Cliente completo | 5722 verdes sobre el árbol final (tras `0d61afc8`); `analyze` limpio |
 | Revisión y auditoría | PASS tras arreglos; re-revisión y re-auditoría de `eb3c309a..0d61afc8`: las dos PASS |
 
 **Medido en vivo contra el Last.fm real** (registros del worker y base `melora`, tras reconstruir):
@@ -52,7 +52,17 @@ Antes Melora lo trataba como un fallo de lectura más, reintentaba en silencio y
   cuando no hay ninguno (decisión del plan). Cubierto por pruebas de widget.
 - La vuelta de Pro: no se puede provocar sin pagar Pro. Cubierto por pruebas de integración (limpia la marca,
   reanuda lecturas y reconcilia likes).
-- Escritorio (Windows): mismas pantallas y mismas pruebas de widget en las dos shells; no recorrido a mano.
+- **Escritorio (Windows): sin ver.** Compila (`flutter build windows`), pero la herramienta de control de escritorio
+  sólo me deja manejar la Melora instalada, no el ejecutable recién compilado. Pendiente de ver: Ajustes →
+  Recommendations → Last.fm, el banner de Proveedores y la tarjeta de Inicio, que tienen pruebas de widget en las dos
+  shells.
+
+## Otros dos arreglos que van en la misma subida
+
+- `d285272e` — **la foto de perfil** en el avatar de Inicio y en la barra de título del escritorio (lo reportaste tú).
+  Pruebas verdes; en el emulador el avatar se ve, pero la cuenta `joel` no tiene foto, así que la foto no la he visto.
+- `8a6504f0` — **iconos de la barra lateral de Administración** en escritorio (lo reportaste tú). Pruebas verdes;
+  **no vistos renderizados** (sólo escritorio, ver arriba).
 
 ## Anotado, sin cambio (decisión mía, revisable)
 
@@ -64,10 +74,17 @@ Antes Melora lo trataba como un fallo de lectura más, reintentaba en silencio y
 - El icono de la entrada «Recommendations» del perfil sigue siendo el de Last.fm; cuando llegue ListenBrainz
   conviene uno genérico.
 
+## Lo que la reconstrucción hizo en tu stack de desarrollo
+
+- Aplicó la migración `0088` a la base `melora`.
+- El worker intentó un `track.love` real en tu cuenta de Last.fm (`joel_97`): lo rechazó con el 33, así que **no se
+  envió nada**; el like quedó en cola.
+
 ## Tu parte
 
-Lo de arriba ya lo he recorrido yo. Si quieres verlo tú: Perfil → Administración → Providers, y Perfil →
-Recommendations → Last.fm, con api y worker ya reconstruidos en tu stack de desarrollo.
+Lo que más importa y yo no he podido ver: **el escritorio de Windows** (Ajustes → Recommendations → Last.fm,
+Administración → Providers, iconos de la barra lateral de Administración). Y si quieres, lo mismo en el móvil, con
+api y worker ya reconstruidos en tu stack de desarrollo.
 
 ## Si todo va bien
 
