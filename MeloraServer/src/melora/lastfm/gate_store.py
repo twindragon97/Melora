@@ -20,8 +20,27 @@ from melora.platform.config import (
 )
 
 _SELECT_STATE = text(
-    "SELECT stop_reason, rate_limited_until, consecutive_rate_limits "
+    "SELECT stop_reason, rate_limited_until, consecutive_rate_limits, "
+    "pro_required_since, pro_probe_due_at, love_reconcile_requested_at "
     "FROM lastfm_instance_state WHERE id = 1"
+)
+# El `WHERE ... IS NULL` con `RETURNING` hace que sólo la llamada que transiciona reciba fila.
+_RECORD_PRO_REQUIRED = text(
+    "UPDATE lastfm_instance_state SET pro_required_since = now(), "
+    "pro_probe_due_at = now() + make_interval(secs => :wait) "
+    "WHERE id = 1 AND pro_required_since IS NULL RETURNING 1"
+)
+_RESERVE_PRO_PROBE = text(
+    "UPDATE lastfm_instance_state SET pro_probe_due_at = now() + make_interval(secs => :wait) "
+    "WHERE id = 1 AND pro_required_since IS NOT NULL AND pro_probe_due_at <= now() RETURNING 1"
+)
+_CLEAR_PRO_REQUIRED = text(
+    "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL, "
+    "love_reconcile_requested_at = now() WHERE id = 1 AND pro_required_since IS NOT NULL RETURNING 1"
+)
+# Lo retenido más de la ventana de caducidad se perdería en la primera pasada del purgador.
+_REFRESH_PENDING_LOVES = text(
+    "UPDATE lastfm_love_queue SET created_at = now(), next_attempt_at = now() WHERE state = 'pending'"
 )
 _SELECT_STATE_FOR_UPDATE = text(_SELECT_STATE.text + " FOR UPDATE")
 # `suspended` no se degrada: sólo `clear-stop` la levanta. Cualquier otra razón sí se sustituye.
@@ -123,6 +142,24 @@ class PostgresGateStore:
         async with self._engine.begin() as connection:
             await connection.execute(_CLOSE_BREAKER)
 
+    async def record_pro_required(self, cadence_seconds: float) -> bool:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_RECORD_PRO_REQUIRED, {"wait": cadence_seconds})
+            return result.first() is not None
+
+    async def reserve_pro_probe(self, cadence_seconds: float) -> bool:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_RESERVE_PRO_PROBE, {"wait": cadence_seconds})
+            return result.first() is not None
+
+    async def clear_pro_required(self) -> bool:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_CLEAR_PRO_REQUIRED)
+            if result.first() is None:
+                return False
+            await connection.execute(_REFRESH_PENDING_LOVES)
+            return True
+
     async def clear_stops(self, reasons: tuple[StopReason, ...]) -> bool:
         async with self._engine.begin() as connection:
             result = await connection.execute(_CLEAR_STOP, {"reasons": [r.value for r in reasons]})
@@ -144,4 +181,7 @@ def _state_of(row) -> GateState:  # noqa: ANN001 - fila de SQLAlchemy
         stop_reason=None if reason is None else StopReason(reason),
         rate_limited_until=row["rate_limited_until"],
         consecutive_rate_limits=row["consecutive_rate_limits"],
+        pro_required_since=row["pro_required_since"],
+        pro_probe_due_at=row["pro_probe_due_at"],
+        love_reconcile_requested_at=row["love_reconcile_requested_at"],
     )

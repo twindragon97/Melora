@@ -81,6 +81,11 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         1,
         "`DELETE` de toda la cola del usuario al desvincular: por `user_id`, sin `track_id`.",
     ),
+    "lastfm/gate_store.py": (
+        1,
+        "`UPDATE` que renueva `created_at` y `next_attempt_at` de las filas pendientes al recuperar Pro: no "
+        "escribe ningun `track_id`.",
+    ),
     "lastfm/instance_purge.py": (
         1,
         "`DELETE` de toda la cola al purgar la instancia: sin `track_id`.",

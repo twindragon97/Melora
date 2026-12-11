@@ -28,6 +28,8 @@ CODE_RATE_LIMIT = 29
 
 #: Jitter máximo sobre la espera del disyuntor (+20 %).
 MAX_JITTER_FRACTION = 0.2
+#: Cadencia de la sonda única mientras la clave necesita Pro: cuatro llamadas al día.
+PRO_PROBE_CADENCE_SECONDS = 6 * 3600.0
 #: Evita desbordar `2 ** n` con contadores absurdos; con base >= 1 s el tope de 24 h se alcanza mucho antes.
 _MAX_DOUBLINGS = 30
 
@@ -51,6 +53,19 @@ class GateState:
     stop_reason: StopReason | None
     rate_limited_until: datetime | None
     consecutive_rate_limits: int
+    #: Instante del 33 ("la clave necesita Pro"); `NULL` sin aviso. No es una parada ni un disyuntor.
+    pro_required_since: datetime | None = None
+    pro_probe_due_at: datetime | None = None
+    love_reconcile_requested_at: datetime | None = None
+
+    @property
+    def pro_required(self) -> bool:
+        return self.pro_required_since is not None
+
+    @property
+    def reads_allowed(self) -> bool:
+        """Las lecturas a Last.fm. Sólo ellas miran `pro_required`: scrobble y now playing siguen."""
+        return not self.pro_required
 
     @property
     def is_stopped(self) -> bool:
@@ -126,6 +141,15 @@ class GateStore(Protocol):
     async def clear_stops(self, reasons: tuple[StopReason, ...]) -> bool:
         """Levanta la parada si su razón es una de `reasons`. `True` si levantó algo."""
 
+    async def record_pro_required(self, cadence_seconds: float) -> bool:
+        """Marca el aviso sólo si no estaba puesto. `True` si esta llamada hizo la transición."""
+
+    async def reserve_pro_probe(self, cadence_seconds: float) -> bool:
+        """Mueve `pro_probe_due_at` sólo si hay aviso y ya venció. `True` si esta llamada lo movió."""
+
+    async def clear_pro_required(self) -> bool:
+        """Quita el aviso, pide la reconciliación y libera la cola de love. `True` si había aviso."""
+
 
 class LastFmGate:
     def __init__(
@@ -135,7 +159,9 @@ class LastFmGate:
         base_seconds: float,
         max_seconds: float,
         jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_JITTER_FRACTION),
+        pro_probe_cadence_seconds: float = PRO_PROBE_CADENCE_SECONDS,
     ) -> None:
+        self._pro_probe_cadence_seconds = pro_probe_cadence_seconds
         self._store = store
         self._base_seconds = base_seconds
         self._max_seconds = max_seconds
@@ -180,6 +206,24 @@ class LastFmGate:
         await self._store.close_breaker()
         return ProbeResult.REOPENED
 
+    async def record_pro_required(self) -> bool:
+        """Un 33 en una lectura. Sólo quien hace la transición escribe el log: una vez por episodio."""
+        transitioned = await self._store.record_pro_required(self._pro_probe_wait())
+        if transitioned:
+            logger.warning("lastfm.pro_required.detected")
+        return transitioned
+
+    async def reserve_pro_probe(self) -> bool:
+        """Sólo llama a la sonda quien consigue la reserva; ni un reinicio ni dos procesos la multiplican."""
+        return await self._store.reserve_pro_probe(self._pro_probe_wait())
+
+    async def clear_pro_required(self) -> bool:
+        """La sonda o el Test vieron una lectura buena: quita el aviso y pide la reconciliación."""
+        cleared = await self._store.clear_pro_required()
+        if cleared:
+            logger.warning("lastfm.pro_required.cleared")
+        return cleared
+
     async def clear_startup_stops(self) -> bool:
         """Arranque de `api` y worker: limpia `invalid_key` y `bad_signature`, nunca `suspended`."""
         return await self._store.clear_stops(STARTUP_CLEARED_REASONS)
@@ -198,7 +242,10 @@ class LastFmGate:
             return ProbeResult.STOPPED
         return ProbeResult.STILL_CLOSED
 
-    def _wait_for(self, consecutive_rate_limits: int) -> float:
+    def _pro_probe_wait(self) -> float:
+        return self._pro_probe_cadence_seconds * (1 + self._jitter())
+
+    def _wait_for(self,consecutive_rate_limits: int) -> float:
         return rate_limit_wait_seconds(
             consecutive_rate_limits,
             base_seconds=self._base_seconds,
