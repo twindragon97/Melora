@@ -3,6 +3,7 @@
 - Status: Accepted (D-304)
 - Date: 2026-10-31
 - Enmienda: ADR-0014 (§2, §4.1, §4.4, §5, §6.1, §7.4 y abiertos 2-5 y 8), ADR-0012 (§6, §7) y `docs/specifications/integrations/lastfm.md` (§6.2, §6.3, §11.3.C).
+- Enmendado el 2026-12-11 (D-459): el error 33 en lectura y `personalization.reason_code`; ver «Enmienda 2026-12-11 (D-459)» al final.
 - Origen: `docs/research/lastfm-official/mediciones-m23.md` (R1-R7, medido por el owner el 2026-10-31), `docs/discovery/m23-lastfm-reads.md` §5, y D-303. Lo que no se menciona aquí sigue vigente.
 - Aplicación: `docs/specifications/m23a-signals.md`. Los puntos 1, 2 y 5 se aplican de verdad a partir de M23b o M23c, porque M23a no genera mixes.
 
@@ -99,3 +100,11 @@ Aplicado el 2026-10-31.
 | §5, `radio` | `` mezcla de las anteriores con `track.getSimilar` desde las pistas semilla `` | `` `artist.getSimilar` + `artist.getTopTracks` desde el artista de la semilla, **por artista** `` |
 | §6.1, paso 2 | `` `artist.getSimilar` / `track.getSimilar` `` | `` `artist.getSimilar` `` |
 | Abiertos 2, 3, 5, 8 | | Cerrados por ADR-0035 puntos 5 y 12. El 4 depende de M23a P1 |
+
+## Enmienda 2026-12-11 (D-459): el error 33 en lectura
+
+Desde ~2026-12-01 Last.fm devuelve `error: 33` («Pro Required», medido como HTTP 403 con el código en el cuerpo) a las lecturas cuando el dueño de la clave de API no tiene Last.fm Pro (`docs/research/lastfm-pro-alternatives.md`). Plan: `docs/plans/lastfm-pro-required-notice.md`. El estado de instancia «Pro requerido», la sonda y el Test de Administración están en la enmienda 2026-12-11 de ADR-0034 §2; aquí sólo lo que toca a las lecturas.
+
+- **El 33 en lectura no es `UNREADABLE` y no cuenta como fallo.** Antes caía en `UNREADABLE` (reintento silencioso cada 24 h, contado como fallo). Ahora tiene su propio tipo, `LastFmReadErrorKind.PRO_REQUIRED` (`lastfm_client.py:470-471`), y `plan_read_error` lo planifica como `transient`, con espera `failure_backoff(1)`, **`counts_as_failure = False`**, `gate_error_code = 33` y fin de turno (`signal_turns.py:139-141`). No suma fallo ni al usuario ni a la semilla, y vale igual para señales, grafo, etiquetas y duraciones, que comparten `plan_read_error`.
+- **Marca la puerta, no la para.** El lector traduce ese `gate_error_code` a `record_pro_required()` (`signal_reader.py:810-811`), nunca a `record_auth_failure`. Con «Pro requerido» puesto, `SignalReader` **no reclama a ningún usuario**: sólo intenta la sonda única. Scrobble y Now Playing siguen.
+- **`personalization.reason_code = "lastfm_pro_required"`, derivado al servir.** Con `state = "insufficient"` y la instancia en «Pro requerido», `link_service` sustituye el `reason_code` publicado por `"lastfm_pro_required"` al construir la vista de `GET /api/v1/me/integrations/lastfm` (`link_service.py:177-189`). No se toca el CHECK de `personalization_readiness.reason_code` (0046), ni lo guardado, ni el `NOTIFY`: el evento `personalization.status_changed` sigue diciendo `insufficient_signals`, consecuencia aceptada. `state` no cambia, así que el contrato es aditivo.

@@ -5,6 +5,7 @@
 - Enmienda: ADR-0012 §5 (proceso, eventos, estado anti-bucles, conflicto), ADR-0014 §3.3.1-§3.3.2 (reparto del tope de
   YouTube Music por clases), ADR-0034 (escritores de `lastfm_love_sent`) y ADR-0035 (lectores de `personalization_signal`
   y `lastfm_signal_sync`). Lo que no se menciona sigue vigente. Relación con ADR-0024 y ADR-0036 en §7.
+- Enmendado el 2026-12-11 (D-459): §9, motivo de pausa `lastfm_pro_required` y paso de reconciliación en el runner.
 - Origen: `docs/specifications/m22b-discovery.md`, `docs/specifications/m22b-loved-sync.md`, D-44, D-314.
 
 ## Context
@@ -141,6 +142,31 @@ espera a tener duración en la caché compartida `lastfm_track_duration` antes d
 - **Migración nueva**, no 0048: 0048 ya está revisada y auditada (S1). La nueva toma 0049 y la de M22b-2 pasa a 0050.
 - La materialización de loved va como actor de sistema, sin el tope diario de resultados de búsqueda del usuario
   (D-316 Q2), con acciones de auditoría propias.
+
+### 9. Enmienda D-459 (2026-12-11): Last.fm exige Pro
+
+Cuando la clave de la instancia necesita Last.fm Pro (estado «Pro requerido» de la enmienda 2026-12-11 de ADR-0034
+§2), el worker deja de leer, también `user.getLovedTracks`, así que la sincronización de loved no avanza. Plan:
+`docs/plans/lastfm-pro-required-notice.md`.
+
+- **Enmienda de §6: motivo de pausa nuevo.** El bloque `loved_sync` de `GET /me/integrations/lastfm` puede llevar
+  `state = "paused"` con `paused_reason = "lastfm_pro_required"` (`REASON_LASTFM_PRO_REQUIRED`,
+  `loved_sync_status.py:24`). Es aditivo: `paused_reason` es un campo abierto y el cliente instalado lo muestra como
+  pausa genérica. Con el aviso puesto el usuario ve que la pausa es del servidor, no suya.
+- **Orden de los motivos de pausa** (`_paused_reason`, `loved_sync_status.py:124-141`), de más a menos prioritario:
+  1. sesión del usuario rota (`auth_error`) ⇒ `lastfm_unreachable`;
+  2. **«Pro requerido» ⇒ `lastfm_pro_required`**;
+  3. fallos de lectura (último resultado ilegible o fallando demasiado tiempo) ⇒ `lastfm_unreachable`;
+  4. última lectura completa `malformed` tras la importación inicial ⇒ `lastfm_incomplete`.
+
+  Pro va **antes** de los fallos de lectura porque es lo que los provoca: las lecturas que fallaron con el 33 dejan un
+  historial de fallos que, si mandara, escondería el motivo real. Va **después** de la sesión rota porque esa es del
+  usuario y la tiene que arreglar él aunque la instancia recupere Pro.
+- **Enmienda de §1: un paso más en el runner.** `LovedSyncRunner.run_turn`, bajo el mismo cerrojo 13 y antes de la
+  fase A, ejecuta la reconciliación de likes hacia Last.fm (Melora → Last.fm, sólo encola) cuando hay marca pendiente
+  y la clave no está en «Pro requerido». Su diseño, la consulta y la derogación de D-294.1 están en la enmienda
+  2026-12-11 de ADR-0034 §7; aquí sólo consta que corre en este runner y en `api`. No cambia la dirección
+  Last.fm → Melora de este ADR, ni sus permisos.
 
 ## Consequences
 
