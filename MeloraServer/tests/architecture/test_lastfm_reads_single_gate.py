@@ -37,9 +37,14 @@ def _outside_signal_modules() -> list[str]:
     return offenders
 
 
+#: `exclusive` es el cerrojo del pacer sin ficha: lo usan las sondas, que llaman una vez cada varias horas y no
+#: deben gastar del cupo de los usuarios. Sigue siendo el pacer: nadie más llama a Last.fm mientras lo tiene.
+_PACER_GATES = frozenset({"permit", "exclusive"})
+
+
 def _is_permit(item: ast.withitem) -> bool:
     call = item.context_expr
-    return isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "permit"
+    return isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in _PACER_GATES
 
 
 def _reads_outside_a_permit(path: Path) -> list[int]:

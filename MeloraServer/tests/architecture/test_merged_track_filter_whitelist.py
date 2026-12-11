@@ -49,6 +49,13 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         "Vista previa de artistas: solo los artistas VIVOS por el mismo motivo (1). El recuento de "
         "pistas se importa de `duplicate_candidates`. Sin datos del usuario.",
     ),
+    "lastfm/love_reconcile.py": (
+        2,
+        "Escritura resuelta en el borde: encola love/unlove hacia Last.fm, uno por sentencia. La fusion ya "
+        "mueve `track_like`, `lastfm_love_sent` y `lastfm_love_queue` de A a B, asi que una A solo puede "
+        "aparecer en plena fusion; el filtro con `FOR KEY SHARE` la espera y la salta, como `lock_live_track_id` "
+        "en el encolado normal. No agrupa ni cuenta datos del usuario.",
+    ),
     "acquisition/visible_tracks.py": (
         1,
         "Listado de catalogo: de los `video_id` que se pintan como `en tu servidor`. Un listado no muestra A.",
