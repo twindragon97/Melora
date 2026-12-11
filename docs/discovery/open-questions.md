@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-460 · Aviso Pro: mixes viejos en Inicio y publicación (2026-12-11, decidida)
+
+Tras recorrer el aviso en el emulador (`docs/quality/lastfm-pro-required-test-package.md`). El owner decide:
+
+1. **Mixes generados antes de la pausa:** se dejan como están en Inicio, sin aviso. El aviso vive en Perfil →
+   Recommendations → Last.fm y en Administración → Proveedores. La tarjeta «Recommendations paused» sólo sale sin mixes.
+2. **Publicación:** nada aún. La pieza queda en local y se publica junto con ListenBrainz.
+
 ### D-459 · Last.fm exige Pro: aviso, likes retenidos y proveedores adicionales (2026-12-11, decidida)
 
 Medido en la instancia del owner: `user.getTopArtists` devuelve `403 {"error":33,"message":"Pro Required ..."}`. Desde
