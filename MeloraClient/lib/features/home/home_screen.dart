@@ -63,6 +63,7 @@ import '../../ui/private_session_lock.dart';
 import '../../ui/section_header.dart';
 import '../../ui/strings/app_strings.dart';
 import '../../ui/track_row.dart';
+import '../../ui/user_avatar.dart';
 import '../common/page_layout.dart';
 import '../detail/detail_scaffold.dart';
 
@@ -219,21 +220,14 @@ class _Greeting extends ConsumerWidget {
             onTap: () => context.go(Routes.profile),
             child: PrivateSessionLock(
               size: 16,
-              child: Container(
-                width: 42,
-                height: 42,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: AppGradients.avatarHome,
-                ),
-                child: Text(
-                  name.isEmpty ? '' : name.substring(0, 1).toUpperCase(),
-                  style: AppTypography.button.copyWith(
-                    color: AppColors.onAccent,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
+              child: CurrentUserAvatar(
+                name: name,
+                size: 42,
+                gradient: AppGradients.avatarHome,
+                initialStyle: AppTypography.button.copyWith(
+                  color: AppColors.onAccent,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ),

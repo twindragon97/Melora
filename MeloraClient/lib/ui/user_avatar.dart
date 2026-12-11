@@ -18,12 +18,20 @@ class UserAvatar extends StatelessWidget {
     required this.name,
     this.size = 62,
     this.imageBytes,
+    this.gradient,
+    this.initialStyle,
     super.key,
   });
 
   final String name;
   final double size;
   final Uint8List? imageBytes;
+
+  /// Fondo de la inicial cuando no hay foto; por defecto el del perfil.
+  final Gradient? gradient;
+
+  /// Estilo de la inicial; por defecto el del perfil, proporcional a [size].
+  final TextStyle? initialStyle;
 
   @override
   Widget build(BuildContext context) {
@@ -33,11 +41,13 @@ class UserAvatar extends StatelessWidget {
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: AppGradients.avatarProfile,
+        gradient: gradient ?? AppGradients.avatarProfile,
       ),
       child: Text(
         name.isEmpty ? '' : name[0].toUpperCase(),
-        style: AppTypography.coverInitials.copyWith(fontSize: size * 0.37),
+        style:
+            initialStyle ??
+            AppTypography.coverInitials.copyWith(fontSize: size * 0.37),
       ),
     );
     final Uint8List? bytes = imageBytes;
@@ -70,10 +80,18 @@ class UserAvatar extends StatelessWidget {
 
 /// [UserAvatar] del usuario de la sesión, con su foto si tiene.
 class CurrentUserAvatar extends ConsumerWidget {
-  const CurrentUserAvatar({required this.name, this.size = 62, super.key});
+  const CurrentUserAvatar({
+    required this.name,
+    this.size = 62,
+    this.gradient,
+    this.initialStyle,
+    super.key,
+  });
 
   final String name;
   final double size;
+  final Gradient? gradient;
+  final TextStyle? initialStyle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -85,6 +103,12 @@ class CurrentUserAvatar extends ConsumerWidget {
     final Uint8List? bytes = version == null
         ? null
         : ref.watch(ownAvatarBytesProvider(version)).value;
-    return UserAvatar(name: name, size: size, imageBytes: bytes);
+    return UserAvatar(
+      name: name,
+      size: size,
+      imageBytes: bytes,
+      gradient: gradient,
+      initialStyle: initialStyle,
+    );
   }
 }
