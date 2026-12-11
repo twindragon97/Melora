@@ -533,9 +533,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     final _Notice? notice = _noticeLinkState == status.linkState
         ? _notice
         : null;
-    final _Notice? proRequiredNotice =
+    final bool isProRequired =
         status.linkState == LastFmLinkState.linked &&
-            (status.instance?.proRequired ?? false)
+        (status.instance?.proRequired ?? false);
+    final _Notice? proRequiredNotice = isProRequired
         ? _Notice(AppStrings.lastFmProRequiredNotice)
         : null;
 
@@ -612,7 +613,8 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
             child: _Perk(
               label: AppStrings.lastFmPerkRecommendations,
               isAvailable: true,
-              isActive: status.linkState == LastFmLinkState.linked,
+              isActive: status.linkState == LastFmLinkState.linked &&
+                  !isProRequired,
             ),
           ),
           Padding(
@@ -620,6 +622,7 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
             child: _LovedSyncPerk(
               sync: status.lovedSync,
               canSync: status.linkState == LastFmLinkState.linked,
+              isProRequired: isProRequired,
             ),
           ),
           // Prototipo: hueco de 13 más `margin-top: 4` = 17 hasta el botón; 9 ya
@@ -1177,10 +1180,18 @@ const Duration _syncNowDefaultWait = Duration(minutes: 5);
 /// `429` y la marca de error. [canSync] es falso si el vínculo no está en
 /// `linked` (`auth_error`: la tarjeta ya pide reconectar).
 class _LovedSyncPerk extends ConsumerStatefulWidget {
-  const _LovedSyncPerk({required this.sync, required this.canSync});
+  const _LovedSyncPerk({
+    required this.sync,
+    required this.canSync,
+    required this.isProRequired,
+  });
 
   final LastFmLovedSync? sync;
   final bool canSync;
+
+  /// Sin Pro en el servidor la sincronización no puede avanzar: la ventaja
+  /// no se pinta activa y no se ofrece «Sync now».
+  final bool isProRequired;
 
   @override
   ConsumerState<_LovedSyncPerk> createState() => _LovedSyncPerkState();
@@ -1354,14 +1365,16 @@ class _LovedSyncPerkState extends ConsumerState<_LovedSyncPerk> {
     final bool isSyncing =
         _isSending || sync.state == LastFmLovedSyncState.syncing;
     final bool offersSync =
-        widget.canSync && sync.state != LastFmLovedSyncState.importing;
+        widget.canSync &&
+        !widget.isProRequired &&
+        sync.state != LastFmLovedSyncState.importing;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _Perk(
           label: AppStrings.lastFmPerkLovedTracks,
           isAvailable: true,
-          isActive: true,
+          isActive: !widget.isProRequired,
         ),
         Padding(
           padding: const EdgeInsets.only(left: 27, top: 6),

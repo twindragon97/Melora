@@ -144,6 +144,10 @@ Future<void> _pumpHome(
   await tester.pumpAndSettle();
 }
 
+Finder _perk(String label, {required bool on}) => find.bySemanticsLabel(
+  '$label, ${on ? AppStrings.lastFmPerkOn : AppStrings.lastFmPerkOff}',
+);
+
 void main() {
   for (final MeloraShell shell in MeloraShell.values) {
     group('Last.fm sin Pro en ${shell.name}', () {
@@ -173,6 +177,41 @@ void main() {
           find.text(AppStrings.lastFmLovedPausedUnreachable),
           findsOneWidget,
         );
+      });
+
+      testWidgets('sin Pro: recomendaciones y loved inactivas, sin Sync now, '
+          'scrobbling activo', (WidgetTester tester) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        await _pumpCard(tester, shell, proRequired: true);
+
+        expect(_perk(AppStrings.lastFmPerkScrobbling, on: true), findsOne);
+        expect(
+          _perk(AppStrings.lastFmPerkRecommendations, on: false),
+          findsOne,
+        );
+        expect(_perk(AppStrings.lastFmPerkLovedTracks, on: false), findsOne);
+        expect(find.text(AppStrings.lastFmLovedSyncNow), findsNothing);
+        expect(
+          find.text(AppStrings.lastFmLovedPausedProRequired),
+          findsOneWidget,
+        );
+        semantics.dispose();
+      });
+
+      testWidgets('con Pro todo sigue como antes: ventajas activas y Sync now', (
+        WidgetTester tester,
+      ) async {
+        final SemanticsHandle semantics = tester.ensureSemantics();
+        await _pumpCard(tester, shell, proRequired: false);
+
+        expect(_perk(AppStrings.lastFmPerkScrobbling, on: true), findsOne);
+        expect(
+          _perk(AppStrings.lastFmPerkRecommendations, on: true),
+          findsOne,
+        );
+        expect(_perk(AppStrings.lastFmPerkLovedTracks, on: true), findsOne);
+        expect(find.text(AppStrings.lastFmLovedSyncNow), findsOneWidget);
+        semantics.dispose();
       });
 
       testWidgets('Home dice «en pausa» y no «calentando»', (
