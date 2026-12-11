@@ -162,7 +162,8 @@ async def test_lastfm_success_changes_nothing_and_does_not_leak_the_token(
     assert set(body) == {"provider", "result", "reason", "latency_ms", "checked_at"}
     assert _TOKEN not in response.text
     assert await _gate(env) == (None, None, None, 0)
-    assert stubs.lastfm_calls == 1
+    # `auth.getToken` y la lectura fija que distingue una clave sin Pro.
+    assert stubs.lastfm_calls == 2
 
 
 async def test_lastfm_with_current_stop_is_not_run_and_does_not_consume_the_window(
@@ -194,7 +195,8 @@ async def test_second_test_of_same_provider_within_60s_is_429_with_retry_after(
     assert first.status_code == 200, first.text
     assert second.status_code == 429, second.text
     assert 1 <= int(second.headers["retry-after"]) <= 60
-    assert stubs.lastfm_calls == 1
+    # Las dos llamadas del primer Test; el segundo no llega a llamar.
+    assert stubs.lastfm_calls == 2
 
 
 async def test_listener_gets_403(env: _Env, client: httpx.AsyncClient, stubs: _Stubs) -> None:  # noqa: F811
