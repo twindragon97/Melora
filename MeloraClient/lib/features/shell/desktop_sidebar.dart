@@ -39,7 +39,15 @@ List<(NavGlyph, String, String)> get _sidebarEntries =>
 
 /// Entrada de la sección «Administration»: se muestra solo con su permiso.
 class _AdminEntry {
-  const _AdminEntry(this.permissions, this.label, this.route, this.roots);
+  const _AdminEntry(
+    this.glyph,
+    this.permissions,
+    this.label,
+    this.route,
+    this.roots,
+  );
+
+  final NavGlyph glyph;
 
   /// Basta con uno de ellos.
   final Set<Permission> permissions;
@@ -55,18 +63,21 @@ class _AdminEntry {
 /// rótulos en el idioma de la primera lectura.
 List<_AdminEntry> get _adminEntries => <_AdminEntry>[
   _AdminEntry(
+    NavGlyph.users,
     <Permission>{Permission.usersRead},
     AppStrings.adminUsersTitle,
     Routes.adminSection('users'),
     <String>[Routes.adminSection('users'), Routes.adminInvitations],
   ),
   _AdminEntry(
+    NavGlyph.downloadQueue,
     <Permission>{Permission.downloadsQueueRead},
     AppStrings.desktopSidebarDownloadQueue,
     Routes.adminSection('queue'),
     <String>[Routes.adminSection('queue')],
   ),
   _AdminEntry(
+    NavGlyph.auditLog,
     <Permission>{Permission.auditRead},
     AppStrings.auditTitle,
     Routes.adminSection('audit'),
@@ -75,6 +86,7 @@ List<_AdminEntry> get _adminEntries => <_AdminEntry>[
   // El hub y sus páginas hijas (Storage, Providers, Server settings) lo
   // dejan activo.
   _AdminEntry(
+    NavGlyph.server,
     <Permission>{Permission.serverStatusRead, Permission.serverSettingsRead},
     AppStrings.adminServerTitle,
     Routes.adminSection('server'),
@@ -136,6 +148,7 @@ class DesktopSidebar extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 3),
             child: _SidebarEntry(
+              glyph: entry.glyph,
               label: entry.label,
               active: entry.roots.any(_isActive),
               compact: compact,
@@ -268,7 +281,7 @@ class DesktopSidebar extends ConsumerWidget {
 
 class _SidebarEntry extends StatelessWidget {
   const _SidebarEntry({
-    this.glyph,
+    required this.glyph,
     required this.label,
     required this.active,
     required this.compact,
@@ -276,9 +289,7 @@ class _SidebarEntry extends StatelessWidget {
     required this.onTap,
   });
 
-  /// Sin glifo, la entrada lleva el cuadrado redondeado de las entradas de
-  /// administración de la maqueta (`i.sq`).
-  final NavGlyph? glyph;
+  final NavGlyph glyph;
   final String label;
   final bool active;
   final bool compact;
@@ -306,10 +317,7 @@ class _SidebarEntry extends StatelessWidget {
       ),
     );
 
-    final NavGlyph? navGlyph = glyph;
-    final Widget icon = navGlyph == null
-        ? _AdminSquare(active: active)
-        : NavIcon(glyph: navGlyph, selected: active, size: 18);
+    final Widget icon = NavIcon(glyph: glyph, selected: active, size: 18);
 
     return AccessibleLabel(
       label: compact ? label : '',
@@ -354,29 +362,6 @@ class _SidebarEntry extends StatelessWidget {
                   ],
                 ),
         ),
-      ),
-    );
-  }
-}
-
-/// `i.sq` de la maqueta: 16 px, borde de 2 px, radio 5; activo, relleno con el
-/// degradado de la navegación y sin borde.
-class _AdminSquare extends StatelessWidget {
-  const _AdminSquare({required this.active});
-
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 16,
-      height: 16,
-      decoration: BoxDecoration(
-        gradient: active ? AppGradients.navActive : null,
-        borderRadius: BorderRadius.circular(5),
-        border: active
-            ? null
-            : Border.all(color: AppColors.textMuted, width: 2),
       ),
     );
   }

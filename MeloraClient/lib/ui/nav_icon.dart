@@ -15,7 +15,18 @@ import '../app/theme/app_gradients.dart';
 ///
 /// Se dibujan a mano en vez de usar iconos de Material para decidir qué parte
 /// de cada icono se rellena y cuál es solo trazo.
-enum NavGlyph { home, search, library, downloads, profile, settings }
+enum NavGlyph {
+  home,
+  search,
+  library,
+  downloads,
+  profile,
+  settings,
+  users,
+  downloadQueue,
+  auditLog,
+  server,
+}
 
 class NavIcon extends StatelessWidget {
   const NavIcon({
@@ -219,6 +230,135 @@ class NavIconPainter extends CustomPainter {
             path: Path()
               ..addOval(
                 Rect.fromCircle(center: const Offset(12, 12), radius: 2.6),
+              ),
+            fillable: false,
+          ),
+        ];
+      case NavGlyph.users:
+        // Usuarios: una persona delante que se rellena y el contorno de otra
+        // asomando detrás.
+        return <_Part>[
+          (
+            path: Path()
+              ..addOval(
+                Rect.fromCircle(center: const Offset(16.5, 7.5), radius: 2.8),
+              ),
+            fillable: false,
+          ),
+          (
+            path: Path()
+              ..moveTo(16, 13.3)
+              ..quadraticBezierTo(21.5, 13.5, 21.5, 19),
+            fillable: false,
+          ),
+          (
+            path: Path()
+              ..addOval(
+                Rect.fromCircle(center: const Offset(9.5, 9), radius: 3.6),
+              ),
+            fillable: true,
+          ),
+          (
+            path: Path()
+              ..moveTo(3, 20.5)
+              ..arcToPoint(
+                const Offset(16, 20.5),
+                radius: const Radius.circular(6.5),
+              )
+              ..close(),
+            fillable: true,
+          ),
+        ];
+      case NavGlyph.downloadQueue:
+        // Cola de descargas: líneas apiladas y, al lado, una flecha hacia
+        // abajo que se rellena.
+        return <_Part>[
+          for (final double y in <double>[6, 12, 18])
+            (
+              path: Path()
+                ..moveTo(3.5, y)
+                ..lineTo(12.5, y),
+              fillable: false,
+            ),
+          (
+            path: Path()
+              ..moveTo(17.5, 4.5)
+              ..lineTo(20.5, 4.5)
+              ..lineTo(20.5, 11)
+              ..lineTo(22, 11)
+              ..lineTo(19, 15.5)
+              ..lineTo(16, 11)
+              ..lineTo(17.5, 11)
+              ..close(),
+            fillable: true,
+          ),
+        ];
+      case NavGlyph.auditLog:
+        // Registro de auditoría: hoja que se rellena con renglones de solo
+        // trazo.
+        return <_Part>[
+          (
+            path: Path()
+              ..addRRect(
+                RRect.fromLTRBR(
+                  5,
+                  3.5,
+                  19,
+                  20.5,
+                  const Radius.circular(2.5),
+                ),
+              ),
+            fillable: true,
+          ),
+          for (final double y in <double>[9, 13, 17])
+            (
+              path: Path()
+                ..moveTo(8.5, y)
+                ..lineTo(15.5, y),
+              fillable: false,
+            ),
+        ];
+      case NavGlyph.server:
+        // Servidor: dos bloques apilados que se rellenan, con su piloto como
+        // trazo.
+        return <_Part>[
+          (
+            path: Path()
+              ..addRRect(
+                RRect.fromLTRBR(
+                  3.5,
+                  4,
+                  20.5,
+                  10.5,
+                  const Radius.circular(2.5),
+                ),
+              ),
+            fillable: true,
+          ),
+          (
+            path: Path()
+              ..addRRect(
+                RRect.fromLTRBR(
+                  3.5,
+                  13.5,
+                  20.5,
+                  20,
+                  const Radius.circular(2.5),
+                ),
+              ),
+            fillable: true,
+          ),
+          (
+            path: Path()
+              ..addOval(
+                Rect.fromCircle(center: const Offset(7.5, 7.25), radius: 0.8),
+              ),
+            fillable: false,
+          ),
+          (
+            path: Path()
+              ..addOval(
+                Rect.fromCircle(center: const Offset(7.5, 16.75), radius: 0.8),
               ),
             fillable: false,
           ),

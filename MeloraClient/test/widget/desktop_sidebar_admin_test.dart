@@ -18,6 +18,7 @@ import 'package:melora_client/features/shell/desktop_sidebar.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
+import 'package:melora_client/ui/nav_icon.dart';
 
 import '../support/fake_playlists_repository.dart';
 import '../support/quiet_downloads_sync.dart';
@@ -205,6 +206,29 @@ void main() {
     }
     semantics.dispose();
   });
+
+  for (final bool compact in <bool>[false, true]) {
+    testWidgets('cada entrada de administración pinta su icono '
+        '(compacto: $compact)', (tester) async {
+      await _pump(tester, <Permission>{
+        ..._admin,
+        Permission.serverStatusRead,
+      }, compact: compact);
+
+      final List<NavGlyph> glyphs = tester
+          .widgetList<NavIcon>(find.byType(NavIcon))
+          .map((NavIcon icon) => icon.glyph)
+          .toList();
+      for (final NavGlyph glyph in <NavGlyph>[
+        NavGlyph.users,
+        NavGlyph.downloadQueue,
+        NavGlyph.auditLog,
+        NavGlyph.server,
+      ]) {
+        expect(glyphs.where((NavGlyph g) => g == glyph), hasLength(1));
+      }
+    });
+  }
 
   testWidgets('con permisos de admin y 500 px de alto no desborda', (
     tester,
