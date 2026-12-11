@@ -37,23 +37,36 @@ def _outside_signal_modules() -> list[str]:
     return offenders
 
 
-#: `exclusive` es el cerrojo del pacer sin ficha: lo usan las sondas, que llaman una vez cada varias horas y no
-#: deben gastar del cupo de los usuarios. Sigue siendo el pacer: nadie más llama a Last.fm mientras lo tiene.
-_PACER_GATES = frozenset({"permit", "exclusive"})
+#: `exclusive` es el cerrojo del pacer sin ficha ni tasa. Sólo lo admite la sonda de Pro, cuyo ritmo (una
+#: llamada cada varias horas) lo pone una reserva en base; en cualquier otra función leería sin límite.
+_EXCLUSIVE_ALLOWED_IN = frozenset({"_probe_pro_required"})
 
 
-def _is_permit(item: ast.withitem) -> bool:
+def _gate_name(item: ast.withitem) -> str | None:
     call = item.context_expr
-    return isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr in _PACER_GATES
+    if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return None
+
+
+def _is_pacer_gate(item: ast.withitem, function_name: str) -> bool:
+    name = _gate_name(item)
+    return name == "permit" or (name == "exclusive" and function_name in _EXCLUSIVE_ALLOWED_IN)
+
+
+def _unguarded_reads(tree: ast.AST) -> list[int]:
+    inside: set[int] = set()
+    for function in ast.walk(tree):
+        if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, ast.AsyncWith) and any(_is_pacer_gate(i, function.name) for i in node.items):
+                inside.update(id(child) for body in node.body for child in ast.walk(body))
+    return sorted(ref.lineno for ref in _read_references(tree) if id(ref) not in inside)
 
 
 def _reads_outside_a_permit(path: Path) -> list[int]:
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    inside: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.AsyncWith) and any(_is_permit(item) for item in node.items):
-            inside.update(id(child) for body in node.body for child in ast.walk(body))
-    return sorted(ref.lineno for ref in _read_references(tree) if id(ref) not in inside)
+    return _unguarded_reads(ast.parse(path.read_text(encoding="utf-8")))
 
 
 def test_las_lecturas_solo_salen_del_modulo_de_senales() -> None:
@@ -82,9 +95,13 @@ def test_la_comprobacion_detecta_un_intruso_y_una_lectura_sin_permiso() -> None:
     permitted = ast.parse(
         "async def f(self):\n    async with self._pacer.permit(P) as ok:\n        self._client.read('m', {})\n"
     )
-    for tree, expected in ((unguarded, 1), (permitted, 0)):
-        inside: set[int] = set()
-        for node in ast.walk(tree):
-            if isinstance(node, ast.AsyncWith) and any(_is_permit(i) for i in node.items):
-                inside.update(id(c) for body in node.body for c in ast.walk(body))
-        assert len([r for r in _read_references(tree) if id(r) not in inside]) == expected
+    exclusive_in_probe = ast.parse(
+        "async def _probe_pro_required(self):\n"
+        "    async with self._pacer.exclusive() as ok:\n        self._client.read('m', {})\n"
+    )
+    exclusive_elsewhere = ast.parse(
+        "async def f(self):\n    async with self._pacer.exclusive() as ok:\n        self._client.read('m', {})\n"
+    )
+    cases = ((unguarded, 1), (permitted, 0), (exclusive_in_probe, 0), (exclusive_elsewhere, 1))
+    for tree, expected in cases:
+        assert len(_unguarded_reads(tree)) == expected
