@@ -54,8 +54,8 @@ def plan_love_outcome(
         return LovePlan(LoveFate.DELIVERED, attempts)
     code = error.error_code
     if code == _PRO_REQUIRED:
-        # La clave necesita Pro: la fila se retiene, no se rechaza. Reintentar la sondea la puerta.
-        return _requeue(attempts, now + NOT_SENT_DELAY, code)
+        # La clave necesita Pro: la fila se retiene, no se rechaza, y la puerta pasa a «Pro requerido».
+        return _requeue(attempts, now + NOT_SENT_DELAY, code, gate_error_code=code)
     if error.delivery is Delivery.NOT_SENT:
         return _requeue(attempts, now + NOT_SENT_DELAY, code)
     if code is None:

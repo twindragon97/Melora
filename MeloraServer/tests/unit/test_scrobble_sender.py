@@ -100,6 +100,7 @@ class FakeGate:
         self.calls: list[str] = []
         self.failures: list[LastFmError] = []
         self.signature_stops = 0
+        self.pro_required_records = 0
         self.probe_result = GateProbeResult.NOT_DUE
         self.probe_calls_client = False
 
@@ -118,6 +119,10 @@ class FakeGate:
 
     async def record_signature_stop(self) -> None:
         self.signature_stops += 1
+
+    async def record_pro_required(self) -> bool:
+        self.pro_required_records += 1
+        return True
 
 
 class FakeClient:
@@ -401,6 +406,93 @@ class EmptyLoveStore:
 
     async def claim_next(self, user_id: uuid.UUID, *, window: timedelta) -> None:
         return None
+
+
+PRO_REQUIRED_STATE = GateState(None, None, 0, pro_required_since=NOW)
+LOVE_ONLY_USER = uuid.UUID(int=1)  # antes que USER en el orden del cursor
+
+
+class RecordingLoveStore:
+    """Cola de love de un solo usuario; anota las veces que se consulta y se reclama."""
+
+    def __init__(self, user: uuid.UUID, love: object | None = None) -> None:
+        self.user = user
+        self.love = love
+        self.next_user_calls = 0
+        self.claims = 0
+        self.plans: list[object] = []
+
+    async def sweep_stale_sending(self) -> int:
+        return 0
+
+    async def next_user_with_turn(self, after: uuid.UUID | None = None) -> uuid.UUID | None:
+        self.next_user_calls += 1
+        return self.user
+
+    async def claim_next(self, user_id: uuid.UUID, *, window: timedelta) -> object | None:
+        self.claims += 1
+        return self.love
+
+    async def apply_plan(self, love: object, plan: object) -> bool:
+        self.plans.append(plan)
+        return True
+
+
+class LoveClient(FakeClient):
+    def __init__(self, love_outcome: Exception | None = None) -> None:
+        super().__init__()
+        self.love_outcome = love_outcome
+
+    def love(self, session_key, artist, track):  # noqa: ANN001, ANN201
+        self.calls.append("love")
+        if self.love_outcome is not None:
+            raise self.love_outcome
+
+
+def _claimed_love() -> object:
+    from melora.lastfm.love_queue_store import ClaimedLove
+
+    return ClaimedLove(
+        USER, uuid.UUID(int=500), "love", ARTIST, "Pista", 0, 1, NOW, NOW, b"cipher", 1
+    )
+
+
+async def test_con_pro_required_se_envian_scrobbles_y_no_se_reclama_love() -> None:
+    store, client = FakeStore(_batch()), FakeClient()
+    love_store = RecordingLoveStore(USER, _claimed_love())
+    sender = _sender(store, FakeGate(PRO_REQUIRED_STATE), client, love_store=love_store)
+    assert await sender.run_turn() is True
+    assert client.calls == ["scrobble"]
+    assert love_store.claims == 0
+
+
+async def test_con_pro_required_un_usuario_solo_con_loves_no_gasta_el_turno_de_scrobbles() -> None:
+    store, client = FakeStore(_batch()), FakeClient()
+    love_store = RecordingLoveStore(LOVE_ONLY_USER, _claimed_love())
+    sender = _sender(store, FakeGate(PRO_REQUIRED_STATE), client, love_store=love_store)
+    assert await sender.run_turn() is True
+    assert client.calls == ["scrobble"]
+    assert love_store.next_user_calls == 0
+    assert sender._cursor == USER  # noqa: SLF001 - el cursor avanza con el usuario de scrobbles
+
+
+async def test_sin_pro_required_la_cola_de_love_sigue_compitiendo_por_el_turno() -> None:
+    love_store = RecordingLoveStore(LOVE_ONLY_USER)
+    sender = _sender(FakeStore(_batch()), FakeGate(), FakeClient(), love_store=love_store)
+    await sender.run_turn()
+    assert love_store.next_user_calls == 1
+
+
+async def test_un_33_en_love_registra_pro_required_y_no_un_fallo_de_autenticacion() -> None:
+    error = LastFmError(LastFmErrorKind.PRO_REQUIRED, 33, Delivery.NOT_SENT)
+    gate, client = FakeGate(), LoveClient(error)
+    love_store = RecordingLoveStore(USER, _claimed_love())
+    sender = _sender(FakeStore(None), gate, client, love_store=love_store)
+    assert await sender.run_turn() is True
+    assert client.calls == ["love"]
+    assert gate.pro_required_records == 1
+    assert gate.failures == []
+    assert len(love_store.plans) == 1
 
 
 class RoundRobinStore(FakeStore):

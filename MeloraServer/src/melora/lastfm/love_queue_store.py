@@ -36,9 +36,14 @@ _LOCK_LINK = text(
     "SELECT linked_at, session_key_ciphertext, session_key_key_version, now() AS claim "
     "FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' FOR NO KEY UPDATE SKIP LOCKED"
 )
+# Mientras Last.fm exige Pro los love/unlove quedan retenidos: no caducan, para no perder el estado final.
+_NOT_PRO_REQUIRED = (
+    "AND NOT EXISTS (SELECT 1 FROM lastfm_instance_state WHERE id = 1 AND pro_required_since IS NOT NULL)"
+)
 _DELETE_EXPIRED = text(
     "DELETE FROM lastfm_love_queue WHERE user_id = :user_id AND state = 'pending' "
-    "AND now() - created_at > make_interval(secs => CAST(:window_seconds AS double precision))"
+    "AND now() - created_at > make_interval(secs => CAST(:window_seconds AS double precision)) "
+    + _NOT_PRO_REQUIRED
 )
 _SELECT_CANDIDATE = text(
     "SELECT track_id, action, artist, track, attempts, version FROM lastfm_love_queue "
@@ -85,6 +90,7 @@ _EXPIRE_BY_WINDOW = text(
     "DELETE FROM lastfm_love_queue WHERE (user_id, track_id) IN ("
     "  SELECT user_id, track_id FROM lastfm_love_queue WHERE state = 'pending' "
     "  AND now() - created_at > make_interval(secs => CAST(:window_seconds AS double precision)) "
+    "  " + _NOT_PRO_REQUIRED + " "
     "  ORDER BY created_at LIMIT :batch_size FOR UPDATE SKIP LOCKED"
     ") RETURNING action"
 )

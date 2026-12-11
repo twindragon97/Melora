@@ -29,6 +29,7 @@ def test_el_33_reencola_sin_rechazar_ni_gastar_intentos(error: LastFmError) -> N
     assert plan.attempts == 2
     assert plan.next_attempt_at == NOW + NOT_SENT_DELAY
     assert plan.logged_error_code == 33
+    assert plan.gate_error_code == 33
 
 
 def test_otro_codigo_permanente_sigue_rechazandose() -> None:

@@ -45,6 +45,7 @@ logger = logging.getLogger(__name__)
 
 _LINK_TABLE = "lastfm_link"
 _SIGNATURE_INVALID = 13
+_PRO_REQUIRED = 33
 #: 26, 29 y 10: los códigos que mueven la puerta cuando salen en la sonda.
 _GATE_CODES_IN_PROBE = frozenset({26, 29, 10})
 
@@ -108,7 +109,7 @@ class ScrobbleSender:
         if state.breaker_open:
             # Con el disyuntor cerrado sólo se sondea (si toca); nunca se reclama.
             return await self._probe_breaker()
-        user_id = await self._next_user_with_turn()
+        user_id = await self._next_user_with_turn(include_loves=not state.pro_required)
         if user_id is None:
             return False
         did_request = False
@@ -125,9 +126,9 @@ class ScrobbleSender:
                     did_request = sent
                     if not sent:
                         grant.release_unused()
-            if self._love_store is not None and await self._gate_allows_requests():
+            if self._love_store is not None and await self._gate_allows_loves():
                 async with self._pacer.permit(Priority.P1) as grant:
-                    if grant and not await self._gate_allows_requests():
+                    if grant and not await self._gate_allows_loves():
                         grant.release_unused()
                     elif grant:
                         try:
@@ -152,10 +153,14 @@ class ScrobbleSender:
         batch = await self._store.claim_batch(user_id, window=self._window)
         return batch is not None and await self._send(batch)
 
-    async def _next_user_with_turn(self) -> uuid.UUID | None:
-        """El primero, en orden de cursor, entre quien tiene scrobbles y quien tiene loves."""
+    async def _next_user_with_turn(self, *, include_loves: bool) -> uuid.UUID | None:
+        """El primero, en orden de cursor, entre quien tiene scrobbles y quien tiene loves.
+
+        Sin `include_loves` (Last.fm exige Pro) la cola de love no cuenta: un usuario con sólo loves saldría
+        elegido sin gastar turno, el cursor no avanzaría y los scrobbles de los demás se quedarían sin turno.
+        """
         candidates = [await self._store.next_user_with_turn(self._cursor)]
-        if self._love_store is not None:
+        if self._love_store is not None and include_loves:
             candidates.append(await self._love_store.next_user_with_turn(self._cursor))
         found = [candidate for candidate in candidates if candidate is not None]
         after = self._cursor
@@ -164,6 +169,11 @@ class ScrobbleSender:
     async def _gate_allows_requests(self) -> bool:
         state = await self._gate.state()
         return not state.is_stopped and not state.breaker_open
+
+    async def _gate_allows_loves(self) -> bool:
+        """Love y unlove son de pago: con `pro_required` se retienen en la cola."""
+        state = await self._gate.state()
+        return not state.is_stopped and not state.breaker_open and not state.pro_required
 
     async def _send_one_love(self, love_store: LoveQueueStore, user_id: uuid.UUID) -> bool:
         love = await love_store.claim_next(user_id, window=self._window)
@@ -344,6 +354,8 @@ class ScrobbleSender:
                 if gate_error_code == _SIGNATURE_INVALID:
                     # Solo llega aquí con la sonda confirmando el 13.
                     await self._gate.record_signature_stop()
+                elif gate_error_code == _PRO_REQUIRED:
+                    await self._gate.record_pro_required()
                 else:
                     await self._gate.record_auth_failure(
                         LastFmError(LastFmErrorKind.UNAVAILABLE, gate_error_code, Delivery.REJECTED)
