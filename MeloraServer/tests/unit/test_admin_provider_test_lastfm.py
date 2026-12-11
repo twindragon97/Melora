@@ -12,7 +12,13 @@ from melora.interfaces.http.provider_status_reader import LastfmGateReading, Pro
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
 from melora.lastfm.gate import GateState, LastFmGate, StopReason
 from melora.lastfm.gate_store import PostgresGateStore
-from melora.providers.lastfm_client import Delivery, LastFmError, LastFmErrorKind
+from melora.providers.lastfm_client import (
+    Delivery,
+    LastFmError,
+    LastFmErrorKind,
+    LastFmReadError,
+    LastFmReadErrorKind,
+)
 from tests.unit.test_admin_provider_test_route import NOW, Env, _RecordingEngineWithBegin
 
 LASTFM_TOKEN = "TOKEN-SECRETO-DE-LASTFM"
@@ -44,6 +50,18 @@ class RecordingGateStore:
         self.writes.append(("clear_stops",))
         return False
 
+    async def record_pro_required(self, cadence_seconds: float) -> bool:
+        self.writes.append(("pro_required",))
+        return True
+
+    async def reserve_pro_probe(self, cadence_seconds: float) -> bool:
+        self.writes.append(("reserve_pro_probe",))
+        return False
+
+    async def clear_pro_required(self) -> bool:
+        self.writes.append(("clear_pro_required",))
+        return True
+
 
 def _gate(store: RecordingGateStore) -> LastFmGate:
     return LastFmGate(store, base_seconds=60.0, max_seconds=3600.0, jitter=lambda: 0.0)
@@ -58,7 +76,21 @@ def _lastfm_error(code: int | None, delivery: Delivery = Delivery.REJECTED) -> L
     return LastFmError(LastFmErrorKind.UNAVAILABLE, code, delivery)
 
 
-def _lastfm_env(get_token, store: RecordingGateStore, reading=None, configured: bool = True) -> tuple[Env, list[str]]:
+def _pro_read_ok() -> dict:
+    return {"toptags": {}}
+
+
+def _pro_read_error(code: int | None, kind: LastFmReadErrorKind) -> LastFmReadError:
+    return LastFmReadError(kind, "artist.getTopTags", code)
+
+
+def _lastfm_env(
+    get_token,
+    store: RecordingGateStore,
+    reading=None,
+    configured: bool = True,
+    pro_probe=_pro_read_ok,
+) -> tuple[Env, list[str]]:
     env = Env(reading=reading)
     calls: list[str] = []
 
@@ -74,7 +106,7 @@ def _lastfm_env(get_token, store: RecordingGateStore, reading=None, configured: 
     env.replace_router(
         build_admin_provider_test_router(
             read_status,
-            {"lastfm": lambda: probe_lastfm(counted, _gate(store))},
+            {"lastfm": lambda: probe_lastfm(counted, pro_probe, _gate(store))},
             lambda: configured,
             now=lambda: NOW,
             monotonic=env.clock,
@@ -93,7 +125,8 @@ async def test_lastfm_ok_discards_the_token_and_writes_nothing(caplog) -> None:
     body = response.json()
     assert (response.status_code, body["result"], body["reason"]) == (200, "ok", None)
     assert calls == ["get_token"]
-    assert store.writes == []  # un éxito no cierra el disyuntor ni levanta paradas
+    # un éxito no cierra el disyuntor ni levanta paradas; sólo quita el aviso de Pro, si lo había
+    assert store.writes == [("clear_pro_required",)]
     assert LASTFM_TOKEN not in response.text
     assert LASTFM_TOKEN not in caplog.text
 
@@ -178,6 +211,64 @@ async def test_lastfm_gate_write_failure_still_reports_the_result() -> None:
     assert (body["result"], body["reason"]) == ("failed", "invalid_key")
 
 
+async def test_lastfm_pro_required_is_failed_and_marks_the_gate() -> None:
+    store = RecordingGateStore()
+
+    def pro_read() -> dict:
+        raise _pro_read_error(33, LastFmReadErrorKind.PRO_REQUIRED)
+
+    env, calls = _lastfm_env(lambda: LASTFM_TOKEN, store, pro_probe=pro_read)
+
+    body = (await env.post("lastfm")).json()
+
+    assert (body["result"], body["reason"]) == ("failed", "pro_required")
+    assert calls == ["get_token"]
+    assert store.writes == [("pro_required",)]
+
+
+async def test_lastfm_with_pro_required_already_marked_still_calls_and_is_not_not_run() -> None:
+    store = RecordingGateStore()
+    env, calls = _lastfm_env(
+        lambda: LASTFM_TOKEN,
+        store,
+        reading=ProviderStatusReading(
+            None, None, None, None, None, LastfmGateReading(None, None, None, NOW - timedelta(hours=3)), 0
+        ),
+    )
+
+    body = (await env.post("lastfm")).json()
+
+    assert (body["result"], body["reason"]) == ("ok", None)
+    assert calls == ["get_token"]
+    assert store.writes == [("clear_pro_required",)]
+
+
+@pytest.mark.parametrize(
+    ("code", "kind", "reason", "writes"),
+    [
+        (29, LastFmReadErrorKind.RATE_LIMITED, "rate_limited", [("rate_limit",)]),
+        (10, LastFmReadErrorKind.INSTANCE_REJECTED, "invalid_key", [("stop", StopReason.INVALID_KEY)]),
+        (26, LastFmReadErrorKind.INSTANCE_REJECTED, "suspended", [("stop", StopReason.SUSPENDED)]),
+        (None, LastFmReadErrorKind.TRANSIENT, "unreachable", []),
+        (None, LastFmReadErrorKind.MALFORMED, "unexpected_response", []),
+    ],
+)
+async def test_lastfm_pro_probe_other_errors_are_translated_without_touching_the_pro_mark(
+    code: int | None, kind: LastFmReadErrorKind, reason: str, writes: list
+) -> None:
+    store = RecordingGateStore()
+
+    def pro_read() -> dict:
+        raise _pro_read_error(code, kind)
+
+    env, _ = _lastfm_env(lambda: LASTFM_TOKEN, store, pro_probe=pro_read)
+
+    body = (await env.post("lastfm")).json()
+
+    assert (body["result"], body["reason"]) == ("failed", reason)
+    assert store.writes == writes
+
+
 async def test_lastfm_unreadable_state_is_503_and_does_not_call() -> None:
     env, calls = _lastfm_env(lambda: LASTFM_TOKEN, RecordingGateStore(), reading=OSError("down"))
 
@@ -217,7 +308,7 @@ async def test_lastfm_test_writes_only_to_the_gate_table() -> None:
     def fail() -> str:
         raise _lastfm_error(10)
 
-    outcome = await probe_lastfm(fail, gate)
+    outcome = await probe_lastfm(fail, _pro_read_ok, gate)
 
     assert outcome == ProbeOutcome("failed", "invalid_key")
     assert len(engine.statements) == 1

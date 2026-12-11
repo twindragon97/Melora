@@ -23,7 +23,13 @@ from melora.lastfm.gate import (
 )
 from melora.providers.catalog import MusicCatalogProvider, SearchKind
 from melora.providers.errors import ProviderError, RateLimited, UpstreamChanged, UpstreamUnavailable
-from melora.providers.lastfm_client import LastFmError
+from melora.providers.lastfm_client import (
+    Delivery,
+    LastFmError,
+    LastFmErrorKind,
+    LastFmReadError,
+    LastFmReadErrorKind,
+)
 from melora.providers.playlist_import import ImportErrorCode, PlaylistHead, PlaylistImportError, RetrievalPath
 
 logger = logging.getLogger(__name__)
@@ -98,10 +104,21 @@ _LASTFM_REASONS: Final = {
 }
 
 
-async def probe_lastfm(get_token: Callable[[], str], gate: LastFmGate) -> ProbeOutcome:
-    """`auth.getToken` firmado. Escribe en la puerta como cualquier otra llamada.
+#: La misma lectura fija que usa la sonda del worker: pública, de un artista fijo y sin datos de ningún usuario.
+PRO_PROBE_METHOD: Final = "artist.getTopTags"
+PRO_PROBE_PARAMS: Final = {"artist": "The Beatles"}
 
-    El token se descarta sin guardarlo. Un éxito no levanta paradas ni cierra el disyuntor.
+#: Códigos de una lectura que la puerta registra igual que en la sonda del worker.
+_LASTFM_READ_GATE_CODES: Final = frozenset({CODE_INVALID_KEY, CODE_SUSPENDED, CODE_RATE_LIMIT})
+
+
+async def probe_lastfm(
+    get_token: Callable[[], str], read_pro_probe: Callable[[], object], gate: LastFmGate
+) -> ProbeOutcome:
+    """`auth.getToken` firmado y, si sale bien, la lectura fija que distingue una clave sin Pro.
+
+    `auth.getToken` es libre sin Pro, así que por sí solo no dice nada de eso. Escribe en la puerta como cualquier
+    otra llamada; el token se descarta sin guardarlo. Un 33 marca «Pro requerido» y un 200 lo limpia.
     """
     try:
         await asyncio.to_thread(get_token)
@@ -110,7 +127,32 @@ async def probe_lastfm(get_token: Callable[[], str], gate: LastFmGate) -> ProbeO
         if error.error_code is None:
             return ProbeOutcome("failed", "unreachable")
         return ProbeOutcome("failed", _LASTFM_REASONS.get(error.error_code, "unexpected_response"))
+    try:
+        await asyncio.to_thread(read_pro_probe)
+    except LastFmReadError as error:
+        return await _settle_pro_probe_error(gate, error)
+    await _write_gate(gate.clear_pro_required())
     return OK
+
+
+async def _settle_pro_probe_error(gate: LastFmGate, error: LastFmReadError) -> ProbeOutcome:
+    if error.kind is LastFmReadErrorKind.PRO_REQUIRED:
+        await _write_gate(gate.record_pro_required())
+        return ProbeOutcome("failed", "pro_required")
+    if error.error_code is None:
+        reason = "unreachable" if error.kind is LastFmReadErrorKind.TRANSIENT else "unexpected_response"
+        return ProbeOutcome("failed", reason)
+    if error.error_code in _LASTFM_READ_GATE_CODES:
+        rejected = LastFmError(LastFmErrorKind.UNAVAILABLE, error.error_code, Delivery.REJECTED)
+        await _write_gate(gate.record_auth_failure(rejected))
+    return ProbeOutcome("failed", _LASTFM_REASONS.get(error.error_code, "unexpected_response"))
+
+
+async def _write_gate(write: Awaitable[object]) -> None:
+    try:
+        await write
+    except Exception as write_error:  # noqa: BLE001 - el resultado del Test se da igualmente
+        logger.error("admin.provider_test lastfm gate_write_failed (%s)", type(write_error).__name__)
 
 
 async def _record_in_gate(gate: LastFmGate, error: LastFmError) -> None:

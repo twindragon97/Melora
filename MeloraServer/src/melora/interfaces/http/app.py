@@ -134,7 +134,13 @@ from melora.interfaces.http.routes.invitations_public import (
 )
 from melora.interfaces.http.routes.admin_user_access import build_admin_user_access_router
 from melora.interfaces.http.routes.admin_settings import build_admin_settings_router
-from melora.interfaces.http.provider_probes import probe_lastfm, probe_spotify_import, probe_youtube_music
+from melora.interfaces.http.provider_probes import (
+    PRO_PROBE_METHOD,
+    PRO_PROBE_PARAMS,
+    probe_lastfm,
+    probe_spotify_import,
+    probe_youtube_music,
+)
 from melora.interfaces.http.provider_status_reader import read_provider_status
 from melora.interfaces.http.routes.admin_lastfm_cache import build_admin_lastfm_cache_router
 from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
@@ -1673,13 +1679,21 @@ def create_app(
             raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT)
         return LastFmClient(credentials, lastfm_http_client).get_token()
 
+    def read_lastfm_pro_probe() -> object:
+        credentials = load_lastfm_credentials()
+        if credentials is None:
+            raise LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.NOT_SENT)
+        return LastFmClient(credentials, lastfm_http_client).read(PRO_PROBE_METHOD, PRO_PROBE_PARAMS)
+
     app.include_router(
         build_admin_provider_test_router(
             lambda: read_provider_status(app_engine),
             {
                 "youtube_music": lambda: probe_youtube_music(shared_provider_factory),
                 "spotify_import": lambda: probe_spotify_import(app.state.playlist_import_provider.read_playlist_head),
-                "lastfm": lambda: probe_lastfm(get_lastfm_instance_token, app.state.lastfm_gate),
+                "lastfm": lambda: probe_lastfm(
+                    get_lastfm_instance_token, read_lastfm_pro_probe, app.state.lastfm_gate
+                ),
             },
             lambda: load_lastfm_credentials() is not None,
         )

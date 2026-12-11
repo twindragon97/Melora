@@ -83,6 +83,7 @@ def build_admin_providers_router(
                             "stop_reason": gate.stop_reason,
                             "stopped_at": _iso(gate.stopped_at),
                             "rate_limited_until": _iso(gate.rate_limited_until),
+                            "pro_required_since": _iso(gate.pro_required_since),
                         },
                         "links_needing_reconnect": reading.lastfm_links_needing_reconnect,
                     },

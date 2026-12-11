@@ -37,7 +37,7 @@ _SPOTIFY_LAST_FAILURE = text(
 )
 _SPOTIFY_LAST_SUCCESS = text("SELECT max(finished_at) FROM playlist_import WHERE state = 'finished'")
 _LASTFM_GATE = text(
-    "SELECT stop_reason, stopped_at, rate_limited_until FROM lastfm_instance_state WHERE id = 1"
+    "SELECT stop_reason, stopped_at, rate_limited_until, pro_required_since FROM lastfm_instance_state WHERE id = 1"
 )
 _LASTFM_LINKS_NEEDING_RECONNECT = text("SELECT count(*) FROM lastfm_link WHERE status = 'auth_error'")
 
@@ -60,6 +60,7 @@ class LastfmGateReading:
     stop_reason: str | None
     stopped_at: datetime | None
     rate_limited_until: datetime | None
+    pro_required_since: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,7 +92,7 @@ async def read_provider_status(engine: AsyncEngine) -> ProviderStatusReading:
             lastfm_gate=(
                 LastfmGateReading(None, None, None)
                 if gate_row is None
-                else LastfmGateReading(gate_row[0], gate_row[1], gate_row[2])
+                else LastfmGateReading(gate_row[0], gate_row[1], gate_row[2], gate_row[3])
             ),
             lastfm_links_needing_reconnect=int((await connection.execute(_LASTFM_LINKS_NEEDING_RECONNECT)).scalar()),
         )

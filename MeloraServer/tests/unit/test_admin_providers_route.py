@@ -123,9 +123,26 @@ async def test_forma_exacta_y_orden_fijo() -> None:
             "stop_reason": "invalid_key",
             "stopped_at": "2026-11-12T07:30:00Z",
             "rate_limited_until": "2026-11-12T09:31:00Z",
+            "pro_required_since": None,
         },
         "links_needing_reconnect": 3,
     }
+
+
+async def test_pro_required_since_sale_con_fecha_y_no_toca_stop_reason_ni_el_estado() -> None:
+    since = NOW - timedelta(hours=3)
+    reading = _reading(lastfm_gate=LastfmGateReading(None, None, None, since))
+
+    lastfm = (await _get(_app(Role.ADMIN, reading))).json()["providers"][2]
+
+    assert lastfm["gate"] == {
+        "stop_reason": None,
+        "stopped_at": None,
+        "rate_limited_until": None,
+        "pro_required_since": "2026-11-12T06:30:00Z",
+    }
+    assert lastfm["configuration"] == "configured"
+    assert set(lastfm) == {"id", "configuration", "gate", "links_needing_reconnect"}
 
 
 async def test_con_el_freno_vencido_o_a_cero_brake_es_null() -> None:
@@ -157,7 +174,12 @@ async def test_sin_datos_todo_es_null() -> None:
     youtube, spotify, lastfm = body["providers"]
     assert (youtube["last_failure"], youtube["last_success_at"], youtube["brake"]) == (None, None, None)
     assert (spotify["last_failure"], spotify["last_success_at"]) == (None, None)
-    assert lastfm["gate"] == {"stop_reason": None, "stopped_at": None, "rate_limited_until": None}
+    assert lastfm["gate"] == {
+        "stop_reason": None,
+        "stopped_at": None,
+        "rate_limited_until": None,
+        "pro_required_since": None,
+    }
 
 
 async def test_lastfm_not_configured_sin_credenciales() -> None:

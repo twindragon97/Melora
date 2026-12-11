@@ -8,7 +8,9 @@ Límite: un Test por proveedor cada 60 s en toda la instancia. `api` es un solo 
 `workers`, `api_entrypoint.py`), así que el limitador vive en memoria. La ventana empieza al entrar la petición.
 
 Last.fm: sin credenciales `not_run / not_configured`; con parada `not_run / stopped`; con el disyuntor
-abierto `not_run / breaker_open`. Ninguno llama ni consume la ventana. La sonda escribe en la puerta.
+abierto `not_run / breaker_open`. Ninguno llama ni consume la ventana. «Pro requerido» no es una parada:
+la sonda llama igualmente, y con un 33 da `failed / pro_required` (marca la puerta) y con un 200 la limpia.
+La sonda escribe en la puerta.
 """
 
 from __future__ import annotations
