@@ -46,7 +46,7 @@ from melora.lastfm.artist_graph import (
     status_for,
 )
 from melora.lastfm.cache_budget import CATEGORY_CHARTS, CATEGORY_GRAPH
-from melora.lastfm.gate import LastFmGate
+from melora.lastfm.gate import CODE_INVALID_KEY, CODE_RATE_LIMIT, CODE_SUSPENDED, LastFmGate
 from melora.lastfm.pacer import LastFmPacer, Priority
 from melora.lastfm.signal_policy import loved_rows, recent_rows, top_artist_rows, top_track_rows
 from melora.lastfm.signal_purge import PURGE_INTERVAL
@@ -100,6 +100,11 @@ TAG_GET_TOP_TRACKS = "tag.getTopTracks"
 TAG_TOP_TRACKS_LIMIT = "50"
 #: Reposo de un usuario con demanda de mixes cuando no hay duración que pedir; acota los turnos vacíos del claim.
 DURATION_IDLE = timedelta(minutes=10)
+CODE_PRO_REQUIRED = 33
+# Lectura sin firma de un artista fijo: no lleva datos de ningún usuario.
+PRO_PROBE_METHOD = "artist.getTopTags"
+PRO_PROBE_PARAMS = {"artist": "The Beatles"}
+PRO_PROBE_GATE_CODES = frozenset({CODE_INVALID_KEY, CODE_SUSPENDED, CODE_RATE_LIMIT})
 
 
 def _log_dropped(signal: str, dropped: int) -> None:
@@ -349,7 +354,39 @@ class SignalReader:
 
     async def _gate_allows_requests(self) -> bool:
         state = await self._gate.state()
-        return not state.is_stopped and not state.breaker_open
+        if state.is_stopped or state.breaker_open:
+            return False
+        if not state.reads_allowed:
+            await self._probe_pro_required()
+            return False
+        return True
+
+    async def _probe_pro_required(self) -> None:
+        """Con Pro exigido no se lee a nadie; una lectura fija comprueba cada cierto tiempo si ya no hace falta.
+
+        Sólo llama quien consigue la reserva en base, así que ni dos workers ni un reinicio la multiplican.
+        """
+        try:
+            if not await self._gate.reserve_pro_probe():
+                return
+            async with self._pacer.exclusive() as locked:
+                if not locked:
+                    return
+                try:
+                    await asyncio.to_thread(self._client.read, PRO_PROBE_METHOD, PRO_PROBE_PARAMS)
+                except LastFmReadError as error:
+                    await self._settle_pro_probe_error(error)
+                    return
+            await self._gate.clear_pro_required()
+        except Exception as error:  # noqa: BLE001 - la sonda se reserva de nuevo cuando venza
+            logger.error("signals.pro_probe_failed (%s)", type(error).__name__)
+
+    async def _settle_pro_probe_error(self, error: LastFmReadError) -> None:
+        """Un 33 no cambia nada; 29, 26 y 10 van a la puerta como en cualquier lectura."""
+        if error.error_code in PRO_PROBE_GATE_CODES:
+            await self._gate.record_auth_failure(
+                LastFmError(LastFmErrorKind.UNAVAILABLE, error.error_code, Delivery.REJECTED)
+            )
 
     async def _read_one(self, turn: SignalTurn, due: DueSignal) -> _Outcome:
         guard = turn.guard
@@ -770,6 +807,9 @@ class SignalReader:
         if plan.gate_error_code is None:
             return
         try:
+            if plan.gate_error_code == CODE_PRO_REQUIRED:
+                await self._gate.record_pro_required()
+                return
             await self._gate.record_auth_failure(
                 LastFmError(LastFmErrorKind.UNAVAILABLE, plan.gate_error_code, Delivery.REJECTED)
             )
