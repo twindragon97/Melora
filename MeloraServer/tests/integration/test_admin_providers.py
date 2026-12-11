@@ -26,7 +26,7 @@ from tests.integration.test_scheduler_claim import _RESET_STATE_SQL
 _PATH = "/api/v1/admin/providers"
 _RESET_LASTFM_SQL = (
     "UPDATE lastfm_instance_state SET stopped_at = NULL, stop_reason = NULL, rate_limited_until = NULL, "
-    "consecutive_rate_limits = 0 WHERE id = 1"
+    "consecutive_rate_limits = 0, pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1"
 )
 _REASON_MARK = "SECRETO-failure-reason-7731"
 _NOW = datetime.now(timezone.utc)
@@ -217,6 +217,7 @@ async def test_lastfm_counts_auth_error_links_and_reports_current_stop_reason(
         "stop_reason": "invalid_key",
         "stopped_at": stopped_at.isoformat().replace("+00:00", "Z"),
         "rate_limited_until": None,
+        "pro_required_since": None,
     }
 
 
@@ -241,7 +242,7 @@ async def test_body_shape_is_closed_and_leaks_no_ids_or_reasons(env: _Env, clien
     assert set(youtube["last_failure"]) == {"class", "at"}
     assert set(spotify) == {"id", "configuration", "last_failure", "last_success_at"}
     assert set(lastfm) == {"id", "configuration", "gate", "links_needing_reconnect"}
-    assert set(lastfm["gate"]) == {"stop_reason", "stopped_at", "rate_limited_until"}
+    assert set(lastfm["gate"]) == {"stop_reason", "stopped_at", "rate_limited_until", "pro_required_since"}
     assert [youtube["id"], spotify["id"], lastfm["id"]] == ["youtube_music", "spotify_import", "lastfm"]
     assert _REASON_MARK not in response.text
     assert "failure_reason" not in response.text
