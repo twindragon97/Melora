@@ -19,6 +19,7 @@ _SESSION_REVOKED = 9
 _AUTH_FAILED = 4
 _GATE_CODES = frozenset({26, 29, 10})
 _SIGNATURE_INVALID = 13
+_PRO_REQUIRED = 33
 
 
 class LoveFate(StrEnum):
@@ -52,6 +53,9 @@ def plan_love_outcome(
     if error is None:
         return LovePlan(LoveFate.DELIVERED, attempts)
     code = error.error_code
+    if code == _PRO_REQUIRED:
+        # La clave necesita Pro: la fila se retiene, no se rechaza. Reintentar la sondea la puerta.
+        return _requeue(attempts, now + NOT_SENT_DELAY, code)
     if error.delivery is Delivery.NOT_SENT:
         return _requeue(attempts, now + NOT_SENT_DELAY, code)
     if code is None:

@@ -136,6 +136,9 @@ def plan_read_error(
     kind = error.kind
     if kind is LastFmReadErrorKind.UNKNOWN_USER:
         return ErrorPlan("unknown_user", now + UNKNOWN_USER_RETRY, False, None, False)
+    if kind is LastFmReadErrorKind.PRO_REQUIRED:
+        # Error de la instancia, no de la señal ni del usuario: no suma fallo y corta el turno.
+        return ErrorPlan("transient", now + failure_backoff(1, jitter_fraction), False, error.error_code or 33, True)
     if kind is LastFmReadErrorKind.RATE_LIMITED:
         # No suma fallo a este usuario: lo absorben el disyuntor y la tasa.
         return ErrorPlan("transient", now + failure_backoff(1, jitter_fraction), False, error.error_code or 29, True)

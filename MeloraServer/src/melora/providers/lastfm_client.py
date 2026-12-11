@@ -97,6 +97,10 @@ _READ_UNKNOWN_ENTITY_CODE = 6
 _READ_RATE_LIMITED = frozenset({29})
 _READ_INSTANCE_REJECTED = frozenset({10, 26})
 _READ_TRANSIENT = frozenset({8, 11, 16})
+# 33: Last.fm exige Pro al dueño de la clave para leer. Escribir love/unlove también lo da; scrobble
+# y now playing siguen libres, así que ahí el 33 no se reinterpreta.
+_PRO_REQUIRED_CODE = 33
+_PRO_REQUIRED_WRITE_METHODS = frozenset({"track.love", "track.unlove"})
 
 _MAX_LOGGED_MESSAGE_CHARS = 200
 _OMITTED_MESSAGE = "<omitido>"
@@ -112,6 +116,7 @@ class LastFmErrorKind(StrEnum):
     INSTANCE_REJECTED = "instance_rejected"
     PERMANENT = "permanent"
     UNAVAILABLE = "unavailable"
+    PRO_REQUIRED = "pro_required"  # 33 en `track.love`/`track.unlove`: la clave de la instancia necesita Pro
 
 
 class Delivery(StrEnum):
@@ -150,6 +155,7 @@ class LastFmReadErrorKind(StrEnum):
     RATE_LIMITED = "rate_limited"  # 29: el pacer reduce su tasa
     TRANSIENT = "transient"  # 8, 11, 16, red, plazo, 5xx
     INSTANCE_REJECTED = "instance_rejected"  # 10, 26: clave de la instancia
+    PRO_REQUIRED = "pro_required"  # 33: el dueño de la clave de la instancia no tiene Pro
     UNREADABLE = "unreadable"  # 4, 9, 13, 17 y cualquier otro entero
     MALFORMED = "malformed"  # cuerpo no JSON o `error` que no es entero
 
@@ -444,7 +450,7 @@ def _error_from_code(method: str, raw_error_code: object) -> LastFmError:
         else None
     )
     if method in _WRITE_METHODS:
-        return _write_error_from_code(error_code)
+        return _write_error_from_code(method, error_code)
     error = _auth_error_from_code(method, error_code)
     if error_code is not None:
         error.delivery = Delivery.REJECTED
@@ -461,6 +467,8 @@ def _read_error_from_code(method: str, raw_error_code: object) -> LastFmReadErro
             return LastFmReadError(LastFmReadErrorKind.UNKNOWN_USER, method, raw_error_code)
         if method.startswith(("artist.", "track.", "tag.")):
             return LastFmReadError(LastFmReadErrorKind.UNKNOWN_ENTITY, method, raw_error_code)
+    if raw_error_code == _PRO_REQUIRED_CODE:
+        return LastFmReadError(LastFmReadErrorKind.PRO_REQUIRED, method, raw_error_code)
     if raw_error_code in _READ_RATE_LIMITED:
         return LastFmReadError(LastFmReadErrorKind.RATE_LIMITED, method, raw_error_code)
     if raw_error_code in _READ_INSTANCE_REJECTED:
@@ -470,10 +478,12 @@ def _read_error_from_code(method: str, raw_error_code: object) -> LastFmReadErro
     return LastFmReadError(LastFmReadErrorKind.UNREADABLE, method, raw_error_code)
 
 
-def _write_error_from_code(error_code: int | None) -> LastFmError:
+def _write_error_from_code(method: str, error_code: int | None) -> LastFmError:
     # `error` no entero: no se sabe qué pasó, así que pudo llegar.
     if error_code is None:
         return LastFmError(LastFmErrorKind.UNAVAILABLE, None, Delivery.MAYBE_DELIVERED)
+    if error_code == _PRO_REQUIRED_CODE and method in _PRO_REQUIRED_WRITE_METHODS:
+        return LastFmError(LastFmErrorKind.PRO_REQUIRED, error_code, Delivery.NOT_SENT)
     delivery = Delivery.MAYBE_DELIVERED if error_code in _WRITE_MAYBE_DELIVERED else Delivery.REJECTED
     if error_code in _WRITE_SESSION_INVALID:
         return LastFmError(LastFmErrorKind.TOKEN_INVALID, error_code, delivery)

@@ -34,6 +34,7 @@ def _error(kind: LastFmReadErrorKind, code: int | None = None) -> LastFmReadErro
         (LastFmReadErrorKind.RATE_LIMITED, 29, "transient", timedelta(seconds=60), False, 29, True),
         (LastFmReadErrorKind.INSTANCE_REJECTED, 26, "transient", timedelta(seconds=60), False, 26, True),
         (LastFmReadErrorKind.INSTANCE_REJECTED, 10, "transient", timedelta(seconds=60), False, 10, True),
+        (LastFmReadErrorKind.PRO_REQUIRED, 33, "transient", timedelta(seconds=60), False, 33, True),
         (LastFmReadErrorKind.UNREADABLE, 17, "unreadable", timedelta(hours=24), True, None, False),
         (LastFmReadErrorKind.UNKNOWN_ENTITY, 6, "unreadable", timedelta(hours=24), True, None, False),
         (LastFmReadErrorKind.TRANSIENT, None, "transient", timedelta(seconds=60), True, None, False),

@@ -164,6 +164,7 @@ def test_404_con_error_6_en_user_es_usuario_desconocido() -> None:
         (200, 8, Kind.TRANSIENT),
         (403, 10, Kind.INSTANCE_REJECTED),
         (200, 26, Kind.INSTANCE_REJECTED),
+        (403, 33, Kind.PRO_REQUIRED),
         (200, 4, Kind.UNREADABLE),
         (200, 9, Kind.UNREADABLE),
         (200, 13, Kind.UNREADABLE),

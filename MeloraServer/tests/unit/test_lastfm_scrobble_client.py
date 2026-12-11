@@ -410,6 +410,35 @@ def test_p2_el_cliente_devuelve_el_orden_enviado() -> None:
     ]
 
 
+@pytest.mark.parametrize("operation", ["love", "unlove"])
+def test_el_33_en_love_y_unlove_es_pro_required_sin_enviar(operation: str) -> None:
+    client, _ = _client(_json({"error": 33, "message": "Pro Required"}, 403))
+    with pytest.raises(LastFmError) as caught:
+        getattr(client, operation)(SESSION_KEY, "A", "T")
+    assert (caught.value.kind, caught.value.error_code, caught.value.delivery) == (
+        LastFmErrorKind.PRO_REQUIRED,
+        33,
+        Delivery.NOT_SENT,
+    )
+
+
+@pytest.mark.parametrize("operation", ["scrobble", "update_now_playing"])
+def test_el_33_en_scrobble_y_now_playing_conserva_su_clasificacion(operation: str) -> None:
+    client, _ = _client(_json({"error": 33, "message": "Pro Required"}, 403))
+    call = (
+        (lambda: client.scrobble(SESSION_KEY, [ScrobbleEntry("A", "T", 1)]))
+        if operation == "scrobble"
+        else (lambda: client.update_now_playing(SESSION_KEY, "A", "T"))
+    )
+    with pytest.raises(LastFmError) as caught:
+        call()
+    assert (caught.value.kind, caught.value.error_code, caught.value.delivery) == (
+        LastFmErrorKind.PERMANENT,
+        33,
+        Delivery.REJECTED,
+    )
+
+
 @pytest.mark.parametrize(
     ("accepted", "ignored"),
     [(0, 0), (1, 0), (0, 2), (3, 0), ("x", "y"), (None, None), (True, 0)],
