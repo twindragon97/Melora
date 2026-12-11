@@ -4718,6 +4718,23 @@ Decisiones del owner:
 6. **Orden:** primero una pieza corta con el **aviso** del error 33 (Administración y tarjeta de Last.fm), sin
    reintentos inútiles y con los likes retenidos; después el proveedor nuevo como milestone propio.
 
+#### D-459 · ampliación (2026-12-11)
+
+7. **Aviso en Administración: chip «Necesita Pro» en el proveedor y además un banner** arriba (como el de copias).
+8. **Los likes viven en el servidor y se sincronizan con cada proveedor que el usuario haya vinculado** (palabras del
+   owner, resumidas): el like se registra en la base local de Melora, que es la copia propia; si el usuario vinculó su
+   cuenta en uno o varios proveedores, el like se envía a esos y sólo a esos; y a la inversa, lo que ya tenga like en
+   esos proveedores se trae al local. Las dos copias deben quedar siempre sincronizadas. Un proveedor que el usuario no
+   vinculó se ignora: los likes son personales. Consecuencia para Last.fm: los likes que no llegaron desde el 1-dic se
+   reenvían por reconciliación (local contra lo enviado), sólo el estado final, cuando la clave tenga Pro.
+9. **Términos** (`docs/research/recommendation-providers-terms.md`): ListenBrainz + MusicBrainz **apto con
+   condiciones**; **Deezer descartado** (acceso sólo por aprobación, alta cerrada, prohíbe copia local y facilitar
+   descargas); **YouTube Music `related`/radio descartado** (el owner confirma la regla literal: no se suma volumen que
+   arriesgue un bloqueo de IP que tumbaría búsqueda y descargas).
+10. **ListenBrainz/MusicBrainz:** el owner **registra el proyecto Melora en el plan Non-profit de MetaBrainz** (gratis),
+    y la app muestra la atribución donde se usen sus datos (las etiquetas de MusicBrainz son CC BY-NC-SA). User-Agent
+    con contacto genérico del proyecto, 1 petición/s por instancia y trabajos repartidos con jitter.
+
 ### D-458 · Compose en la raíz importable en ZimaOS (2026-12-09/10, decidida)
 
 El compose de `v1.0.0-rc.3` **no se importa en ZimaOS**. El importador no resuelve `${VAR:-x}` (el puerto aparece como
