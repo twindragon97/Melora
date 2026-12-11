@@ -36,6 +36,7 @@ class ProviderReport {
     this.stopReason,
     this.stoppedAt,
     this.rateLimitedUntil,
+    this.proRequiredSince,
     this.linksNeedingReconnect = 0,
   });
 
@@ -51,6 +52,10 @@ class ProviderReport {
   final String? stopReason;
   final DateTime? stoppedAt;
   final DateTime? rateLimitedUntil;
+
+  /// Desde cuándo Last.fm contesta «Pro Required» a la clave del servidor;
+  /// `null` si no, o si el servidor es anterior y no manda la clave.
+  final DateTime? proRequiredSince;
   final int linksNeedingReconnect;
 
   static const Map<String, ProviderKind> _kinds = <String, ProviderKind>{
@@ -93,6 +98,7 @@ class ProviderReport {
       stopReason: stopReason is String ? stopReason : null,
       stoppedAt: _date(gateMap['stopped_at']),
       rateLimitedUntil: _date(gateMap['rate_limited_until']),
+      proRequiredSince: _date(gateMap['pro_required_since']),
       linksNeedingReconnect: links is int && links > 0 ? links : 0,
     );
   }

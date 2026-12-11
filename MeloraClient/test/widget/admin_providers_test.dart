@@ -140,6 +140,7 @@ Map<String, dynamic> _fm({
   String? stopReason,
   String? stoppedAt,
   String? limitedUntil,
+  String? proRequiredSince,
   int links = 0,
 }) => <String, dynamic>{
   'id': 'lastfm',
@@ -148,6 +149,7 @@ Map<String, dynamic> _fm({
     'stop_reason': stopReason,
     'stopped_at': stoppedAt,
     'rate_limited_until': limitedUntil,
+    'pro_required_since': proRequiredSince,
   },
   'links_needing_reconnect': links,
 };
@@ -349,6 +351,31 @@ void main() {
       );
     });
 
+    test('Last.fm: pro_required_since no nulo -> Pro required, y cuenta', () {
+      final Map<String, dynamic> json = _fm(
+        proRequiredSince: '2026-11-12T06:30:00Z',
+      );
+      expect(chip(json), ProviderChip.proRequired);
+      expect(providersNeedingAttention(<ProviderReport>[_report(json)]), 1);
+    });
+
+    test('Last.fm: una parada o un límite mandan sobre Pro required', () {
+      const String since = '2026-11-12T06:30:00Z';
+      expect(
+        chip(_fm(stopReason: 'suspended', proRequiredSince: since)),
+        ProviderChip.suspended,
+      );
+      expect(
+        chip(
+          _fm(
+            limitedUntil: _ahead(const Duration(minutes: 5)),
+            proRequiredSince: since,
+          ),
+        ),
+        ProviderChip.rateLimited,
+      );
+    });
+
     test('Last.fm: resto -> Configured', () {
       expect(chip(_fm()), ProviderChip.configured);
     });
@@ -383,6 +410,27 @@ void main() {
         isNull,
       );
       expect(AdminProvidersApplied.fromJson('nope'), isNull);
+    });
+
+    test('pro_required_since: con fecha, con null y sin la clave', () {
+      expect(
+        _report(_fm(proRequiredSince: '2026-11-12T06:30:00Z')).proRequiredSince,
+        DateTime.utc(2026, 11, 12, 6, 30),
+      );
+      expect(_report(_fm()).proRequiredSince, isNull);
+      // Un servidor anterior manda `gate` sin la clave.
+      final Map<String, dynamic> old = _fm();
+      (old['gate'] as Map<String, dynamic>).remove('pro_required_since');
+      final ProviderReport report = _report(old);
+      expect(report.proRequiredSince, isNull);
+      expect(providerChip(report), ProviderChip.configured);
+    });
+
+    test('un Test con reason pro_required tiene su texto', () {
+      expect(
+        AppStrings.providerTestFailedReason('pro_required', 'Last.fm'),
+        'Last.fm needs Last.fm Pro',
+      );
     });
 
     test('la forma real del servidor se lee entera', () {
@@ -430,6 +478,7 @@ void main() {
         'Auth error': '✕',
         'Suspended': '⛔',
         'Rate limited': '⏸',
+        'Pro required': '⚠',
       };
       String tick(String label, {bool ok = false}) =>
           isDesktop ? '${glyphs[label]} $label' : label;
@@ -641,6 +690,38 @@ void main() {
           findsOne,
         );
         expect(find.text(AppStrings.providersCantTestSuspended), findsOne);
+      });
+
+      testWidgets('i2: Last.fm «Pro required» enseña chip y banner', (
+        tester,
+      ) async {
+        _repo.body = _body(fm: _fm(proRequiredSince: '2026-11-12T06:30:00Z'));
+        await _pump(tester, shell: shell);
+
+        expect(find.text(tick('Pro required')), findsOne);
+        expect(find.byKey(const ValueKey<String>('pro-required-banner')),
+            findsOne);
+        expect(
+          find.textContaining('Last.fm needs Last.fm Pro. Since 12 Nov 2026'),
+          findsOne,
+        );
+      });
+
+      testWidgets('i3: con parada no hay banner de Pro required', (
+        tester,
+      ) async {
+        _repo.body = _body(
+          fm: _fm(
+            stopReason: 'suspended',
+            stoppedAt: _iso(const Duration(days: 1, hours: 1)),
+            proRequiredSince: '2026-11-12T06:30:00Z',
+          ),
+        );
+        await _pump(tester, shell: shell);
+
+        expect(find.text(tick('Suspended')), findsOne);
+        expect(find.byKey(const ValueKey<String>('pro-required-banner')),
+            findsNothing);
       });
 
       testWidgets('j: Last.fm «Rate limited» hasta una hora, con motivo', (

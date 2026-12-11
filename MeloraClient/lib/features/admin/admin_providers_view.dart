@@ -32,6 +32,7 @@ import '../../state/session_controller.dart';
 import '../../ui/restricted_state.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'admin_invite_create.dart' show AdminFlowBanner;
 import 'admin_server_hub.dart' show ServerBreadcrumb;
 
 /// Cada cuánto se relee el estado mientras la pantalla está visible.
@@ -47,8 +48,9 @@ const Duration _liveAccentDuration = Duration(minutes: 1);
 /// Sangría de las líneas bajo el título en móvil (icono 36 + hueco 12).
 const double _mobileLineIndent = 48;
 
-/// `info`: la caja informativa, solo en escritorio.
-enum ProviderLineTone { normal, warn, bad, mono, ok, neutral, info }
+/// `info`: la caja informativa, solo en escritorio. `banner`: el aviso ámbar
+/// persistente de la fila.
+enum ProviderLineTone { normal, warn, bad, mono, ok, neutral, info, banner }
 
 class ProviderLine {
   const ProviderLine(this.text, [this.tone = ProviderLineTone.normal]);
@@ -121,6 +123,10 @@ List<ProviderLine> _configuredLines(
                 ? AppStrings.providersRateLimitedUntil(_clock(limitedUntil))
                 : AppStrings.providersPausedUntil(_clock(limitedUntil)))
           : AppStrings.providersRetryingSoon,
+      ProviderLineTone.warn,
+    ),
+    ProviderChip.proRequired => (
+      AppStrings.providersProRequiredDetail,
       ProviderLineTone.warn,
     ),
     _ => null,
@@ -211,6 +217,7 @@ ProviderRowContent describeProvider(
       }
       final String? stopReason = report.stopReason;
       final DateTime? limitedUntil = report.rateLimitedUntil;
+      final DateTime? proRequiredSince = report.proRequiredSince;
       return ProviderRowContent(
         chip: chip,
         cantTestReason: switch (chip) {
@@ -220,6 +227,12 @@ ProviderRowContent describeProvider(
         },
         lines: <ProviderLine>[
           ..._configuredLines(chip, limitedUntil, now, isDesktop),
+          // Con parada manda la parada: «el scrobbling sigue» sería falso.
+          if (proRequiredSince != null && stopReason == null)
+            ProviderLine(
+              AppStrings.providersProRequiredBanner(proRequiredSince),
+              ProviderLineTone.banner,
+            ),
           if (stopReason != null)
             _lastProblemLine(
               AppStrings.lastfmStopProblem(stopReason),
@@ -815,7 +828,8 @@ Color _chipColor(ProviderChip chip) => switch (chip) {
   ProviderChip.suspended => AppColors.errorLight,
   ProviderChip.slowedDown ||
   ProviderChip.havingProblems ||
-  ProviderChip.rateLimited => AppColors.warningLight,
+  ProviderChip.rateLimited ||
+  ProviderChip.proRequired => AppColors.warningLight,
   ProviderChip.notConfigured => AppColors.textSecondary,
 };
 
@@ -826,6 +840,7 @@ Color _lineColor(ProviderLineTone tone) => switch (tone) {
   ProviderLineTone.mono || ProviderLineTone.neutral => AppColors.textSecondary,
   ProviderLineTone.ok => AppColors.success,
   ProviderLineTone.info => AppColors.blueLight,
+  ProviderLineTone.banner => AppColors.warningLight,
 };
 
 /// Glifo del chip en escritorio; en móvil el chip va sin glifo.
@@ -833,7 +848,7 @@ String _chipGlyph(ProviderChip chip) => switch (chip) {
   ProviderChip.working || ProviderChip.configured => '✓',
   ProviderChip.slowedDown || ProviderChip.rateLimited => '⏸',
   ProviderChip.requiresUpdate || ProviderChip.authError => '✕',
-  ProviderChip.havingProblems => '⚠',
+  ProviderChip.havingProblems || ProviderChip.proRequired => '⚠',
   ProviderChip.notConfigured => '–',
   ProviderChip.suspended => '⛔',
 };
@@ -1073,6 +1088,16 @@ class _ProviderRow extends ConsumerWidget {
         for (final ProviderLine line in content.lines)
           if (line.tone == ProviderLineTone.info)
             _InfoNote(line.text)
+          else if (line.tone == ProviderLineTone.banner)
+            Padding(
+              padding: const EdgeInsets.only(top: 8, bottom: 4),
+              child: AdminFlowBanner(
+                line.text,
+                radius: isDesktop ? 12 : 14,
+                isWarning: true,
+                key: const ValueKey<String>('pro-required-banner'),
+              ),
+            )
           else
             Padding(
               padding: const EdgeInsets.only(top: 4),

@@ -20,6 +20,7 @@ enum ProviderChip {
   authError,
   suspended,
   rateLimited,
+  proRequired,
   configured,
 }
 
@@ -74,6 +75,9 @@ ProviderChip providerChip(ProviderReport report) {
       }
       if (report.rateLimitedUntil != null) {
         return ProviderChip.rateLimited;
+      }
+      if (report.proRequiredSince != null) {
+        return ProviderChip.proRequired;
       }
       return ProviderChip.configured;
   }

@@ -3587,6 +3587,7 @@ abstract final class AppStrings {
     ProviderChip.authError => AppCatalog.of('Auth error'),
     ProviderChip.suspended => AppCatalog.of('Suspended'),
     ProviderChip.rateLimited => AppCatalog.of('Rate limited'),
+    ProviderChip.proRequired => AppCatalog.of('Pro required'),
     ProviderChip.configured => AppCatalog.of('Configured'),
   };
 
@@ -3615,6 +3616,12 @@ abstract final class AppStrings {
     'suspended' => AppCatalog.of('Last.fm suspended this server'),
     _ => AppCatalog.of('Last.fm stopped this server'),
   };
+  static String get providersProRequiredDetail =>
+      AppCatalog.of('Needs Last.fm Pro');
+  static String providersProRequiredBanner(DateTime since) =>
+      AppCatalog.of(
+        'Last.fm needs Last.fm Pro. Since {date} this server\'s Last.fm key gets "Pro Required". Scrobbling and Now Playing keep working; recommendations and loved sync are paused, and likes are held until the key has Pro. Use Test to check again.',
+      ).replaceAll('{date}', mergeShortDate(since));
   static String get lastfmRateLimitedProblem =>
       AppCatalog.of('Too many requests');
 
@@ -3683,6 +3690,7 @@ abstract final class AppStrings {
         'invalid_key' => AppCatalog.of('Last.fm rejected the key'),
         'bad_signature' => AppCatalog.of('Last.fm rejected the signature'),
         'suspended' => AppCatalog.of('Last.fm suspended this server'),
+        'pro_required' => AppCatalog.of('Last.fm needs Last.fm Pro'),
         'rate_limited' => AppCatalog.of(
           '{name} rate limit',
         ).replaceAll('{name}', name),
