@@ -51,21 +51,34 @@ class LastFmPending {
 
 /// Estado de la instancia (`instance`). [missingSettings] son
 /// nombres de variables, sólo para quien administra; `null` para el resto.
+///
+/// [proRequired]: la clave de Last.fm del servidor necesita Last.fm Pro. No
+/// es un fallo de la cuenta del usuario, y `isConfigured` sigue en `true`.
+/// Un servidor anterior no envía la clave y se lee como `false`.
 class LastFmInstance {
-  const LastFmInstance({required this.isConfigured, this.missingSettings});
+  const LastFmInstance({
+    required this.isConfigured,
+    this.missingSettings,
+    this.proRequired = false,
+  });
 
   final bool isConfigured;
   final List<String>? missingSettings;
+  final bool proRequired;
 
   @override
   bool operator ==(Object other) =>
       other is LastFmInstance &&
       other.isConfigured == isConfigured &&
+      other.proRequired == proRequired &&
       _sameList(other.missingSettings, missingSettings);
 
   @override
-  int get hashCode =>
-      Object.hash(isConfigured, Object.hashAll(missingSettings ?? const []));
+  int get hashCode => Object.hash(
+    isConfigured,
+    proRequired,
+    Object.hashAll(missingSettings ?? const []),
+  );
 }
 
 bool _sameList(List<String>? a, List<String>? b) {
@@ -114,6 +127,7 @@ enum LastFmLovedSyncState { importing, syncing, upToDate, paused }
 enum LastFmLovedSyncPausedReason {
   lastFmUnreachable,
   lastFmIncomplete,
+  lastFmProRequired,
   unknown,
 }
 

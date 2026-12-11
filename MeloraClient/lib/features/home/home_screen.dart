@@ -142,11 +142,20 @@ class _HomeContent extends ConsumerWidget {
           (mixes.isNotEmpty || isLoadingMixes)
               ? const <Widget>[]
               : <Widget>[
-                  _PersonalizationCard(
-                    title: AppStrings.homeWarmingTitle,
-                    message: AppStrings.homeLastFmWarmingUp,
-                    showConnect: false,
-                  ),
+                  // Sin Pro en la clave del servidor no es «calentando»: no es
+                  // cuestión de escuchar más.
+                  if (lastFm.instance?.proRequired ?? false)
+                    _PersonalizationCard(
+                      title: AppStrings.homeProRequiredTitle,
+                      message: AppStrings.homeProRequiredMessage,
+                      showConnect: false,
+                    )
+                  else
+                    _PersonalizationCard(
+                      title: AppStrings.homeWarmingTitle,
+                      message: AppStrings.homeLastFmWarmingUp,
+                      showConnect: false,
+                    ),
                 ],
         _ => <Widget>[
           _PersonalizationCard(

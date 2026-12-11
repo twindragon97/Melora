@@ -566,6 +566,11 @@ abstract final class AppStrings {
   /// Aviso: vinculado, pero todavía sin datos suficientes.
   static String get homeWarmingTitle =>
       AppCatalog.of('Personalization warming up');
+  static String get homeProRequiredTitle =>
+      AppCatalog.of('Recommendations paused');
+  static String get homeProRequiredMessage => AppCatalog.of(
+    'Paused: Last.fm requires Pro on this server. Your scrobbles still arrive.',
+  );
 
   /// Insignia de una tarjeta de mix según su estrategia.
   static String mixBadge(MixKind kind) => switch (kind) {
@@ -1957,6 +1962,14 @@ abstract final class AppStrings {
       AppCatalog.of("Paused · Last.fm isn't responding");
   static String get lastFmLovedPausedIncomplete => AppCatalog.of(
     'Paused · Last.fm sent an incomplete list, retrying',
+  );
+  static String get lastFmLovedPausedProRequired =>
+      AppCatalog.of('Paused · Last.fm requires Pro on this server');
+
+  /// Aviso de la tarjeta: es un problema de la clave del servidor, no de la
+  /// cuenta del usuario, así que no pide volver a vincular.
+  static String get lastFmProRequiredNotice => AppCatalog.of(
+    "Last.fm recommendations and loved sync are paused for this server: its Last.fm key needs Last.fm Pro. Your scrobbles still arrive, and your likes will be sent when it's back.",
   );
   static String lastFmLovedImporting(int done, int total) =>
       AppCatalog.fill(

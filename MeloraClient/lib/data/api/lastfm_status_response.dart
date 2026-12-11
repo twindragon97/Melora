@@ -68,6 +68,8 @@ LastFmLovedSync? _lovedSync(Object? value) {
             'lastfm_unreachable' =>
               LastFmLovedSyncPausedReason.lastFmUnreachable,
             'lastfm_incomplete' => LastFmLovedSyncPausedReason.lastFmIncomplete,
+            'lastfm_pro_required' =>
+              LastFmLovedSyncPausedReason.lastFmProRequired,
             _ => LastFmLovedSyncPausedReason.unknown,
           },
     total: total,
@@ -141,6 +143,7 @@ LastFmInstance? _instance(Object? value) {
     missingSettings: missing is List
         ? missing.whereType<String>().toList(growable: false)
         : null,
+    proRequired: value['pro_required'] == true,
   );
 }
 

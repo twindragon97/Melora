@@ -126,6 +126,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Resume': 'Reanudar',
   'Personalise your Home': 'Personaliza tu Inicio',
   'Personalization warming up': 'La personalización se está preparando',
+  'Recommendations paused': 'Recomendaciones en pausa',
+  'Paused: Last.fm requires Pro on this server. Your scrobbles still arrive.':
+      'En pausa: Last.fm requiere Pro en este servidor. Tus scrobbles siguen llegando.',
   'Daily mix': 'Mix diario',
   'Discovery': 'Descubrimiento',
   'Deep cuts': 'Joyas ocultas',
@@ -616,6 +619,10 @@ const Map<String, String> spanishTable = <String, String>{
   "Paused · Last.fm isn't responding": 'En pausa · Last.fm no responde', // M
   'Paused · Last.fm sent an incomplete list, retrying':
       'En pausa · Last.fm envió una lista incompleta, reintentando', // M
+  'Paused · Last.fm requires Pro on this server':
+      'En pausa · Last.fm requiere Pro en este servidor',
+  "Last.fm recommendations and loved sync are paused for this server: its Last.fm key needs Last.fm Pro. Your scrobbles still arrive, and your likes will be sent when it's back.":
+      'Las recomendaciones y la sincronización de «Me gusta» de Last.fm están en pausa en este servidor: su clave de Last.fm necesita Last.fm Pro. Tus scrobbles siguen llegando, y tus «Me gusta» se enviarán cuando vuelva.',
   'Importing your loved tracks · {done} of {total}':
       'Importando tus favoritos · {done} de {total}', // M
   'Up to date · 1 loved track': 'Al día · 1 favorito', // M

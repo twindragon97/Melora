@@ -533,6 +533,11 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
     final _Notice? notice = _noticeLinkState == status.linkState
         ? _notice
         : null;
+    final _Notice? proRequiredNotice =
+        status.linkState == LastFmLinkState.linked &&
+            (status.instance?.proRequired ?? false)
+        ? _Notice(AppStrings.lastFmProRequiredNotice)
+        : null;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -587,6 +592,10 @@ class _LinkCardState extends ConsumerState<_LinkCard> {
           if (readFailedNotice != null) ...<Widget>[
             const SizedBox(height: 13),
             _NoticeBox(notice: readFailedNotice),
+          ],
+          if (proRequiredNotice != null) ...<Widget>[
+            const SizedBox(height: 13),
+            _NoticeBox(notice: proRequiredNotice),
           ],
           ..._scrobbleLines(status),
           const SizedBox(height: 13),
@@ -1145,6 +1154,8 @@ String _lovedSyncStateText(LastFmLovedSync sync) {
           AppStrings.lastFmLovedPausedUnreachable,
         LastFmLovedSyncPausedReason.lastFmIncomplete =>
           AppStrings.lastFmLovedPausedIncomplete,
+        LastFmLovedSyncPausedReason.lastFmProRequired =>
+          AppStrings.lastFmLovedPausedProRequired,
         _ => AppStrings.lastFmLovedPaused,
       };
   }
