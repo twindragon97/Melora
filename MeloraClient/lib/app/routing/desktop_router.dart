@@ -22,6 +22,7 @@ import '../../features/downloads/desktop_downloads_screen.dart';
 import '../../features/downloads/needs_pick_screen.dart';
 import '../../features/home/desktop_home_screen.dart';
 import '../../features/lastfm/lastfm_screen.dart';
+import '../../features/recommendations/recommendations_screen.dart';
 import '../../features/library/desktop_library_screen.dart';
 import '../../features/search/external_artist_screen.dart';
 import '../../features/search/genre_screen.dart';
@@ -185,6 +186,10 @@ GoRouter buildDesktopRouter() {
                 NeedsPickScreen(trackId: state.pathParameters['requestId']!),
           ),
           _instantRoute(Routes.settings, (_) => const DesktopSettingsScreen()),
+          _instantRoute(
+            Routes.settingsRecommendations,
+            (_) => const RecommendationsScreen(),
+          ),
           _instantRoute(
             Routes.settingsLinkedAccountsLastFm,
             (_) => const LastFmScreen(),

@@ -27,13 +27,11 @@ import '../../app/theme/app_typography.dart';
 import '../../data/api/admin_downloads_queue_repository.dart';
 import '../../data/api/admin_users_repository.dart';
 import '../../data/api/server_storage_repository.dart';
-import '../../domain/lastfm.dart';
 import '../../domain/session.dart';
 import '../../domain/user.dart';
 import '../../state/admin_downloads_queue.dart';
 import '../../state/admin_duplicates.dart';
 import '../../state/admin_users.dart';
-import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../data/api/server_settings_repository.dart';
@@ -91,16 +89,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         (LibrarySavesState saves) => saves.summary?.likedTracks,
       ),
     );
-    final LastFmLinkState lastFmLinkState = ref.watch(
-      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
-    );
-    // `unknown` es «aún no leído», no «no vinculado»: sin texto hasta saberlo.
-    final String? lastFmValue = switch (lastFmLinkState) {
-      LastFmLinkState.unknown => null,
-      LastFmLinkState.linked => AppStrings.profileLastFmConnected,
-      _ => AppStrings.profileLastFmNotConnected,
-    };
-
     final User? user = session.user;
     final bool canAdminister = canAdministerInstance(session.permissions);
 
@@ -161,9 +149,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             _ProfileRow(
               text: 'fm',
               color: AppColors.errorLight,
-              label: AppStrings.lastFmTitle,
-              value: lastFmValue,
-              onTap: () => context.push(Routes.settingsLinkedAccountsLastFm),
+              label: AppStrings.recommendationsTitle,
+              subtitle: AppStrings.recommendationsSub,
+              onTap: () => context.push(Routes.settingsRecommendations),
             ),
             _ProfileRow(
               icon: Icons.settings_outlined,
@@ -719,6 +707,7 @@ class _ProfileRow extends StatelessWidget {
     this.icon,
     this.text,
     this.value,
+    this.subtitle,
   });
 
   final IconData? icon;
@@ -728,6 +717,9 @@ class _ProfileRow extends StatelessWidget {
   final Color color;
   final String label;
   final String? value;
+
+  /// Línea de apoyo bajo la etiqueta.
+  final String? subtitle;
   final VoidCallback onTap;
 
   @override
@@ -762,7 +754,17 @@ class _ProfileRow extends StatelessWidget {
                       ),
               ),
               const SizedBox(width: 13),
-              Expanded(child: Text(label, style: AppTypography.listTitle)),
+              Expanded(
+                child: subtitle == null
+                    ? Text(label, style: AppTypography.listTitle)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(label, style: AppTypography.listTitle),
+                          Text(subtitle!, style: AppTypography.caption),
+                        ],
+                      ),
+              ),
               if (value != null)
                 Text(
                   value!,

@@ -12,8 +12,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/home/home_screen.dart';
-import 'package:melora_client/features/profile/profile_screen.dart';
-import 'package:melora_client/features/settings/desktop_settings_screen.dart';
+import 'package:melora_client/features/recommendations/recommendations_screen.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -95,10 +94,13 @@ void main() {
 
   final Map<String, (MeloraShell, Widget)> rows =
       <String, (MeloraShell, Widget)>{
-        'Perfil móvil': (MeloraShell.mobile, const ProfileScreen()),
-        'Ajustes escritorio': (
+        'Recomendaciones móvil': (
+          MeloraShell.mobile,
+          const RecommendationsScreen(),
+        ),
+        'Recomendaciones escritorio': (
           MeloraShell.desktop,
-          const DesktopSettingsScreen(),
+          const RecommendationsScreen(),
         ),
       };
 
@@ -113,7 +115,7 @@ void main() {
           LastFmLinkState.unknown,
           shell: row.value.$1,
         );
-        expect(find.text(AppStrings.lastFmTitle), findsWidgets);
+        expect(find.text(AppStrings.lastFmTitle), findsOneWidget);
         expect(find.text(AppStrings.profileLastFmNotConnected), findsNothing);
         expect(find.text(AppStrings.profileLastFmConnected), findsNothing);
       });

@@ -23,9 +23,7 @@ import '../../app/theme/app_colors.dart';
 import '../../app/theme/app_gradients.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
-import '../../domain/lastfm.dart';
 import '../../domain/user.dart';
-import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/preferences_controller.dart';
 import '../../state/server_stats_provider.dart';
@@ -58,15 +56,6 @@ class DesktopSettingsScreen extends ConsumerWidget {
     final PreferencesController preferences = ref.read(
       preferencesControllerProvider.notifier,
     );
-    final LastFmLinkState lastFmLinkState = ref.watch(
-      lastFmControllerProvider.select((LastFmStatus s) => s.linkState),
-    );
-    // `unknown` es «aún no leído», no «no vinculado»: sin texto hasta saberlo.
-    final String? lastFmValue = switch (lastFmLinkState) {
-      LastFmLinkState.unknown => null,
-      LastFmLinkState.linked => AppStrings.profileLastFmConnected,
-      _ => AppStrings.profileLastFmNotConnected,
-    };
 
     return DesktopColumnPage(
       padding: const EdgeInsets.fromLTRB(30, 26, 30, 40),
@@ -112,9 +101,9 @@ class DesktopSettingsScreen extends ConsumerWidget {
               onTap: () => context.go(Routes.settingsSection('privacy')),
             ),
             SettingsRow.navigable(
-              label: AppStrings.lastFmTitle,
-              value: lastFmValue,
-              onTap: () => context.go(Routes.settingsLinkedAccountsLastFm),
+              label: AppStrings.recommendationsTitle,
+              subtitle: AppStrings.recommendationsSub,
+              onTap: () => context.go(Routes.settingsRecommendations),
             ),
             SettingsRow.navigable(
               label: AppStrings.profileHelp,

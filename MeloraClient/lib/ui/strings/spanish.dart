@@ -525,6 +525,12 @@ const Map<String, String> spanishTable = <String, String>{
   'Remove': 'Quitar', // M
   '{count} · {source}': '{count} · {source}', // M (símbolo, no cambia)
   // 24. Last.fm.
+  'Recommendations': 'Recomendaciones',
+  'Services that learn from what you play':
+      'Servicios que aprenden de lo que escuchas',
+  'No recommendation services are set up on this server yet.':
+      'Este servidor aún no tiene servicios de recomendación configurados.',
+  'Paused: Pro required': 'En pausa: requiere Pro',
   'Connect your Last.fm': 'Conecta tu Last.fm', // T
   'Scrobble what you play and get personalised mixes and recommendations. Melora does not generate them without it.':
       'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas. Melora no las genera sin él.', // M

@@ -27,6 +27,7 @@ import '../../features/admin/admin_account_queue_screen.dart';
 import '../../features/admin/admin_screen.dart';
 import '../../features/admin/admin_user_detail.dart';
 import '../../features/lastfm/lastfm_screen.dart';
+import '../../features/recommendations/recommendations_screen.dart';
 import '../../features/playlists/playlist_editor_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/settings/settings_screen.dart';
@@ -99,6 +100,10 @@ List<RouteBase> _catalogRoutes() => <RouteBase>[
 /// desde Profile en móvil.
 List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
   GoRoute(path: Routes.settings, builder: (_, _) => const SettingsScreen()),
+  GoRoute(
+    path: Routes.settingsRecommendations,
+    builder: (_, _) => const RecommendationsScreen(),
+  ),
   GoRoute(
     path: Routes.settingsLinkedAccountsLastFm,
     builder: (_, _) => const LastFmScreen(),

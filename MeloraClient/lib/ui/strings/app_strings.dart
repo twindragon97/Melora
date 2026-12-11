@@ -1479,6 +1479,14 @@ abstract final class AppStrings {
   static String get profileLastFmConnected => AppCatalog.of('Connected');
   static String get profileLastFmNotConnected =>
       AppCatalog.of('Not connected');
+  static String get recommendationsTitle => AppCatalog.of('Recommendations');
+  static String get recommendationsSub =>
+      AppCatalog.of('Services that learn from what you play');
+  static String get recommendationsEmpty => AppCatalog.of(
+    'No recommendation services are set up on this server yet.',
+  );
+  static String get recommendationsPausedPro =>
+      AppCatalog.of('Paused: Pro required');
   static String get profileAdminTitle =>
       AppCatalog.of('Server administration');
   static String get profileAdminSub =>

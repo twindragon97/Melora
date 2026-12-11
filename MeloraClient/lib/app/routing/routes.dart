@@ -97,6 +97,8 @@ abstract final class Routes {
   static const String settingsSectionPattern = '/settings/:section';
   static String settingsSection(String section) => '/settings/$section';
 
+  static const String settingsRecommendations = '/settings/recommendations';
+
   static const String settingsLinkedAccountsLastFm =
       '/settings/linked-accounts/lastfm';
 
