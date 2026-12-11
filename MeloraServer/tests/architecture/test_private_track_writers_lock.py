@@ -67,6 +67,11 @@ _ALLOWED: dict[str, tuple[int, str]] = {
         1,
         "`_FILL_ITEMS_SQL` solo se ejecuta por `_fill_items`, que resuelve con `lock_live_track_id`. Escritor 5.",
     ),
+    "lastfm/love_reconcile.py": (
+        2,
+        "`_ENQUEUE_MISSING_LOVES` y `_ENQUEUE_MISSING_UNLOVES`: `INSERT ... SELECT` sobre pistas vivas con "
+        "`FOR KEY SHARE OF t`, que espera al merge y relee `merged_into_id` igual que `lock_live_track_id`.",
+    ),
     "lastfm/love_enqueue.py": (
         1,
         "`_UPSERT_INTENT`: `enqueue_love` y `enqueue_unlove` resuelven con `lock_live_track_id` antes. Escritor 6.",

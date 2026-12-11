@@ -22,6 +22,8 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.data.advisory_lock import try_hold_loved_sync_runner_lock
+from melora.lastfm.gate import LastFmGate
+from melora.lastfm.love_reconcile import LoveReconciler
 from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
 from melora.lastfm.loved_like_writer import RESULTS_THAT_CHANGE_CARD, LikeWriteResult, LovedLikeWriter
 from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind
@@ -119,7 +121,11 @@ class LovedSyncRunner:
         jitter: Callable[[], float] = random.random,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         monotonic: Callable[[], float] = time.monotonic,
+        gate: LastFmGate | None = None,
+        love_reconciler: LoveReconciler | None = None,
     ) -> None:
+        self._gate = gate
+        self._love_reconciler = love_reconciler
         self._engine = engine
         self._item_store = item_store
         self._like_writer = like_writer
@@ -140,6 +146,7 @@ class LovedSyncRunner:
             if lock_connection is None:
                 result.lock_skipped = True
                 return result
+            await self._reconcile_likes_if_requested()
             seeded_before = await lock_connection.scalar(_DATABASE_NOW_SQL)
 
             async def read_database_now() -> datetime:
@@ -161,6 +168,35 @@ class LovedSyncRunner:
             result.notifications,
         )
         return result
+
+    async def _reconcile_likes_if_requested(self) -> None:
+        """Pasada de reconciliación de likes si hay marca y las lecturas están permitidas.
+
+        Con el aviso de Pro puesto no se encola nada: quedaría retenido sin aportar. Un fallo no tumba el turno:
+        la marca sigue puesta y se reintenta en el turno siguiente.
+        """
+        if self._gate is None or self._love_reconciler is None:
+            return
+        try:
+            state = await self._gate.state()
+            requested_at = state.love_reconcile_requested_at
+            if not state.reads_allowed or requested_at is None:
+                return
+            counts = await self._love_reconciler.reconcile()
+            consumed = await self._gate.consume_love_reconcile(requested_at)
+        except _DATABASE_DOWN:
+            logger.warning("Sin base de datos al reconciliar likes con Last.fm; se reintenta en el turno siguiente.")
+            return
+        except Exception as error:
+            logger.warning("Falló la reconciliación de likes con Last.fm: %s", type(error).__name__)
+            return
+        logger.info(
+            "Reconciliación de likes con Last.fm: usuarios=%d loves=%d unloves=%d marca_consumida=%s",
+            counts.users,
+            counts.loves,
+            counts.unloves,
+            consumed,
+        )
 
     async def run_phase_a(self, seeded_before: datetime, result: LovedTurnResult) -> bool:
         """Pasos 1-5 para todos los usuarios; devuelve False si hay que saltarse la fase B."""

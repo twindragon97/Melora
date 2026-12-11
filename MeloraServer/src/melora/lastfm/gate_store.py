@@ -7,6 +7,7 @@ en logs: no hay secretos, pero tampoco hace falta.
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -37,6 +38,11 @@ _RESERVE_PRO_PROBE = text(
 _CLEAR_PRO_REQUIRED = text(
     "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL, "
     "love_reconcile_requested_at = now() WHERE id = 1 AND pro_required_since IS NOT NULL RETURNING 1"
+)
+# Sólo consume la marca que la pasada leyó: si otra recuperación la volvió a poner, no casa y se repite.
+_CONSUME_LOVE_RECONCILE = text(
+    "UPDATE lastfm_instance_state SET love_reconcile_requested_at = NULL "
+    "WHERE id = 1 AND love_reconcile_requested_at = :leida RETURNING 1"
 )
 # Lo retenido más de la ventana de caducidad se perdería en la primera pasada del purgador.
 _REFRESH_PENDING_LOVES = text(
@@ -159,6 +165,11 @@ class PostgresGateStore:
                 return False
             await connection.execute(_REFRESH_PENDING_LOVES)
             return True
+
+    async def consume_love_reconcile(self, requested_at: datetime) -> bool:
+        async with self._engine.begin() as connection:
+            result = await connection.execute(_CONSUME_LOVE_RECONCILE, {"leida": requested_at})
+            return result.first() is not None
 
     async def clear_stops(self, reasons: tuple[StopReason, ...]) -> bool:
         async with self._engine.begin() as connection:

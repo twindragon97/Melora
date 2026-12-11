@@ -292,6 +292,7 @@ from melora.platform.config import (
 from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
 from melora.interfaces.http.routes.personalization_settings import build_personalization_settings_router
 from melora.lastfm.gate_store import build_gate
+from melora.lastfm.love_reconcile import LoveReconciler
 from melora.lastfm.loved_case_store import LovedCaseStore
 from melora.lastfm.loved_free_stages import LovedFreeStages
 from melora.lastfm.loved_item_store import LovedItemStore
@@ -1816,6 +1817,8 @@ def create_app(
         like_writer=loved_like_writer,
         notify=loved_notify,
         settings=app.state.loved_sync_runner_settings,
+        gate=app.state.lastfm_gate,
+        love_reconciler=LoveReconciler(app_engine),
         resolver=LovedResolver(
             item_store=loved_item_store,
             free_stages=LovedFreeStages(app_engine, loved_memory_store),

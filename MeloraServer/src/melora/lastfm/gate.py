@@ -150,6 +150,9 @@ class GateStore(Protocol):
     async def clear_pro_required(self) -> bool:
         """Quita el aviso, pide la reconciliación y libera la cola de love. `True` si había aviso."""
 
+    async def consume_love_reconcile(self, requested_at: datetime) -> bool:
+        """Pone la marca a `NULL` sólo si sigue valiendo `requested_at`. `True` si la consumió."""
+
 
 class LastFmGate:
     def __init__(
@@ -223,6 +226,10 @@ class LastFmGate:
         if cleared:
             logger.warning("lastfm.pro_required.cleared")
         return cleared
+
+    async def consume_love_reconcile(self, requested_at: datetime) -> bool:
+        """Termina una pasada de reconciliación: consume la marca sólo si nadie la repuso durante la pasada."""
+        return await self._store.consume_love_reconcile(requested_at)
 
     async def clear_startup_stops(self) -> bool:
         """Arranque de `api` y worker: limpia `invalid_key` y `bad_signature`, nunca `suspended`."""
