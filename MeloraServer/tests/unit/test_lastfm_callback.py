@@ -84,7 +84,7 @@ class _Store:
         self.lookups: list[bytes] = []
         self.explode = False
 
-    async def load_snapshot(self, user_id) -> LinkSnapshot:
+    async def load_snapshot(self, user_id, *, pro_required: bool = False) -> LinkSnapshot:
         pending = self.pending
         return LinkSnapshot(
             link=None,

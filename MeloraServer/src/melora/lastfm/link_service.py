@@ -29,7 +29,7 @@ from typing import Protocol, TypeVar
 
 from melora.identity.lastfm_models import LastFmLinkStatus, LastFmPendingOutcome
 from melora.lastfm.gate import LastFmGate
-from melora.lastfm.loved_sync_status import LovedSyncStatus
+from melora.lastfm.loved_sync_status import REASON_LASTFM_PRO_REQUIRED, LovedSyncStatus
 from melora.lastfm.link_store import (
     AttendStatus,
     LastFmLinkStore,
@@ -173,12 +173,20 @@ class PersonalizationView:
     evaluated_at: datetime | None
 
 
-def personalization_of(link_present: bool, readiness: PublishedReadiness | None) -> PersonalizationView:
-    """Sin vínculo `not_linked`; con vínculo y sin fila `insufficient_signals`; si no, lo publicado."""
+def personalization_of(
+    link_present: bool, readiness: PublishedReadiness | None, *, pro_required: bool = False
+) -> PersonalizationView:
+    """Sin vínculo `not_linked`; con vínculo y sin fila `insufficient_signals`; si no, lo publicado.
+
+    Lo publicado `insufficient` con la clave en Pro requerido se sirve con `lastfm_pro_required`: se deriva
+    al servir porque el CHECK de la columna no admite el valor y el estado guardado no cambia.
+    """
     if not link_present:
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_NOT_LINKED, None)
     if readiness is None:
         return PersonalizationView(PERSONALIZATION_INSUFFICIENT, REASON_INSUFFICIENT_SIGNALS, None)
+    if pro_required and readiness.state == PERSONALIZATION_INSUFFICIENT:
+        return PersonalizationView(readiness.state, REASON_LASTFM_PRO_REQUIRED, readiness.evaluated_at)
     return PersonalizationView(readiness.state, readiness.reason_code, readiness.evaluated_at)
 
 
@@ -201,6 +209,8 @@ class LinkStateView:
     )
     #: `None` sin vínculo.
     loved_sync: LovedSyncStatus | None = None
+    #: La clave de la instancia necesita Last.fm Pro.
+    pro_required: bool = False
 
 
 class LastFmLinkService:
@@ -247,8 +257,12 @@ class LastFmLinkService:
     async def read_state(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
     ) -> LinkStateView:
-        snapshot = await self._store.load_snapshot(user_id)
-        return self._view_of(user_id, snapshot, include_missing_settings)
+        pro_required = await self._is_pro_required()
+        snapshot = await self._store.load_snapshot(user_id, pro_required=pro_required)
+        return self._view_of(user_id, snapshot, include_missing_settings, pro_required=pro_required)
+
+    async def _is_pro_required(self) -> bool:
+        return self._gate is not None and (await self._gate.state()).pro_required
 
     async def start(
         self, user_id: uuid.UUID, *, include_missing_settings: bool
@@ -486,7 +500,12 @@ class LastFmLinkService:
             await self._on_changed(user_id, hint)
 
     def _view_of(
-        self, user_id: uuid.UUID, snapshot: LinkSnapshot, include_missing_settings: bool
+        self,
+        user_id: uuid.UUID,
+        snapshot: LinkSnapshot,
+        include_missing_settings: bool,
+        *,
+        pro_required: bool = False,
     ) -> LinkStateView:
         credentials = self._credentials_loader()
         public_url = self._public_url_loader()
@@ -498,7 +517,10 @@ class LastFmLinkService:
         base = {
             "instance_configured": configured,
             "missing_settings": missing,
-            "personalization": personalization_of(link is not None, snapshot.readiness),
+            "personalization": personalization_of(
+                link is not None, snapshot.readiness, pro_required=pro_required
+            ),
+            "pro_required": pro_required,
         }
         if link is not None:
             return LinkStateView(

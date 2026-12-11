@@ -538,13 +538,15 @@ class LastFmLinkStore:
 
     @staticmethod
     async def _read_loved_sync(
-        connection: AsyncConnection, user_id: uuid.UUID, link_status: str
+        connection: AsyncConnection, user_id: uuid.UUID, link_status: str, pro_required: bool
     ) -> LovedSyncStatus:
         # La hora es la de la base, la misma con la que la API sella `sync_now_at`.
         now = (await connection.execute(_SELECT_DATABASE_NOW)).scalar_one()
-        return await read_loved_sync_status(connection, user_id, link_status=link_status, now=now)
+        return await read_loved_sync_status(
+            connection, user_id, link_status=link_status, now=now, pro_required=pro_required
+        )
 
-    async def load_snapshot(self, user_id: uuid.UUID) -> LinkSnapshot:
+    async def load_snapshot(self, user_id: uuid.UUID, *, pro_required: bool = False) -> LinkSnapshot:
         async with self._engine.connect() as connection:
             link = (await connection.execute(_SELECT_LINK, {"user_id": user_id})).mappings().first()
             pending = (
@@ -564,7 +566,9 @@ class LastFmLinkStore:
                 await connection.execute(_SELECT_PUBLISHED_READINESS, {"user_id": user_id})
             ).mappings().first()
             loved_sync = (
-                None if link is None else await self._read_loved_sync(connection, user_id, link["status"])
+                None
+                if link is None
+                else await self._read_loved_sync(connection, user_id, link["status"], pro_required)
             )
         return LinkSnapshot(
             loved_sync=loved_sync,

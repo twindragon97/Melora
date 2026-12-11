@@ -41,6 +41,32 @@ def test_up_to_date_copies_counts_and_last_synced_at():
     assert status.sync_now_available_at is None
 
 
+def test_pro_required_pauses_with_its_own_reason():
+    status = derive(pro_required=True)
+    assert (status.state, status.paused_reason) == ("paused", "lastfm_pro_required")
+
+
+def test_pro_required_pauses_even_before_the_initial_import_completes():
+    assert derive(pro_required=True, initial_completed_at=None).paused_reason == "lastfm_pro_required"
+
+
+def test_a_broken_user_session_outranks_pro_required():
+    assert derive(pro_required=True, link_status="auth_error").paused_reason == "lastfm_unreachable"
+
+
+def test_pro_required_outranks_the_read_failures_it_caused():
+    status = derive(
+        pro_required=True,
+        incremental_last_outcome="unreadable",
+        incremental_failing_since=NOW - FAILING_PAUSE_AFTER - timedelta(seconds=1),
+    )
+    assert status.paused_reason == "lastfm_pro_required"
+
+
+def test_without_pro_required_nothing_is_paused():
+    assert derive(pro_required=False).paused_reason is None
+
+
 def test_importing_until_initial_completed():
     assert derive(initial_completed_at=None).state == "importing"
 

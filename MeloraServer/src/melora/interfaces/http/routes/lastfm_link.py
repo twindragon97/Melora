@@ -68,6 +68,7 @@ def state_body(view: LinkStateView) -> dict[str, object]:
             "missing_settings": None
             if view.missing_settings is None
             else list(view.missing_settings),
+            "pro_required": view.pro_required,
         },
         "manage_apps_url": MANAGE_APPS_URL,
         "scrobbling": None

@@ -130,7 +130,7 @@ class _FakeStore:
         self.sync_now_calls: list[uuid.UUID] = []
         self.sync_now_results: dict[uuid.UUID, SyncNowResult] = {}
 
-    async def load_snapshot(self, user_id) -> LinkSnapshot:
+    async def load_snapshot(self, user_id, *, pro_required: bool = False) -> LinkSnapshot:
         link = self.links.get(user_id)
         pending = self.pending.get(user_id)
         # Como el almacén real: sin vínculo `None`; vinculado sin fila de sync, «aún no ha empezado».
@@ -314,7 +314,7 @@ async def test_estado_sin_credenciales_es_not_configured_con_todas_las_claves() 
     assert body["state"] == "not_configured"
     assert body["username"] is None and body["linked_at"] is None and body["pending"] is None
     assert body["last_failure"] is None
-    assert body["instance"] == {"state": "not_configured", "missing_settings": None}
+    assert body["instance"] == {"state": "not_configured", "missing_settings": None, "pro_required": False}
     assert body["manage_apps_url"] == "https://www.last.fm/settings/applications"
 
 
@@ -631,7 +631,9 @@ async def test_con_credenciales_pero_sin_url_publica_solo_falta_la_url() -> None
     world = _World(public_url=None)
     world.permissions = frozenset({Permission.SERVER_SETTINGS_MANAGE})
     body = (await _get(world)).json()
-    assert body["instance"] == {"state": "configured", "missing_settings": ["MELORA_PUBLIC_URL"]}
+    assert body["instance"] == {
+        "state": "configured", "missing_settings": ["MELORA_PUBLIC_URL"], "pro_required": False,
+    }
 
 
 async def test_estado_configurado_sin_vinculo_es_not_linked() -> None:

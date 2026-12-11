@@ -43,7 +43,8 @@ _SIGNALS = text(
 )
 
 
-async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime
+async def read_loved_sync_inputs(
+    connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime, pro_required: bool = False
 ) -> LovedSyncInputs | None:
     counts = (await connection.execute(_COUNTS, {"user_id": user_id})).first()
     if counts is None:
@@ -72,12 +73,15 @@ async def read_loved_sync_inputs(connection: AsyncConnection, user_id: UUID, *, 
         full_last_outcome=full[1] if full else None,
         link_status=link_status,
         now=now,
+        pro_required=pro_required,
     )
 
 
 async def read_loved_sync_status(
-    connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime
+    connection: AsyncConnection, user_id: UUID, *, link_status: str, now: datetime, pro_required: bool = False
 ) -> LovedSyncStatus:
     """Estado derivado de la tarjeta: `not_started` si el usuario aún no tiene fila de sincronización."""
-    inputs = await read_loved_sync_inputs(connection, user_id, link_status=link_status, now=now)
+    inputs = await read_loved_sync_inputs(
+        connection, user_id, link_status=link_status, now=now, pro_required=pro_required
+    )
     return loved_sync_not_started(link_status) if inputs is None else derive_loved_sync_status(inputs)

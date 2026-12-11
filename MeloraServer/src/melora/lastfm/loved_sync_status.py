@@ -20,6 +20,9 @@ REASON_LASTFM_UNREACHABLE = "lastfm_unreachable"
 #: Last.fm devuelve la lista de loved incompleta.
 REASON_LASTFM_INCOMPLETE = "lastfm_incomplete"
 
+#: La clave de Last.fm de la instancia necesita Last.fm Pro: las lecturas están en pausa.
+REASON_LASTFM_PRO_REQUIRED = "lastfm_pro_required"
+
 #: Resultados de `loved_incremental` que paran la lectura.
 UNREADABLE_OUTCOMES = frozenset({"unreadable", "unknown_user"})
 #: Resultado de `loved_full` que significa lista incompleta o contradictoria.
@@ -53,6 +56,8 @@ class LovedSyncInputs:
     #: De `lastfm_link.status`: con `auth_error` no se lee nada.
     link_status: str
     now: datetime
+    #: De la puerta de la instancia, no del usuario.
+    pro_required: bool = False
 
 
 @dataclass(frozen=True)
@@ -117,15 +122,17 @@ def sync_now_wait_seconds(sync_now_at: datetime | None, now: datetime) -> int:
 
 
 def _paused_reason(inputs: LovedSyncInputs) -> str | None:
-    """Orden de motivos si hay varios: Last.fm inalcanzable, lista incompleta.
+    """Orden de motivos si hay varios: sesión del usuario rota, Pro requerido, Last.fm inalcanzable, lista incompleta.
 
+    Pro va antes que los fallos de lectura porque es lo que los provoca: las lecturas que fallaron con el 33
+    dejan un historial de fallos que, si mandara, escondería el motivo real.
     No hay pausa por cuota: las señales de loved son fuente privada y nunca se congelan (`cache_budget`).
     """
-    if (
-        inputs.link_status == LastFmLinkStatus.AUTH_ERROR.value
-        or inputs.incremental_last_outcome in UNREADABLE_OUTCOMES
-        or _is_failing_too_long(inputs)
-    ):
+    if inputs.link_status == LastFmLinkStatus.AUTH_ERROR.value:
+        return REASON_LASTFM_UNREACHABLE
+    if inputs.pro_required:
+        return REASON_LASTFM_PRO_REQUIRED
+    if inputs.incremental_last_outcome in UNREADABLE_OUTCOMES or _is_failing_too_long(inputs):
         return REASON_LASTFM_UNREACHABLE
     # «Una y otra vez» = la última lectura completa acabó `malformed`: cada reintento la reescribe,
     # así que una lectura buena posterior la limpia sola. Antes de la importación inicial manda `importing`.
