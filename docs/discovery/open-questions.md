@@ -4734,6 +4734,16 @@ Decisiones del owner:
 10. **ListenBrainz/MusicBrainz:** el owner **registra el proyecto Melora en el plan Non-profit de MetaBrainz** (gratis),
     y la app muestra la atribución donde se usen sus datos (las etiquetas de MusicBrainz son CC BY-NC-SA). User-Agent
     con contacto genérico del proyecto, 1 petición/s por instancia y trabajos repartidos con jitter.
+11. **Likes previos al vínculo: se envían también** (deroga D-294.1 / ADR-0034 §7 en ese punto). Al vincular y al
+    reconciliar, todos los Liked del usuario van al proveedor, sólo el estado final de cada pista.
+12. **Perfil → «Last.fm» pasa a ser un menú de recomendaciones** (nombre propuesto: «Recommendations» /
+    «Recomendaciones», subtítulo «Services that learn from what you play» / «Servicios que aprenden de lo que
+    escuchas»; solución propia, revisable). Al entrar, la lista de proveedores de recomendación **configurados y
+    habilitados en el servidor**; los no configurados no aparecen. Al pulsar uno, su propia pantalla (la de Last.fm es
+    la actual: conectado, conectar/desconectar…); cada proveedor tiene la suya, no tiene por qué ser igual.
+13. **El banner de «Necesita Pro» va en Administración → Proveedores**, junto al estado del proveedor (bajo
+    «Configurado»/«Probado»), no en el menú del perfil. Color: **advertencia ámbar**, no error rojo — la clave
+    funciona y el scrobbling sigue; lo que falta es la suscripción (propuesta del orquestador, revisable).
 
 ### D-458 · Compose en la raíz importable en ZimaOS (2026-12-09/10, decidida)
 

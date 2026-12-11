@@ -10,6 +10,21 @@ Fuentes: D-459 y su ampliación (`docs/discovery/open-questions.md`), `docs/rese
 Fuera de alcance: proveedores nuevos (ListenBrainz va en su propio milestone), cambios en el motor de mixes, cambios en
 el scrobbling.
 
+> **Respuestas del owner (2026-12-11, D-459 puntos 11-13). Mandan sobre el resto del plan donde choquen:**
+>
+> - **Q1 → se envían también los likes anteriores al vínculo.** Se quita la cota `liked_at >= linked_at` en 1.5 y en
+>   P7/P7i; la enmienda de ADR-0034 §7 lo dice (deroga D-294.1 en ese punto). R8 pasa a riesgo aceptado: la primera
+>   pasada puede encolar muchos; la cola ya se drena a su ritmo.
+> - **Q2 → el banner va en Administración → Proveedores**, junto al estado de Last.fm (bajo «Configurado»/«Probado»),
+>   en **ámbar de advertencia**, no rojo. Lo que el plan ya proponía en 1.9; no va en el hub.
+> - **Nuevo en P6b: Perfil → «Last.fm» pasa a «Recommendations»/«Recomendaciones»** (subtítulo «Services that learn
+>   from what you play»/«Servicios que aprenden de lo que escuchas»). Al entrar: lista de los proveedores de
+>   recomendación **configurados y habilitados en el servidor** (hoy, sólo Last.fm si está configurado; si ninguno lo
+>   está, la entrada no aparece o muestra un vacío explicado). Al pulsar uno, su pantalla propia — la de Last.fm es la
+>   actual sin cambios de comportamiento, con el aviso de Pro de 1.9. La lista se construye para N proveedores, pero
+>   hoy sólo hay uno: nada de abstracción de proveedor en el servidor en esta pieza (el cliente ya sabe si Last.fm está
+>   configurado). Si P6b no cabe en un encargo, partir en P6b-1 (tarjeta y Home) y P6b-2 (menú Recomendaciones).
+
 ---
 
 ## 0. Lo medido en el código (2026-12-11)
