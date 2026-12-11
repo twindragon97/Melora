@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
+from urllib.parse import parse_qsl
 
 import httpx
 import pytest
@@ -41,6 +42,7 @@ class _Stubs:
     def __init__(self) -> None:
         self.lastfm_body: dict = {"token": _TOKEN}
         self.lastfm_calls = 0
+        self.lastfm_methods: list[str | None] = []
         self.youtube_calls = 0
 
 
@@ -50,6 +52,8 @@ async def stubs(env: _Env, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[_St
 
     def handler(request: httpx.Request) -> httpx.Response:
         state.lastfm_calls += 1
+        params = dict(request.url.params) | dict(parse_qsl(request.content.decode()))
+        state.lastfm_methods.append(params.get("method"))
         return httpx.Response(200 if "token" in state.lastfm_body else 400, json=state.lastfm_body)
 
     async def youtube_probe(_factory):
@@ -163,7 +167,7 @@ async def test_lastfm_success_changes_nothing_and_does_not_leak_the_token(
     assert _TOKEN not in response.text
     assert await _gate(env) == (None, None, None, 0)
     # `auth.getToken` y la lectura fija que distingue una clave sin Pro.
-    assert stubs.lastfm_calls == 2
+    assert stubs.lastfm_methods == ["auth.getToken", "artist.getTopTags"]
 
 
 async def test_lastfm_with_current_stop_is_not_run_and_does_not_consume_the_window(
@@ -196,7 +200,7 @@ async def test_second_test_of_same_provider_within_60s_is_429_with_retry_after(
     assert second.status_code == 429, second.text
     assert 1 <= int(second.headers["retry-after"]) <= 60
     # Las dos llamadas del primer Test; el segundo no llega a llamar.
-    assert stubs.lastfm_calls == 2
+    assert stubs.lastfm_methods == ["auth.getToken", "artist.getTopTags"]
 
 
 async def test_listener_gets_403(env: _Env, client: httpx.AsyncClient, stubs: _Stubs) -> None:  # noqa: F811

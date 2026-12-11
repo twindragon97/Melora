@@ -300,6 +300,7 @@ class LastFmLinkService:
         sin pendiente vivo y `LastFmUnavailableError` si Last.fm falla de forma reintentable (el pendiente
         se conserva). Si otro proceso lo está atendiendo, no llama a Last.fm y devuelve `None`.
         """
+        linked = False
         async with self._store.attend_pending(user_id, session_id) as turn:
             if turn.status is AttendStatus.NO_PENDING:
                 raise LastFmNoPendingError
@@ -330,11 +331,15 @@ class LastFmLinkService:
                     _link_ref(user_id),
                     session.session_key.encode(),
                 )
-                if await turn.complete(session.username, ciphertext, key_version):
-                    await self._request_love_reconcile()
-                    return HINT_LINKED
-                await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
-                return HINT_FAILED
+                if not await turn.complete(session.username, ciphertext, key_version):
+                    await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
+                    return HINT_FAILED
+                linked = True
+        if linked:
+            # Tras cerrar el turno: una pasada que leyera la marca antes del commit del vínculo no vería al
+            # usuario y la consumiría sin enviar sus «Me gusta».
+            await self._request_love_reconcile()
+            return HINT_LINKED
         raise LastFmUnavailableError
 
     async def _request_love_reconcile(self) -> None:
