@@ -150,6 +150,9 @@ class GateStore(Protocol):
     async def clear_pro_required(self) -> bool:
         """Quita el aviso, pide la reconciliación y libera la cola de love. `True` si había aviso."""
 
+    async def request_love_reconcile(self) -> None:
+        """Pone la marca de reconciliación a `now()`."""
+
     async def consume_love_reconcile(self, requested_at: datetime) -> bool:
         """Pone la marca a `NULL` sólo si sigue valiendo `requested_at`. `True` si la consumió."""
 
@@ -231,6 +234,10 @@ class LastFmGate:
         """Termina una pasada de reconciliación: consume la marca sólo si nadie la repuso durante la pasada."""
         return await self._store.consume_love_reconcile(requested_at)
 
+    async def request_love_reconcile(self) -> None:
+        """Pide una pasada de reconciliación de likes hacia Last.fm."""
+        await self._store.request_love_reconcile()
+
     async def clear_startup_stops(self) -> bool:
         """Arranque de `api` y worker: limpia `invalid_key` y `bad_signature`, nunca `suspended`."""
         return await self._store.clear_stops(STARTUP_CLEARED_REASONS)
@@ -252,7 +259,7 @@ class LastFmGate:
     def _pro_probe_wait(self) -> float:
         return self._pro_probe_cadence_seconds * (1 + self._jitter())
 
-    def _wait_for(self,consecutive_rate_limits: int) -> float:
+    def _wait_for(self, consecutive_rate_limits: int) -> float:
         return rate_limit_wait_seconds(
             consecutive_rate_limits,
             base_seconds=self._base_seconds,

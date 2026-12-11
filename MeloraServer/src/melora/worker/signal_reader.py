@@ -367,10 +367,9 @@ class SignalReader:
         Sólo llama quien consigue la reserva en base, así que ni dos workers ni un reinicio la multiplican.
         """
         try:
-            if not await self._gate.reserve_pro_probe():
-                return
             async with self._pacer.exclusive() as locked:
-                if not locked:
+                # La reserva va dentro del cerrojo: sin él, gastaría el turno de la sonda sin llamar.
+                if not locked or not await self._gate.reserve_pro_probe():
                     return
                 try:
                     await asyncio.to_thread(self._client.read, PRO_PROBE_METHOD, PRO_PROBE_PARAMS)

@@ -331,10 +331,20 @@ class LastFmLinkService:
                     session.session_key.encode(),
                 )
                 if await turn.complete(session.username, ciphertext, key_version):
+                    await self._request_love_reconcile()
                     return HINT_LINKED
                 await turn.fail(LastFmPendingOutcome.ALREADY_LINKED_ELSEWHERE)
                 return HINT_FAILED
         raise LastFmUnavailableError
+
+    async def _request_love_reconcile(self) -> None:
+        """Los «Me gusta» anteriores al vínculo también se envían; un fallo de la marca no deshace el vínculo."""
+        if self._gate is None:
+            return
+        try:
+            await self._gate.request_love_reconcile()
+        except Exception as error:  # noqa: BLE001 - la marca es secundaria al vínculo
+            logger.error("lastfm.love_reconcile_request_failed (%s)", type(error).__name__)
 
     async def confirm_from_callback(self, token: str | None) -> None:
         """*Callback* público: sin sesión, el dueño sale del hash del token.

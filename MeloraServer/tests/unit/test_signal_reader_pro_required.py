@@ -88,6 +88,20 @@ def test_la_sonda_vencida_lee_un_artista_fijo_bajo_el_cerrojo_y_un_200_limpia_la
     assert (gate.cleared, turns.claims) == (1, 0)
 
 
+class UnlockedPacer(ExclusivePacer):
+    @asynccontextmanager
+    async def exclusive(self):  # noqa: ANN201
+        yield False
+
+
+def test_sin_cerrojo_la_sonda_no_gasta_la_reserva() -> None:
+    gate = ProGate(PRO_REQUIRED_STATE, probe_due=True)
+    reader, _, _, client = _build(gate)
+    reader._pacer = UnlockedPacer()  # type: ignore[attr-defined]
+    asyncio.run(reader.run_turn())
+    assert (gate.reservations, client.calls, gate.cleared) == (0, [], 0)
+
+
 def test_un_33_en_la_sonda_no_cambia_nada() -> None:
     error = LastFmReadError(LastFmReadErrorKind.PRO_REQUIRED, "artist.getTopTags", 33)
     gate = ProGate(PRO_REQUIRED_STATE, probe_due=True)

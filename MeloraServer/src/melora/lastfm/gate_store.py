@@ -35,6 +35,9 @@ _RESERVE_PRO_PROBE = text(
     "UPDATE lastfm_instance_state SET pro_probe_due_at = now() + make_interval(secs => :wait) "
     "WHERE id = 1 AND pro_required_since IS NOT NULL AND pro_probe_due_at <= now() RETURNING 1"
 )
+_REQUEST_LOVE_RECONCILE = text(
+    "UPDATE lastfm_instance_state SET love_reconcile_requested_at = now() WHERE id = 1"
+)
 _CLEAR_PRO_REQUIRED = text(
     "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL, "
     "love_reconcile_requested_at = now() WHERE id = 1 AND pro_required_since IS NOT NULL RETURNING 1"
@@ -165,6 +168,10 @@ class PostgresGateStore:
                 return False
             await connection.execute(_REFRESH_PENDING_LOVES)
             return True
+
+    async def request_love_reconcile(self) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_REQUEST_LOVE_RECONCILE)
 
     async def consume_love_reconcile(self, requested_at: datetime) -> bool:
         async with self._engine.begin() as connection:
