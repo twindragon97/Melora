@@ -4699,6 +4699,25 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-459 · Last.fm exige Pro: aviso, likes retenidos y proveedores adicionales (2026-12-11, decidida)
+
+Medido en la instancia del owner: `user.getTopArtists` devuelve `403 {"error":33,"message":"Pro Required ..."}`. Desde
+~2026-12-01 Last.fm exige Pro al dueño de la clave para todo salvo scrobble, now playing y autenticación
+(`docs/research/lastfm-pro-alternatives.md`). Sin señales, la personalización se queda en `insufficient` y no hay mixes;
+Melora trataba el 33 como `unreadable` (reintento silencioso cada 24 h) y en love/unlove **borraba** el elemento de la cola.
+
+Decisiones del owner:
+
+1. **Last.fm no se elimina.** Sin Pro, Melora **lo avisa claramente**; con Pro, sigue como hoy.
+2. **Proveedores adicionales, de forma aditiva** (sin romper los existentes): **ListenBrainz, YouTube Music related y
+   Deezer**, los tres como candidatos.
+3. **Antes de confirmar ninguno y de escribir su código: investigación profunda de sus términos.** Si hay algo raro o es
+   de pago, **se descarta**.
+4. **La UI del cliente cambia** para adaptarse a los nuevos proveedores de recomendaciones.
+5. **Likes retenidos sin Pro:** al recuperar Pro se envía **sólo el estado final** de cada pista, no el historial.
+6. **Orden:** primero una pieza corta con el **aviso** del error 33 (Administración y tarjeta de Last.fm), sin
+   reintentos inútiles y con los likes retenidos; después el proveedor nuevo como milestone propio.
+
 ### D-458 · Compose en la raíz importable en ZimaOS (2026-12-09/10, decidida)
 
 El compose de `v1.0.0-rc.3` **no se importa en ZimaOS**. El importador no resuelve `${VAR:-x}` (el puerto aparece como
