@@ -181,8 +181,16 @@ peticiones):**
 - **Lote de `/1/metadata/recording/` (POST):** 25 → 25 (23 con `length`), 50 → 50 (47), 100 → 100 (93), 200 → 198
   (176), ~190 KB. Todos 200, sin token. Lote de 100 es seguro; la duración falta en ~7-12 %.
 
-**Pendiente de P0 con token (lo ejecuta el owner):** si `top-recordings-for-artist` admite un límite, el tamaño del
-cuerpo completo (1480 grabaciones frente al tope de 1 MiB del adaptador) y la forma del token.
+**P0 con token (medido por el owner, 2026-12-12):**
+
+- **Forma del token:** 36 caracteres, **forma UUID** (`^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$`). La
+  validación de arranque puede exigir esa forma.
+- **Sin límite de resultados:** con `?count=50` y con `?limit=50` devuelve igual las **1480** grabaciones; los dos
+  parámetros se ignoran.
+- **Tamaño del cuerpo completo (Led Zeppelin): 1 008 081 bytes**, a un 4 % del tope de 1 MiB (1 048 576) de
+  `providers/musicbrainz.py`. Un artista con más grabaciones **lo superaría**. Consecuencia para S4: el adaptador de
+  ListenBrainz necesita **su propio tope, más alto** (p. ej. 8 MiB) para este endpoint, y recortar a N tras ordenar;
+  heredar el de 1 MiB rompería con los artistas más escuchados.
 
 **Riesgo de calidad visto en la muestra:** las dos grabaciones que `lb-radio/artist` dio para Led Zeppelin con
 `pop_begin=0&pop_end=100` fueron un ensayo («Black Dog / Roll Over Beethoven (vocal rehearsal)») y un directo pirata
