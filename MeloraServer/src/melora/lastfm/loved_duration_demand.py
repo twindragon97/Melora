@@ -23,7 +23,8 @@ LOVED_DURATION_BATCH = 50
 LOVED_AWAITING_DURATION_SQL = (
     "item.resolution_state = 'pending_resolution' AND item.awaiting_duration_since IS NOT NULL "
     "AND item.normalizer_version = :normalizer_version "
-    "AND NOT EXISTS (SELECT 1 FROM lastfm_track_duration duration WHERE duration.artist_key = item.artist_key "
+    "AND NOT EXISTS (SELECT 1 FROM lastfm_track_duration duration WHERE duration.provider = 'lastfm' "
+    "AND duration.artist_key = item.artist_key "
     "AND duration.title_key = item.title_key AND duration.normalizer_version = :normalizer_version "
     "AND duration.expires_at > now())"
 )

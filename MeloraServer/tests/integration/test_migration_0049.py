@@ -22,7 +22,7 @@ _LOVED_ITEM_WORKER_SELECT = {
     "user_id", "artist_key", "title_key", "artist_name", "title", "normalizer_version",
     "resolution_class", "resolution_state", "first_seen_at", "awaiting_duration_since",
 }
-_DURATION_API_SELECT = {"artist_key", "title_key", "normalizer_version", "duration_s", "expires_at"}
+_DURATION_API_SELECT = {"provider", "artist_key", "title_key", "normalizer_version", "duration_s", "expires_at"}
 
 
 async def _usable_columns(connection, role: str, table: str, privilege: str) -> set[str]:

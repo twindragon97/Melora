@@ -33,19 +33,21 @@ _SELECT_CACHE_STATE = text(
     "SELECT tag_key, normalizer_version, next_due_at FROM lastfm_tag_cache "
     "WHERE tag_key = ANY(:keys) AND next_due_at IS NOT NULL"
 )
-_SELECT_PREVIOUS_STATUS = text("SELECT status FROM lastfm_tag_cache WHERE tag_key = :tag_key FOR UPDATE")
+_SELECT_PREVIOUS_STATUS = text(
+    "SELECT status FROM lastfm_tag_cache WHERE provider = 'lastfm' AND tag_key = :tag_key FOR UPDATE"
+)
 _UPSERT_CACHE = text(
-    "INSERT INTO lastfm_tag_cache (tag_key, tag_name, normalizer_version, status, next_due_at) "
-    "VALUES (:tag_key, :tag_name, :version, :status, :next_due_at) "
-    "ON CONFLICT (tag_key) DO UPDATE SET tag_name = EXCLUDED.tag_name, "
+    "INSERT INTO lastfm_tag_cache (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+    "VALUES ('lastfm', :tag_key, :tag_name, :version, :status, :next_due_at) "
+    "ON CONFLICT (provider, tag_key) DO UPDATE SET tag_name = EXCLUDED.tag_name, "
     "normalizer_version = EXCLUDED.normalizer_version, status = EXCLUDED.status, "
     "next_due_at = EXCLUDED.next_due_at"
 )
-_DELETE_ROWS = text("DELETE FROM lastfm_tag_top_track WHERE tag_key = :tag_key")
+_DELETE_ROWS = text("DELETE FROM lastfm_tag_top_track WHERE provider = 'lastfm' AND tag_key = :tag_key")
 _INSERT_ROW = text(
-    "INSERT INTO lastfm_tag_top_track (tag_key, artist_key, title_key, artist_name, title, rank) "
-    "VALUES (:tag_key, :artist_key, :title_key, :artist_name, :title, :rank) "
-    "ON CONFLICT (tag_key, artist_key, title_key) DO NOTHING"
+    "INSERT INTO lastfm_tag_top_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+    "VALUES ('lastfm', :tag_key, :artist_key, :title_key, :artist_name, :title, :rank) "
+    "ON CONFLICT (provider, tag_key, artist_key, title_key) DO NOTHING"
 )
 
 

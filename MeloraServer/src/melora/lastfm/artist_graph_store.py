@@ -84,48 +84,60 @@ _NAME_ON_CONFLICT = (
 # `last_used_at` no se toca al actualizar: lo fija el evaluador y alimenta la purga LRU.
 _UPSERT_CACHE = {
     SIMILAR: text(
-        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
-        "similar_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
-        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="similar") + ", "
+        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, similar_status, "
+        "similar_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
+        "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
+        + _NAME_ON_CONFLICT.format(kind="similar") + ", "
         "normalizer_version = EXCLUDED.normalizer_version, similar_status = EXCLUDED.similar_status, "
         "similar_next_due_at = EXCLUDED.similar_next_due_at"
     ),
     TAGS: text(
-        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, tags_status, "
-        "tags_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
-        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="tags") + ", "
+        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, tags_status, "
+        "tags_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
+        "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
+        + _NAME_ON_CONFLICT.format(kind="tags") + ", "
         "normalizer_version = EXCLUDED.normalizer_version, tags_status = EXCLUDED.tags_status, "
         "tags_next_due_at = EXCLUDED.tags_next_due_at"
     ),
     TOP_TRACKS: text(
-        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, top_tracks_status, "
-        "top_tracks_next_due_at) VALUES (:artist_key, :artist_name, :version, :status, :next_due_at) "
-        "ON CONFLICT (artist_key) DO UPDATE SET artist_name = " + _NAME_ON_CONFLICT.format(kind="top_tracks") + ", "
+        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, top_tracks_status, "
+        "top_tracks_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
+        "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
+        + _NAME_ON_CONFLICT.format(kind="top_tracks") + ", "
         "normalizer_version = EXCLUDED.normalizer_version, top_tracks_status = EXCLUDED.top_tracks_status, "
         "top_tracks_next_due_at = EXCLUDED.top_tracks_next_due_at"
     ),
 }
 _SELECT_PREVIOUS_STATUS = {
-    SIMILAR: text("SELECT similar_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"),
-    TAGS: text("SELECT tags_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"),
+    SIMILAR: text(
+        "SELECT similar_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "FOR UPDATE"
+    ),
+    TAGS: text(
+        "SELECT tags_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "FOR UPDATE"
+    ),
     TOP_TRACKS: text(
-        "SELECT top_tracks_status FROM lastfm_artist_cache WHERE artist_key = :artist_key FOR UPDATE"
+        "SELECT top_tracks_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "FOR UPDATE"
     ),
 }
-_DELETE_SIMILAR = text("DELETE FROM lastfm_similar_artist WHERE artist_key = :artist_key")
+_DELETE_SIMILAR = text("DELETE FROM lastfm_similar_artist WHERE provider = 'lastfm' AND artist_key = :artist_key")
 _INSERT_SIMILAR = text(
-    "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) "
-    "VALUES (:artist_key, :similar_key, :similar_name, :match)"
+    "INSERT INTO lastfm_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+    "VALUES ('lastfm', :artist_key, :similar_key, :similar_name, :match)"
 )
-_DELETE_TAGS = text("DELETE FROM lastfm_artist_tag WHERE artist_key = :artist_key")
+_DELETE_TAGS = text("DELETE FROM lastfm_artist_tag WHERE provider = 'lastfm' AND artist_key = :artist_key")
 _INSERT_TAG = text(
-    "INSERT INTO lastfm_artist_tag (artist_key, tag_key, tag_name, weight) "
-    "VALUES (:artist_key, :tag_key, :tag_name, :weight)"
+    "INSERT INTO lastfm_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+    "VALUES ('lastfm', :artist_key, :tag_key, :tag_name, :weight)"
 )
-_DELETE_TOP_TRACKS = text("DELETE FROM lastfm_artist_top_track WHERE artist_key = :artist_key")
+_DELETE_TOP_TRACKS = text(
+    "DELETE FROM lastfm_artist_top_track WHERE provider = 'lastfm' AND artist_key = :artist_key"
+)
 _INSERT_TOP_TRACK = text(
-    "INSERT INTO lastfm_artist_top_track (artist_key, title_key, title, rank) "
-    "VALUES (:artist_key, :title_key, :title, :rank)"
+    "INSERT INTO lastfm_artist_top_track (provider, artist_key, title_key, title, rank) "
+    "VALUES ('lastfm', :artist_key, :title_key, :title, :rank)"
 )
 
 

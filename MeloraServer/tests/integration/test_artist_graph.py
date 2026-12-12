@@ -155,7 +155,7 @@ class GraphHarness(Harness):
             "CASE WHEN CAST(:s AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, "
             "CASE WHEN CAST(:t AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, :s, :t, "
             "CASE WHEN CAST(:tt AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, :tt) "
-            "ON CONFLICT (artist_key) DO UPDATE SET similar_status = EXCLUDED.similar_status, "
+            "ON CONFLICT (provider, artist_key) DO UPDATE SET similar_status = EXCLUDED.similar_status, "
             "tags_status = EXCLUDED.tags_status, similar_next_due_at = EXCLUDED.similar_next_due_at, "
             "tags_next_due_at = EXCLUDED.tags_next_due_at, top_tracks_status = EXCLUDED.top_tracks_status, "
             "top_tracks_next_due_at = EXCLUDED.top_tracks_next_due_at",
