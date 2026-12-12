@@ -25,7 +25,13 @@ from melora.personalization.assembly import (
 )
 from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP
 from melora.personalization.profile import Profile, Seed, TrackKey
-from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGraph, score_similar_artists
+from melora.personalization.scoring import (
+    MATCH_FLOORS,
+    ScoredArtist,
+    SimilarInput,
+    provider_similar,
+    rank_similar_artists,
+)
 
 #: 3 por defecto, hasta 6.
 ARTIST_MIX_MAX = 3
@@ -36,9 +42,13 @@ TopTracks = Mapping[str, Sequence[tuple[str, int]]]
 
 
 def select_artist_seeds(
-    profile: Profile, similar: SimilarGraph, *, artist_mix_max: int = ARTIST_MIX_MAX
+    profile: Profile, similar: SimilarInput, *, artist_mix_max: int = ARTIST_MIX_MAX
 ) -> tuple[Seed, ...]:
-    """Las semillas de los Artist mix, de mayor a menor peso (ese es su `display_order`)."""
+    """Las semillas de los Artist mix, de mayor a menor peso (ese es su `display_order`).
+
+    Basta con que la unión de vecinos de todos los proveedores llegue al mínimo; no se comparan puntuaciones.
+    """
+    providers = provider_similar(similar)
     limit = min(max(artist_mix_max, 0), ARTIST_MIX_MAX_LIMIT)
     ranked = sorted(profile.seeds, key=lambda seed: (-seed.weight, seed.artist_key))
     chosen: list[Seed] = []
@@ -46,7 +56,7 @@ def select_artist_seeds(
     for seed in ranked:
         if len(chosen) >= limit:
             break
-        if seed.artist_key in seen or len(similar.get(seed.artist_key, {})) < MIN_SIMILARS_TO_GROUP:
+        if seed.artist_key in seen or len(providers.neighbours(seed.artist_key)) < MIN_SIMILARS_TO_GROUP:
             continue
         seen.add(seed.artist_key)
         chosen.append(seed)
@@ -76,7 +86,7 @@ def _similar_queues(similar_artists: Sequence[ScoredArtist], top_tracks: TopTrac
 def select_artist_mix(
     profile: Profile,
     seed: Seed,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: TopTracks,
     *,
     recent_tracks: Collection[TrackKey] = frozenset(),
@@ -85,7 +95,7 @@ def select_artist_mix(
     excluded: Collection[TrackKey] = frozenset(),
     target: int = DEFAULT_TARGET,
     seed_share: float = ARTIST_MIX_SEED_SHARE,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[TrackKey, ...]:
     own = ScoredArtist(seed.artist_key, float(seed.weight))
     seed_tracks = assemble(
@@ -98,9 +108,9 @@ def select_artist_mix(
         max_shared=max_shared,
         excluded=excluded,
     )
-    # Con una sola semilla `Σ match · peso` ordena igual que `match(semilla, a)`.
-    similar_artists = score_similar_artists(
-        [seed], similar, excluded={seed.artist_key}, match_floor=match_floor
+    # Cada proveedor ordena por su `match` y las listas se intercalan por turnos: sus escalas no se comparan.
+    similar_artists = rank_similar_artists(
+        [seed], similar, excluded={seed.artist_key}, match_floors=match_floors
     )
     similar_tracks = assemble(
         similar_artists,

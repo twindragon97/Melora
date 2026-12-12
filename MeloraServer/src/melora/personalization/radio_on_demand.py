@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from melora.personalization.mix_models import MixKind, MixOrigin
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.radio_mix import TopTracks, select_radio_mix
-from melora.personalization.scoring import SimilarGraph
+from melora.personalization.scoring import SimilarInput
 
 if TYPE_CHECKING:
     from melora.personalization.turn_queue import MixProgress
@@ -65,7 +65,7 @@ def is_on_demand(ref: Sequence[object]) -> bool:
 def select_on_demand_radio(
     profile: Profile,
     radio: OnDemandRadio,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: TopTracks,
     *,
     excluded: Collection[TrackKey] = frozenset(),

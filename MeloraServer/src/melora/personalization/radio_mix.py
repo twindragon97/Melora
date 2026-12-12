@@ -29,7 +29,13 @@ from melora.personalization.assembly import (
 from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP
 from melora.personalization.mix_models import MixKind, MixOrigin
 from melora.personalization.profile import Profile, Seed, TrackKey
-from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGraph, score_similar_artists
+from melora.personalization.scoring import (
+    MATCH_FLOORS,
+    ScoredArtist,
+    SimilarInput,
+    provider_similar,
+    rank_similar_artists,
+)
 
 if TYPE_CHECKING:
     from melora.personalization.turn_queue import MixProgress
@@ -81,7 +87,7 @@ def radio_seed_state(
 
 def select_radio_seed(
     seeds: Sequence[Seed],
-    similar: SimilarGraph,
+    similar: SimilarInput,
     recent_plays: Mapping[str, int],
     *,
     excluded_keys: Collection[str] = frozenset(),
@@ -93,10 +99,12 @@ def select_radio_seed(
     `excluded_keys`: las semillas de Artist mix (sin esta exclusión «X Mix» y «X Radio» serían casi iguales).
     `previous_key` sólo se descarta si queda otra.
     """
+    providers = provider_similar(similar)
     eligible = [
         seed
         for seed in seeds
-        if seed.artist_key not in excluded_keys and len(similar.get(seed.artist_key, {})) >= MIN_SIMILARS_TO_GROUP
+        if seed.artist_key not in excluded_keys
+        and len(providers.neighbours(seed.artist_key)) >= MIN_SIMILARS_TO_GROUP
     ]
     for seed in eligible:
         if seed.artist_key == held_key:
@@ -123,7 +131,7 @@ def _unknown_first(profile: Profile, artist_key: str, top_tracks: TopTracks) -> 
 def select_radio_mix(
     profile: Profile,
     seed: Seed,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: TopTracks,
     *,
     recent_tracks: Collection[TrackKey] = frozenset(),
@@ -132,7 +140,7 @@ def select_radio_mix(
     excluded: Collection[TrackKey] = frozenset(),
     target: int = DEFAULT_TARGET,
     seed_share: float = RADIO_SEED_SHARE,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[TrackKey, ...]:
     seed_tracks = assemble(
         [ScoredArtist(seed.artist_key, float(seed.weight))],
@@ -144,7 +152,9 @@ def select_radio_mix(
         max_shared=max_shared,
         excluded=excluded,
     )
-    similar_artists = score_similar_artists([seed], similar, excluded={seed.artist_key}, match_floor=match_floor)
+    similar_artists = rank_similar_artists(
+        [seed], similar, excluded={seed.artist_key}, match_floors=match_floors
+    )
     similar_tracks = assemble(
         similar_artists,
         {artist.artist_key: _unknown_first(profile, artist.artist_key, top_tracks) for artist in similar_artists},

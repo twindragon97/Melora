@@ -8,6 +8,7 @@ from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, plan_
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.mix_models import MixPresentation
 from melora.personalization.mix_publisher_store import RADIO_REGENERATION_INTERVAL
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.radio_mix import (
     radio_seed_state,
@@ -15,6 +16,7 @@ from melora.personalization.radio_mix import (
     select_radio_mix,
     select_radio_seed,
 )
+from melora.personalization.scoring import ProviderSimilar
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
 
@@ -245,3 +247,39 @@ def test_radio_shares_at_most_one_track_with_another_radio_and_five_with_other_f
 
 def test_radio_regenerates_every_twenty_four_hours():
     assert RADIO_REGENERATION_INTERVAL == timedelta(hours=24)
+
+
+# --- varios proveedores -------------------------------------------------------------------
+
+
+def _two_providers(lastfm: dict[str, float], listenbrainz: dict[str, float]) -> ProviderSimilar:
+    return ProviderSimilar(by_provider={LISTENBRAINZ: {"x": listenbrainz}, LASTFM: {"x": lastfm}})
+
+
+def test_the_radio_seed_is_eligible_by_the_union_of_providers():
+    similar = _two_providers({"a1": 0.9, "a2": 0.8, "a3": 0.7}, {"b1": 0.9, "b2": 0.8, "b3": 0.7})
+    chosen = select_radio_seed([_seed("x")], similar, {"x": 4})
+    assert chosen is not None and chosen.artist_key == "x"
+
+
+def test_neighbours_shared_by_both_providers_count_once_for_the_radio_seed():
+    similar = _two_providers({"a1": 0.9, "a2": 0.8, "a3": 0.7}, {"a1": 0.9, "a2": 0.8, "a3": 0.7})
+    assert select_radio_seed([_seed("x")], similar, {"x": 4}) is None
+
+
+def test_the_radio_interleaves_providers_by_turns_and_never_by_score():
+    seed = _seed("x")
+    # Todo lo de ListenBrainz puntúa más que lo de Last.fm, y aun así se intercala.
+    similar = _two_providers({"a1": 0.6, "a2": 0.5, "a3": 0.4}, {"b1": 0.99, "b2": 0.98, "b3": 0.97})
+    top = {key: [("t1", 1)] for key in ("a1", "a2", "a3", "b1", "b2", "b3")}
+    material = select_radio_mix(_profile(seed), seed, similar, top, target=25)
+    assert [artist_key for artist_key, _ in material] == ["a1", "b1", "a2", "b2", "a3", "b3"]
+
+
+def test_a_neighbour_in_both_providers_keeps_its_first_turn_and_is_not_summed():
+    seed = _seed("x")
+    # `s` está en las dos; en ListenBrainz tiene la mejor nota, pero ya salió en el turno de Last.fm.
+    similar = _two_providers({"a1": 0.9, "s": 0.8}, {"s": 0.99, "b1": 0.98})
+    top = {key: [("t1", 1)] for key in ("a1", "s", "b1")}
+    material = select_radio_mix(_profile(seed), seed, similar, top, target=25)
+    assert [artist_key for artist_key, _ in material] == ["a1", "s", "b1"]

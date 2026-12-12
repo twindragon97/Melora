@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from melora.personalization.artist_mix import ARTIST_MIX_MAX, select_artist_mix, select_artist_seeds
 from melora.personalization.daily import select_daily
 from melora.personalization.daily_groups import SimilarGraph, group_seeds
+from melora.personalization.scoring import SimilarInput
 from melora.personalization.deep_cuts import TopTrack, select_deep_cuts
 from melora.personalization.discovery import select_discovery
 from melora.personalization.genre_mix import (
@@ -175,7 +176,7 @@ def radio_presentation(seed: Seed, display_order: int) -> MixPresentation:
 
 def _select_radio_seeds(
     profile: Profile,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     recent_plays: Mapping[str, int],
     radio_suggested_max: int,
     *,
@@ -200,7 +201,7 @@ def _select_radio_seeds(
 
 def seeded_candidates(
     profile: Profile,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     artist_tags: Mapping[str, Sequence[ArtistTag]],
     radio_recent_plays: Mapping[str, int],
     *,

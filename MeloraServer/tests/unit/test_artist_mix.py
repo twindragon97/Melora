@@ -9,7 +9,9 @@ from melora.personalization.artist_mix import select_artist_mix, select_artist_s
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, plan_batch, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.mix_models import MixPresentation
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Profile, Seed
+from melora.personalization.scoring import ProviderSimilar
 from melora.personalization.turn_logic import OP_INITIAL, publish_actions
 from melora.personalization.turn_queue import MixProgress
 
@@ -193,3 +195,48 @@ def test_publish_actions_pass_the_presentation_through():
     )
     assert [(a.op, a.presentation) for a in actions] == [(OP_INITIAL, artist.presentation)]
     assert artist.presentation is not None and artist.presentation.title == "R1 Mix"
+
+
+# --- varios proveedores -------------------------------------------------------------------
+
+
+def _two_providers(lastfm: dict[str, float], listenbrainz: dict[str, float], seed_key: str = "x") -> ProviderSimilar:
+    return ProviderSimilar(
+        by_provider={LISTENBRAINZ: {seed_key: listenbrainz}, LASTFM: {seed_key: lastfm}}
+    )
+
+
+def test_a_seed_with_three_neighbours_in_each_provider_is_eligible_by_the_union():
+    profile = _profile(_seed("x", 10))
+    similar = _two_providers(
+        {"a1": 0.9, "a2": 0.8, "a3": 0.7}, {"b1": 0.9, "b2": 0.8, "b3": 0.7}
+    )
+    assert [seed.artist_key for seed in select_artist_seeds(profile, similar)] == ["x"]
+
+
+def test_neighbours_shared_by_both_providers_count_once_in_the_eligibility_union():
+    profile = _profile(_seed("x", 10))
+    similar = _two_providers(
+        {"a1": 0.9, "a2": 0.8, "a3": 0.7}, {"a1": 0.9, "a2": 0.8, "a3": 0.7}
+    )
+    assert select_artist_seeds(profile, similar) == ()
+
+
+def test_the_mix_interleaves_providers_by_turns_and_never_by_score():
+    seed = _seed("x", 10)
+    # Las escalas no se comparan: todo lo de ListenBrainz puntúa más que lo de Last.fm.
+    similar = _two_providers(
+        {"a1": 0.6, "a2": 0.5, "a3": 0.4}, {"b1": 0.99, "b2": 0.98, "b3": 0.97}
+    )
+    top = {key: [("t1", 1)] for key in ("a1", "a2", "a3", "b1", "b2", "b3")}
+    material = select_artist_mix(_profile(seed), seed, similar, top, target=25)
+    assert [artist_key for artist_key, _ in material] == ["a1", "b1", "a2", "b2", "a3", "b3"]
+
+
+def test_the_mix_applies_each_providers_own_floor():
+    seed = _seed("x", 10)
+    # 0,4 pasa el suelo de Last.fm (0,25) pero no el de ListenBrainz (0,5).
+    similar = _two_providers({"a1": 0.4}, {"b1": 0.4, "b2": 0.6})
+    top = {key: [("t1", 1)] for key in ("a1", "b1", "b2")}
+    material = select_artist_mix(_profile(seed), seed, similar, top, target=25)
+    assert [artist_key for artist_key, _ in material] == ["a1", "b2"]
