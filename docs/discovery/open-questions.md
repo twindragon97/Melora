@@ -4699,6 +4699,20 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-464 · Plan ListenBrainz: preguntas Q1-Q5 (2026-12-12, decidida)
+
+Sobre `docs/plans/listenbrainz-graph-provider.md` (`8bdb21af`). El owner decide:
+
+1. **Q1, token: variable de entorno**, como la clave de Last.fm (`MELORA_LISTENBRAINZ_TOKEN`). Corrige D-463.1, que
+   partía de un dato erróneo del orquestador («como hoy la clave de Last.fm», que **no** se configura en Administración
+   ni está cifrada). Caen S8c, S8ci y el formulario de C1.
+2. **Q2 y Q3, lo guardado:** de **Last.fm sin Pro no se lee nada** (aristas, material, etiquetas ni duraciones); de
+   **ListenBrainz caído se sigue leyendo lo guardado** hasta que caduque.
+3. **Q4, atribución:** en Perfil → Recommendations → ListenBrainz **y** al pie de los mixes de género.
+4. **Q5, usuario sin historial y sin Last.fm: elegir artistas al empezar, como Spotify**, dentro de este milestone
+   (elegido frente al mensaje explicado). Pieza nueva de servidor y cliente; la diseña el arquitecto como ampliación
+   del plan.
+
 ### D-463 · ListenBrainz: títulos, almacenamiento, varios proveedores a la vez y apertura (2026-12-12, decidida)
 
 Tras la enmienda de ADR-0002 (`c2ff535c`), el owner decide:
