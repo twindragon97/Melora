@@ -1,0 +1,259 @@
+"""La fotografía de generación lee el grafo sólo de los proveedores legibles, contra PostgreSQL real.
+
+Cada consulta de lectura lleva su propia aserción: quitar el filtro de proveedor de cualquiera de ellas pone rojo
+exactamente una.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+from melora.lastfm.tag_cache_store import PostgresTagCacheStore
+from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
+from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS
+from melora.personalization.profile_store import PostgresProfileStore
+from tests.integration.test_generation_snapshot_store import seed_album_radio
+from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+
+LASTFM = "lastfm"
+LISTENBRAINZ = "listenbrainz"
+TAG_KEY = "rock"
+SHARED_TITLE = "Hit"
+DUE = datetime.now(timezone.utc) + timedelta(days=7)
+
+
+async def block_lastfm_with_pro_required(e: E) -> None:
+    await e.x("UPDATE lastfm_instance_state SET pro_required_since = now(), pro_probe_due_at = now() WHERE id = 1")
+
+
+async def block_lastfm_with_stop_reason(e: E) -> None:
+    await e.x("UPDATE lastfm_instance_state SET stop_reason = 'suspended', stopped_at = now() WHERE id = 1")
+
+
+async def restore_gate(e: E) -> None:
+    await e.x(
+        "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL, stop_reason = NULL, "
+        "stopped_at = NULL "
+        "WHERE id = 1"
+    )
+
+
+async def drop_tag_rows(e: E) -> None:
+    await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=TAG_KEY)  # las pistas caen en cascada
+
+
+async def put_artist(
+    e: E, provider: str, key: str, *, similar: bool = True, top_tracks: bool = True, tags: bool = True
+) -> None:
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
+        "top_tracks_status, tags_status) VALUES (:p, :k, :n, 1, :s, :t, :g)",
+        p=provider,
+        k=key,
+        n=f"{key} {provider}",
+        s="ok" if similar else None,
+        t="ok" if top_tracks else None,
+        g="ok" if tags else None,
+    )
+
+
+async def put_similar(e: E, provider: str, key: str, other: str, match: float) -> None:
+    await e.x(
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "VALUES (:p, :k, :o, :n, :m)",
+        p=provider, k=key, o=other, n=f"{other} {provider}", m=match,
+    )
+
+
+async def put_top_track(e: E, provider: str, key: str, title: str, rank: int) -> None:
+    await e.x(
+        "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank) "
+        "VALUES (:p, :k, :t, :t, :r)",
+        p=provider, k=key, t=title.lower(), r=rank,
+    )
+
+
+async def put_artist_tag(e: E, provider: str, key: str) -> None:
+    await e.x(
+        "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) VALUES (:p, :k, :t, 'Rock', 50)",
+        p=provider, k=key, t=TAG_KEY,
+    )
+
+
+async def put_tag_track(e: E, provider: str, artist_key: str, title: str) -> None:
+    await e.x(
+        "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+        "VALUES (:p, :k, 'Rock', 1, 'ok', :due) ON CONFLICT DO NOTHING",
+        p=provider, k=TAG_KEY, due=DUE,
+    )
+    await e.x(
+        "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+        "VALUES (:p, :k, :a, :t, :a, :t, 1)",
+        p=provider, k=TAG_KEY, a=artist_key, t=title.lower(),
+    )
+
+
+class Scene:
+    """Dos semillas (`first`, `second`) y un vecino (`neighbour`) que sólo existe en el grafo."""
+
+    def __init__(self, e: E) -> None:
+        self.e = e
+        self.first, self.second, self.neighbour = e.key("Ana"), e.key("Beto"), e.key("Xavi")
+
+    async def sign_in(self):
+        guard = await self.e.user()
+        await self.e.put_signals(
+            guard,
+            [("top_artist", "overall", self.first, "", 100), ("top_artist", "overall", self.second, "", 80)],
+        )
+        return guard
+
+    async def seed(self, provider: str, *, match: float, extra_title: str, shared_title: str = SHARED_TITLE) -> None:
+        e = self.e
+        for key in (self.first, self.second, self.neighbour):
+            await put_artist(e, provider, key)
+            if key != self.neighbour:
+                await put_artist_tag(e, provider, key)
+        await put_similar(e, provider, self.first, self.neighbour, match)
+        for key in (self.first, self.neighbour):
+            await put_top_track(e, provider, key, extra_title, 1)
+        await put_top_track(e, provider, self.neighbour, shared_title, 2)
+        await put_tag_track(e, provider, self.first, shared_title)
+        await put_tag_track(e, provider, self.first, extra_title)
+
+
+async def snapshot_of(e: E, guard, *, lastfm_key_configured: bool = True):
+    profile = await PostgresProfileStore(e.worker).load_profile(guard.user_id)
+    return await PostgresGenerationSnapshotStore(e.worker, lastfm_key_configured=lastfm_key_configured).load(
+        guard.user_id, profile, use_listening_history=True
+    )
+
+
+async def assert_nothing_is_read(e: E, scene: Scene, snapshot) -> None:
+    assert snapshot.similar.by_provider == {}
+    assert snapshot.top_tracks == {}
+    assert snapshot.artist_names == {}
+    assert snapshot.artist_tags == {}
+    assert snapshot.tag_tracks == {}
+    assert snapshot.discovery_pool == ()
+    assert snapshot.seed_graph_known == frozenset()
+    assert all(LASTFM not in providers for providers in snapshot.contributing.values())
+    store = PostgresTagCacheStore(e.worker)
+    assert not await store.artist_tags([scene.first, scene.second], readable=snapshot.readable[ARTIST_TAGS])
+    tracks, names = await store.tag_top_tracks([TAG_KEY], readable=snapshot.readable[TAG_TRACKS])
+    assert not any(tracks.values()) and not names
+
+
+async def test_lastfm_rows_are_ignored_while_the_gate_requires_pro(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LASTFM, match=0.3, extra_title="Solo Lastfm")
+        await block_lastfm_with_pro_required(e)
+
+        await assert_nothing_is_read(e, scene, await snapshot_of(e, guard))
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
+
+
+async def test_listenbrainz_rows_are_read_while_lastfm_is_blocked(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LASTFM, match=0.3, extra_title="Solo Lastfm")
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+        await block_lastfm_with_pro_required(e)
+
+        snapshot = await snapshot_of(e, guard)
+
+        assert set(snapshot.similar.by_provider) == {LISTENBRAINZ}
+        assert snapshot.similar.by_provider[LISTENBRAINZ][scene.first] == {scene.neighbour: 0.9}
+        assert {track.provider for tracks in snapshot.top_tracks.values() for track in tracks} == {LISTENBRAINZ}
+        assert {tag.provider for tags in snapshot.artist_tags.values() for tag in tags} == {LISTENBRAINZ}
+        assert {track.provider for tracks in snapshot.tag_tracks.values() for track in tracks} == {LISTENBRAINZ}
+        assert snapshot.discovery_pool == ((scene.neighbour, f"{scene.neighbour} {LISTENBRAINZ}"),)
+        assert snapshot.artist_names[scene.neighbour] == f"{scene.neighbour} {LISTENBRAINZ}"
+        assert snapshot.seed_graph_known == {scene.first, scene.second}
+        assert all(providers == (LISTENBRAINZ,) for providers in snapshot.contributing.values())
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
+
+
+async def test_lastfm_rows_are_ignored_with_a_stop_reason(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LASTFM, match=0.3, extra_title="Solo Lastfm")
+        await block_lastfm_with_stop_reason(e)
+
+        await assert_nothing_is_read(e, scene, await snapshot_of(e, guard))
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
+
+
+async def test_lastfm_rows_are_ignored_without_an_api_key(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LASTFM, match=0.3, extra_title="Solo Lastfm")
+
+        await assert_nothing_is_read(e, scene, await snapshot_of(e, guard, lastfm_key_configured=False))
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_both_providers_readable_merge_the_same_neighbour_track_and_tag_track_once(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LASTFM, match=0.3, extra_title="Solo Lastfm")
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+
+        snapshot = await snapshot_of(e, guard)
+
+        assert set(snapshot.similar.by_provider) == {LASTFM, LISTENBRAINZ}
+        assert [key for key, _ in snapshot.discovery_pool] == [scene.neighbour]
+        assert dict(snapshot.discovery_pool)[scene.neighbour] == f"{scene.neighbour} {LASTFM}"  # nombre de Last.fm
+        titles = [track.title_key for track in snapshot.top_tracks[scene.neighbour]]
+        assert titles.count(SHARED_TITLE.lower()) == 1
+        assert {"solo lastfm", "solo lb"} <= set(titles)
+        assert snapshot.artist_names[scene.neighbour] == f"{scene.neighbour} {LASTFM}"
+        shared = [
+            track for track in snapshot.tag_tracks[TAG_KEY]
+            if (track.artist_key, track.title_key) == (scene.first, SHARED_TITLE.lower())
+        ]
+        assert len(shared) == 1
+        assert set(snapshot.contributing[ARTIST_TAGS]) == {LASTFM, LISTENBRAINZ}
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_and_top_tracks_cannot_be_fetched(
+    e: E,
+) -> None:
+    guard = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 3)]
+    album_id = await seed_album_radio(e, guard, tracks, artist)
+    seed_key = e.key("Band")
+    try:
+        await put_artist(e, LISTENBRAINZ, seed_key, top_tracks=False, tags=False)
+
+        open_gate = await snapshot_of(e, guard)
+        await block_lastfm_with_pro_required(e)
+        blocked_gate = await snapshot_of(e, guard)
+
+        assert seed_key not in open_gate.radio_graph_known  # Last.fm aún puede dar las pistas: falta leerlas
+        assert seed_key in blocked_gate.radio_graph_known  # nadie puede pedirlas
+    finally:
+        await restore_gate(e)
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
