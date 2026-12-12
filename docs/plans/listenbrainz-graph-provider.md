@@ -1,12 +1,13 @@
 # Plan: ListenBrainz + MusicBrainz como proveedor del grafo de instancia, y mixes para todos (milestone A)
 
-Estado: **propuesta del system-architect, 2026-12-12. Sin código.**
+Estado: **propuesta del system-architect, 2026-12-12, con las respuestas del owner (D-464) aplicadas. Sin código.**
 
 - Fuentes, que aquí no se reabren:
   - ADR-0002, «Enmienda 2026-12-12», sobre todo **E.11**, que manda sobre las [PROPUESTA] de E.3-E.6;
-  - D-462 y D-463;
+  - D-462, D-463 y **D-464** (que corrige D-463.1: el token es una variable de entorno);
   - `docs/research/listenbrainz-endpoints-medidos.md`.
-- Fuera de alcance: el milestone (B), la vinculación por usuario.
+- Fuera de alcance: el milestone (B), la vinculación por usuario; y elegir artistas al empezar (como Spotify), que va
+  a mejoras.
 - **LB** = ListenBrainz (incluye Labs); **MB** = MusicBrainz. Para el grafo, el proveedor `listenbrainz` es el
   conjunto LB+MB (D-462.1): una fila en Proveedores, una atribución.
 
@@ -27,10 +28,12 @@ Estado: **propuesta del system-architect, 2026-12-12. Sin código.**
 | La demanda de generación nace de readiness `ready` (`_BOOTSTRAP_MISSING`), y el reclamo del turno une `lastfm_link` y devuelve `lastfm_username_key`. | `generation_state_store.py:54-88` |
 | La puntuación **suma** `match · peso` sobre las semillas, con un único `MATCH_FLOOR = 0.25`. `_SELECT_POOL_NAMES` ordena por `match` entre filas. | `scoring.py:24,58`, `generation_snapshot_store.py:65-68` |
 | La purga de instancia hace `DELETE FROM` **sin filtro** sobre las 7 tablas y `mix_candidate_resolution`, borra todos los mixes y deja a todos `not_linked`. | `lastfm/instance_purge.py:56-67,173-195` |
-| **La clave de Last.fm no se configura en Administración ni se guarda cifrada**: son variables de entorno, y `routes/admin_providers.py` sólo tiene un `GET`. Existe `platform/field_encryption.py` con keyring; quién lo usa hoy **no está medido**. | `platform/config.py:2210-2268` |
+| **La clave de Last.fm no se configura en Administración ni se guarda cifrada**: son variables de entorno (`LastFmCredentials` con `repr=False`, `load_lastfm_credentials`), y `routes/admin_providers.py` sólo tiene un `GET`. | `platform/config.py:2210-2268` |
+| Las variables de Last.fm van vacías y comentadas en `api` y `worker` del compose de la raíz; documentadas en `PARAMETERS.md` §10 y en su error de arranque; y listadas en `_APPLICATION` y en el prefijo prohibido en `postgres` de la prueba de arquitectura del compose. | `docker-compose.yml:86-88,172-173`, `PARAMETERS.md:200-204,557-561`, `test_deploy_compose_minimal.py:27-45` |
 | El bucle MB canal→MBID se espacia en su propio bucle (1 s). El adaptador tiene un tope de cuerpo de 1 MiB y respeta `Retry-After`. | `worker/musicbrainz_resolution.py:48,328-336`, `providers/musicbrainz.py:45-48` |
 | `artist_provider_ref`: PK `(provider, external_id)`. En `melora` hay 82 de 116 artistas con MBID. | `0030:57-81`, D-462 |
 | Cliente: `ProviderReport.fromJson` devuelve `null` con un `id` desconocido; qué hace con ese `null` quien lo llama **no está medido**. `RecommendationsScreen` sólo conoce Last.fm. Textos «Link Last.fm…» en `app_strings.dart:530,549` y `spanish.dart:294`. | `admin_providers_repository.dart:72-75` |
+| Cliente: los mixes de género son la familia `MixKind.genre` de Inicio, y el detalle de un mix es `playlist_screen.dart`. | `features/home/mix_families.dart:31`, `features/detail/playlist_screen.dart` |
 
 ---
 
@@ -63,8 +66,12 @@ Ambas son **idempotentes** (`IF EXISTS` / `IF NOT EXISTS`, y `DROP CONSTRAINT IF
 **No se tocan** `lastfm_cache_usage` (es contabilidad de Last.fm) ni `mix_candidate_resolution` (es la resolución de
 Melora en YouTube Music por nombre).
 
-**Regla de lectura (E.11, E.3.4, Q2):** toda lectura del motor lleva `provider = ANY(:working)`. Lo de un proveedor que
-no funciona ni se lee ni se borra.
+**Regla de lectura (D-464.2; sustituye a E.3.4 para LB):** toda lectura del motor lleva `provider = ANY(:readable)`, y
+lo de un proveedor fuera de `readable` ni se lee ni se borra. `readable` **no es** lo mismo que «funcionando» (1.3):
+- **Last.fm:** se lee sólo si funciona. **Sin Pro no se lee nada suyo**: ni aristas, ni material por artista, ni
+  etiquetas, ni material por etiqueta, ni duraciones. Sigue guardado y vuelve a leerse cuando haya Pro (D-463.4).
+- **ListenBrainz:** se lee **siempre** lo guardado que no haya caducado, funcione o no el servicio. Su salud sólo
+  decide **qué se pide** (1.3, 1.5). Lo caducado no se lee, igual que hoy con Last.fm.
 
 ### 1.2 Combinación sin sumar puntuaciones (D-463.3)
 
@@ -79,20 +86,23 @@ no funciona ni se lee ni se borra.
 - **Etiquetas:** `tag_fill` elige por `weight` **dentro** de cada proveedor. La misma `tag_key` en dos proveedores son
   dos datos distintos, y su material se intercala.
 - **Nombres del pool:** `DISTINCT ON (similar_key)`, ordenado por proveedor fijo y después por `match` dentro de él.
-- **Duración** (no es una puntuación): la del proveedor que aportó el candidato y, si falta, la de otro proveedor que
-  funcione.
-- **Cobertura de readiness:** se cuenta en **cualquier** proveedor que funcione (existe o no existe), sin sumar pesos.
+- **Duración** (no es una puntuación): la del proveedor que aportó el candidato y, si falta, la de otro proveedor
+  **legible** (`readable`).
+- **Cobertura de readiness:** se cuenta en **cualquier** proveedor legible (existe o no existe), sin sumar pesos.
 - `generation_report` registra qué proveedores aportaron.
 
-### 1.3 Proveedor «funcionando», por capacidad (función pura `working_graph_providers`)
+### 1.3 Qué se pide y qué se lee (función pura `graph_provider_access`)
 
-| proveedor | capacidad | funciona si |
-|---|---|---|
-| `lastfm` | todas | clave configurada **y** `pro_required_since IS NULL` **y** sin parada |
-| `listenbrainz` | similares (Labs), etiquetas (MB), material por etiqueta | sin fallo sostenido en `listenbrainz_instance_state` |
-| `listenbrainz` | material por artista | **token configurado** (E.11) y sin fallo sostenido |
+Devuelve dos conjuntos por capacidad: `fetchable` (el worker pide) y `readable` (el motor lee, 1.1).
 
-[PROPUESTA, Q3] La salud de LB sólo decide **qué se pide**; lo ya guardado de LB se lee hasta que caduque.
+| proveedor | capacidad | se pide si | se lee si |
+|---|---|---|---|
+| `lastfm` | todas | clave configurada **y** `pro_required_since IS NULL` **y** sin parada | igual que «se pide» (D-464.2) |
+| `listenbrainz` | similares (Labs), etiquetas (MB), material por etiqueta | sin fallo sostenido en `listenbrainz_instance_state` | siempre, lo no caducado |
+| `listenbrainz` | material por artista | **token configurado** (1.7) y sin fallo sostenido | siempre, lo no caducado |
+
+Un proveedor «aporta» a efectos de Proveedores y de `/me/recommendation-providers` si alguna capacidad suya está en
+`fetchable` o tiene filas legibles.
 
 ### 1.4 Nombre de Melora ↔ MBID
 
@@ -115,7 +125,7 @@ no funciona ni se lee ni se borra.
     `ON CONFLICT DO NOTHING`.
   - El turno de generación hace lo mismo con los vecinos del pool y con las etiquetas (`graph_tag`).
 - **Lector** (`worker/listenbrainz_reader.py`): reclama filas pendientes o vencidas con `FOR UPDATE SKIP LOCKED` y
-  jitter, sin `lastfm_link`.
+  jitter, sin `lastfm_link`, y sólo de las capacidades en `fetchable`.
   - **Por artista:**
     - Labs `similar-artists`: `score / max(score)` de la propia respuesta;
     - `top-recordings-for-artist` con `Authorization: Token`: título, `length` y `recording_mbid`, recortado a N
@@ -133,43 +143,56 @@ no funciona ni se lee ni se borra.
 
 ### 1.6 Duración (ADR-0038:63)
 
-- `candidate_memory_store.durations()` lee `graph_track_duration` con la regla de 1.2.
+- `candidate_memory_store.durations()` lee `graph_track_duration` con las reglas de 1.1 y 1.2.
 - En LB la duración viene de `top-recordings` y de `metadata/recording`. Si falta, el lector pide MB
   `recording/<mbid>`.
 - `NULL` es «el proveedor no la tiene»; sin fila es «sin consultar». Igual que hoy.
 
-### 1.7 Token de instancia (D-463.1; ver Q1)
+### 1.7 Token de instancia: variable de entorno (D-464.1)
 
-D-463.1 parte de que la clave de Last.fm se configura en Administración y cifrada. **No es así** (§0): es una variable
-de entorno. El plan sigue lo decidido —**configurado por el admin y cifrado** (ADR-0002 §5.5)— y deja la variable de
-entorno como simplificación que el owner puede elegir (Q1).
+`MELORA_LISTENBRAINZ_TOKEN`, como la clave de Last.fm. **Ningún secreto nuevo en la base**: ni tabla, ni formulario,
+ni `PUT`/`DELETE`. Lo configura quien despliega, en el compose.
 
-- **Almacén:** tabla `instance_provider_secret`, migración 0092.
-  - Columnas: `provider` PK, `ciphertext`, `updated_at`, `updated_by`.
-  - Se cifra con `field_encryption` y el keyring.
-  - En las copias va **cifrado**. Al restaurar sigue valiendo si el keyring viaja (ADR-0052). La enmienda lo fija.
-- **API:**
-  - `PUT /api/v1/admin/providers/listenbrainz/token`: sólo entrada, nunca se devuelve. Responde
-    `{configured: true}`.
-  - `DELETE` para quitarlo.
-  - Permiso de Administración (el mismo que gestiona proveedores, o uno nuevo, según la enmienda).
-  - Limitador, y fila de auditoría **sin** el valor.
-- **El worker** lo lee descifrado al empezar cada turno, sin caché en memoria más allá del turno.
+- **Carga** (`platform/config.py`): `load_listenbrainz_token() -> ListenBrainzToken | None`, junto a
+  `load_lastfm_credentials`.
+  - Vacía o ausente ⇒ `None`: «material por artista» no se pide (1.3); lo demás de LB sí.
+  - **Validación de forma al arrancar:** sin espacios ni caracteres de control y con longitud acotada; si no, el
+    proceso no arranca con un mensaje que nombra la variable y **nunca el valor**. Que el token tenga forma de UUID es
+    [inferido, sin medir]: P0 lo comprueba con el token real antes de endurecer la regla.
+  - Dataclass congelada con el valor en `field(repr=False)`, como `LastFmCredentials`.
+- **Nunca** en un log, un `repr`, el texto de una excepción, una respuesta HTTP ni una fila de auditoría. Sólo sale en
+  la cabecera `Authorization: Token …` del adaptador (S4).
+- **Quién la lee:** `worker` (lector) y `api` (Test de Proveedores). Los dos servicios la llevan.
+- **Despliegue (S8d):**
+  - compose de la raíz: `MELORA_LISTENBRAINZ_TOKEN: ""` en `api` y `worker`, con un comentario de una línea como el
+    de Last.fm («Token de ListenBrainz (opcional).»);
+  - `PARAMETERS.md`: apartado junto al §10 (qué abre el token, cómo se obtiene en el perfil de ListenBrainz, que vacío
+    es válido y qué se pierde), y el error de forma en la sección de errores de arranque;
+  - `test_deploy_compose_minimal.py`: la variable en `_APPLICATION` y `MELORA_LISTENBRAINZ_` en
+    `_FORBIDDEN_IN_POSTGRES_PREFIXES`.
+- **Copias y traslado:** no le afectan, no está en la base; viaja con el compose, como la de Last.fm.
+- **Administración** sólo muestra si está **configurado** (sí/no), sin valor ni longitud.
 - **Test:** Labs con un MBID fijo y, con token, `top-recordings` con `count` mínimo.
   - Resultado: `ok`, o `failed` con `labs_unavailable`, `token_rejected` o `rate_limited`.
   - Mismo permiso y limitador que el Test de Last.fm.
 
 ### 1.8 API de usuario y cliente
 
-- `GET /admin/providers` gana la fila `listenbrainz` (aditivo).
+- `GET /admin/providers` gana la fila `listenbrainz` (aditivo), con `token_configured: bool`.
 - **[PROPUESTA]** `GET /api/v1/me/recommendation-providers`, para todos los usuarios: `[{id, state:
   active|paused|unavailable, capabilities[]}]`, sin secretos ni salud detallada.
 - **Perfil → Recommendations** lista Last.fm (si está configurado) y ListenBrainz (si está activo).
   - La pantalla ListenBrainz es informativa («servicio del servidor, sin cuenta»).
-  - Lleva la atribución «Datos de ListenBrainz y MusicBrainz (MetaBrainz Foundation); etiquetas CC BY-NC-SA 3.0» (versión según `recommendation-providers-terms.md` §1.1; confirmarla en C2), con
-    enlaces.
-- **Home y radio:** se sustituyen los textos que exigen vincular Last.fm. «Connect Last.fm» pasa a ser una opción. El
-  vacío sin historial, Q5, mirando antes cómo lo hace Spotify.
+  - Lleva la atribución «Datos de ListenBrainz y MusicBrainz (MetaBrainz Foundation); etiquetas CC BY-NC-SA 3.0»
+    (versión según `recommendation-providers-terms.md` §1.1; confirmarla en C2), con enlaces.
+- **Atribución al pie de los mixes de género (D-464.3):** el detalle de un mix `MixKind.genre` lleva la misma línea,
+  corta y con enlace, cuando ListenBrainz figura como `active` en `/me/recommendation-providers`. Se elige esa
+  condición y no «este mix usó datos de LB» porque no exige campo nuevo en el mix; mostrarla de más no infringe la
+  licencia, mostrarla de menos sí.
+- **Inicio y radio:** se sustituyen los textos que exigen vincular Last.fm. «Connect Last.fm» pasa a ser una opción.
+- **Vacío sin historial (D-464.4, rectificada):** usuario sin historial (o con el historial apagado) y sin Last.fm ⇒
+  Inicio muestra un **mensaje explicado** en el lugar de los mixes («Escucha música y aquí aparecerán tus mixes», texto
+  final en C3). Elegir artistas al empezar queda para mejoras.
 
 ### 1.9 Las siete puertas y las semillas locales
 
@@ -199,55 +222,55 @@ entorno como simplificación que el owner puede elegir (Q1).
 - Cliente: `dart format` sólo sobre ficheros creados por el agente; **`app_strings.dart` nunca**.
 
 **Orden:**
-- **Servidor:** P0 → PA → S1a → S1i → S1b → S2 → S6 → S6i → S7 → S4 → S5a → S5b → S5c → S5i → S3a → S3b → S3i → S8c →
-  S8ci → S8a → S8b → S8i.
-- **Cliente:** C1 → C2 → C3. C1 empieza tras S8c/S8a y puede solaparse con S8i.
+- **Servidor:** P0 → PA → S1a → S1i → S1b → S2 → S6 → S6i → S7 → S4 → S8d → S5a → S5b → S5c → S5i → S3a → S3b → S3i →
+  S8a → S8b → S8i.
+- **Cliente:** C1 → C2 → C3 → C4. C1 empieza tras S8a; C2 y C4, tras S8b. C1 puede solaparse con S8i.
 - **Cierre.**
 
 | Pieza | Agente, base | Ficheros | Pruebas | Mutación (debe verse en rojo) | Aceptación |
 |---|---|---|---|---|---|
-| **P0** Medición | orquestador + owner (token) | `listenbrainz-endpoints-medidos.md` | — | — | Medidos el límite de `top-recordings` y el tamaño del cuerpo; el reparto de `score` de Labs (suelo LB); la forma de MB `artist?inc=tags+genres`; el lote máximo de `metadata/recording` |
-| **PA** Enmiendas de ADR | system-architect | ADR-0002 E.12 (§1); ADR-0014: 61, 262, 270, 304, 384, 405, 419, 426, 457; ADR-0035:35; ADR-0038:63; ADR-0009: 202-203, 215; ADR-0003: 75, 202; ADR-0012:401; seguridad del secreto de instancia (§1.7); leer las coincidencias pendientes de E.9 | — | — | Cada línea de E.9 con su enmienda o con «sin cambio» razonado |
+| **P0** Medición | orquestador + owner (token) | `listenbrainz-endpoints-medidos.md` | — | — | Medidos el límite de `top-recordings` y el tamaño del cuerpo; el reparto de `score` de Labs (suelo LB); la forma de MB `artist?inc=tags+genres`; el lote máximo de `metadata/recording`; la forma del token (sin pegarlo en el documento) |
+| **PA** Enmiendas de ADR | system-architect | ADR-0002 E.12 (§1, incluida la corrección de D-463.1 por D-464.1 y la regla de lectura de 1.1); ADR-0014: 61, 262, 270, 304, 384, 405, 419, 426, 457; ADR-0035:35; ADR-0038:63; ADR-0009: 202-203, 215; ADR-0003: 75, 202; ADR-0012:401; leer las coincidencias pendientes de E.9 | — | — | Cada línea de E.9 con su enmienda o con «sin cambio» razonado |
 | **S1a** 0089 columna y claves | server-engineer, `melora_ci` | `0089_graph_provider.py`; `ON CONFLICT (provider, …)` y `provider='lastfm'` en las escrituras de `artist_graph_store`, `tag_cache_store`, `track_duration_store` y `loved_duration_demand` | unidad + arquitectura (tuplas literales) | `ON CONFLICT` sin `provider` | `upgrade` dos veces sin error; batería completa verde |
 | **S1i** Integración 0089 | test-verifier, `melora_ci` | `test_migration_0089.py` | datos con `lastfm`, grants, doble `upgrade`, `downgrade` aborta con filas LB, dos proveedores con la misma clave conviven | quitar `provider` de la PK | batería completa |
 | **S1b** 0090 renombrado | server-engineer, `melora_ci` | `0090_graph_rename.py`; las ~65 apariciones de `src` fuera de migraciones; las 111 de `tests` **salvo** las que verifican el esquema en la revisión 0046/0049 (comprobarlo antes de tocar) | `test_migration_0090.py`; clasificación de copias con los nombres nuevos | dejar un nombre viejo en `src` | batería completa verde; grep sin `lastfm_(similar_artist\|artist_cache\|…)` fuera de migraciones y de sus pruebas |
-| **S2** Lectura por proveedor y combinación | server-engineer, `melora_b_ci` | `scoring.py`, `generation_snapshot_store.py`, `tag_fill.py`, `generation_report.py`, `working_graph_providers` | intercalado determinista; un repetido cuenta una vez; **un `match` alto en A no adelanta a nadie en B**; Last.fm en `pro_required` no se lee | sumar puntuaciones entre proveedores | unidad verde con la mutación vista |
-| **S6** Duraciones | server-engineer, `melora_c_ci` | `candidate_memory_store.py`, `candidate_memory.py` | unidad de la regla de 1.6 | ignorar el proveedor del candidato | unidad verde |
-| **S6i** | test-verifier, `melora_c_ci` | prueba del store | duración del proveedor propio, otra de respaldo, y ninguna de un proveedor que no funciona | leer todos los proveedores | — |
-| **S7** Purga por proveedor | server-engineer, `melora_ci` | `instance_purge.py` (`WHERE provider='lastfm'`, texto de la explicación), `cache_usage_store.py`, `readiness_store` (cobertura por proveedores que funcionan) y su ampliación en `test_lastfm_purge_data.py` (la integración ya existe y la pieza es pequeña) | la purga deja intactas las filas LB | quitar el `WHERE` | integración del fichero verde |
-| **S4** Adaptador y limitador | server-engineer | `providers/listenbrainz.py`, `platform/service_pacer.py`, `musicbrainz_resolution.py` | cuerpos de ejemplo de la investigación: `score` normalizado ≤ 1, `Retry-After`, sin token ⇒ ninguna llamada a `top-recordings`, el token no sale en `repr` ni en el log | no dividir por el máximo: la prueba afirma el **valor** | unidad verde |
+| **S2** Lectura por proveedor y combinación | server-engineer, `melora_b_ci` | `scoring.py`, `generation_snapshot_store.py`, `tag_fill.py`, `generation_report.py`, `graph_provider_access` (1.3) | intercalado determinista; un repetido cuenta una vez; **un `match` alto en A no adelanta a nadie en B**; Last.fm en `pro_required` ⇒ no se lee **ninguna** de sus filas (aristas, material, etiquetas, material por etiqueta); LB con fallo sostenido ⇒ lo no caducado se lee y lo caducado no | sumar puntuaciones entre proveedores; y, aparte, leer el material de Last.fm sin Pro | unidad verde con las dos mutaciones vistas |
+| **S6** Duraciones | server-engineer, `melora_c_ci` | `candidate_memory_store.py`, `candidate_memory.py` | unidad de 1.6 con `readable` | ignorar el proveedor del candidato | unidad verde |
+| **S6i** | test-verifier, `melora_c_ci` | prueba del store | duración del proveedor propio; otra de respaldo; ninguna de Last.fm sin Pro; la de LB caído sí | leer todos los proveedores | — |
+| **S7** Purga por proveedor | server-engineer, `melora_ci` | `instance_purge.py` (`WHERE provider='lastfm'`, texto de la explicación), `cache_usage_store.py`, `readiness_store` (cobertura por proveedores legibles) y su ampliación en `test_lastfm_purge_data.py` (la integración ya existe y la pieza es pequeña) | la purga deja intactas las filas LB | quitar el `WHERE` | integración del fichero verde |
+| **S4** Adaptador y limitador | server-engineer | `providers/listenbrainz.py` (recibe el token como parámetro), `platform/service_pacer.py`, `musicbrainz_resolution.py` | cuerpos de ejemplo de la investigación: `score` normalizado ≤ 1, `Retry-After`, sin token ⇒ ninguna llamada a `top-recordings`, el token no sale en `repr`, log ni texto de excepción | no dividir por el máximo: la prueba afirma el **valor** | unidad verde |
+| **S8d** Token por entorno | server-engineer | `platform/config.py` (`load_listenbrainz_token`, 1.7), `docker-compose.yml` de la raíz, `deploy/PARAMETERS.md`, `test_deploy_compose_minimal.py` | vacía ⇒ `None`; forma inválida ⇒ no arranca y el mensaje no contiene el valor; `repr` sin el valor; arquitectura del compose | quitar `repr=False` (la prueba busca el valor en `repr`) | unidad + arquitectura verdes |
 | **S5a** Estado LB | server-engineer, `melora_ci` | `0091_listenbrainz_state.py` (`listenbrainz_instance_state`, grants del worker, `DATA_IN_DUMP`), su store | unidad | saltarse el CHECK de capacidad | batería completa |
 | **S5b** MBID y demanda | server-engineer, `melora_b_ci` | `listenbrainz/mbid_map.py` (1.4), y la demanda en `readiness_store` y el turno de generación (1.5) | homónimo ⇒ `None`; vecino con MBID aprendido; demanda sin `user_id` | elegir el primer MBID de un homónimo | unidad verde |
-| **S5c** Lector | server-engineer, `melora_b_ci` | `worker/listenbrainz_reader.py`, registro en `worker/main.py`; si no cabe, se parte en S5c-1 (artista) y S5c-2 (etiqueta) | dobles del adaptador | escribir con `provider='lastfm'` | unidad verde |
+| **S5c** Lector | server-engineer, `melora_b_ci` | `worker/listenbrainz_reader.py`, registro en `worker/main.py` con el token de S8d; si no cabe, se parte en S5c-1 (artista) y S5c-2 (etiqueta) | dobles del adaptador; sólo pide lo `fetchable` | escribir con `provider='lastfm'` | unidad verde |
 | **S5i** | test-verifier, `melora_ci` | `test_listenbrainz_reader*.py` | semilla con MBID ⇒ filas LB; sin MBID u homónimo ⇒ nada; sin token ⇒ similares sí, material no; Last.fm en `pro_required` + LB ⇒ mix | quitar la normalización del `score` | — |
 | **S3a** Readiness y semillas | server-engineer, `melora_c_ci` | `readiness_store.py` (fuera `:154`; semillas de `listen`), `readiness_policy.py`, `profile.py` | sin vínculo y con escuchas ⇒ evalúa; historial apagado ⇒ no lee `listen` | `can_expand=False` en lo local | unidad verde |
 | **S3b** Las seis puertas | server-engineer, `melora_c_ci` | los seis sitios de E.8 y el reclamo/bootstrap de `generation_state_store` (1.9) | unidad de las consultas | restaurar una puerta | unidad verde |
 | **S3i** | test-verifier, `melora_ci` | integración | sin Last.fm y con escuchas ⇒ `ready`, mix, radio y recomendaciones; usuario borrado durante la publicación ⇒ no publica; desvincular ⇒ no borra mixes | volver a poner la puerta del evaluador | — |
-| **S8c** Secreto de instancia | server-engineer, `melora_ci` | `0092_instance_provider_secret.py`, su store con `field_encryption`, `PUT`/`DELETE` y auditoría | el valor nunca sale en respuesta, log ni auditoría; sin permiso ⇒ 403 | devolver el token en la respuesta | batería completa |
-| **S8ci** | test-verifier, `melora_ci` | integración | guardar ⇒ cifrado en la base; borrar ⇒ capacidad no disponible; restaurar con keyring | guardarlo en claro | — |
-| **S8a** Proveedores y Test | server-engineer, `melora_d_ci` | `provider_status_reader.py`, `admin_providers.py`, `provider_probes.py`, `admin_provider_test.py` | formas JSON; `reason` del Test | `ok` con 401 | unidad verde |
+| **S8a** Proveedores y Test | server-engineer, `melora_d_ci` | `provider_status_reader.py` (fila LB con `token_configured`), `admin_providers.py`, `provider_probes.py`, `admin_provider_test.py` | formas JSON; `reason` del Test; la respuesta nunca contiene el token | `ok` con 401 | unidad verde |
 | **S8b** API de usuario | server-engineer, `melora_d_ci` | `/me/recommendation-providers`, `link_service.py` (`reason_code` derivado) | formas aditivas | exponer salud detallada | unidad verde |
-| **S8i** | test-verifier, `melora_ci` | integración de S8a y S8b con un doble HTTP | `ok`, `token_rejected`, `labs_unavailable`; vista de usuario y de admin | — | — |
-| **C1** Administración | flutter-client-engineer | repositorio, fila ListenBrainz, formulario del token (sólo entrada, oculto, sin rellenar), Test; **antes, medir el `null` de §0** | parser con la forma real; widget del formulario | mostrar el token tras guardar | móvil y escritorio |
-| **C2** Recommendations | flutter-client-engineer | lista para N proveedores desde `/me/recommendation-providers`; pantalla ListenBrainz con atribución; `ui-feedback-guide.md` §3 | parser + widget | ocultar LB cuando está activo | móvil y escritorio |
-| **C3** Home y radio | flutter-client-engineer | `home_screen.dart`, `desktop_home_screen.dart`, la radio y sus cadenas | widget: sin Last.fm y con mixes, no sale «Vincula Last.fm» | volver a exigir `linked` | — |
+| **S8i** | test-verifier, `melora_ci` | integración de S8a y S8b con un doble HTTP | `ok`, `token_rejected`, `labs_unavailable`; sin token ⇒ `token_configured: false`; vista de usuario y de admin | — | — |
+| **C1** Administración | flutter-client-engineer | repositorio y fila ListenBrainz (estado, «token configurado sí/no», Test); sin formulario; **antes, medir el `null` de §0** | parser con la forma real; widget de la fila | mostrar `token_configured: true` como «no configurado» | móvil y escritorio |
+| **C2** Recommendations | flutter-client-engineer | lista para N proveedores desde `/me/recommendation-providers`; pantalla ListenBrainz con atribución y enlaces; `ui-feedback-guide.md` §3 | parser + widget | ocultar LB cuando está activo | móvil y escritorio |
+| **C3** Inicio y radio | flutter-client-engineer | `home_screen.dart`, `desktop_home_screen.dart`, la radio y sus cadenas; vacío explicado de 1.8 | widget: sin Last.fm y con mixes, no sale «Vincula Last.fm»; sin historial y sin mixes ⇒ el mensaje explicado | volver a exigir `linked` | móvil y escritorio |
+| **C4** Atribución en mixes de género | flutter-client-engineer | `playlist_screen.dart` (y su equivalente de escritorio, medirlo antes): pie con la atribución para `MixKind.genre` (1.8) | widget: género + LB activo ⇒ pie; otro tipo de mix o LB no activo ⇒ sin pie | mostrar el pie en un mix que no es de género | móvil y escritorio |
 
 **Cierre:**
-- `code-reviewer` y `security-auditor` sobre el diff comitado.
+- `code-reviewer` y `security-auditor` sobre el diff comitado (la auditoría mira en especial S4 y S8d: el token no
+  sale por ningún camino).
 - Re-cierre de lo que se arregle después.
-- Paquete de prueba.
+- Paquete de prueba (incluye el arranque con un token mal formado y el arranque sin token).
 - Registro en MetaBrainz antes de publicar (D-462.4).
 - Ficha D-NNN.
-
-**Si Q1 = variable de entorno:** caen S8c, S8ci y el formulario de C1. S8a lee `MELORA_LISTENBRAINZ_TOKEN` como
-`load_lastfm_*`.
+- Anotar en `improvements.md` «elegir artistas al empezar, como Spotify» (D-464.4 rectificada).
 
 ---
 
 ## 3. Riesgos
 
 - **R1.** El renombrado (S1b) es un diff grande. Va en pieza propia, después de que S1a deje la batería verde.
-- **R2.** Labs no tiene garantía: si cae, «similares» queda no disponible, sin relleno.
+- **R2.** Labs no tiene garantía: si cae, no se piden similares nuevos; lo guardado se usa hasta que caduque y después
+  «similares» queda no disponible, sin relleno.
 - **R3.** El primer llenado es lento: unas 2 peticiones LB y 1 MB por artista, así que 25 semillas con 20 vecinos son
   unos 8-10 min. Se ve en Proveedores.
 - **R4.** El limitador es por proceso: con dos workers, el ritmo se duplicaría.
@@ -257,20 +280,21 @@ entorno como simplificación que el owner puede elegir (Q1).
   paquete.
 - **R8.** La demanda desde el evaluador es un supuesto razonado sobre §0. Si al implementar S5b aparece otra
   dependencia circular, se para y se vuelve al arquitecto.
-- **R9.** Un secreto nuevo en la base (S8c) es superficie nueva. La auditoría de seguridad es obligatoria.
+- **R9.** El token en el entorno lo ve quien lee el compose o inspecciona el contenedor: el mismo nivel que la clave de
+  Last.fm, y es una cuenta del admin sin datos de usuarios. Cambiarlo exige editar el compose y reiniciar `api` y
+  `worker`.
+- **R10.** Un usuario nuevo sin historial ni Last.fm no ve mixes hasta que escucha algo; es lo decidido (D-464.4).
 
 ## 4. Preguntas para el owner
 
-- **Q1 — el token.** La clave de Last.fm **no** se configura en Administración ni está cifrada: es una variable de
-  entorno. El plan sigue D-463.1 (formulario en Administración y cifrado, S8c/S8ci/C1). La alternativa es una variable
-  de entorno, igual que Last.fm: tres piezas menos y ningún secreto en la base, pero hay que editar el compose en
-  ZimaOS. **Recomiendo la variable de entorno por simplicidad**, y mantengo lo decidido si no lo cambia. Bloquea S8c,
-  S8a y C1.
-- **Q2 — sin Pro, ¿tampoco se leen el material, las etiquetas ni las duraciones guardadas de Last.fm, además de las
-  aristas?** Recomiendo **sí**: nada de un proveedor que no funciona. Bloquea S2 y S6.
-- **Q3 — LB caído con datos guardados.** Recomiendo **usarlos hasta que caduquen**: E.3.4 venía de los términos de
-  Last.fm. Bloquea S2.
-- **Q4 — atribución.** Recomiendo ponerla en la pantalla ListenBrainz **y** al pie de los mixes de género, que
-  muestran etiquetas CC BY-NC-SA. Bloquea C2.
-- **Q5 — sin historial (o con el historial apagado) y sin Last.fm.** Recomiendo un vacío explicado en Home, tras mirar
-  cómo lo hace Spotify. Bloquea C3.
+Todas respondidas en **D-464** (2026-12-12):
+
+- **Q1 — el token:** variable de entorno `MELORA_LISTENBRAINZ_TOKEN` (D-464.1). Caen S8c, S8ci y el formulario de C1;
+  entra S8d. Aplicado en 1.7.
+- **Q2 — Last.fm sin Pro:** no se lee nada suyo (D-464.2). Aplicado en 1.1, 1.3, S2 y S6i.
+- **Q3 — LB caído:** lo guardado se lee hasta que caduque (D-464.2). Aplicado en 1.1, 1.3, S2 y S6i.
+- **Q4 — atribución:** pantalla ListenBrainz y pie de los mixes de género (D-464.3). Aplicado en 1.8, C2 y C4.
+- **Q5 — sin historial y sin Last.fm:** mensaje explicado en Inicio (D-464.4, rectificada por el owner); elegir
+  artistas al empezar va a mejoras. Aplicado en 1.8 y C3.
+
+Sin preguntas nuevas.
