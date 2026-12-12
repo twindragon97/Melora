@@ -153,6 +153,13 @@ Esto cierra los puntos 1, 2 y 3 de la lista de abajo en lo que toca a estos endp
 - MusicBrainz `/ws/2/recording/<mbid>?inc=artist-credits&fmt=json`: **200**, con `title` y `length` (ms). Una
   grabación por llamada.
 
+**Con token (medido por el owner con su cuenta, 2026-12-12):** `GET /1/popularity/top-recordings-for-artist/<mbid>`
+con `Authorization: Token <token>` y el User-Agent de Melora: **OK, 1480 grabaciones** para Led Zeppelin, **ordenadas
+por popularidad**, con `recording_name` y `length` (ms). Las cinco primeras: Stairway to Heaven (482000), Immigrant
+Song (145666), Whole Lotta Love (334053), Black Dog (295866), Rock and Roll (220800). Es el top canónico que
+`lb-radio` no da. Pendiente de medir: si admite un parámetro para limitar el número de resultados (1480 por artista es
+mucho para guardar entero).
+
 **Riesgo de calidad visto en la muestra:** las dos grabaciones que `lb-radio/artist` dio para Led Zeppelin con
 `pop_begin=0&pop_end=100` fueron un ensayo («Black Dog / Roll Over Beethoven (vocal rehearsal)») y un directo pirata
 («Over the Hils and Far Away (1973‐01‐15: Threntham Garden)»). Con el rango de popularidad completo salen

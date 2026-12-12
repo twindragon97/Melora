@@ -333,6 +333,24 @@ señal de Last.fm guardada»).
 - El material de `lb-radio` no es un top: los mixes de la reserva pueden sonar distintos de los de Last.fm.
 - Abrir mixes sin vínculo cambia mensajes de UI que hoy dicen «Vincula Last.fm» (ADR-0009, ADR-0014).
 
+### E.11 Lo que decidió el owner sobre esta enmienda (D-463, 2026-12-12)
+
+Sustituye a las PROPUESTAS de arriba donde no coinciden:
+
+- **E.3.1 sustituida:** no se elige **una** fuente por generación. **Cada proveedor que funcione aporta** sus similares
+  y su material y el mix combina lo de todos; cada dato guarda su proveedor y las puntuaciones de proveedores
+  distintos **nunca se suman** entre sí. Esto sustituye también a D-462.3 («Last.fm primero, ListenBrainz de
+  reserva»). Cómo se combinan en el motor lo fija el plan.
+- **E.3.4 aceptada:** las aristas de Last.fm guardadas no se leen mientras falte Pro; no se borran.
+- **E.5: opción 2, token de ListenBrainz de instancia** configurado por el admin, cifrado (§5.5). **Verificado** por el
+  owner: abre `top-recordings-for-artist` (1480 grabaciones ordenadas, con título y duración, para Led Zeppelin).
+  Sin token configurado, ListenBrainz no está funcionando para el material por artista.
+- **E.6 sustituida: almacenamiento unificado** para todos los proveedores, con el proveedor como parte de cada dato,
+  y no tablas paralelas. El diseño concreto (y cómo se migran los datos de las tablas `lastfm_*`) lo fija el plan.
+- **E.8:** la radio y las recomendaciones se abren igual que los mixes; ninguna de las seis puertas exige ya Last.fm
+  vinculado.
+- **E.3.2:** una instancia sin clave de Last.fm no tiene ese proveedor funcionando; los mixes salen de los demás.
+
 ## Validation / revisit trigger
 
 Se revisa si:
