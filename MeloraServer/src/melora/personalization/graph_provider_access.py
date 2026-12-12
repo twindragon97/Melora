@@ -9,6 +9,10 @@ filtra el SQL, no esta función.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from melora.lastfm.gate import GateState
 
 LASTFM = "lastfm"
 LISTENBRAINZ = "listenbrainz"
@@ -52,6 +56,17 @@ class GraphProviderAccess:
         """Un proveedor aporta si se le puede pedir alguna capacidad o si tiene filas legibles."""
         asks_something = any(provider in providers for providers in self.fetchable.values())
         return asks_something or self.has_readable_rows[provider]
+
+
+def graph_inputs(gate: GateState, *, lastfm_key_configured: bool) -> GraphProviderInputs:
+    """Entradas del cálculo a partir de la puerta de Last.fm y de si hay clave."""
+    return GraphProviderInputs(
+        lastfm_key_configured=lastfm_key_configured,
+        lastfm_pro_required=gate.pro_required,
+        lastfm_stopped=gate.is_stopped,
+        # Provisional: el token de ListenBrainz aún no se consulta aquí.
+        listenbrainz_token_configured=False,
+    )
 
 
 def graph_provider_access(inputs: GraphProviderInputs) -> GraphProviderAccess:

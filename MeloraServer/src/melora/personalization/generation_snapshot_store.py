@@ -33,6 +33,7 @@ from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.genre_mix import select_genre_tags
+from melora.personalization.graph_provider_access import GRAPH_CAPABILITIES, GRAPH_PROVIDERS
 from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
@@ -191,6 +192,14 @@ class GenerationSnapshot:
     #: Semillas del perfil cuyo grafo de similares ya se leyó de Last.fm (`similar_status`): sin leer, no se
     #: sabe si un mix sembrado vencido dejó de ser candidato y no se borra (`unverifiable_seeded`).
     seed_graph_known: frozenset[str] = frozenset()
+    #: Por capacidad: proveedores de cuyas filas se lee, a los que se puede pedir datos, y los que aportaron filas.
+    readable: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: {c: GRAPH_PROVIDERS for c in GRAPH_CAPABILITIES}
+    )
+    fetchable: Mapping[str, tuple[str, ...]] = field(
+        default_factory=lambda: {c: GRAPH_PROVIDERS for c in GRAPH_CAPABILITIES}
+    )
+    contributing: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 class PostgresGenerationSnapshotStore:

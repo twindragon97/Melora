@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import datetime
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.lastfm.gate import GateState, LastFmGate, StopReason
 from melora.lastfm.pacer import PacerSettings
@@ -117,8 +117,7 @@ class PostgresGateStore:
 
     async def read_state(self) -> GateState:
         async with self._engine.connect() as connection:
-            row = (await connection.execute(_SELECT_STATE)).mappings().one()
-        return _state_of(row)
+            return await read_gate_state(connection)
 
     async def record_stop(self, reason: StopReason) -> None:
         async with self._engine.begin() as connection:
@@ -191,6 +190,12 @@ def build_gate(engine: AsyncEngine) -> LastFmGate:
         base_seconds=load_scrobble_breaker_base_seconds(),
         max_seconds=load_scrobble_breaker_max_seconds(),
     )
+
+
+async def read_gate_state(connection: AsyncConnection) -> GateState:
+    """Lee la fila única de la puerta con la conexión dada, para quien ya tiene una abierta."""
+    row = (await connection.execute(_SELECT_STATE)).mappings().one()
+    return _state_of(row)
 
 
 def _state_of(row) -> GateState:  # noqa: ANN001 - fila de SQLAlchemy
