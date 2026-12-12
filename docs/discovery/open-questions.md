@@ -4709,9 +4709,9 @@ Sobre `docs/plans/listenbrainz-graph-provider.md` (`8bdb21af`). El owner decide:
 2. **Q2 y Q3, lo guardado:** de **Last.fm sin Pro no se lee nada** (aristas, material, etiquetas ni duraciones); de
    **ListenBrainz caído se sigue leyendo lo guardado** hasta que caduque.
 3. **Q4, atribución:** en Perfil → Recommendations → ListenBrainz **y** al pie de los mixes de género.
-4. **Q5, usuario sin historial y sin Last.fm: elegir artistas al empezar, como Spotify**, dentro de este milestone
-   (elegido frente al mensaje explicado). Pieza nueva de servidor y cliente; la diseña el arquitecto como ampliación
-   del plan.
+4. **Q5, usuario sin historial y sin Last.fm: mensaje explicado en Inicio** (p. ej. «Escucha música y aquí aparecerán
+   tus mixes»), dentro de C3. El owner eligió primero «elegir artistas al empezar, como Spotify» y **lo rectificó** el
+   mismo día: eso va a mejoras, fuera de este milestone.
 
 ### D-463 · ListenBrainz: títulos, almacenamiento, varios proveedores a la vez y apertura (2026-12-12, decidida)
 
