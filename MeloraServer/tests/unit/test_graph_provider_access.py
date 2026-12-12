@@ -91,11 +91,19 @@ def test_aporta_por_filas_legibles_aunque_no_se_pida_nada() -> None:
     assert access.contributes("lastfm")
 
 
+def test_listenbrainz_con_todo_en_fallo_aporta_si_tiene_filas_legibles() -> None:
+    access = graph_provider_access(
+        _inputs(
+            listenbrainz_failing_capabilities=frozenset(GRAPH_CAPABILITIES),
+            listenbrainz_has_readable_rows=True,
+        )
+    )
+    assert all("listenbrainz" not in providers for providers in access.fetchable.values())
+    assert access.contributes("listenbrainz")
+
+
 def test_aporta_si_se_le_puede_pedir_alguna_capacidad_sin_filas() -> None:
     access = graph_provider_access(_inputs())
     assert access.contributes("lastfm")
     assert access.contributes("listenbrainz")
 
-
-def test_el_orden_de_proveedores_es_el_fijo() -> None:
-    assert GRAPH_PROVIDERS == ("lastfm", "listenbrainz")

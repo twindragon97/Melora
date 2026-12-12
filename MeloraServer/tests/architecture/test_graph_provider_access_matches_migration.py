@@ -14,9 +14,13 @@ def _latest_literal_tuple(name: str) -> tuple[str, ...]:
     found: tuple[str, ...] | None = None
     for path in sorted(_MIGRATIONS_ROOT.glob("[0-9]*.py")):
         for node in parse(path).body:
-            if isinstance(node, ast.Assign) and name in [
-                t.id for t in node.targets if isinstance(t, ast.Name)
-            ]:
+            if isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign) and node.value is not None:
+                targets = [node.target]
+            else:
+                continue
+            if name in [t.id for t in targets if isinstance(t, ast.Name)]:
                 found = ast.literal_eval(node.value)
     assert found is not None, f"ninguna migración define {name}"
     return found
