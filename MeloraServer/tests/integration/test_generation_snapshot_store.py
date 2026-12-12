@@ -147,8 +147,9 @@ async def test_similar_only_of_seeds_and_top_tracks_of_seeds_and_pool(e: E) -> N
 
     snapshot = await load(e, g)
 
-    assert set(snapshot.similar) == {seed}
-    assert snapshot.similar[seed] == {pool: 0.9, followed: 0.9, weak: 0.01}
+    lastfm_graph = snapshot.similar.by_provider["lastfm"]
+    assert set(lastfm_graph) == {seed}
+    assert lastfm_graph[seed] == {pool: 0.9, followed: 0.9, weak: 0.01}
     assert followed in snapshot.discovery_excluded and pool not in snapshot.discovery_excluded
     assert set(snapshot.top_tracks) == {seed, followed, pool}
     assert snapshot.top_tracks[pool] == (

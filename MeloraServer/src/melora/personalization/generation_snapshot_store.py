@@ -20,7 +20,7 @@ Generaciones («las 2 generaciones anteriores» a la que se va a construir):
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -35,11 +35,16 @@ from melora.personalization.discovery import discovery_excluded_artists, discove
 from melora.personalization.genre_mix import select_genre_tags
 from melora.lastfm.gate_store import read_gate_state
 from melora.personalization.graph_provider_access import (
+    ARTIST_TAGS,
+    ARTIST_TOP_TRACKS,
     GRAPH_CAPABILITIES,
     GRAPH_PROVIDERS,
+    SIMILAR_ARTISTS,
+    TAG_TRACKS,
     graph_inputs,
     graph_provider_access,
 )
+from melora.personalization.provider_merge import merge_by_rank, provider_index
 from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
@@ -49,7 +54,7 @@ from melora.personalization.radio_on_demand import (
     choose_album_entry_track,
     radio_regeneration_requested,
 )
-from melora.personalization.scoring import SimilarGraph
+from melora.personalization.scoring import ProviderSimilar
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.turn_queue import MixProgress
 
@@ -65,29 +70,38 @@ _SELECT_LISTENS_SINCE = text(
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
 _SELECT_SIMILAR = text(
-    "SELECT artist_key, similar_key, match FROM graph_similar_artist "
-    "WHERE artist_key = ANY(CAST(:keys AS text[]))"
+    "SELECT provider, artist_key, similar_key, match FROM graph_similar_artist "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[]))"
 )
-# El nombre con el que Last.fm listó al artista del pool; el de mayor `match` si varias semillas lo listan.
+# El nombre con el que el proveedor listó al artista del pool: gana el primero en el orden fijo de proveedores
+# (no el de mayor `match`, que no es comparable entre proveedores) y, dentro de él, el de mayor `match`.
 _SELECT_POOL_NAMES = text(
     "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM graph_similar_artist "
-    "WHERE similar_key = ANY(CAST(:keys AS text[])) ORDER BY similar_key, match DESC, artist_key"
+    "WHERE similar_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY similar_key, array_position(CAST(:order AS text[]), provider), match DESC, artist_key"
 )
-_SELECT_GRAPH_KNOWN = text(
-    "SELECT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
-    "AND similar_status IS NOT NULL AND top_tracks_status IS NOT NULL"
+# Una fila por artista: si algún proveedor legible ya respondió sobre similares y sobre pistas.
+_SELECT_RADIO_GRAPH_KNOWN = text(
+    "SELECT artist_key, "
+    "bool_or(provider = ANY(CAST(:similar_readable AS text[])) AND similar_status IS NOT NULL) AS similar_known, "
+    "bool_or(provider = ANY(CAST(:top_tracks_readable AS text[])) AND top_tracks_status IS NOT NULL) "
+    "AS top_tracks_known "
+    "FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) GROUP BY artist_key"
 )
 # Para decidir si un mix sembrado dejó de ser candidato basta el grafo de similares; las pistas no entran en la selección.
 _SELECT_SIMILAR_KNOWN = text(
-    "SELECT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
-    "AND similar_status IS NOT NULL"
+    "SELECT DISTINCT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "AND similar_status IS NOT NULL AND provider = ANY(CAST(:readable AS text[]))"
 )
 _SELECT_TOP_TRACKS = text(
-    "SELECT artist_key, title_key, title, rank FROM graph_artist_top_track "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
+    "SELECT provider, artist_key, title_key, title, rank FROM graph_artist_top_track "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY artist_key, rank, title_key"
 )
 _SELECT_ARTIST_NAMES = text(
-    "SELECT artist_key, artist_name FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[]))"
+    "SELECT DISTINCT ON (artist_key) artist_key, artist_name FROM graph_artist "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY artist_key, array_position(CAST(:order AS text[]), provider)"
 )
 _SELECT_SIGNAL_NAMES = text(
     "SELECT DISTINCT ON (artist_key, title_key) artist_key, title_key, artist_name, title "
@@ -96,12 +110,14 @@ _SELECT_SIGNAL_NAMES = text(
     "ORDER BY artist_key, title_key, kind, period"
 )
 _SELECT_ARTIST_TAGS = text(
-    "SELECT artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, weight DESC, tag_key"
+    "SELECT provider, artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
+    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY artist_key, array_position(CAST(:order AS text[]), provider), weight DESC, tag_key"
 )
 _SELECT_TAG_TRACKS = text(
-    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
-    "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
+    "SELECT provider, tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
+    "WHERE tag_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY tag_key, rank"
 )
 _NEVER_DUE = timedelta(days=36500)
 # La radio `on_demand` no vence sola: `_read_progress` aplica `radio_regeneration_requested` a estas columnas.
@@ -163,7 +179,7 @@ _SELECT_FILLED = text(
 
 @dataclass(frozen=True, slots=True)
 class GenerationSnapshot:
-    similar: SimilarGraph
+    similar: ProviderSimilar
     top_tracks: dict[str, tuple[TopTrack, ...]]
     discovery_excluded: frozenset[str]
     recent_tracks: dict[MixRef, frozenset[TrackKey]]
@@ -225,9 +241,13 @@ class PostgresGenerationSnapshotStore:
                 connection, user_id, profile, use_listening_history=use_listening_history
             )
             radio_keys = [radio.seed.artist_key for radio in on_demand]
-            similar = await _read_similar(connection, [*seed_keys, *radio_keys])
+            readable = access.readable
+            contributing: dict[str, tuple[str, ...]] = {}
+            similar, contributing[SIMILAR_ARTISTS] = await _read_similar(
+                connection, [*seed_keys, *radio_keys], readable[SIMILAR_ARTISTS]
+            )
             radio_material_keys = {
-                *radio_keys, *(key for radio_key in radio_keys for key in similar.get(radio_key, {}))
+                *radio_keys, *(key for radio_key in radio_keys for key in similar.neighbours(radio_key))
             }
 
             signals = await read_artist_signals(connection, user_id, use_listening_history=use_listening_history)
@@ -242,20 +262,28 @@ class PostgresGenerationSnapshotStore:
             )
             pool = discovery_pool(profile, similar, excluded)
             pool_keys = [artist.artist_key for artist in pool]
-            top_tracks = await _read_top_tracks(connection, sorted({*seed_keys, *pool_keys, *radio_material_keys}))
-            pool_names = await _read_pool_names(connection, pool_keys)
-            radio_similar_keys = sorted({key for radio_key in radio_keys for key in similar.get(radio_key, {})})
-            radio_similar_names = await _read_pool_names(connection, radio_similar_keys)
-            radio_graph_known = await _read_graph_known(connection, radio_keys)
-            seed_graph_known = await _read_similar_known(connection, seed_keys)
+            top_tracks, contributing[ARTIST_TOP_TRACKS] = await _read_top_tracks(
+                connection, sorted({*seed_keys, *pool_keys, *radio_material_keys}), readable[ARTIST_TOP_TRACKS]
+            )
+            pool_names = await _read_pool_names(connection, pool_keys, readable[SIMILAR_ARTISTS])
+            radio_similar_keys = sorted({key for radio_key in radio_keys for key in similar.neighbours(radio_key)})
+            radio_similar_names = await _read_pool_names(connection, radio_similar_keys, readable[SIMILAR_ARTISTS])
+            radio_graph_known = await _read_radio_graph_known(
+                connection, radio_keys, readable=readable, fetchable=access.fetchable
+            )
+            seed_graph_known = await _read_similar_known(connection, seed_keys, readable[SIMILAR_ARTISTS])
 
-            artist_names = await _read_artist_names(connection, sorted(top_tracks))
+            artist_names = await _read_artist_names(connection, sorted(top_tracks), readable[ARTIST_TOP_TRACKS])
             signal_names = await _read_signal_names(connection, user_id)
             published, recent = await _read_mix_tracks(connection, user_id)
             progress = await _read_progress(connection, user_id)
-            artist_tags = await _read_artist_tags(connection, seed_keys)
+            artist_tags, contributing[ARTIST_TAGS] = await _read_artist_tags(
+                connection, seed_keys, readable[ARTIST_TAGS]
+            )
             genre_tag_keys = sorted({key for genre in select_genre_tags(profile, artist_tags) for key in genre.tag_keys})
-            tag_tracks, tag_track_names = await _read_tag_tracks(connection, genre_tag_keys)
+            tag_tracks, tag_track_names, contributing[TAG_TRACKS] = await _read_tag_tracks(
+                connection, genre_tag_keys, readable[TAG_TRACKS]
+            )
             local_listens: dict[str, int] = {}
             if use_listening_history:  # apagado: `listen` ni se lee
                 rows = await connection.execute(
@@ -288,20 +316,111 @@ class PostgresGenerationSnapshotStore:
             seed_graph_known=seed_graph_known,
             readable=access.readable,
             fetchable=access.fetchable,
+            contributing=contributing,
         )
 
 
-async def _read_graph_known(connection: AsyncConnection, artist_keys: list[str]) -> frozenset[str]:
-    if not artist_keys:
-        return frozenset()
-    rows = await connection.execute(_SELECT_GRAPH_KNOWN, {"keys": artist_keys})
-    return frozenset(row.artist_key for row in rows)
+def contributing_of(providers_with_rows: Iterable[str]) -> tuple[str, ...]:
+    """Los proveedores que aportaron al menos una fila, en el orden fijo."""
+    present = set(providers_with_rows)
+    return tuple(provider for provider in GRAPH_PROVIDERS if provider in present)
 
 
-async def _read_similar_known(connection: AsyncConnection, artist_keys: list[str]) -> frozenset[str]:
+def known_radio_graph(rows: Iterable[Mapping[str, Any]], fetchable: Mapping[str, tuple[str, ...]]) -> frozenset[str]:
+    """Artistas de radio cuyo grafo se da por leído.
+
+    Una mitad (similares o pistas) cuenta como leída si algún proveedor legible ya respondió o si no hay a quién
+    pedírsela: sin esto, con un solo proveedor sin acceso la radio `on_demand` no cerraría nunca.
+    """
+    similar_unfetchable = not fetchable[SIMILAR_ARTISTS]
+    top_tracks_unfetchable = not fetchable[ARTIST_TOP_TRACKS]
+    return frozenset(
+        row["artist_key"]
+        for row in rows
+        if (row["similar_known"] or similar_unfetchable) and (row["top_tracks_known"] or top_tracks_unfetchable)
+    )
+
+
+def fold_similar(rows: Iterable[Mapping[str, Any]]) -> ProviderSimilar:
+    """Un grafo por proveedor: la misma pareja en dos proveedores no se pisa."""
+    graphs: dict[str, dict[str, dict[str, float]]] = {}
+    for row in rows:
+        graphs.setdefault(row["provider"], {}).setdefault(row["artist_key"], {})[row["similar_key"]] = float(
+            row["match"]
+        )
+    return ProviderSimilar(by_provider=graphs)
+
+
+def fold_top_tracks(rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[TopTrack, ...]]:
+    """Por artista, las pistas de todos los proveedores por rondas de `rank`, sin renumerar y sin repetir título."""
+    grouped: dict[str, dict[str, list[TopTrack]]] = {}
+    for row in rows:
+        track = TopTrack(row["title"], row["title_key"], row["rank"], row["provider"])
+        grouped.setdefault(row["artist_key"], {}).setdefault(row["provider"], []).append(track)
+    return {
+        artist: merge_by_rank(by_provider, rank=lambda track: track.rank, key=lambda track: track.title_key)
+        for artist, by_provider in grouped.items()
+    }
+
+
+def fold_artist_tags(rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[ArtistTag, ...]]:
+    """Las filas llegan ya ordenadas por (artista, proveedor fijo, peso, etiqueta): se agrupan por artista."""
+    grouped: dict[str, list[ArtistTag]] = defaultdict(list)
+    for row in rows:
+        grouped[row["artist_key"]].append(ArtistTag(row["tag_key"], row["weight"], row["tag_name"], row["provider"]))
+    return {artist: tuple(tags) for artist, tags in grouped.items()}
+
+
+def fold_tag_tracks(
+    rows: Iterable[Mapping[str, Any]],
+) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]]]:
+    """Por etiqueta, las pistas de todos los proveedores por rondas de `rank`; el nombre es del primero en orden fijo."""
+    ordered = sorted(rows, key=lambda row: provider_index(row["provider"]))
+    grouped: dict[str, dict[str, list[TagTrack]]] = {}
+    names: dict[TrackKey, tuple[str, str]] = {}
+    for row in ordered:
+        track = TagTrack(row["artist_key"], row["title_key"], row["rank"], row["provider"])
+        grouped.setdefault(row["tag_key"], {}).setdefault(row["provider"], []).append(track)
+        names.setdefault((row["artist_key"], row["title_key"]), (row["artist_name"], row["title"]))
+    tracks = {
+        tag: merge_by_rank(
+            by_provider, rank=lambda track: track.rank, key=lambda track: (track.artist_key, track.title_key)
+        )
+        for tag, by_provider in grouped.items()
+    }
+    return tracks, names
+
+
+def _graph_params(keys: list[str], readable: tuple[str, ...]) -> dict[str, Any]:
+    return {"keys": keys, "readable": list(readable), "order": list(GRAPH_PROVIDERS)}
+
+
+async def _read_radio_graph_known(
+    connection: AsyncConnection,
+    artist_keys: list[str],
+    *,
+    readable: Mapping[str, tuple[str, ...]],
+    fetchable: Mapping[str, tuple[str, ...]],
+) -> frozenset[str]:
     if not artist_keys:
         return frozenset()
-    rows = await connection.execute(_SELECT_SIMILAR_KNOWN, {"keys": artist_keys})
+    rows = await connection.execute(
+        _SELECT_RADIO_GRAPH_KNOWN,
+        {
+            "keys": artist_keys,
+            "similar_readable": list(readable[SIMILAR_ARTISTS]),
+            "top_tracks_readable": list(readable[ARTIST_TOP_TRACKS]),
+        },
+    )
+    return known_radio_graph(rows.mappings(), fetchable)
+
+
+async def _read_similar_known(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> frozenset[str]:
+    if not artist_keys or not readable:
+        return frozenset()
+    rows = await connection.execute(_SELECT_SIMILAR_KNOWN, {"keys": artist_keys, "readable": list(readable)})
     return frozenset(row.artist_key for row in rows)
 
 
@@ -342,39 +461,40 @@ async def _read_on_demand_radios(
     return tuple(radios)
 
 
-async def _read_artist_tags(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, tuple[ArtistTag, ...]]:
-    if not artist_keys:
-        return {}
-    grouped: dict[str, list[ArtistTag]] = defaultdict(list)
-    for row in (await connection.execute(_SELECT_ARTIST_TAGS, {"keys": artist_keys})).mappings():
-        grouped[row["artist_key"]].append(ArtistTag(row["tag_key"], row["weight"], row["tag_name"]))
-    return {artist: tuple(tags) for artist, tags in grouped.items()}
+async def _read_artist_tags(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> tuple[dict[str, tuple[ArtistTag, ...]], tuple[str, ...]]:
+    if not artist_keys or not readable:
+        return {}, ()
+    rows = (await connection.execute(_SELECT_ARTIST_TAGS, _graph_params(artist_keys, readable))).mappings().all()
+    return fold_artist_tags(rows), contributing_of(row["provider"] for row in rows)
 
 
 async def _read_tag_tracks(
-    connection: AsyncConnection, tag_keys: list[str]
-) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]]]:
-    if not tag_keys:
-        return {}, {}
-    grouped: dict[str, list[TagTrack]] = defaultdict(list)
-    names: dict[TrackKey, tuple[str, str]] = {}
-    for row in (await connection.execute(_SELECT_TAG_TRACKS, {"keys": tag_keys})).mappings():
-        grouped[row["tag_key"]].append(TagTrack(row["artist_key"], row["title_key"], row["rank"]))
-        names[(row["artist_key"], row["title_key"])] = (row["artist_name"], row["title"])
-    return {tag: tuple(tracks) for tag, tracks in grouped.items()}, names
+    connection: AsyncConnection, tag_keys: list[str], readable: tuple[str, ...]
+) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]], tuple[str, ...]]:
+    if not tag_keys or not readable:
+        return {}, {}, ()
+    rows = (await connection.execute(_SELECT_TAG_TRACKS, _graph_params(tag_keys, readable))).mappings().all()
+    tracks, names = fold_tag_tracks(rows)
+    return tracks, names, contributing_of(row["provider"] for row in rows)
 
 
-async def _read_pool_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:
-    if not artist_keys:
+async def _read_pool_names(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> dict[str, str]:
+    if not artist_keys or not readable:
         return {}
-    rows = await connection.execute(_SELECT_POOL_NAMES, {"keys": artist_keys})
+    rows = await connection.execute(_SELECT_POOL_NAMES, _graph_params(artist_keys, readable))
     return {row["similar_key"]: row["similar_name"] for row in rows.mappings()}
 
 
-async def _read_artist_names(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, str]:
-    if not artist_keys:
+async def _read_artist_names(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> dict[str, str]:
+    if not artist_keys or not readable:
         return {}
-    rows = await connection.execute(_SELECT_ARTIST_NAMES, {"keys": artist_keys})
+    rows = await connection.execute(_SELECT_ARTIST_NAMES, _graph_params(artist_keys, readable))
     return {row["artist_key"]: row["artist_name"] for row in rows.mappings()}
 
 
@@ -383,22 +503,22 @@ async def _read_signal_names(connection: AsyncConnection, user_id: UUID) -> dict
     return {(row["artist_key"], row["title_key"]): (row["artist_name"], row["title"]) for row in rows.mappings()}
 
 
-async def _read_similar(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, dict[str, float]]:
-    similar: dict[str, dict[str, float]] = defaultdict(dict)
-    if not artist_keys:
-        return similar
-    for row in (await connection.execute(_SELECT_SIMILAR, {"keys": artist_keys})).mappings():
-        similar[row["artist_key"]][row["similar_key"]] = float(row["match"])
-    return dict(similar)
+async def _read_similar(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> tuple[ProviderSimilar, tuple[str, ...]]:
+    if not artist_keys or not readable:
+        return ProviderSimilar(by_provider={}), ()
+    rows = (await connection.execute(_SELECT_SIMILAR, _graph_params(artist_keys, readable))).mappings().all()
+    return fold_similar(rows), contributing_of(row["provider"] for row in rows)
 
 
-async def _read_top_tracks(connection: AsyncConnection, artist_keys: list[str]) -> dict[str, tuple[TopTrack, ...]]:
-    if not artist_keys:
-        return {}
-    grouped: dict[str, list[TopTrack]] = defaultdict(list)
-    for row in (await connection.execute(_SELECT_TOP_TRACKS, {"keys": artist_keys})).mappings():
-        grouped[row["artist_key"]].append(TopTrack(row["title"], row["title_key"], row["rank"]))
-    return {artist: tuple(tracks) for artist, tracks in grouped.items()}
+async def _read_top_tracks(
+    connection: AsyncConnection, artist_keys: list[str], readable: tuple[str, ...]
+) -> tuple[dict[str, tuple[TopTrack, ...]], tuple[str, ...]]:
+    if not artist_keys or not readable:
+        return {}, ()
+    rows = (await connection.execute(_SELECT_TOP_TRACKS, _graph_params(artist_keys, readable))).mappings().all()
+    return fold_top_tracks(rows), contributing_of(row["provider"] for row in rows)
 
 
 def _mix_ref(row: Mapping[str, Any]) -> MixRef:
