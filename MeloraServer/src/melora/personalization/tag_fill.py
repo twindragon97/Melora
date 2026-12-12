@@ -25,7 +25,9 @@ from dataclasses import dataclass
 
 from melora.catalog.normalization import normalize_name
 from melora.personalization.assembly import DEFAULT_MAX_SHARED
+from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.profile import Seed, TrackKey
+from melora.personalization.provider_merge import merge_ranked, provider_index
 
 TAG_FILL_TAGS = 3
 TAG_FILL_UP_TO = 12
@@ -40,6 +42,7 @@ class ArtistTag:
     #: Nombre tal como lo devuelve Last.fm; `tag.getTopTracks` pide el nombre, no la clave. Vacío = no
     #: conocido (los llamadores anteriores no lo pasaban).
     tag_name: str = ""
+    provider: str = LASTFM
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +50,7 @@ class TagTrack:
     artist_key: str
     title_key: str
     rank: int
+    provider: str = LASTFM
 
 
 def choose_fill_tags(
@@ -57,14 +61,20 @@ def choose_fill_tags(
     denylist: Collection[str] = TAG_FILL_DENYLIST,
 ) -> tuple[str, ...]:
     denied = {normalize_name(name) for name in denylist}
-    scores: dict[str, int] = {}
+    # Los `count` de proveedores distintos están en escalas distintas (peso 0-100 frente a votos), así que
+    # no se suman entre proveedores: cada uno se ordena aparte y las listas se intercalan por turnos.
+    scores: dict[str, dict[str, int]] = {}
     for seed in seeds:
         for tag in artist_tags.get(seed.artist_key, ()):
             if tag.tag_key in denied:
                 continue
-            scores[tag.tag_key] = scores.get(tag.tag_key, 0) + tag.count * seed.weight
-    ranked = sorted(scores, key=lambda key: (-scores[key], key))
-    return tuple(ranked[:count])
+            provider_scores = scores.setdefault(tag.provider, {})
+            provider_scores[tag.tag_key] = provider_scores.get(tag.tag_key, 0) + tag.count * seed.weight
+    per_provider = [
+        sorted(scores[provider], key=lambda key, s=scores[provider]: (-s[key], key))
+        for provider in sorted(scores, key=provider_index)
+    ]
+    return merge_ranked(per_provider, key=lambda tag_key: tag_key)[:count]
 
 
 def _queue(

@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, plan_batch, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.genre_mix import select_genre_mix, select_genre_tags, track_overlap
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.wanted_tags import wanted_tags
@@ -94,6 +95,32 @@ def test_the_title_uses_the_heaviest_visible_variant():
     (candidate,) = select_genre_tags(profile, tags)
     assert candidate.name == "Post-Hardcore"
     assert candidate.tag_keys == ("post-hardcore", "post hardcore")
+
+
+def test_genres_of_two_providers_are_interleaved_not_ranked_by_score():
+    profile = _profile(*(_seed(f"a{i}") for i in range(1, 5)))
+    tags = {
+        "a1": [ArtistTag("pop", 100, "Pop", LASTFM)],
+        "a2": [ArtistTag("pop", 100, "Pop", LASTFM)],
+        "a3": [ArtistTag("rock", 500, "Rock", LISTENBRAINZ)],
+        "a4": [ArtistTag("rock", 500, "Rock", LISTENBRAINZ)],
+    }
+    # pop puntúa 2000 y rock 10000, pero son escalas distintas: manda el orden fijo de proveedores.
+    assert _keys(select_genre_tags(profile, tags)) == ["pop", "rock"]
+
+
+def test_a_genre_in_both_providers_comes_out_once_with_the_union_of_tag_keys():
+    profile = _profile(_seed("a1"), _seed("a2"))
+    tags = {
+        key: [
+            ArtistTag("post-hardcore", 90, "Post-Hardcore", LASTFM),
+            ArtistTag("post hardcore", 400, "post hardcore", LISTENBRAINZ),
+        ]
+        for key in ("a1", "a2")
+    }
+    (candidate,) = select_genre_tags(profile, tags)
+    assert candidate.tag_keys == ("post-hardcore", "post hardcore")
+    assert candidate.score == 1800  # la del primer proveedor, no una suma
 
 
 # --- material ----------------------------------------------------------------------------

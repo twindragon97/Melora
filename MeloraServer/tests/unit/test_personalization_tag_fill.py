@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
 from melora.personalization.tag_fill import (
     TAG_FILL_DENYLIST,
@@ -65,6 +66,32 @@ def test_choose_ties_by_key_and_empty() -> None:
     tags = {"a": [ArtistTag("b", 1), ArtistTag("a", 1)]}
     assert choose_fill_tags(seeds, tags) == ("a", "b")
     assert choose_fill_tags([], tags) == ()
+
+
+def test_choose_does_not_sum_counts_across_providers() -> None:
+    seeds = [_seed("a", 1)]
+    tags = {
+        "a": [
+            ArtistTag("rock", 500, "rock", LISTENBRAINZ),  # votos de MusicBrainz
+            ArtistTag("pop", 100, "pop", LASTFM),  # peso de Last.fm, 0-100
+        ]
+    }
+    # Cada proveedor aporta su primera; el orden de proveedores es el fijo, no el de la cuenta (500 > 100).
+    assert choose_fill_tags(seeds, tags, count=2) == ("pop", "rock")
+
+
+def test_choose_returns_a_tag_shared_by_two_providers_once() -> None:
+    seeds = [_seed("a", 1)]
+    tags = {
+        "a": [
+            ArtistTag("rock", 10, "rock", LASTFM),
+            ArtistTag("pop", 4, "pop", LASTFM),
+            ArtistTag("rock", 9, "rock", LISTENBRAINZ),
+            ArtistTag("jazz", 3, "jazz", LISTENBRAINZ),
+        ]
+    }
+    # Last.fm: rock, pop. MusicBrainz: rock, jazz. Turnos: rock (repetida, una vez), luego pop y jazz.
+    assert choose_fill_tags(seeds, tags, count=5) == ("rock", "pop", "jazz")
 
 
 def test_round_robin_between_tags_and_rank_within() -> None:

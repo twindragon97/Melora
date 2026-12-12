@@ -26,6 +26,7 @@ from melora.personalization.assembly import (
     DEFAULT_TARGET,
     assemble,
 )
+from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.profile import Profile, TrackKey
 from melora.personalization.scoring import score_own_artists
 
@@ -54,6 +55,7 @@ class TopTrack:
     title: str
     title_key: str
     rank: int
+    provider: str = LASTFM
 
 
 TopTracks = Mapping[str, Sequence[TopTrack]]

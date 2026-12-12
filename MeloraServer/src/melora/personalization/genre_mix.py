@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import math
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from melora.personalization.assembly import DEFAULT_TARGET, GENRE_MAX_TRACKS_PER_ARTIST, assemble
 from melora.personalization.genre_vocabulary import GenreKey, canonical_genre, display_name
 from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.provider_merge import merge_ranked, provider_index
 from melora.personalization.scoring import ScoredArtist
 from melora.personalization.tag_fill import ArtistTag, TagTrack, select_tag_fill
 
@@ -70,11 +71,49 @@ def select_genre_tags(
     El tope `genre_mix_max` y la deduplicación por pistas dependen del material montado y los aplica la tanda.
     """
     weights = {seed.artist_key: seed.weight for seed in profile.seeds}
+    providers = sorted(
+        {tag.provider for artist_key in weights for tag in artist_tags.get(artist_key, ())}, key=provider_index
+    )
+    per_provider = [
+        _provider_candidates(weights, artist_tags, provider, min_user_artists) for provider in providers
+    ]
+    kept: list[GenreCandidate] = []
+    for candidate in _merge_genres(merge_ranked(per_provider, key=lambda c: c.genre_key), per_provider):
+        if any(_jaccard(candidate.seed_keys, other.seed_keys) >= max_artist_overlap for other in kept):
+            continue
+        kept.append(candidate)
+    return tuple(kept)
+
+
+def _merge_genres(
+    interleaved: Sequence[GenreCandidate], per_provider: Sequence[Sequence[GenreCandidate]]
+) -> list[GenreCandidate]:
+    """Un género que sale en varios proveedores conserva el candidato del primero y une las `tag_keys` de todos."""
+    union: dict[GenreKey, list[str]] = {}
+    for candidates in per_provider:
+        for candidate in candidates:
+            keys = union.setdefault(candidate.genre_key, [])
+            keys.extend(key for key in candidate.tag_keys if key not in keys)
+    return [replace(candidate, tag_keys=tuple(union[candidate.genre_key])) for candidate in interleaved]
+
+
+def _provider_candidates(
+    weights: Mapping[str, int],
+    artist_tags: Mapping[str, Sequence[ArtistTag]],
+    provider: str,
+    min_user_artists: int,
+) -> list[GenreCandidate]:
+    """Candidatos de un solo proveedor, de mayor a menor puntuación y sin deduplicar por semillas.
+
+    `GenreCandidate.score` está en la escala de su proveedor: no es comparable con la de candidatos de otro.
+    """
     scores: dict[GenreKey, int] = {}
     contributors: dict[GenreKey, set[str]] = {}
     variants: dict[GenreKey, dict[str, list]] = {}
     for artist_key in sorted(weights):
         for tag in artist_tags.get(artist_key, ()):
+            if tag.provider != provider:
+                continue
             genre = canonical_genre(tag.tag_name or tag.tag_key)
             if genre is None:
                 continue
@@ -88,12 +127,10 @@ def select_genre_tags(
         (genre for genre in scores if len(contributors[genre]) >= min_user_artists),
         key=lambda genre: (-scores[genre], genre),
     )
-    kept: list[GenreCandidate] = []
+    candidates: list[GenreCandidate] = []
     for genre in ranked:
-        if any(_jaccard(contributors[genre], other.seed_keys) >= max_artist_overlap for other in kept):
-            continue
         by_weight = sorted(variants[genre].items(), key=lambda item: (-item[1][0], item[0]))
-        kept.append(
+        candidates.append(
             GenreCandidate(
                 genre_key=genre,
                 name=display_name(genre, by_weight[0][1][1]),
@@ -102,7 +139,7 @@ def select_genre_tags(
                 tag_keys=tuple(tag_key for tag_key, _ in by_weight),
             )
         )
-    return tuple(kept)
+    return candidates
 
 
 def _known_queue(
