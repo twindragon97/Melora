@@ -194,6 +194,15 @@ otra. Cada una deja la batería verde.
 - Las demandas del worker (`pool_demand`, `radio_demand`, duraciones) calcularán demanda Last.fm sobre vecinos LB; la
   puerta de Last.fm las bloquea igualmente.
 
+**Auditoría de 0089/0090 (2026-12-12, PASS).** Sin vulnerabilidades. Lo anotado:
+- La purga de Last.fm (`instance_purge.py:56-67`) borraría también filas LB: es S7, y debe cerrarse **antes** de que
+  exista un escritor LB (S5b).
+- Lecturas sin filtro en `artist_graph_store._SELECT_CACHED` y `tag_cache_store` (`_SELECT_CACHE_STATE`, más las de
+  S2.7): S2.7 y S7.
+- Decidido no tocar 0089: su downgrade suelta `external_id`/`similar_external_id` sin comprobar (datos públicos
+  recuperables) y no bloquea las tablas entre la comprobación y los `ALTER` (sólo importa con un escritor LB vivo
+  durante un downgrade, que se hace con el worker parado).
+
 **Fuera de S2:** `generation_report.py:69-74` y `candidate_memory_store.durations` (S6); `generation_report.py:52-57`
 (puerta de readiness); `tag_cache_store.py:33`, escrituras y `tag_demand.py` (S7); `artist_graph_store`,
 `readiness_store`, `cache_usage_store`, `instance_purge`; caducidad LB.
