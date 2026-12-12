@@ -87,7 +87,7 @@ Reglas de contención (D-40 y §0.1):
 
 Contrato orientado a **señales**, no a "dame un mix": `getTopArtists`, `getLovedTracks`, `getSimilarArtists`, `getSimilarTracks`, `getTags`, `getRecentScrobbles` (enmienda ADR-0035, 2026-10-31: sin `getSimilarTracks` ni etiquetas por usuario). El Recommendation Engine (ADR-0003) combina esas señales con las locales (likes, historial, follows) y aplica la estrategia de mix. Así el motor es de Melora y Last.fm es sustituible (D-13).
 
-Si el usuario no tiene proveedor vinculado, el puerto devuelve `NotLinked` y la capacidad se declara **no disponible** para ese usuario (D-14). No hay fallback a "recomendaciones solo locales".
+Si el usuario no tiene proveedor vinculado, el puerto devuelve `NotLinked` y la capacidad se declara **no disponible** para ese usuario (D-14). No hay fallback a "recomendaciones solo locales". (derogado por la enmienda 2026-12-12)
 
 ### 3. Puertos transversales pequeños (dos)
 
@@ -107,7 +107,7 @@ Si el usuario no tiene proveedor vinculado, el puerto devuelve `NotLinked` y la 
 | `DownloadProvider` como puerto distinto de `AudioSource` | Es el mismo seam (§2.2). Dos nombres para lo mismo generan adaptadores dobles. |
 | `LovedTracksSyncProvider` | La sincronización bidireccional (D-44) es un **flujo de trabajo** que usa `RecommendationProvider` (lectura), el matching de ADR-0001 y servicios de Library. Un puerto propio no tendría segundo consumidor ni segunda implementación. |
 | `TranscodingProvider` | ffmpeg es una herramienta, no un proveedor externo intercambiable. Se usa tras un servicio interno `Transcoder` en el módulo Media. |
-| Cadena multi-fuente con prioridad, "secondary provider", "archive mirror" | D-02 fija **una** fuente en v1. Un motor de fallback entre fuentes sin segunda fuente real es complejidad especulativa; la UI se ajusta (UI-Q42). |
+| Cadena multi-fuente con prioridad, "secondary provider", "archive mirror" | D-02 fija **una** fuente en v1. Un motor de fallback entre fuentes sin segunda fuente real es complejidad especulativa; la UI se ajusta (UI-Q42). (derogado por la enmienda 2026-12-12 sólo para el grafo de recomendación; sigue vigente para el audio) |
 | `SpotifySearchProvider` | D-32 prohíbe usar Spotify como motor de búsqueda. |
 
 ### 5. Reglas comunes a todos los proveedores
@@ -165,6 +165,173 @@ Los dos puertos transversales son pequeños y están exigidos por decisiones exp
 4. **Fuente de géneros para los tiles de Browse** (residuo de D-13).
 5. **Cuotas y pacing por proveedor** (cuántas peticiones por minuto contra YouTube Music con credencial de instancia compartida entre usuarios).
 6. **Segundo `PlaylistImportProvider`** basado en la API oficial de Spotify: previsto por D-40, fuera de v1.
+
+## Enmienda 2026-12-12 (D-462): ListenBrainz + MusicBrainz como segunda fuente del grafo, y mixes sin Last.fm vinculado
+
+### E.1 Qué la dispara y qué decidió el owner
+
+Se cumple el disparador de revisión «aparece un segundo proveedor de recomendaciones» (sección *Validation*). Desde
+~2026-12-01 Last.fm exige Pro al dueño de la clave para todo salvo scrobbling, now playing y autenticación
+(`docs/research/lastfm-pro-alternatives.md` §1; D-459). Decisiones del owner (D-459, D-462), que aquí no se reabren:
+
+1. **Milestone (A), objeto de esta enmienda:** ListenBrainz + MusicBrainz como fuente **de instancia** del grafo
+   (artistas similares, material por artista, etiquetas por artista, material por etiqueta), **sin cuenta de ningún
+   usuario**.
+2. **Milestone (B), posterior y fuera de esta enmienda:** vinculación por usuario a ListenBrainz (envío de escuchas,
+   likes, emparejado con MusicBrainz). Aquí sólo se le reserva el hueco (E.7).
+3. **Mixes para todos los usuarios con historial en Melora**, tengan o no Last.fm vinculado. **Deroga D-14.**
+4. **Grafo: Last.fm primario con Pro; ListenBrainz de reserva** cuando la instancia está en `pro_required`.
+5. **Nunca se mezclan puntuaciones de dos fuentes en una arista**; cada arista con su procedencia.
+6. **Capacidad sin sustituto → estrategia «no disponible»**, nunca relleno silencioso (§5.4).
+
+Todo lo marcado **[PROPUESTA]** es del arquitecto y lo decide el owner.
+
+### E.2 Qué queda derogado o sustituido en este ADR
+
+- **§2.4, último párrafo:** sin proveedor vinculado **no** se declara la capacidad no disponible. El historial propio
+  de Melora aporta semillas y el grafo de instancia (Last.fm o ListenBrainz) hace la expansión. `NotLinked` sigue
+  existiendo como error de las **señales por usuario** de un proveedor, no como puerta de la personalización.
+- **§2, fila `RecommendationProvider`, y §6, fila «Mixes y recomendaciones»:** la cita a **D-14** queda sin efecto
+  (no se editan por ser texto histórico).
+- **§4, fila «Cadena multi-fuente con prioridad»:** deja de valer **para el grafo de recomendación**. Sigue valiendo
+  para el audio (D-02: una sola `AudioSource`).
+- No cambian §1, §2.1-2.3, §3 ni §5. La enmienda **aplica** §5.3 (`Forbidden` con motivo `pro_required`, que es el
+  error 33), §5.4, §5.5 (credencial de instancia cifrada, sólo si se elige el token de E.5) y §5.7 (límite y backoff
+  por proveedor, compartido por la instancia).
+
+### E.3 Cómo se aplican las reglas del owner al grafo
+
+1. **[PROPUESTA] Selección por estado de la instancia, no por arista ni por artista:** una generación lee **una**
+   fuente de grafo entera y el informe de generación registra cuál. Si `lastfm_instance_state` está en
+   `pro_required`, ListenBrainz; si no, Last.fm. E.6 («sin vista») depende de esta regla.
+2. **Pregunta para el owner:** qué pasa en una instancia **sin clave de Last.fm configurada**. Con la regla 1 tal
+   cual, iría a un grafo de Last.fm vacío. Lo natural sería que contase como «Last.fm no disponible» y usase
+   ListenBrainz, pero no he leído qué estados admite `lastfm_instance_state` (migración 0088).
+3. **[PROPUESTA] Normalización de Labs:** el `score` de `similar-artists` es entero sin tope; el adaptador lo divide
+   por el máximo de esa misma respuesta para darlo en 0-1. Queda dentro del adaptador y nunca se compara con un
+   `match` de Last.fm (regla 5 del owner).
+4. **Abierto, [PROPUESTA: no]:** si en `pro_required` se siguen leyendo las aristas de Last.fm cacheadas antes del
+   1-dic. A favor del «no»: la regla 1 queda simple y comprobable, y una caché que no se puede refrescar envejece sin
+   aviso. **Coste del «no»:** los artistas sin MBID (34 de 116 en la base del owner) pierden sus aristas cacheadas y
+   se quedan sin grafo. Lo decide el owner.
+
+### E.4 Condiciones de uso de ListenBrainz/MusicBrainz (`recommendation-providers-terms.md` §1.7, D-459.10)
+
+- User-Agent del proyecto con la URL del repositorio (`providers/musicbrainz.py` ya valida el contacto en
+  configuración).
+- **1 petición/s por instancia**; MusicBrainz responde 503 + `Retry-After` al superarlo (medido).
+- **Jitter** en los trabajos programados; **caché agresiva y compartida** entre usuarios (el grafo es de instancia).
+- **Atribución** MusicBrainz/MetaBrainz visible donde se usen sus datos; las etiquetas son **CC BY-NC-SA**.
+- **Labs** (`similar-artists`) puede desaparecer sin aviso: su caída degrada la capacidad «similares» de ListenBrainz
+  (§5.6), no la generación entera.
+- Registro del proyecto en MetaBrainz (plan Non-profit): lo hace el owner antes de publicar (D-462.4).
+
+No sé si ListenBrainz y MusicBrainz comparten límite. **[PROPUESTA]** un limitador por servicio, cada uno a 1/s.
+
+### E.5 Decisión abierta 1: de dónde sale el título del material por artista y por etiqueta
+
+**Hecho medido** (`docs/research/listenbrainz-endpoints-medidos.md` §2 y §4): sin token, `lb-radio/artist` y
+`lb-radio/tags` devuelven sólo `recording_mbid` (y artista/conteo), **sin título**. `top-recordings-for-artist`, que sí
+trae `recording_name`, da **401** sin token. El motor trabaja por nombre (`artist_key`/`title_key`) y resuelve
+candidatos en YouTube Music por artista + título, así que el título es imprescindible. Además la resolución exige hoy
+**duración de Last.fm** (ADR-0038:63, DM-62), que en la reserva tiene que salir de otro sitio.
+
+| Opción | Pros | Contras |
+|---|---|---|
+| **1. Lookup de grabación en MusicBrainz** (`/ws/2/recording/<mbid>`) con caché compartida `recording_mbid → (título, artista, duración)` | Sin cuentas; reutiliza el adaptador y la disciplina de `providers/musicbrainz.py`; la caché podría ser de larga vida y la grabación de MusicBrainz suele traer duración, lo que cubriría la de ADR-0038:63 (**ninguna de las dos cosas medida**) | 1 petición/s: un artista con 20 pistas cuesta ~20 s la primera vez; compite con la resolución canal→MBID por el mismo límite; `lb-radio/artist` es **muestreo por popularidad, no un top ordenado**, así que aun con título no equivale a `artist.getTopTracks` |
+| **2. Token de ListenBrainz de instancia**, configurado por el admin como la clave de Last.fm (cifrado, §5.5) | Abriría `top-recordings-for-artist`: top ordenado **con título y duración** (`length`) en una llamada | **No verificado** que el token lo abra; exige que alguien tenga una **cuenta** de ListenBrainz, en tensión con «sin cuenta de ningún usuario» (D-462.1); un secreto más que custodiar; si el admin no lo configura, la capacidad cae igual; no cubre el material por etiqueta |
+| **3. Material por artista de otra fuente ya integrada** (pistas del artista en el catálogo de YouTube Music que Melora ya consulta) | Ya trae título y es reproducible | D-459.9 descarta `related`/radio de YouTube Music por no sumar volumen con riesgo de bloqueo de IP; el razonamiento probablemente se extiende a esto, pero la decisión literal es más estrecha; mezcla dos fuentes en una capacidad; no cubre el material por etiqueta |
+
+**[PROPUESTA] Opción 1 como base**, con el token de la opción 2 como **mejora opcional** si el admin lo configura y se
+verifica antes que abre `top-recordings`. El material por etiqueta sólo tiene la opción 1. La opción 3, no, por el
+riesgo que motivó D-459.9; si el owner considera que D-459.9 no la cubre, es la más barata. Lo decide el owner.
+
+**Por medir antes del plan:** el POST de metadatos de ListenBrainz (resolución de títulos **por lotes**, citado en la
+investigación como inferido, no medido). Si funciona sin token, sustituye a la opción 1 con coste mucho menor y cambia
+el balance de la tabla.
+
+**Medido después (orquestador, 2026-12-12; `listenbrainz-endpoints-medidos.md`):** `/1/metadata/recording/` responde
+**sin token**, en GET y en POST, con `recording.name` y, no siempre, `recording.length`, indexado por
+`recording_mbid`. Es una **opción 1b**: títulos por lotes en ListenBrainz, con el lookup de MusicBrainz por grabación
+como respaldo para la duración que falte. Y un riesgo nuevo para todas las opciones que usan `lb-radio`: con el rango de
+popularidad completo, la muestra de Led Zeppelin fueron un ensayo y un directo pirata.
+
+### E.6 Decisión abierta 2: cómo se guarda el grafo de dos fuentes
+
+Hoy el motor lee por SQL `lastfm_similar_artist`, `lastfm_artist_cache`, `lastfm_artist_top_track`,
+`lastfm_artist_tag`, `lastfm_tag_top_track` y `lastfm_track_duration`
+(`personalization/generation_snapshot_store.py:61-96`, `candidate_memory_store.py:53`). No he leído el esquema de esas
+tablas: lo que sigue sobre claves y purga es **inferido, no verificado**.
+
+| Criterio | A. Columna `source` en las tablas existentes | B. Tablas paralelas `listenbrainz_*` (con o sin vista común) |
+|---|---|---|
+| Migración | Añadir columna con defecto `lastfm` y, previsiblemente, incluir `source` en la clave primaria; toca tablas con datos del owner | Sólo `CREATE TABLE`; las tablas de Last.fm no se tocan |
+| Lectura del motor | Un `WHERE source = :fuente` en cada consulta del *snapshot* | Elegir el juego de tablas por fuente, o una vista `UNION ALL` con procedencia |
+| Purga de instancia de Last.fm (ADR-0014:419) | `DELETE … WHERE source = 'lastfm'` en cada tabla; un olvido borra o conserva datos de la otra fuente | Se vacían las tablas `lastfm_*` sin tocar ListenBrainz (no he comprobado cómo purga hoy el código) |
+| Licencias distintas (ToS de Last.fm frente a CC BY-NC-SA) | Mezcladas en la misma tabla | Separadas por tabla |
+| Copias de seguridad (`tests/integration/test_backup_table_classification.py`, `DATA_IN_DUMP`) | Nada nuevo que clasificar | Cada tabla nueva se añade a la lista (la prueba falla si falta, que es lo que se quiere) |
+| Nombres | Tablas `lastfm_*` con filas que no son de Last.fm | Nombres que dicen la verdad |
+| Tamaño | Igual: los datos son los mismos | Igual |
+| Forma de cada fuente (MBID, `score` normalizado, material por etiqueta probablemente sin peso comparable) | Columnas que sólo usa una fuente quedan nulas | Cada tabla con su forma |
+
+**[PROPUESTA] B, tablas paralelas por proveedor, sin vista en la primera pieza**: si se acepta E.3.1, una generación
+lee una sola fuente y la vista no aporta. Pesan más la purga de instancia segura, la separación de licencias y no
+reescribir claves de tablas con datos. Lo decide el owner.
+
+Independiente de A/B: hará falta una caché compartida `recording_mbid → título` (E.5) y reutilizar
+`artist_provider_ref` (provider `musicbrainz`) para artista → MBID; en la base del owner hay 82 de 116 artistas con
+MBID (D-462), y **un artista sin MBID no tiene grafo de ListenBrainz** (capacidad no disponible para esa semilla,
+nunca relleno).
+
+### E.7 Puertos: realidad actual y lo que cambia
+
+**Realidad del código (medido, research §5.2):** el puerto del worker es `SignalGateway.read(method, params)` con la
+forma de la API de Last.fm (`worker/signal_reader.py:121-124`), no el contrato por señales de §2.4. El grafo se lee
+por SQL de tablas `lastfm_*`.
+
+**[PROPUESTA]** Separar el grafo de las señales, porque el grafo es de instancia y las señales son por usuario:
+- `MusicGraphSource` (instancia): similares con peso 0-1, material por artista, etiquetas por artista, material por
+  etiqueta, y las capacidades declaradas. Implementaciones: Last.fm, ListenBrainz+MusicBrainz. La resolución
+  nombre → MBID vive **dentro** del adaptador de ListenBrainz; el motor nunca ve MBID.
+- Las señales por usuario siguen como hoy (Last.fm + historial local). El hueco para **(B)** es una segunda
+  implementación de señales por usuario y un segundo `ExternalAccountProvider` (§3); no se diseña aquí.
+
+### E.8 La puerta `lastfm_link = linked` en el código (medido)
+
+Seis sitios: `personalization/generation_report.py:55`, `generation_state_store.py:57` y `:85`,
+`mix_publisher_store.py:70`, `radio_request.py:63`, `recommendation_store.py:27`. D-462.2 abre los **mixes**.
+**Pregunta para el owner, sin decidir aquí:** si la radio (`radio_request.py:63`) y las recomendaciones
+(`recommendation_store.py:27`) se abren igual para quien no tiene Last.fm vinculado.
+
+Además de la puerta, otras dos reglas impiden «mixes con sólo historial» y quedan afectadas por D-462.2:
+ADR-0014:304 («el aporte local … no genera expansión por sí mismo») y ADR-0035:35 («prerrequisito duro: al menos una
+señal de Last.fm guardada»).
+
+### E.9 ADR afectados (pendientes de enmienda; no se editan aquí)
+
+- **ADR-0014:** líneas 61 (`NotLinked` del puerto), 262 (fila «No vinculado → `insufficient`/`not_linked`, D-14»),
+  270, 304, 384, 405, 419 (purga de instancia → `not_linked` para todos), 426 («Sin proveedor vinculado: no
+  disponible»), 457.
+- **ADR-0035:35:** prerrequisito duro de una señal de Last.fm.
+- **ADR-0038:63:** la resolución de candidatos exige duración de Last.fm (DM-62); afecta a la reserva (E.5).
+- **ADR-0009:** 202-203 (`account.link_changed` recarga personalización) y 215 (`reason_code = not_linked` dentro de
+  `insufficient`).
+- **ADR-0003:** 75 (Personalization cita D-14) y 202 (residuo «qué muestra Home sin Last.fm»).
+- **ADR-0012:401:** la desvinculación invalida mixes y pasa a `not_linked`; con D-462.2 desvincular ya no debería
+  dejar al usuario sin mixes.
+- **Sólo vistos por búsqueda, sin puerta de generación en las líneas encontradas:** ADR-0034 (sus `linked` son guardas
+  de scrobbling y love) y ADR-0033 (estado del vínculo). ADR-0038: ninguna coincidencia para `linked`/`vinculad`
+  salvo la línea 94 (la copia de un mix no se purga al desvincular).
+- **Coincidencias no leídas** (líneas largas que la búsqueda omite): ADR-0014:9, 11, 91, 515, 516; ADR-0011:153;
+  ADR-0012:449; ADR-0044:901.
+
+### E.10 Riesgos
+
+- Labs sin garantía: si `similar-artists` desaparece, la reserva se queda sin similares (estrategias no disponibles).
+- 1 petición/s compartida con la resolución canal→MBID: el primer llenado del grafo será lento; hay que acotarlo y
+  hacerlo visible, no esconderlo.
+- El material de `lb-radio` no es un top: los mixes de la reserva pueden sonar distintos de los de Last.fm.
+- Abrir mixes sin vínculo cambia mensajes de UI que hoy dicen «Vincula Last.fm» (ADR-0009, ADR-0014).
 
 ## Validation / revisit trigger
 

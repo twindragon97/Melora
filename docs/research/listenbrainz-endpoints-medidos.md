@@ -144,6 +144,21 @@ User-Agent `Melora/1.0 ( https://github.com/twindragon97/Melora )`, sin token, u
 
 Esto cierra los puntos 1, 2 y 3 de la lista de abajo en lo que toca a estos endpoints.
 
+**Títulos por lotes, sin token (medido el mismo día):**
+
+- `GET /1/metadata/recording/?recording_mbids=<mbid>,<mbid>&inc=artist` y su forma `POST` con
+  `{"recording_mbids": [...], "inc": "artist"}`: **200**, respuesta indexada por `recording_mbid` con
+  `recording.name`, `recording.length` (milisegundos; **ausente en una de las dos** grabaciones probadas) y los
+  artistas acreditados con su `artist_mbid`. Resuelve el título que falta en `lb-radio/*` en una llamada por lote.
+- MusicBrainz `/ws/2/recording/<mbid>?inc=artist-credits&fmt=json`: **200**, con `title` y `length` (ms). Una
+  grabación por llamada.
+
+**Riesgo de calidad visto en la muestra:** las dos grabaciones que `lb-radio/artist` dio para Led Zeppelin con
+`pop_begin=0&pop_end=100` fueron un ensayo («Black Dog / Roll Over Beethoven (vocal rehearsal)») y un directo pirata
+(«Over the Hils and Far Away (1973‐01‐15: Threntham Garden)»). Con el rango de popularidad completo salen
+grabaciones marginales; el rango, el modo y un filtro de versiones no canónicas hay que decidirlos y medirlos antes de
+dar por buena esa fuente de material.
+
 ## No verificado
 
 1. Códigos HTTP de los éxitos y cabeceras `X-RateLimit-*` (la herramienta no los expone): repetir con curl.
