@@ -35,6 +35,23 @@ Estado: **propuesta del system-architect, 2026-12-12, con las respuestas del own
 | Cliente: `ProviderReport.fromJson` devuelve `null` con un `id` desconocido; qué hace con ese `null` quien lo llama **no está medido**. `RecommendationsScreen` sólo conoce Last.fm. Textos «Link Last.fm…» en `app_strings.dart:530,549` y `spanish.dart:294`. | `admin_providers_repository.dart:72-75` |
 | Cliente: los mixes de género son la familia `MixKind.genre` de Inicio, y el detalle de un mix es `playlist_screen.dart`. | `features/home/mix_families.dart:31`, `features/detail/playlist_screen.dart` |
 
+### 0.1 P0 cerrado (2026-12-12; detalle en `listenbrainz-endpoints-medidos.md`)
+
+Lo que cambia en las piezas:
+
+- **S4, tiempo de espera:** Labs tarda **9-15 s** por petición, y 30 s llegó a caducar. Hace falta un tiempo de espera
+  ≥ 60 s para Labs.
+- **S4, tope de cuerpo:** `top-recordings-for-artist` **no admite límite** (se ignoran `count` y `limit`) y devuelve
+  **1 008 081 bytes** con Led Zeppelin, a un 4 % del tope de 1 MiB de `providers/musicbrainz.py`. El adaptador lleva
+  un tope propio y más alto para ese endpoint (p. ej. 8 MiB) y recorta a N después de leer.
+- **S2, suelo de LB:** con `score / max` el mínimo de los 100 vecinos ronda **0,28**, así que un suelo de 0,25 no
+  filtra nada. El suelo de LB será **≈0,5**, que deja 25-30 vecinos, o un tope por número de vecinos. Es un valor del
+  motor y se fija en S2 con esta medición.
+- **S5c, lote de metadatos:** se piden **100** grabaciones por lote (200 → 198). Falta `length` en un 7-12 %, que se
+  completa con MusicBrainz.
+- **S8d, forma del token:** 36 caracteres con **forma UUID**, así que la validación de arranque puede exigirla.
+- **MusicBrainz `inc=tags+genres`:** `genres` con `{name, count, id}`, y muchos géneros con un solo voto.
+
 ---
 
 ## 1. Diseño
