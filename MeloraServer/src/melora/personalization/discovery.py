@@ -25,7 +25,7 @@ from melora.personalization.assembly import (
     assemble,
 )
 from melora.personalization.profile import Profile, TrackKey
-from melora.personalization.scoring import MATCH_FLOOR, ScoredArtist, SimilarGraph, score_similar_artists
+from melora.personalization.scoring import MATCH_FLOORS, ScoredArtist, SimilarInput, rank_similar_artists
 
 DISCOVERY_ARTIST_POOL = 40
 DISCOVERY_TOP_RANK = 10
@@ -52,15 +52,15 @@ def discovery_excluded_artists(
 
 def discovery_pool(
     profile: Profile,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     excluded: Collection[str],
     *,
     pool_size: int = DISCOVERY_ARTIST_POOL,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[ScoredArtist, ...]:
     seed_keys = {seed.artist_key for seed in profile.seeds}
-    scored = score_similar_artists(
-        profile.seeds, similar, excluded=seed_keys | set(excluded), match_floor=match_floor
+    scored = rank_similar_artists(
+        profile.seeds, similar, excluded=seed_keys | set(excluded), match_floors=match_floors
     )
     return scored[:pool_size]
 
@@ -83,7 +83,7 @@ def _queues(
 
 def select_discovery(
     profile: Profile,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: TopTracks,
     excluded: Collection[str],
     *,
@@ -95,9 +95,9 @@ def select_discovery(
     target: int = DISCOVERY_TARGET,
     pool_size: int = DISCOVERY_ARTIST_POOL,
     top_rank: int = DISCOVERY_TOP_RANK,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[TrackKey, ...]:
-    pool = discovery_pool(profile, similar, excluded, pool_size=pool_size, match_floor=match_floor)
+    pool = discovery_pool(profile, similar, excluded, pool_size=pool_size, match_floors=match_floors)
     return assemble(
         pool,
         _queues(profile, pool, top_tracks, top_rank),

@@ -9,6 +9,7 @@ from melora.personalization.discovery import (
     select_discovery,
 )
 from melora.personalization.profile import Profile, Seed
+from melora.personalization.scoring import ProviderSimilar
 
 
 def _seed(key: str, weight: int = 10) -> Seed:
@@ -63,6 +64,36 @@ def test_match_floor_applies():
     profile = _profile([_seed("s")])
     similar = {"s": {"low": 0.1, "ok": 0.5}}
     assert [a.artist_key for a in discovery_pool(profile, similar, set())] == ["ok"]
+
+
+def _two_providers() -> ProviderSimilar:
+    return ProviderSimilar(
+        by_provider={
+            "listenbrainz": {"s": {"c": 0.6, "d": 0.55, "e": 0.4}},
+            "lastfm": {"s": {"a": 0.9, "b": 0.8, "f": 0.3}},
+        }
+    )
+
+
+def test_two_providers_pool_interleaves_without_comparing_scores():
+    pool = discovery_pool(_profile([_seed("s")]), _two_providers(), set())
+    # Last.fm: a(9), b(8), f(3). ListenBrainz: c(6), d(5,5); e(0,4) no pasa su suelo de 0,5.
+    # Ordenar por puntuación daría a, b, c, d, f.
+    assert [artist.artist_key for artist in pool] == ["a", "c", "b", "d", "f"]
+
+
+def test_two_providers_select_follows_the_interleaved_pool():
+    tops = {key: _tops(1) for key in "abcdf"}
+    result = select_discovery(_profile([_seed("s")]), _two_providers(), tops, set(), target=5)
+    assert [artist for artist, _ in result] == ["a", "c", "b", "d", "f"]
+
+
+def test_artist_in_both_providers_counts_once():
+    similar = ProviderSimilar(
+        by_provider={"lastfm": {"s": {"a": 0.9, "b": 0.8}}, "listenbrainz": {"s": {"a": 0.95, "c": 0.6}}}
+    )
+    pool = discovery_pool(_profile([_seed("s")]), similar, set())
+    assert [artist.artist_key for artist in pool] == ["a", "b", "c"]
 
 
 def test_known_and_deep_rank_tracks_excluded():

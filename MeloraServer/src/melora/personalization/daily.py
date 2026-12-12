@@ -23,12 +23,13 @@ from collections.abc import Collection, Mapping, Sequence
 from melora.personalization.assembly import DAILY_MAX_TRACKS_PER_ARTIST, DEFAULT_MAX_SHARED, assemble
 from melora.personalization.daily_groups import DailyGroup
 from melora.personalization.profile import Profile, TrackKey
+from melora.personalization.provider_merge import merge_ranked
 from melora.personalization.scoring import (
-    MATCH_FLOOR,
-    ScoredArtist,
-    SimilarGraph,
+    MATCH_FLOORS,
+    SimilarInput,
+    provider_similar,
     score_own_artists,
-    score_similar_artists,
+    score_similar_by_provider,
 )
 
 DAILY_KNOWN_SHARE = 0.6
@@ -119,7 +120,7 @@ def _merge_interleaved(
 def select_daily(
     profile: Profile,
     group: DailyGroup,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: TopTracks,
     *,
     recent_tracks: Collection[TrackKey] = frozenset(),
@@ -129,18 +130,26 @@ def select_daily(
     target: int = DAILY_TARGET,
     known_share: float = DAILY_KNOWN_SHARE,
     adjacent_top_rank: int = DAILY_ADJACENT_TOP_RANK,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[TrackKey, ...]:
     group_seeds = [seed for seed in profile.seeds if seed.artist_key in group.seed_keys]
     own = score_own_artists(group_seeds)
     own_keys = {artist.artist_key for artist in own}
 
-    similar_artists = score_similar_artists(
-        group_seeds, similar, excluded=own_keys, match_floor=match_floor
+    # Cada proveedor ordena con su propia escala; entre proveedores sólo se intercala por turnos.
+    per_provider = score_similar_by_provider(
+        group_seeds, provider_similar(similar), excluded=own_keys, match_floors=match_floors
     )
-    adjacent_artists = tuple(
-        sorted(own + similar_artists, key=lambda artist: (-artist.score, artist.artist_key))
-    )
+    if per_provider:
+        adjacent_artists = merge_ranked(
+            [
+                sorted(own + similar_artists, key=lambda artist: (-artist.score, artist.artist_key))
+                for _, similar_artists in per_provider
+            ],
+            key=lambda artist: artist.artist_key,
+        )
+    else:
+        adjacent_artists = own
 
     # Cada parte lleva reserva sobre el objetivo. El tope por artista y las pistas compartidas se aplican
     # otra vez al juntarlas, y lo que descarten se repone con el siguiente candidato válido de cualquiera.

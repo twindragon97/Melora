@@ -3,6 +3,7 @@ from __future__ import annotations
 from melora.personalization.daily import select_daily
 from melora.personalization.daily_groups import DailyGroup
 from melora.personalization.profile import Profile, Seed
+from melora.personalization.scoring import ProviderSimilar
 
 
 def _seed(key: str, weight: int) -> Seed:
@@ -114,6 +115,32 @@ def test_similar_artists_score_only_over_group_seeds():
     result = select_daily(_profile(seeds, {}), _group("g1"), similar, tops, target=2, max_shared=0)
     # x (0.5*10) va antes que y (0.4*10); con todas las semillas y ganaría por 'other'.
     assert [artist for artist, _ in result] == ["x", "y"]
+
+
+def test_two_providers_interleave_adjacent_without_comparing_scores():
+    seeds = [_seed("g", 10)]
+    similar = ProviderSimilar(
+        by_provider={
+            "listenbrainz": {"g": {"p": 0.95, "q": 0.6}},
+            "lastfm": {"g": {"x": 0.5, "y": 0.4}},
+        }
+    )
+    tops = {key: _tops(key, 1) for key in ("g", "x", "y", "p", "q")}
+    result = select_daily(_profile(seeds, {}), _group("g"), similar, tops, target=5)
+    # Lista de Last.fm: g(10), x(5), y(4). Lista de ListenBrainz: g(10), p(9,5), q(6).
+    # Por turnos: g, x, p, y, q. Ordenar por puntuación pondría p y q antes que x e y.
+    assert [artist for artist, _ in result] == ["g", "x", "p", "y", "q"]
+
+
+def test_each_provider_uses_its_own_match_floor_in_daily():
+    seeds = [_seed("g", 10)]
+    similar = ProviderSimilar(
+        by_provider={"lastfm": {"g": {"x": 0.3}}, "listenbrainz": {"g": {"p": 0.3}}}
+    )
+    tops = {key: _tops(key, 1) for key in ("g", "x", "p")}
+    result = select_daily(_profile(seeds, {}), _group("g"), similar, tops, target=5)
+    # 0,3 pasa el suelo de Last.fm (0,25) y no el de ListenBrainz (0,5).
+    assert [artist for artist, _ in result] == ["g", "x"]
 
 
 def test_known_tracks_ordered_by_familiarity():
