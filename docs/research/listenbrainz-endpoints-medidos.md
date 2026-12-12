@@ -160,6 +160,30 @@ Song (145666), Whole Lotta Love (334053), Black Dog (295866), Rock and Roll (220
 `lb-radio` no da. Pendiente de medir: si admite un parámetro para limitar el número de resultados (1480 por artista es
 mucho para guardar entero).
 
+**P0 del plan, parte sin token (orquestador, 2026-12-12, script con el User-Agent de Melora y 1,2 s entre
+peticiones):**
+
+- **Latencia de Labs:** 9-15 s por petición de `similar-artists` (medido 5 veces). El adaptador necesita un tiempo de
+  espera holgado (≥ 60 s); un primer intento con 30 s **caducó en la conexión**.
+- **Reparto de `score`** (algoritmo `session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30`):
+  - Led Zeppelin: 100 vecinos, máx. 11033, mín. 3072; normalizado, 25 ≥ 0,5 y los 100 ≥ 0,25. Primeros: Pink Floyd
+    1,0, The Beatles 0,92, The Rolling Stones 0,91, Queen 0,86, The Doors 0,80, David Bowie 0,76.
+  - AC/DC: 100 vecinos, máx. 8322, mín. 2372; 30 ≥ 0,5 y los 100 ≥ 0,25. Primeros: Queen, Led Zeppelin, Guns N' Roses,
+    Metallica, Aerosmith, The Rolling Stones.
+  - Avantasia (MBID real del catálogo, `2ecbc483-…`): responde con vecinos del género (p. ej. Nocturnal Rites, 394).
+  - **Consecuencia:** con `score / max`, el mínimo ronda 0,28; un suelo de 0,25 como el de Last.fm **no filtra nada**.
+    El suelo de LB hay que fijarlo por número de vecinos o por un umbral más alto (≈0,5 deja 25-30).
+  - Ojo: un primer intento con un MBID de Avantasia **inventado por mí** dio 0 vecinos y 404 en MusicBrainz; no era
+    un fallo del servicio.
+- **MusicBrainz `artist?inc=tags+genres`** (Avantasia): `genres` con `{name, count, id, disambiguation}` (power metal
+  9, symphonic metal 8, metal 1, rock opera 1…) y `tags` con `{name, count}`. Recuentos pequeños: muchas etiquetas con
+  1 voto.
+- **Lote de `/1/metadata/recording/` (POST):** 25 → 25 (23 con `length`), 50 → 50 (47), 100 → 100 (93), 200 → 198
+  (176), ~190 KB. Todos 200, sin token. Lote de 100 es seguro; la duración falta en ~7-12 %.
+
+**Pendiente de P0 con token (lo ejecuta el owner):** si `top-recordings-for-artist` admite un límite, el tamaño del
+cuerpo completo (1480 grabaciones frente al tope de 1 MiB del adaptador) y la forma del token.
+
 **Riesgo de calidad visto en la muestra:** las dos grabaciones que `lb-radio/artist` dio para Led Zeppelin con
 `pop_begin=0&pop_end=100` fueron un ensayo («Black Dog / Roll Over Beethoven (vocal rehearsal)») y un directo pirata
 («Over the Hils and Far Away (1973‐01‐15: Threntham Garden)»). Con el rango de popularidad completo salen
