@@ -132,11 +132,13 @@ async def test_0089_dos_proveedores_con_la_misma_clave_conviven(test_db_env: Set
             finally:
                 await _purge(connection)
         async with engine.begin() as connection:
-            await _insert_artist(connection, "lastfm")
-            with pytest.raises(DBAPIError, match="graph_artist_pkey"):
-                async with connection.begin_nested():
-                    await _insert_artist(connection, "lastfm")
-            await _purge(connection)
+            try:
+                await _insert_artist(connection, "lastfm")
+                with pytest.raises(DBAPIError, match="graph_artist_pkey"):
+                    async with connection.begin_nested():
+                        await _insert_artist(connection, "lastfm")
+            finally:
+                await _purge(connection)
     finally:
         await engine.dispose()
 
@@ -244,7 +246,7 @@ async def test_0089_downgrade_limpio_y_reaplicar_dejan_las_mismas_restricciones_
             async with engine.connect() as connection:
                 constraints_down = await _constraints(connection, GRAPH_TABLES_BEFORE_RENAME)
                 assert constraints_down
-                assert constraints_down != constraints_before
+                assert not any("provider" in name for name, _ in constraints_down)
                 assert not any("provider" in definition for _, definition in constraints_down)
                 app_select = await _usable_columns(
                     connection, test_db_env.db_app.user, "lastfm_track_duration", "SELECT"
