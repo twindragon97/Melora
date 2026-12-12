@@ -196,7 +196,7 @@ Todo lo marcado **[PROPUESTA]** es del arquitecto y lo decide el owner.
 - **§4, fila «Cadena multi-fuente con prioridad»:** deja de valer **para el grafo de recomendación**. Sigue valiendo
   para el audio (D-02: una sola `AudioSource`).
 - No cambian §1, §2.1-2.3, §3 ni §5. La enmienda **aplica** §5.3 (`Forbidden` con motivo `pro_required`, que es el
-  error 33), §5.4, §5.5 (credencial de instancia cifrada, sólo si se elige el token de E.5) y §5.7 (límite y backoff
+  error 33), §5.4, §5.5 (credencial de instancia cifrada, sólo si se elige el token de E.5; no aplica, ver E.12) y §5.7 (límite y backoff
   por proveedor, compartido por la instancia).
 
 ### E.3 Cómo se aplican las reglas del owner al grafo
@@ -342,7 +342,7 @@ Sustituye a las PROPUESTAS de arriba donde no coinciden:
   distintos **nunca se suman** entre sí. Esto sustituye también a D-462.3 («Last.fm primero, ListenBrainz de
   reserva»). Cómo se combinan en el motor lo fija el plan.
 - **E.3.4 aceptada:** las aristas de Last.fm guardadas no se leen mientras falte Pro; no se borran.
-- **E.5: opción 2, token de ListenBrainz de instancia** configurado por el admin, cifrado (§5.5). **Verificado** por el
+- **E.5: opción 2, token de ListenBrainz de instancia** configurado por el admin, cifrado (§5.5) (corregido por D-464.1, ver E.12). **Verificado** por el
   owner: abre `top-recordings-for-artist` (1480 grabaciones ordenadas, con título y duración, para Led Zeppelin).
   Sin token configurado, ListenBrainz no está funcionando para el material por artista.
 - **E.6 sustituida: almacenamiento unificado** para todos los proveedores, con el proveedor como parte de cada dato,
@@ -350,6 +350,28 @@ Sustituye a las PROPUESTAS de arriba donde no coinciden:
 - **E.8:** la radio y las recomendaciones se abren igual que los mixes; ninguna de las seis puertas exige ya Last.fm
   vinculado.
 - **E.3.2:** una instancia sin clave de Last.fm no tiene ese proveedor funcionando; los mixes salen de los demás.
+
+### E.12 Plan y D-464 (2026-12-12)
+
+Diseño: `docs/plans/listenbrainz-graph-provider.md`. Sustituye a lo anterior de esta enmienda donde no coincide.
+
+- **Token de ListenBrainz (D-464.1, corrige D-463.1):** variable de entorno `MELORA_LISTENBRAINZ_TOKEN`, como la clave de
+  Last.fm, en `api` y `worker`. No hay secreto nuevo en la base (ni tabla, ni formulario, ni `PUT`/`DELETE`), así que
+  **§5.5 no aplica** y quedan sin efecto las citas a §5.5 de E.2 y E.11. Vacía o ausente: no se pide el material por
+  artista de ListenBrainz y lo demás de ListenBrainz sí. Forma inválida: el proceso no arranca y el mensaje nombra la
+  variable, nunca el valor. El token nunca va a un log, un `repr`, una excepción, una respuesta HTTP ni una fila de
+  auditoría. Copias y traslado no le afectan: viaja con el compose (plan §1.7).
+- **Regla de lectura (D-464.2, sustituye a E.3.4 para ListenBrainz):** toda lectura del motor se limita a los proveedores
+  legibles, y lo de un proveedor no legible ni se lee ni se borra. **Last.fm** se lee sólo si funciona: sin Pro no se lee
+  nada suyo (aristas, material por artista, etiquetas, material por etiqueta, duraciones); sigue guardado y vuelve a
+  leerse con Pro. **ListenBrainz** se lee siempre en lo guardado no caducado, funcione o no el servicio; su salud sólo
+  decide qué se pide (plan §1.1, §1.3).
+- **Esquema unificado (D-463.2):** las tablas del grafo `lastfm_*` pasan a `graph_*` con columna `provider` en la PK; el
+  detalle y las dos migraciones están en el plan §1.1.
+- **Atribución (D-464.3):** el detalle de un mix de género lleva la línea de atribución de ListenBrainz/MusicBrainz
+  (etiquetas CC BY-NC-SA) cuando ListenBrainz figura `active` en `/me/recommendation-providers`; la pantalla de
+  ListenBrainz del Perfil la lleva siempre (plan §1.8). Mostrarla de más no infringe la licencia; de menos, sí. Aplica E.4.
+- **Puertas (E.8):** son siete, no seis: las seis de E.8 más `readiness_store.py:154`. Se quitan todas (plan §1.9).
 
 ## Validation / revisit trigger
 

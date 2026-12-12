@@ -2,13 +2,14 @@
 
 - Status: Accepted
 - Date: 2026-09-12
+- **Revisión 2026-12-12 (D-462/D-463/D-464, ADR-0002 E.11-E.12):** mixes, radio y recomendaciones sin Last.fm vinculado; D-14 deja de condicionar este ADR. Ver «Enmienda 2026-12-12» al final.
 - **Revisión 2026-11-05 (ADR-0038, D-323):** §7.3 (solape entre mixes, hasta 5 pistas entre familias) y §11 (idempotencia de «Save as playlist»), enmendados por M23c.
 - **Revisión 2026-10-31 (ADR-0035, D-303, mediciones-m23):** Radio por artista, género por etiquetas de artista, `mbid` fuera, `match` 0..1, sin suelo de reproducibles, 1-6 Daily, evaluación en el barrido inicial, prerrequisito de una señal de Last.fm y `max` en lugar de suma. Cierra los abiertos 2, 3, 5 y 8; el 4 queda con M23a P1.
 - **Revisión 2026-09-16 (D-88, D-94):** invalidación de mixes y perfil al reaplicar una desvinculación, readiness a `insufficient` y prohibición de regenerar durante la reconciliación.
 - **Revisión 2026-09-15 (umbrales, D-64 y D-84.13):** corregido el etiquetado de los umbrales de caché de Last.fm, que figuraban como "objetivo 40 MB / techo duro 50 MB". Los valores vinculantes son **40 MB de aviso**, **50 MB de objetivo interno** y **100 MB de techo externo** del ToS, que nunca se alcanza; coinciden con ADR-0012 §8.
 - **Revisión 2026-09-15 (Architecture Gate, punto 6 · D-84 — limitar el fan-out antes de resolver contra YouTube Music).** §3.3 se amplía con un **tope global por instancia** de resoluciones de fondo contra YouTube Music, su reparto por clases y por usuario (el mismo esquema de D-67), la regeneración de varios mixes por usuario, el escalonado al cruzar a `ready`, el consumo de la importación de loved tracks, la contrapresión y la confirmación de las invariantes D-13 y D-83 (§3.3.1–§3.3.7). En consecuencia se ajustan §4.3, §4.4, §8.1, §10, §12, *Consequences* y *Validation*. Además se alinea el vocabulario de estados con la revisión vigente de ADR-0009 §8 (`insufficient`·`warming`·`ready`, con `not_linked` como `reason_code`) y se actualizan los conflictos 2, 4 y 5, que habían quedado desfasados.
 - **Hueco arquitectónico.** La personalización era la única capacidad de producto con módulo asignado (ADR-0003 §2, módulo 8 *Personalization*) y puerto asignado (ADR-0002 §2.4, `RecommendationProvider`) pero **sin ADR propio**. Este documento lo cierra.
-- Decisiones vinculantes que lo condicionan: **D-03** (estado privado por usuario), **D-09** (una pista no disponible solo se descarga cuando el usuario lo pide), **D-13** (mixes: privados, autogenerados, de solo lectura, regenerados, "Guardar como playlist"; **generar un mix nunca descarga**), **D-14** (recomendaciones y mixes **exigen** proveedor externo vinculado; las señales locales solo enriquecen), **D-15** y **D-66** (vinculación/desvinculación y purga reactivas), **D-33** (matching con bandas y "Needs your pick"), **D-38/D-41** (una pista puede tener metadatos y artwork sin audio), **D-44** (loved tracks), **D-46** (nada social), **D-47** (novedades siempre personales), **D-49** ("Personalization warming up", prohibido fabricar mixes de relleno, métrica configurable), **D-50** (atribución de Last.fm), **D-56/D-57** (equidad entre usuarios como patrón del sistema), **D-64** (presupuesto de caché de Last.fm: **50 MB por instancia**), **D-67** (presupuesto centralizado de API de Last.fm: **20 % interactivo / 80 % de fondo repartido con equidad**), **D-74** (`personalizationReadiness` como métrica compuesta de cobertura, sin números mágicos; umbrales concretos en **este** ADR), **D-81** (alcance mínimo de este ADR), **D-83** (proyección por usuario del estado de descarga: `DOWNLOADING` ajeno se enmascara), **D-84** (limitar el fan-out de resoluciones antes de resolver contra YouTube Music; ver conflicto 4).
+- Decisiones vinculantes que lo condicionan: **D-03** (estado privado por usuario), **D-09** (una pista no disponible solo se descarga cuando el usuario lo pide), **D-13** (mixes: privados, autogenerados, de solo lectura, regenerados, "Guardar como playlist"; **generar un mix nunca descarga**), **D-14** (recomendaciones y mixes **exigen** proveedor externo vinculado; las señales locales solo enriquecen; enmendado 2026-12-12, ver final), **D-15** y **D-66** (vinculación/desvinculación y purga reactivas), **D-33** (matching con bandas y "Needs your pick"), **D-38/D-41** (una pista puede tener metadatos y artwork sin audio), **D-44** (loved tracks), **D-46** (nada social), **D-47** (novedades siempre personales), **D-49** ("Personalization warming up", prohibido fabricar mixes de relleno, métrica configurable), **D-50** (atribución de Last.fm), **D-56/D-57** (equidad entre usuarios como patrón del sistema), **D-64** (presupuesto de caché de Last.fm: **50 MB por instancia**), **D-67** (presupuesto centralizado de API de Last.fm: **20 % interactivo / 80 % de fondo repartido con equidad**), **D-74** (`personalizationReadiness` como métrica compuesta de cobertura, sin números mágicos; umbrales concretos en **este** ADR), **D-81** (alcance mínimo de este ADR), **D-83** (proyección por usuario del estado de descarga: `DOWNLOADING` ajeno se enmascara), **D-84** (limitar el fan-out de resoluciones antes de resolver contra YouTube Music; ver conflicto 4).
 - Depende de: **ADR-0001** (identidad canónica, escalera de resolución, bandas), **ADR-0002** (`RecommendationProvider` orientado a señales), **ADR-0003** (módulo Personalization y su frontera 6: *no puede crear jobs de adquisición*), **ADR-0004** (PostgreSQL, cachés, layout), **ADR-0005** (scheduler dentro de `melora-worker`, equidad por usuario, proyección por pista §16.1), **ADR-0009** (SSE: `personalization.status_changed`, `personalization.invalidated`), **ADR-0012** (loved tracks §5, API Budget Manager §7).
 - Especificaciones normativas de referencia: **`docs/specifications/integrations/lastfm.md`** (§6 señales, §7 límites, §11.2 caché, §11.3 presupuesto de API, §11.5 borrado) y **`docs/specifications/matching-baseline.md`** (coste y comportamiento del matching).
 - Cierra el residuo 4 de ADR-0009 ("la métrica concreta y su valor de arranque los decide el ADR de personalización").
@@ -88,7 +89,7 @@ El motor puede invocar el puerto con `allow_network = false` y obtener una respu
 - Se usa `autocorrect=1` en las llamadas de Last.fm y se persiste el nombre **corregido**, nunca el escrito por el usuario (R6 de `lastfm.md`: `track.love`/`unlove` se direccionan por nombre).
 - Los agregados de historial se calculan sobre la clave normalizada, de modo que el historial local de Melora y los scrobbles de Last.fm suman sobre el mismo eje en lugar de duplicarse.
 
-**Señales locales (D-14, complementarias y nunca suficientes).** Likes, historial de reproducción propio, álbumes guardados, artistas seguidos y saltos/completados de la cola. Entran al perfil **solo si hay proveedor vinculado**, y siempre como *peso adicional* sobre un `artist_key`/`track_key` ya existente o como semilla nueva; jamás como sustituto del grafo de similitud, que es lo único que Melora no puede calcular por sí mismo. Los datos locales **no son Last.fm Data** y no consumen el presupuesto de D-64.
+**Señales locales (D-14, complementarias y nunca suficientes).** Likes, historial de reproducción propio, álbumes guardados, artistas seguidos y saltos/completados de la cola. Entran al perfil **solo si hay proveedor vinculado**, y siempre como *peso adicional* sobre un `artist_key`/`track_key` ya existente o como semilla nueva; jamás como sustituto del grafo de similitud, que es lo único que Melora no puede calcular por sí mismo. Los datos locales **no son Last.fm Data** y no consumen el presupuesto de D-64. (enmendado 2026-12-12, ver final)
 
 ### 3. Dónde vive el perfil musical: qué se persiste y qué se recalcula
 
@@ -259,7 +260,7 @@ La objeción de D-74 no es a que existan números —los umbrales tienen que ser
 
 | ¿Vinculado? | `readiness` del motor | `personalization.status_changed.state` | `reason_code` | ¿Se generan mixes? |
 |---|---|---|---|---|
-| No | n/a | `insufficient` | `not_linked` | **No** (D-14) |
+| No | n/a | `insufficient` | `not_linked` | **No** (D-14) (enmendado 2026-12-12, ver final) |
 | Sí | `insufficient` | `insufficient` | `insufficient_signals` | **No** (D-74) |
 | Sí | `warming` | `warming` | `warming` | **No se publica ninguno** |
 | Sí | `ready`, sin ningún mix publicado todavía | `warming` | `initial_generation_pending` | Sí, **en la cola escalonada** de §3.3.4 |
@@ -267,7 +268,7 @@ La objeción de D-74 no es a que existan números —los umbrales tienen que ser
 
 **Qué hace `warming` si no publica nada.** Es un estado operativo real, no cosmético: es la fase en la que el motor **calienta** el perfil y el grafo de similares del usuario dentro de su cuota de fondo, de modo que el paso a `ready` produzca mixes **de inmediato** en vez de arrancar de cero. Distinguirlo de `insufficient` importa porque en `insufficient` ni siquiera merece la pena gastar presupuesto expandiendo el grafo.
 
-Para el usuario vinculado, `insufficient` y `warming` reciben el trato honesto de D-49 que describe ADR-0009 §8: contenido **no presentado como personalizado** (biblioteca reciente, álbumes guardados, artistas seguidos, historial propio, accesos a búsqueda y biblioteca). El cliente distingue `not_linked` por su `reason_code` para mostrar "Vincular Last.fm". **Prohibido, sin matices, fabricar un `Daily Mix` de relleno.**
+Para el usuario vinculado, `insufficient` y `warming` reciben el trato honesto de D-49 que describe ADR-0009 §8: contenido **no presentado como personalizado** (biblioteca reciente, álbumes guardados, artistas seguidos, historial propio, accesos a búsqueda y biblioteca). El cliente distingue `not_linked` por su `reason_code` para mostrar "Vincular Last.fm" (enmendado 2026-12-12, ver final). **Prohibido, sin matices, fabricar un `Daily Mix` de relleno.**
 
 #### 4.4 Cuándo y cómo se evalúa
 
@@ -301,7 +302,7 @@ Los mixes son **privados por usuario**, **de solo lectura mientras sean del sist
 1. **Semillas**: artistas y pistas del perfil, ponderados por `playcount`, recencia, follows y likes. Tope `seed_set_size` = **25**.
 2. **Expansión de un salto** por `artist.getSimilar`, con el `match ∈ [0,1]` de Last.fm como peso. **Máximo dos saltos**, con decaimiento `hop_decay` = **0,5** por salto. Motivo: a partir del tercer salto el grafo de Last.fm degenera en popularidad global y el resultado deja de ser personal — pagando presupuesto por ello.
 3. **Material**: `artist.getTopTracks` de los artistas seleccionados, `tag.getTopTracks` para `genre`.
-4. **Aporte local** (D-14, solo enriquece): likes, historial y follows suben el peso de semillas ya existentes y añaden semillas nuevas, pero **no generan expansión por sí mismos**.
+4. **Aporte local** (D-14, solo enriquece): likes, historial y follows suben el peso de semillas ya existentes y añaden semillas nuevas, pero **no generan expansión por sí mismos**. (enmendado 2026-12-12, ver final)
 
 #### 6.2 Resolución canónica contra YouTube Music (D-33, ADR-0001)
 
@@ -381,7 +382,7 @@ Los candidatos que no se pudieron resolver porque se agotó `mix_new_resolutions
 | **Vinculación confirmada** (D-15) | evaluación de readiness + primera generación **encolada** (§3.3.4) si `ready` | `account.link_changed`, después `personalization.status_changed` |
 | **Cruce de umbral de readiness** (con histéresis, §4.1) | al alza: primera generación **encolada** (§3.3.4). A la baja: se deja de regenerar, **los mixes existentes no se borran** | `personalization.status_changed` según §4.3 |
 | **Recalibración de la configuración de readiness** | reevaluación en el ciclo normal del cursor, **nunca masiva**; los cruces resultantes siguen §3.3.4 | `personalization.status_changed` por usuario, escalonado |
-| **Desvinculación** (D-15, D-66) | **invalidación dura inmediata**, §8.2 | `account.link_changed`, `personalization.status_changed { insufficient, reason_code: not_linked }`, `personalization.invalidated` |
+| **Desvinculación** (D-15, D-66) | **invalidación dura inmediata**, §8.2 (enmendado 2026-12-12, ver final) | `account.link_changed`, `personalization.status_changed { insufficient, reason_code: not_linked }`, `personalization.invalidated` |
 | **Error 9 de Last.fm** (sesión revocada) | §8.3 | `account.link_changed{auth_error}` |
 | **Cambio de `normalizer_version`** o de la versión del motor | invalidación de la caché del grafo y regeneración diferida de todos los mixes, escalonada por el cursor y **dentro del tope global de §3.3.1** | al publicarse cada uno |
 
@@ -401,8 +402,8 @@ Esta regla es la traducción operativa de D-49: preferir un mix de ayer a un mix
 
 **Desvincular (D-15, D-66, `lastfm.md` §11.5.C.1):**
 
-- se **borran** todos los mixes del sistema de ese usuario —no se ocultan—, su `personalization_profile`, sus loved importados, su readiness, sus candidatos diferidos y su demanda pendiente en las colas de resolución de §3.3.2;
-- el estado pasa a `insufficient` con `reason_code = not_linked` y la UI vuelve a "Vincular Last.fm";
+- se **borran** todos los mixes del sistema de ese usuario —no se ocultan—, su `personalization_profile`, sus loved importados, su readiness, sus candidatos diferidos y su demanda pendiente en las colas de resolución de §3.3.2 (enmendado 2026-12-12, ver final);
+- el estado pasa a `insufficient` con `reason_code = not_linked` y la UI vuelve a "Vincular Last.fm" (enmendado 2026-12-12, ver final);
 - **la caché compartida del grafo no se toca**: no contiene datos del usuario y la instancia sigue siendo licenciataria. Esto es posible **solo** porque los almacenes 1 y 2 de §3 están físicamente separados;
 - **las playlists creadas con "Guardar como playlist" sobreviven íntegras**: son de Library, son del usuario y no son datos de Last.fm.
 
@@ -416,14 +417,14 @@ Esta regla es la traducción operativa de D-49: preferir un mix de ayer a un mix
 4. **Sin atribución**: un `mix_item` nunca lleva quién solicitó, descargó o reprodujo la pista (ADR-0003 frontera 3, D-45).
 5. **Los eventos llevan referencias, no contenido** (ADR-0009 §2): `personalization.invalidated` transporta `scope` y `mix_ids`, nunca la lista de pistas.
 6. **Atribución a Last.fm (D-50)**: las pantallas de mixes y recomendaciones cuyo contenido derive de datos de Last.fm llevan el crédito y los enlaces de retorno a las páginas de catálogo de Last.fm, usando el campo `url` que devuelve la propia API. El texto y el logotipo exactos siguen **pendientes de confirmación externa** (`lastfm.md` §11.4).
-7. **Purga**: el borrado de un usuario (D-24) arrastra los cuatro almacenes personales; la purga de instancia (ToS 9.3, §11.5.C.3) arrastra además la caché compartida y deja la personalización en `insufficient` con `reason_code = not_linked` para todos.
+7. **Purga**: el borrado de un usuario (D-24) arrastra los cuatro almacenes personales; la purga de instancia (ToS 9.3, §11.5.C.3) arrastra además la caché compartida y deja la personalización en `insufficient` con `reason_code = not_linked` para todos. (enmendado 2026-12-12, ver final)
 8. **El reparto del tope de resolución no es observable por los usuarios.** Ningún usuario ve la profundidad de las colas, su posición ni cuántos usuarios compiten por el presupuesto, por la misma razón que ADR-0005 §5.8 no publica posiciones globales.
 
 ### 10. Degradación
 
 | Situación | Comportamiento |
 |---|---|
-| **Sin proveedor vinculado** (D-14) | Personalización **no disponible**. Sin mixes, sin recomendaciones, sin "versión solo local". Home muestra el aviso de vinculación |
+| **Sin proveedor vinculado** (D-14) | Personalización **no disponible**. Sin mixes, sin recomendaciones, sin "versión solo local". Home muestra el aviso de vinculación (enmendado 2026-12-12, ver final) |
 | **`insufficient` / `warming`** (D-49) | Trato honesto de ADR-0009 §8 + contenido **no presentado como personalizado**. Cero relleno |
 | **Last.fm indisponible** (errores 8/11/16) | Se sirven los mixes persistidos con su `last_generated_at`. **Nunca** un vacío ni un error al usuario (`lastfm.md` §11.3.F) |
 | **Presupuesto de API agotado** | El trabajo P4/P5 se aplaza; se sirve la caché **aunque esté vencida**; la UI indica "actualizándose" |
@@ -454,7 +455,7 @@ Añadidos por la revisión 2026-09-15 (§3.3), todos **propuestas iniciales, no 
 
 ### Reconciliación tras restaurar (D-88, D-94)
 
-Al reaplicar una **desvinculación** se **invalidan** los mixes, las recomendaciones y el perfil musical derivados de esa cuenta, y `personalizationReadiness` vuelve a **`insufficient`**. Es coherente con D-14: sin proveedor externo vinculado, la personalización se considera no disponible.
+Al reaplicar una **desvinculación** se **invalidan** los mixes, las recomendaciones y el perfil musical derivados de esa cuenta, y `personalizationReadiness` vuelve a **`insufficient`**. Es coherente con D-14: sin proveedor externo vinculado, la personalización se considera no disponible. (enmendado 2026-12-12, ver final)
 
 **No se regenera nada durante la reconciliación.** El worker todavía no existe en esa fase (ADR-0010) y la generación consume presupuesto de API externa (D-67). La regeneración se reanuda con el arranque normal, **escalonada** como cualquier otra (§3.3), de modo que una restauración no provoca una tormenta de peticiones contra Last.fm ni contra YouTube Music.
 
@@ -512,7 +513,7 @@ Las operaciones de invalidación son **idempotentes y ejecutables sin el worker*
 
 Se registran aquí en lugar de resolverlos en silencio:
 
-1. **`lastfm.md` §11.6.D y §11.5.C.1 contra D-14.** Ambos pasajes afirman que el motor debe conservar *"una ruta de funcionamiento solo con señales locales"* y que al desvincular se *"recalcula con señales locales"*. **D-14 y ADR-0002 §2.4 lo prohíben**: sin proveedor vinculado la capacidad es *no disponible* y no hay fallback local. **Manda D-14.** La intención legítima de §11.6.D —que apagar Last.fm no obligue a rehacer el motor— se cumple igual: el motor sigue intacto, simplemente no tiene entrada.
+1. **`lastfm.md` §11.6.D y §11.5.C.1 contra D-14.** Ambos pasajes afirman que el motor debe conservar *"una ruta de funcionamiento solo con señales locales"* y que al desvincular se *"recalcula con señales locales"*. **D-14 y ADR-0002 §2.4 lo prohíben**: sin proveedor vinculado la capacidad es *no disponible* y no hay fallback local. **Manda D-14.** (enmendado 2026-12-12, ver final) La intención legítima de §11.6.D —que apagar Last.fm no obligue a rehacer el motor— se cumple igual: el motor sigue intacto, simplemente no tiene entrada.
 2. **Vocabulario de estados — resuelto (revisión 2026-09-15).** La versión original de este ADR mapeaba la readiness a la tripleta provisional `not_linked | warming_up | available`. ADR-0009 §8 ya la ha sustituido por `insufficient`·`warming`·`ready`, con `not_linked` como `reason_code`. Este ADR adopta ese vocabulario en §4.3, §8 y §10. Queda una precisión que ADR-0009 no contradice pero conviene que registre: `state = ready` se emite al publicarse el primer mix, y hasta entonces se usa `reason_code = initial_generation_pending` (§3.3.4).
 3. **Presupuesto de caché.** `lastfm.md` §11.2.D recomendaba **80 MB objetivo / 100 MB duro** (el cap del ToS). **D-64 fija 50 MB por instancia**, que es más estricto y por tanto seguro respecto al ToS. Este ADR aplica D-64 y reescala los umbrales a **40/50 MB**. La recomendación del documento de integración queda **superada**, no contradicha.
 4. **Trazabilidad de decisiones — actualizado (revisión 2026-09-15).** D-63 a D-83 ya están registradas en `docs/discovery/open-questions.md` §0. **D-84 no lo está**: solo aparece citada en ADR-0005 §15. Hasta que el owner la registre, §3.3.1–§3.3.7 de este ADR son la única constancia de su alcance en cuanto a personalización.
@@ -532,3 +533,41 @@ Se revisa esta decisión si:
 - aparece un segundo `RecommendationProvider`, lo que validaría o refutaría que el perfil, la readiness y el grafo de similitud sean modelables de forma agnóstica;
 - Last.fm reintroduce recomendaciones personalizadas por API, lo que permitiría comparar el motor propio contra una referencia externa;
 - se detecta cualquier señal derivada de la actividad de otros usuarios influyendo en un mix, o un `mix_item` que muestre `DOWNLOADING` a un usuario sin solicitud propia: sería un fallo de la frontera de privacidad de §9.2 o de D-83 y exigiría corrección inmediata, no revisión.
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Disparador: desde ~2026-12-01 Last.fm exige Pro para leer (D-459). Decisiones: D-462 (ListenBrainz + MusicBrainz como
+grafo de instancia; mixes para todo usuario con historial en Melora; **deroga D-14**), D-463 (aporta cada proveedor que
+funcione, sin sumar puntuaciones; esquema unificado; radio y recomendaciones abiertas igual que los mixes) y D-464 (token
+por entorno, regla de lectura, atribución, vacío en Inicio). Contexto en ADR-0002 E.11-E.12; diseño en
+`docs/plans/listenbrainz-graph-provider.md`. Lo no mencionado sigue vigente. Se cumple además el disparador de revisión
+«aparece un segundo `RecommendationProvider`».
+
+1. **D-14 deja de condicionar este ADR** (cabecera, §2, conflicto 1). Mixes, radio y recomendaciones se generan para todo
+   usuario con historial, tenga o no `lastfm_link = linked`; se quitan las siete puertas (las seis de ADR-0002 E.8 y
+   `readiness_store.py:154`). Las señales locales entran al perfil sin proveedor vinculado. Sigue valiendo que no
+   sustituyen al grafo de similitud, que es de instancia (Last.fm o ListenBrainz), no del usuario. El conflicto 1 se
+   invierte: la ruta con sólo señales locales existe.
+2. **§6.1 paso 4, derogado:** el aporte local **sí** genera expansión (`can_expand = True` también para lo local).
+3. **§4.1 y §4.3, readiness:** la fila «No vinculado → no se generan mixes» deja de valer: la falta de vínculo ya no es
+   puerta. Las semillas del evaluador son la unión de `personalization_signal` y `listen`, respetando
+   `use_listening_history`; no hace falta ninguna señal de Last.fm (deroga ADR-0035 punto 8). `expandability` y
+   `tag_coverage` se cuentan en cualquier proveedor legible, sin sumar pesos; el prerrequisito duro de `expandability`
+   sigue. `reason_code` se deriva al servir, sin migrar el CHECK; el valor concreto para un usuario sin vínculo lo fija
+   la pieza S8b del plan. «Vincular Last.fm» deja de ser el destino de Inicio y radio: Last.fm pasa a ser una opción.
+   Usuario sin historial (o con el historial apagado) y sin Last.fm: Inicio muestra un mensaje explicado en el lugar de
+   los mixes (D-464.4).
+4. **§8.1 y §8.3, desvincular:** ya **no borra mixes**; se regeneran con lo que funcione. Sí siguen borrándose los datos
+   **de Last.fm** del usuario (señales importadas, loved importados, diferidos y demanda de Last.fm), porque son datos de
+   esa cuenta; la readiness se recalcula con lo que quede (historial local y el grafo de instancia). Consecuencia de
+   D-462.2, decidida por el orquestador.
+5. **§9.7, purga de instancia de Last.fm:** borra del grafo compartido sólo `provider = 'lastfm'`; lo de ListenBrainz
+   no se toca. Los mixes y `mix_candidate_resolution` se siguen borrando y se regeneran con lo que funcione; ya no deja
+   a todos en `not_linked`.
+6. **§10, fila «Sin proveedor vinculado»:** derogada.
+7. **Reconciliación tras restaurar:** su justificación («coherente con D-14») cae. Reaplicar una desvinculación ya no
+   invalida los mixes, igual que el punto 4.
+8. **Grafo de dos proveedores (§2, §3, §6.1, §7.2):** las tablas del grafo pasan a `graph_*` con `provider`; las
+   puntuaciones de proveedores distintos nunca se suman ni se comparan; similares y material se intercalan por rango, y
+   la duración es la del proveedor del candidato o, si falta, la de otro legible (plan §1.1, §1.2).
+   `lastfm_cache_usage` sigue contando sólo Last.fm.

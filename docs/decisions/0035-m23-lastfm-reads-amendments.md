@@ -4,6 +4,7 @@
 - Date: 2026-10-31
 - Enmienda: ADR-0014 (§2, §4.1, §4.4, §5, §6.1, §7.4 y abiertos 2-5 y 8), ADR-0012 (§6, §7) y `docs/specifications/integrations/lastfm.md` (§6.2, §6.3, §11.3.C).
 - Enmendado el 2026-12-11 (D-459): el error 33 en lectura y `personalization.reason_code`; ver «Enmienda 2026-12-11 (D-459)» al final.
+- Enmendado el 2026-12-12 (D-462/D-463/D-464): el punto 8 queda derogado; ver «Enmienda 2026-12-12» al final.
 - Origen: `docs/research/lastfm-official/mediciones-m23.md` (R1-R7, medido por el owner el 2026-10-31), `docs/discovery/m23-lastfm-reads.md` §5, y D-303. Lo que no se menciona aquí sigue vigente.
 - Aplicación: `docs/specifications/m23a-signals.md`. Los puntos 1, 2 y 5 se aplican de verdad a partir de M23b o M23c, porque M23a no genera mixes.
 
@@ -32,7 +33,7 @@ Los ADR se escribieron con la documentación de Last.fm, sin medir. La medición
 
 7. **Evaluación en el barrido inicial.** Hasta tener sondeadas las 10 semillas, `readiness` se evalúa en cada turno, no cada 6 h, y también al cambiar `Use my history`. Motivo: 5 llamadas cada 6 h tardarían un día en dar el primer estado real. El resto de A14 §4.4 sigue.
 
-8. **Nuevo prerrequisito duro:** al menos una señal de Last.fm guardada. Sin él, un perfil ilegible con muchos datos locales llegaría a `ready` sólo con esos datos, contra D-14.
+8. **Nuevo prerrequisito duro:** al menos una señal de Last.fm guardada. Sin él, un perfil ilegible con muchos datos locales llegaría a `ready` sólo con esos datos, contra D-14. (enmendado 2026-12-12, ver final)
 
 9. **Señales locales sin doble cuenta.** Peso por `max(Last.fm, Melora)`, no por suma, porque Melora ya scrobblea. Precisa la frase de A14 §2 «suman sobre el mismo eje».
 
@@ -108,3 +109,11 @@ Desde ~2026-12-01 Last.fm devuelve `error: 33` («Pro Required», medido como HT
 - **El 33 en lectura no es `UNREADABLE` y no cuenta como fallo.** Antes caía en `UNREADABLE` (reintento silencioso cada 24 h, contado como fallo). Ahora tiene su propio tipo, `LastFmReadErrorKind.PRO_REQUIRED` (`lastfm_client.py:470-471`), y `plan_read_error` lo planifica como `transient`, con espera `failure_backoff(1)`, **`counts_as_failure = False`**, `gate_error_code = 33` y fin de turno (`signal_turns.py:139-141`). No suma fallo ni al usuario ni a la semilla, y vale igual para señales, grafo, etiquetas y duraciones, que comparten `plan_read_error`.
 - **Marca la puerta, no la para.** El lector traduce ese `gate_error_code` a `record_pro_required()` (`signal_reader.py:810-811`), nunca a `record_auth_failure`. Con «Pro requerido» puesto, `SignalReader` **no reclama a ningún usuario**: sólo intenta la sonda única. Scrobble y Now Playing siguen.
 - **`personalization.reason_code = "lastfm_pro_required"`, derivado al servir.** Con `state = "insufficient"` y la instancia en «Pro requerido», `link_service` sustituye el `reason_code` publicado por `"lastfm_pro_required"` al construir la vista de `GET /api/v1/me/integrations/lastfm` (`link_service.py:177-189`). No se toca el CHECK de `personalization_readiness.reason_code` (0046), ni lo guardado, ni el `NOTIFY`: el evento `personalization.status_changed` sigue diciendo `insufficient_signals`, consecuencia aceptada. `state` no cambia, así que el contrato es aditivo.
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Contexto y decisiones en ADR-0002 E.11-E.12; diseño en `docs/plans/listenbrainz-graph-provider.md` §1.9.
+
+- **Punto 8, derogado.** Ya no hace falta una señal de Last.fm guardada. Su motivo era D-14, y D-462.2 la deroga: hay mixes para todo usuario con historial en Melora, tenga o no Last.fm vinculado. Las semillas del evaluador de readiness son la unión de `personalization_signal` y `listen`, y la cobertura de grafo se cuenta en cualquier proveedor legible (Last.fm sólo si funciona; ListenBrainz en lo guardado no caducado). Los demás prerrequisitos duros de ADR-0014 §4.1 siguen.
+- **Punto 10, alcance ampliado:** con `Use my history` apagado, `listen` tampoco aporta semillas al evaluador.
+- **Enmienda D-459, `reason_code`:** se sigue derivando al servir, sin migrar el CHECK de 0046.

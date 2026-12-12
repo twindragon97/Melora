@@ -199,8 +199,8 @@ El patrón es **genérico para cualquier integración**, como exige D-15, no esp
 
 | Evento | Qué invalida el cliente | Resultado visible |
 |---|---|---|
-| `account.link_changed { provider, state: linked }` | Estado de cuentas vinculadas, Home, Browse/Discover, mixes, radio, recomendaciones, Perfil y Ajustes | El aviso "Vincula Last.fm" desaparece; las pantallas se recargan **sin reiniciar** |
-| `account.link_changed { state: unlinked }` | Lo mismo, además de purgar cachés locales derivadas de ese proveedor | Vuelta al estado "Vincular Last.fm" (D-15) |
+| `account.link_changed { provider, state: linked }` | Estado de cuentas vinculadas, Home, Browse/Discover, mixes, radio, recomendaciones, Perfil y Ajustes | El aviso "Vincula Last.fm" desaparece; las pantallas se recargan **sin reiniciar** (enmendado 2026-12-12, ver final) |
+| `account.link_changed { state: unlinked }` | Lo mismo, además de purgar cachés locales derivadas de ese proveedor | Vuelta al estado "Vincular Last.fm" (D-15) (enmendado 2026-12-12, ver final) |
 | `account.link_changed { state: auth_error \| needs_reauth }` | Estado de la cuenta | Aviso de revinculación, **sin** borrar datos |
 | `personalization.status_changed { state: insufficient }` | Home y pantallas personalizadas | Home explica que aún no hay señales suficientes y presenta biblioteca reciente, álbumes guardados, artistas seguidos, historial propio y accesos a búsqueda y biblioteca, **sin presentarlos como personalizados** y **sin fabricar mixes de relleno** (D-49, D-74) |
 | `personalization.status_changed { state: warming }` | Home y pantallas personalizadas | Mismo trato honesto, con el aviso explícito **"Personalization warming up"** (D-49): hay señales, todavía no bastantes para generar mixes de calidad |
@@ -212,7 +212,7 @@ El patrón es **genérico para cualquier integración**, como exige D-15, no esp
 
 **`personalizationReadiness` (D-74) vive en ADR-0014.** Este ADR solo fija **cómo se observa**:
 
-- Los estados son **`insufficient` · `warming` · `ready`**. Sustituyen a la tripleta provisional `not_linked | warming_up | available` que figuraba en la revisión anterior de este documento; el caso "sin cuenta vinculada" deja de ser un estado y pasa a ser un **`reason_code`** (`not_linked`) dentro de `insufficient`, porque la falta de vinculación es una causa de cobertura insuficiente, no una dimensión distinta.
+- Los estados son **`insufficient` · `warming` · `ready`**. Sustituyen a la tripleta provisional `not_linked | warming_up | available` que figuraba en la revisión anterior de este documento; el caso "sin cuenta vinculada" deja de ser un estado y pasa a ser un **`reason_code`** (`not_linked`) dentro de `insufficient`, porque la falta de vinculación es una causa de cobertura insuficiente, no una dimensión distinta. (enmendado 2026-12-12, ver final)
 - **El cruce de umbral emite `personalization.status_changed` por SSE**, y es lo que permite que la Home cambie **sin reiniciar la app** (D-49).
 - El evento transporta `state` y `reason_code`, **nunca un porcentaje de cobertura** (D-37): no se muestran métricas inventadas ni se expone la métrica interna.
 - **`reason_code` registrados (revisión 2026-09-15, D-84):** `initial_generation_pending` acompaña a `state: warming` desde que el usuario cruza el umbral de ADR-0014 hasta que se publica su **primer** mix. El evento con `state: ready` se emite **solo al publicarse ese primer mix**, nunca al cruzar el umbral, para que el cliente no muestre personalización disponible sin contenido que enseñar (D-49). La generación inicial se escalona según ADR-0014 §3.3; este ADR solo transporta el estado.
@@ -398,3 +398,15 @@ nombre desconocido.
   respetando `Retry-After` y con 3 intentos como mucho por carátula y sesión de la app; con el canal
   conectado sólo hace una petición de respaldo a los 5 s. **Ninguna carátula se sondea en bucle.**
 - **`playlist.artwork_changed`** (mosaicos) sigue siendo diseño: llega con los mosaicos, M28 (D-248).
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Contexto y decisiones en ADR-0002 E.11-E.12; diseño en `docs/plans/listenbrainz-graph-provider.md` §1.8-§1.9.
+
+- **§8, `account.link_changed` (`linked`/`unlinked`):** el evento sigue recargando las pantallas sin reiniciar, pero
+  vincular o desvincular Last.fm ya no abre ni cierra la personalización: mixes, radio y recomendaciones existen para todo
+  usuario con historial, y desvincular no borra mixes. Los avisos «Vincula Last.fm» de Inicio y radio se sustituyen;
+  Last.fm pasa a ser una opción.
+- **§8, `reason_code = not_linked`:** la falta de vínculo deja de ser puerta de la personalización. `reason_code` se
+  deriva al servir, sin migrar el CHECK. Usuario sin historial (o con el historial apagado) y sin Last.fm: Inicio muestra
+  un mensaje explicado en el lugar de los mixes (D-464.4).

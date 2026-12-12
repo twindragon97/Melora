@@ -5,6 +5,7 @@
 - Enmienda: ADR-0014 §7.3/§11 (solape entre mixes; idempotencia del guardado), ADR-0011 §4b (mecanismo de
   `Idempotency-Key` para este caso), ADR-0036 punto 12 (etiquetas como material), `m23b-generation.md` §3.2 y §6 (clave de
   `mix`). Lo que no se menciona sigue vigente.
+- Enmendado el 2026-12-12 (D-462/D-463/D-464): duración de la resolución y radio sin Last.fm vinculado; ver final.
 - Origen: D-322, `docs/specifications/m23c-mixes.md` (detalle, números y piezas), `docs/discovery/m23c-inventory.md`,
   `docs/discovery/m23c-spotify-research.md`.
 
@@ -60,7 +61,7 @@ La pista de entrada abre la radio y da el título. Melora se aparta aquí de Spo
 invalidación en tiempo real, y el `api` no puede componer (no tiene acceso a la caché compartida ni al generador, m23b §6).
 
 **Consecuencia aceptada, pendiente del owner (spec Q-2):** no es instantánea. Con una semilla fría tarda minutos en tener 5
-pistas, porque toda resolución pasa por la cubeta de fondo y exige duración de Last.fm (DM-62).
+pistas, porque toda resolución pasa por la cubeta de fondo y exige duración de Last.fm (DM-62). (enmendado 2026-12-12, ver final)
 
 **Permiso nuevo:** el `api` gana `INSERT` en `mix` y `UPDATE` por columnas en `mix` (`last_requested_at`, `entry_kind`,
 `entry_ref`, `title`) y en `mix_generation_state` (`demand`, `not_before`). Hasta ahora sólo el worker escribía mixes.
@@ -115,3 +116,17 @@ el tipo por presencia de clave.
 
 Las descartadas de cada punto están en su sección. Además: hub *Made For You* con «Show all» (Spotify), descartado porque D-322.4
 pide filas en Home y el máximo de 6 por fila cabe sin él.
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Contexto y decisiones en ADR-0002 E.11-E.12; diseño en `docs/plans/listenbrainz-graph-provider.md` §1.2, §1.6 y §1.9.
+
+- **§3, duración (DM-62):** la resolución ya no exige duración **de Last.fm**. Usa la del proveedor que aportó el
+  candidato y, si falta, la de otro proveedor **legible**. Last.fm sin Pro no es legible, así que sus duraciones guardadas
+  no cuentan mientras falte Pro. En ListenBrainz la duración sale de `top-recordings` y de `metadata/recording`, y si falta,
+  de MusicBrainz `recording/<mbid>`. `NULL` sigue siendo «el proveedor no la tiene» y sin fila, «sin consultar». Motivo:
+  con la instancia en «Pro requerido», exigir la duración de Last.fm dejaba sin resolver todo candidato.
+- **§3, radio sin Last.fm vinculado (D-463, ADR-0002 E.8):** `POST /me/radios` y la radio sugerida dejan de exigir
+  `lastfm_link = linked`; la guarda de concurrencia de la publicación pasa a `app_user FOR SHARE`.
+- **§3, «la purga D-66»:** desvincular Last.fm ya no borra mixes ni radios. La purga de instancia de Last.fm los sigue
+  borrando y se regeneran con lo que funcione. §5 no cambia: la copia guardada no se purga.

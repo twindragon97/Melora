@@ -398,7 +398,7 @@ Tabla completa, vinculante en M22, por señal y método: ADR-0034 §6 (enmienda 
 3. Borrado de **todos** los datos derivados de Last.fm de ese usuario: caché de perfil de gusto, loved tracks importados, estado de sincronización y señales de recomendación alimentadas por Last.fm — es decir, **lo que el ToS 9.3 y la privacidad obligan a borrar**.
 4. **Desactivación del scrobbling y de la sincronización de loved** para ese usuario.
 5. **Purga de la cola de escritura pendiente.** Antes de confirmar, la UI **informa de cuántos scrobbles se descartarán**, sólo escuchas. **Sin envío final**, que queda superado (enmienda ADR-0034 / D-293.11, D-295.3, 2026-10-30). Se borran **todas** las filas del outbox de ese usuario en cualquier estado, `unconfirmed` y lápidas terminales incluidas (§4), y su cola de `track.love`/`unlove`. Borrar las lápidas no reabre el riesgo de duplicado: sin vinculación no se encola nada, y tras una revinculación solo se scrobblean reproducciones posteriores a ella (§4, sin backfill).
-6. **Invalidación de las recomendaciones y mixes dependientes** (`personalization.invalidated`, `personalization.status_changed { not_linked }`), y **refresco reactivo del cliente sin reiniciar la app** (D-15) vía `account.link_changed { state: unlinked }` (ADR-0009).
+6. **Invalidación de las recomendaciones y mixes dependientes** (`personalization.invalidated`, `personalization.status_changed { not_linked }`), y **refresco reactivo del cliente sin reiniciar la app** (D-15) vía `account.link_changed { state: unlinked }` (ADR-0009). (enmendado 2026-12-12, ver final)
 7. **La caché compartida no personal** (similares y tags por artista) **no se toca**: no contiene datos de ese usuario y la instancia sigue siendo licenciataria. Por eso §8 exige separarlas físicamente.
 8. Los **likes de la biblioteca privada de Melora no se borran** al desvincular: son estado propio (categoría B). Dejan de sincronizarse, y la UI lo dice.
 
@@ -408,7 +408,7 @@ Tabla completa, vinculante en M22, por señal y método: ADR-0034 §6 (enmienda 
 - **Lote en vuelo.** Una petición HTTP ya enviada no puede retirarse. Cuando el worker procese su resultado, el `UPDATE` de ese lote afectará a 0 filas: el resultado se descarta, **no se reintenta y no se reinserta nada**. La construcción de cada lote verifica dentro de su transacción de reclamación que la vinculación sigue activa.
 - El borrado **no deja referencias colgantes**: ni filas del outbox, ni trabajos planificados, ni contadores por `user_id` que apunten al usuario eliminado. Las métricas agregadas de §4 no lo identifican.
 
-**Fin de la integración de la instancia (ToS 9.3, [VERIFICADO-DOC]: *"delete all Last.fm Data in Your possession or control"*).** Existe una operación de administración real, **"Purgar todos los datos de Last.fm"**, que borra las cachés personales de todos los usuarios, la caché compartida, todas las `sk`, la `api_key` y el `shared_secret`. **Debe existir como función, no solo documentarse.** Se ejecuta manualmente y se **sugiere automáticamente** al desconfigurar las credenciales o tras un error 26 permanente.
+**Fin de la integración de la instancia (ToS 9.3, [VERIFICADO-DOC]: *"delete all Last.fm Data in Your possession or control"*).** Existe una operación de administración real, **"Purgar todos los datos de Last.fm"**, que borra las cachés personales de todos los usuarios, la caché compartida, todas las `sk`, la `api_key` y el `shared_secret`. **Debe existir como función, no solo documentarse.** Se ejecuta manualmente y se **sugiere automáticamente** al desconfigurar las credenciales o tras un error 26 permanente. (enmendado 2026-12-12, ver final)
 
 **Precisión de trazabilidad honesta:** 9.3 se dispara con la terminación del acuerdo entre **la instancia** y Last.fm. **El ToS no regula explícitamente el desvinculado de un usuario individual ni el borrado de un usuario de Melora [NO VERIFICADO]**; esas obligaciones vienen de D-15, D-24, la cláusula 2.8 de privacidad y la invariante del proyecto. El resultado es el mismo, pero no se atribuye a Last.fm una exigencia que es nuestra.
 
@@ -533,3 +533,13 @@ Se revisa este ADR si ocurre cualquiera de estas cosas:
 11. Se miden **duplicados o pérdidas de scrobbles** en uso real, o se descubre por observación el valor del límite diario o de las ventanas de timestamp. Si el umbral observado del código 3 es menor que `scrobble_enqueue_window_days`, se reduce la ventana de §4.
 12. **La medida de bytes de categoría A** demuestra que 50 MB es inalcanzable con una calidad de mix aceptable, o que sobra con mucho.
 13. **Cambia el modelo de negocio** (monetización, alojamiento comercial, publicidad, API pública): se activa §12 y, sin acuerdo previo, la purga de §10.
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Contexto y decisiones en ADR-0002 E.11-E.12; diseño en `docs/plans/listenbrainz-graph-provider.md` §1.9.
+
+- **§10, paso 6 (desvincular):** ya no invalida ni borra los mixes: mixes, radio y recomendaciones existen sin Last.fm
+  vinculado y se regeneran con lo que funcione. Siguen el refresco reactivo por `account.link_changed { state: unlinked }`
+  y los pasos 1-5 (la `sk` y los datos de Last.fm del usuario). `reason_code` se deriva al servir, sin migrar el CHECK.
+- **§10, fin de la integración de la instancia:** la purga borra del grafo compartido sólo `provider = 'lastfm'`; lo de
+  ListenBrainz no se toca. Los mixes y `mix_candidate_resolution` se siguen borrando y se regeneran con lo que funcione.

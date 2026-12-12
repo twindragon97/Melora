@@ -72,7 +72,7 @@ Trece módulos. Cada uno posee sus tablas y expone un API de módulo; nadie lee 
 | 5 | **Acquisition** | Download Queue, Acquisition Workers | Jobs, solicitantes, prioridades, reintentos, cancelación, protocolo con el worker, validación e ingesta del asset (D-02, D-09, D-34, D-35). **Y el lote (D-82): `BulkDownloadRequest`, las relaciones de solicitud por pista, su orden relativo, el estado de adquisición por pista y el progreso agregado (ADR-0005 §16). Es el único módulo que crea jobs** |
 | 6 | **Library** | Library, Playlist | Estado privado: likes, álbumes guardados, follows, playlists e ítems, "recently added", origen de playlist importada (D-03, D-10, D-12, D-18, D-31) |
 | 7 | **Discovery & Search** | Search | Orquestación de búsqueda (catálogo local + `MusicCatalogProvider`), páginas de artista/álbum con discografía completa y estado de disponibilidad (D-08), detección de URL de Spotify en la búsqueda (D-30) |
-| 8 | **Personalization** | Recommendation Engine, Mix Generator | Perfil musical, estrategias de mix, generación y regeneración, "guardar como playlist" (D-13, D-14). **Nunca dispara descargas** |
+| 8 | **Personalization** | Recommendation Engine, Mix Generator | Perfil musical, estrategias de mix, generación y regeneración, "guardar como playlist" (D-13, D-14; enmendado 2026-12-12, ver final). **Nunca dispara descargas** |
 | 9 | **Playback & History** | Playback History, Scrobbling | Eventos de reproducción, cola/now playing del lado servidor, historial privado, reglas de scrobble y **outbox** idempotente con backoff (D-43) |
 | 10 | **Integrations** | (contenedor) | `integrations/youtube_music`, `integrations/spotify_import`, `integrations/lastfm`. Un submódulo por proveedor = un dominio de fallo (ADR-0002, D-40) |
 | 11 | **Administration** | Administration | Configuración de servidor, credenciales de proveedor cifradas (D-29), vistas globales de cola con atribución (D-45), gestión de usuarios e invitaciones, mantenimiento, estado del sistema |
@@ -199,7 +199,7 @@ El único punto donde la resiliencia justifica de verdad una frontera de proceso
 3. **Transporte de tiempo real** (WebSocket frente a SSE frente a polling, UI-Q27) → ADR-0009. **Contrato de API y versionado cliente/servidor** (UI-Q29) → **ADR-0011** (API Contract and Versioning), aprobado el 2026-09-12.
 4. **Modelo de job en detalle**: estados, prioridades, equidad entre usuarios y reintentos → ya resuelto en ADR-0005. **El lote y el estado por pista (D-82) → ADR-0005 §16.** La **matriz de compatibilidad real de codecs en Android y Windows** que D-39 exige verificar antes de decidir cuándo transcodificar → ADR-0008.
 5. **Protocolo real de Last.fm**, seguridad del callback público y anti-bucles de la sincronización → investigación ya entregada en `docs/specifications/integrations/lastfm.md`; el ADR que la formaliza es **ADR-0012** (Last.fm Integration), aprobado el 2026-09-12.
-6. **Qué muestra Home sin Last.fm** (residuo D-14) y **de dónde salen los géneros de Browse** (residuo D-13).
+6. **Qué muestra Home sin Last.fm** (residuo D-14) y **de dónde salen los géneros de Browse** (residuo D-13). (enmendado 2026-12-12, ver final)
 7. **Notificaciones push del sistema** (UI-Q28) y observabilidad/backup (fase 9).
 8. **Contrato HTTP y eventos del lote (D-82)**: el recurso de `BulkDownloadRequest`, su progreso agregado y la acción "Cancel Download All" no están en **ADR-0011** (que solo define `POST /me/downloads` por pista) ni en **ADR-0009** (que solo define eventos `download.*` por job). Hay que añadirlos en esos dos ADR antes de congelar `/api/v1`; la semántica ya está fijada en ADR-0005 §16 y no vuelve a decidirse.
 
@@ -246,3 +246,14 @@ comprueba).
 La frontera 12 («el origen es una etiqueta de procedencia, nunca una rama de comportamiento») tiene una
 excepción declarada: `store.LOOSE_ORIGINS` decide si una solicitud es suelta (ADR-0028 §5.2, D-228) y si
 volver a pedir una pista en pausa la reanuda (D-239). Ver la enmienda del mismo día en ADR-0005.
+
+## Enmienda 2026-12-12 (D-462/D-463/D-464)
+
+Contexto y decisiones en ADR-0002 E.11-E.12; diseño en `docs/plans/listenbrainz-graph-provider.md`.
+
+- **Módulo 8, Personalization:** la cita a D-14 queda sin efecto (D-462.2 la deroga). Genera mixes, radio y
+  recomendaciones para todo usuario con historial, tenga o no proveedor vinculado; el grafo de similitud es de instancia
+  (Last.fm y ListenBrainz + MusicBrainz). Sigue sin disparar descargas.
+- **Residuo 6, primera mitad («Qué muestra Home sin Last.fm»), acotado por D-464.4:** con historial, los mixes del grafo
+  de instancia; sin historial (o con el historial apagado) y sin Last.fm, un mensaje explicado en el lugar de los mixes,
+  con el texto final pendiente de la pieza C3 del plan. La segunda mitad (géneros de Browse) no cambia.
