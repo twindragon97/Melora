@@ -1,7 +1,17 @@
 import pytest
 
 from melora.personalization.profile import Seed
-from melora.personalization.scoring import MATCH_FLOOR, score_own_artists, score_similar_artists
+from melora.personalization.scoring import (
+    MATCH_FLOOR,
+    MATCH_FLOORS,
+    ProviderSimilar,
+    provider_similar,
+    rank_similar_artists,
+    ranked_neighbours,
+    score_own_artists,
+    score_similar_artists,
+    score_similar_by_provider,
+)
 
 
 def seed(key: str, weight: int, can_expand: bool = True) -> Seed:
@@ -100,3 +110,86 @@ def test_own_artists_by_weight_then_key() -> None:
 
 def test_own_artists_empty() -> None:
     assert score_own_artists([]) == ()
+
+
+GRAPH_A = {"s": {"a1": 0.30, "a2": 0.26}}
+GRAPH_B = {"s": {"b1": 0.95, "a2": 0.90}}
+
+
+def test_match_floors_per_provider() -> None:
+    assert MATCH_FLOORS == {"lastfm": 0.25, "listenbrainz": 0.5}
+    assert MATCH_FLOOR == MATCH_FLOORS["lastfm"]
+
+
+def test_rank_interleaves_without_summing_or_sorting_by_score() -> None:
+    similar = ProviderSimilar(by_provider={"lastfm": GRAPH_A, "listenbrainz": GRAPH_B})
+    result = rank_similar_artists([seed("s", 1)], similar)
+    assert [item.artist_key for item in result] == ["a1", "b1", "a2"]
+
+
+def test_rank_ignores_insertion_order_of_providers() -> None:
+    similar = ProviderSimilar(by_provider={"listenbrainz": GRAPH_B, "lastfm": GRAPH_A})
+    assert [name for name, _ in similar.graphs()] == ["lastfm", "listenbrainz"]
+    result = rank_similar_artists([seed("s", 1)], similar)
+    assert [item.artist_key for item in result] == ["a1", "b1", "a2"]
+
+
+def test_repeated_artist_appears_once_in_first_position() -> None:
+    similar = ProviderSimilar(by_provider={"lastfm": {"s": {"x": 0.9, "y": 0.8}}, "listenbrainz": {"s": {"x": 0.9}}})
+    result = rank_similar_artists([seed("s", 1)], similar)
+    assert [item.artist_key for item in result] == ["x", "y"]
+
+
+def test_floor_is_per_provider() -> None:
+    similar = ProviderSimilar(
+        by_provider={"lastfm": {"s": {"y": 0.30}}, "listenbrainz": {"s": {"x": 0.40}}}
+    )
+    by_provider = dict(score_similar_by_provider([seed("s", 1)], similar))
+    assert [item.artist_key for item in by_provider["lastfm"]] == ["y"]
+    assert by_provider["listenbrainz"] == ()
+
+
+def test_flat_dict_is_the_lastfm_graph() -> None:
+    assert provider_similar(GRAPH_A) == ProviderSimilar(by_provider={"lastfm": GRAPH_A})
+    flat = rank_similar_artists([seed("s", 1)], GRAPH_A)
+    assert flat == rank_similar_artists([seed("s", 1)], ProviderSimilar({"lastfm": GRAPH_A}))
+    assert as_pairs(flat) == as_pairs(score_similar_artists([seed("s", 1)], GRAPH_A))
+
+
+def test_provider_similar_returns_existing_instance() -> None:
+    similar = ProviderSimilar(by_provider={"lastfm": GRAPH_A})
+    assert provider_similar(similar) is similar
+
+
+def test_unknown_provider_is_rejected() -> None:
+    with pytest.raises(ValueError, match="unknown graph provider"):
+        ProviderSimilar(by_provider={"spotify": GRAPH_A})
+
+
+def test_provider_without_floor_fails_closed() -> None:
+    similar = ProviderSimilar(by_provider={"listenbrainz": GRAPH_B})
+    with pytest.raises(KeyError):
+        rank_similar_artists([seed("s", 1)], similar, match_floors={"lastfm": 0.25})
+
+
+def test_neighbours_union_and_provider_filter() -> None:
+    similar = ProviderSimilar(by_provider={"lastfm": GRAPH_A, "listenbrainz": GRAPH_B})
+    assert similar.neighbours("s") == {"a1", "a2", "b1"}
+    assert similar.neighbours("s", "listenbrainz") == {"b1", "a2"}
+    assert similar.neighbours("other") == frozenset()
+
+
+def test_ranked_neighbours_without_floors_keeps_everything() -> None:
+    similar = ProviderSimilar(by_provider={"lastfm": {"s": {"a": 0.1, "b": 0.2}}, "listenbrainz": {"s": {"c": 0.3}}})
+    assert ranked_neighbours(similar, "s") == ("b", "c", "a")
+
+
+def test_ranked_neighbours_with_floors_filters_per_provider() -> None:
+    similar = ProviderSimilar(
+        by_provider={"lastfm": {"s": {"a": 0.1, "b": 0.3}}, "listenbrainz": {"s": {"c": 0.4, "d": 0.6}}}
+    )
+    assert ranked_neighbours(similar, "s", match_floors=MATCH_FLOORS) == ("b", "d")
+
+
+def test_ranked_neighbours_ties_break_by_key() -> None:
+    assert ranked_neighbours({"s": {"b": 0.5, "a": 0.5}}, "s") == ("a", "b")
