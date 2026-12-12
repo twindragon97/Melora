@@ -189,6 +189,9 @@ otra. Cada una deja la batería verde.
 - Una **parada** de Last.fm (`suspended`, que sólo se levanta a mano; `invalid_key` y `bad_signature`, que limpia el
   arranque) deja ilegible su grafo entero mientras dure, como pide §1.3 del plan. Ninguna es transitoria por sí sola,
   y `seed_graph_known` vacío impide borrar mixes durante la parada.
+- Un género que sale en los dos proveedores une sus `tag_keys` pero conserva `seed_keys`, nombre y `score` del
+  primero (S2.4, `dc20417e`); el Jaccard de semillas usa sólo las del primero. Revisable si se ven géneros duplicados
+  con LB real.
 - Deep Cuts de LB depende de que S4 recorte a N ≥ 11.
 - Con Last.fm ilegible y LB sin token no hay material por artista hasta S8d (esperado).
 - Las demandas del worker (`pool_demand`, `radio_demand`, duraciones) calcularán demanda Last.fm sobre vecinos LB; la
