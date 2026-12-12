@@ -168,7 +168,7 @@ def test_unknown_provider_is_rejected() -> None:
 
 def test_provider_without_floor_fails_closed() -> None:
     similar = ProviderSimilar(by_provider={"listenbrainz": GRAPH_B})
-    with pytest.raises(KeyError):
+    with pytest.raises(KeyError, match="listenbrainz"):
         rank_similar_artists([seed("s", 1)], similar, match_floors={"lastfm": 0.25})
 
 

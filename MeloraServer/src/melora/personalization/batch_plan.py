@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 from melora.personalization.artist_mix import ARTIST_MIX_MAX, select_artist_mix, select_artist_seeds
 from melora.personalization.daily import select_daily
-from melora.personalization.daily_groups import SimilarGraph, group_seeds
+from melora.personalization.daily_groups import group_seeds
 from melora.personalization.scoring import SimilarInput
 from melora.personalization.deep_cuts import TopTrack, select_deep_cuts
 from melora.personalization.discovery import select_discovery

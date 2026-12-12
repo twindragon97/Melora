@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from melora.personalization.generation_snapshot_store import (
+from melora.personalization.graph_rows import (
     contributing_of,
     fold_artist_tags,
     fold_similar,

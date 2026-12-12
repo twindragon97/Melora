@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.lastfm.artist_graph import replaces_rows
 from melora.lastfm.track_duration_store import insert_tag_durations
-from melora.personalization.generation_snapshot_store import fold_artist_tags, fold_tag_tracks
+from melora.personalization.graph_rows import fold_artist_tags, fold_tag_tracks
 from melora.personalization.graph_provider_access import GRAPH_PROVIDERS
 from melora.personalization.profile import TrackKey
 from melora.personalization.tag_fill import ArtistTag, TagTrack

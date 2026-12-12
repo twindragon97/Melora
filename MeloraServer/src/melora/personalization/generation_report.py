@@ -26,6 +26,7 @@ facturar. Aproximaciones, a propósito:
 from __future__ import annotations
 
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -116,7 +117,7 @@ class GenerationReport:
 
 
 def count_similar(
-    seed_keys: set[str], excluded: set[str] | frozenset[str], similar: SimilarInput
+    seed_keys: Collection[str], excluded: Collection[str], similar: SimilarInput
 ) -> tuple[int, int]:
     """(candidatos, por encima del suelo) sobre la unión de vecinos de las semillas en todos los proveedores.
 

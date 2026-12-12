@@ -284,6 +284,8 @@ def _lastfm_poll_loops(
     )
     tag_store = PostgresTagCacheStore(engine)
     cache_usage = PostgresCacheUsageStore(engine)
+    # Aquí la clave de Last.fm siempre está configurada: sin credenciales la función ya salió antes
+    # (`lastfm_key_configured=True` de los almacenes de abajo).
     signal_reader = SignalReader(
         SignalTurnStore(engine, duration_demand=True),
         PostgresSignalStore(engine),

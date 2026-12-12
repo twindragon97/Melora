@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
 from melora.personalization.scoring import SimilarInput, is_valid_match, provider_similar
 
 #: Umbral de afinidad por proveedor: las escalas de `match` no son comparables entre ellos.
-DAILY_GROUP_AFFINITIES: Mapping[str, float] = {LASTFM: 0.25, LISTENBRAINZ: 0.5}
+DAILY_GROUP_AFFINITIES: Mapping[str, float] = MappingProxyType({LASTFM: 0.25, LISTENBRAINZ: 0.5})
 DAILY_GROUP_AFFINITY = DAILY_GROUP_AFFINITIES[LASTFM]
 DAILY_GROUP_MIN_SEEDS = 2
 DAILY_GROUP_MIN_SHARE = 0.10

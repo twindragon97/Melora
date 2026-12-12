@@ -4,7 +4,7 @@ Una sola conexión de lectura con el rol del worker; el perfil llega ya cargado 
 orden importa: primero los similares de las semillas, con ellos las exclusiones y el pool de Discovery, y sólo
 entonces las mejores pistas de las semillas y del pool. Las exclusiones reutilizan las lecturas de
 `profile_store` (`read_artist_signals`), sin SQL duplicado. Todas las consultas de usuario filtran por
-`user_id`; las cachés de Last.fm son compartidas y se piden por clave de artista.
+`user_id`; las cachés del grafo (Last.fm, ListenBrainz) son compartidas y se piden por clave de artista.
 
 Generaciones («las 2 generaciones anteriores» a la que se va a construir):
 - `published_tracks[ref]`: pistas de `current_generation` del mix.
@@ -20,7 +20,7 @@ Generaciones («las 2 generaciones anteriores» a la que se va a construir):
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -44,7 +44,14 @@ from melora.personalization.graph_provider_access import (
     graph_inputs,
     graph_provider_access,
 )
-from melora.personalization.provider_merge import merge_by_rank, provider_index
+from melora.personalization.graph_rows import (
+    contributing_of,
+    fold_artist_tags,
+    fold_similar,
+    fold_tag_tracks,
+    fold_top_tracks,
+    known_radio_graph,
+)
 from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
@@ -208,12 +215,12 @@ class GenerationSnapshot:
     previous_radio_seed: str | None = None
     #: Radios `on_demand` del usuario: la tanda las compone aunque su artista no sea semilla del perfil.
     on_demand_radios: tuple[OnDemandRadio, ...] = ()
-    #: Semillas de las radios `on_demand` cuyo grafo (`similar` y `top_tracks`) ya se leyó de Last.fm, con datos o sin
-    #: ellos: mientras falte, la radio no se da por «sin grafo».
+    #: Semillas de las radios `on_demand` cuyo grafo (`similar` y `top_tracks`) ya se leyó de algún proveedor
+    #: legible, con datos o sin ellos: mientras falte, la radio no se da por «sin grafo».
     radio_graph_known: frozenset[str] = frozenset()
-    #: Nombre con el que Last.fm listó a los similares de las semillas de radio, para pedir sus `top_tracks`.
+    #: Nombre con el que el proveedor listó a los similares de las semillas de radio, para pedir sus `top_tracks`.
     radio_similar_names: dict[str, str] = field(default_factory=dict)
-    #: Semillas del perfil cuyo grafo de similares ya se leyó de Last.fm (`similar_status`): sin leer, no se
+    #: Semillas del perfil cuyo grafo de similares ya se leyó de algún proveedor legible: sin leer, no se
     #: sabe si un mix sembrado vencido dejó de ser candidato y no se borra (`unverifiable_seeded`).
     seed_graph_known: frozenset[str] = frozenset()
     #: Por capacidad: proveedores de cuyas filas se lee, a los que se puede pedir datos, y los que aportaron filas.
@@ -320,77 +327,6 @@ class PostgresGenerationSnapshotStore:
             fetchable=access.fetchable,
             contributing=contributing,
         )
-
-
-def contributing_of(providers_with_rows: Iterable[str]) -> tuple[str, ...]:
-    """Los proveedores que aportaron al menos una fila, en el orden fijo."""
-    present = set(providers_with_rows)
-    return tuple(provider for provider in GRAPH_PROVIDERS if provider in present)
-
-
-def known_radio_graph(rows: Iterable[Mapping[str, Any]], fetchable: Mapping[str, tuple[str, ...]]) -> frozenset[str]:
-    """Artistas de radio cuyo grafo se da por leído.
-
-    Una mitad (similares o pistas) cuenta como leída si algún proveedor legible ya respondió o si no hay a quién
-    pedírsela: sin esto, con un solo proveedor sin acceso la radio `on_demand` no cerraría nunca.
-    """
-    similar_unfetchable = not fetchable[SIMILAR_ARTISTS]
-    top_tracks_unfetchable = not fetchable[ARTIST_TOP_TRACKS]
-    return frozenset(
-        row["artist_key"]
-        for row in rows
-        if (row["similar_known"] or similar_unfetchable) and (row["top_tracks_known"] or top_tracks_unfetchable)
-    )
-
-
-def fold_similar(rows: Iterable[Mapping[str, Any]]) -> ProviderSimilar:
-    """Un grafo por proveedor: la misma pareja en dos proveedores no se pisa."""
-    graphs: dict[str, dict[str, dict[str, float]]] = {}
-    for row in rows:
-        graphs.setdefault(row["provider"], {}).setdefault(row["artist_key"], {})[row["similar_key"]] = float(
-            row["match"]
-        )
-    return ProviderSimilar(by_provider=graphs)
-
-
-def fold_top_tracks(rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[TopTrack, ...]]:
-    """Por artista, las pistas de todos los proveedores por rondas de `rank`, sin renumerar y sin repetir título."""
-    grouped: dict[str, dict[str, list[TopTrack]]] = {}
-    for row in rows:
-        track = TopTrack(row["title"], row["title_key"], row["rank"], row["provider"])
-        grouped.setdefault(row["artist_key"], {}).setdefault(row["provider"], []).append(track)
-    return {
-        artist: merge_by_rank(by_provider, rank=lambda track: track.rank, key=lambda track: track.title_key)
-        for artist, by_provider in grouped.items()
-    }
-
-
-def fold_artist_tags(rows: Iterable[Mapping[str, Any]]) -> dict[str, tuple[ArtistTag, ...]]:
-    """Las filas llegan ya ordenadas por (artista, proveedor fijo, peso, etiqueta): se agrupan por artista."""
-    grouped: dict[str, list[ArtistTag]] = defaultdict(list)
-    for row in rows:
-        grouped[row["artist_key"]].append(ArtistTag(row["tag_key"], row["weight"], row["tag_name"], row["provider"]))
-    return {artist: tuple(tags) for artist, tags in grouped.items()}
-
-
-def fold_tag_tracks(
-    rows: Iterable[Mapping[str, Any]],
-) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]]]:
-    """Por etiqueta, las pistas de todos los proveedores por rondas de `rank`; el nombre es del primero en orden fijo."""
-    ordered = sorted(rows, key=lambda row: provider_index(row["provider"]))
-    grouped: dict[str, dict[str, list[TagTrack]]] = {}
-    names: dict[TrackKey, tuple[str, str]] = {}
-    for row in ordered:
-        track = TagTrack(row["artist_key"], row["title_key"], row["rank"], row["provider"])
-        grouped.setdefault(row["tag_key"], {}).setdefault(row["provider"], []).append(track)
-        names.setdefault((row["artist_key"], row["title_key"]), (row["artist_name"], row["title"]))
-    tracks = {
-        tag: merge_by_rank(
-            by_provider, rank=lambda track: track.rank, key=lambda track: (track.artist_key, track.title_key)
-        )
-        for tag, by_provider in grouped.items()
-    }
-    return tracks, names
 
 
 def _graph_params(keys: list[str], readable: tuple[str, ...]) -> dict[str, Any]:
