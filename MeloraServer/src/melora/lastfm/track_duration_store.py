@@ -1,4 +1,4 @@
-"""Caché compartida de duraciones de Last.fm: `lastfm_track_duration`.
+"""Caché compartida de duraciones de Last.fm: `graph_track_duration`.
 
 Sin usuario: la duración de una pista no es dato privado. `duration_s` NULL quiere decir «Last.fm no la tiene»
 (TTL corto); «sin consultar» es no tener fila, y un error transitorio no deja fila. Sin registros: nada de aquí
@@ -23,7 +23,7 @@ DURATION_TTL_UNKNOWN = timedelta(days=7)
 
 # `track.getInfo` puede reescribir hasta una fila vigente: es la consulta dirigida y manda sobre la de la etiqueta.
 _UPSERT_TRACK_INFO = text(
-    "INSERT INTO lastfm_track_duration "
+    "INSERT INTO graph_track_duration "
     "(provider, artist_key, title_key, normalizer_version, duration_s, source, checked_at, expires_at) "
     "VALUES ('lastfm', :artist_key, :title_key, :version, :duration_s, :source, now(), "
     "now() + make_interval(secs => CAST(:ttl_seconds AS double precision))) "
@@ -35,15 +35,15 @@ _UPSERT_TRACK_INFO = text(
 # La lista de una etiqueta nunca pisa una fila vigente; una vencida (o de otra versión del normalizador)
 # sí se sustituye, para que no quede una duración muerta que sólo `track.getInfo` podría renovar.
 _INSERT_TAG_TOP_TRACK = text(
-    "INSERT INTO lastfm_track_duration "
+    "INSERT INTO graph_track_duration "
     "(provider, artist_key, title_key, normalizer_version, duration_s, source, checked_at, expires_at) "
     "VALUES ('lastfm', :artist_key, :title_key, :version, :duration_s, :source, now(), "
     "now() + make_interval(secs => CAST(:ttl_seconds AS double precision))) "
     "ON CONFLICT (provider, artist_key, title_key) DO UPDATE SET "
     "normalizer_version = EXCLUDED.normalizer_version, duration_s = EXCLUDED.duration_s, "
     "source = EXCLUDED.source, checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at "
-    "WHERE lastfm_track_duration.expires_at <= now() "
-    "OR lastfm_track_duration.normalizer_version <> EXCLUDED.normalizer_version"
+    "WHERE graph_track_duration.expires_at <= now() "
+    "OR graph_track_duration.normalizer_version <> EXCLUDED.normalizer_version"
 )
 
 

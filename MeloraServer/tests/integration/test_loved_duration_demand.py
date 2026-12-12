@@ -95,7 +95,7 @@ class Harness:
 
     async def duration(self, artist_key: str, title: str, *, expired: bool = False, version: int = 1) -> None:
         await self.x(
-            "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, source, "
+            "INSERT INTO graph_track_duration (artist_key, title_key, normalizer_version, duration_s, source, "
             "checked_at, expires_at) VALUES (:a, :t, :v, 200, 'track_get_info', now(), "
             + ("now() - interval '1 day'" if expired else "now() + interval '30 days'")
             + ")",
@@ -128,7 +128,7 @@ async def h(test_db_env: Settings):
         yield harness
     finally:
         await harness.x("DELETE FROM app_user WHERE id = ANY(:ids)", ids=harness.user_ids)
-        await harness.x("DELETE FROM lastfm_track_duration WHERE artist_key = ANY(:keys)", keys=harness.artist_keys)
+        await harness.x("DELETE FROM graph_track_duration WHERE artist_key = ANY(:keys)", keys=harness.artist_keys)
         await owner.dispose()
         await worker.dispose()
 

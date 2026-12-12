@@ -1,7 +1,7 @@
-"""Caché compartida de `tag.getTopTracks`: `lastfm_tag_cache` y `lastfm_tag_top_track`.
+"""Caché compartida de `tag.getTopTracks`: `graph_tag` y `graph_tag_track`.
 
 Sin usuario y sin guarda de vínculo: la lista de una etiqueta no es dato privado y no la dispara un dato privado
-(el nombre de la etiqueta sale de `lastfm_artist_tag`, que ya es compartida). Sin registros: nada de aquí sale a
+(el nombre de la etiqueta sale de `graph_artist_tag`, que ya es compartida). Sin registros: nada de aquí sale a
 un log.
 """
 
@@ -22,30 +22,30 @@ from melora.personalization.wanted_tags import TagCacheState
 from melora.providers.lastfm_signal_parsers import TagTopTrackRow
 
 _SELECT_ARTIST_TAGS = text(
-    "SELECT artist_key, tag_key, tag_name, weight FROM lastfm_artist_tag "
+    "SELECT artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
     "WHERE artist_key = ANY(:keys) ORDER BY artist_key, weight DESC, tag_key"
 )
 _SELECT_TAG_TOP_TRACKS = text(
-    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM lastfm_tag_top_track "
+    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
     "WHERE tag_key = ANY(:keys) ORDER BY tag_key, rank"
 )
 _SELECT_CACHE_STATE = text(
-    "SELECT tag_key, normalizer_version, next_due_at FROM lastfm_tag_cache "
+    "SELECT tag_key, normalizer_version, next_due_at FROM graph_tag "
     "WHERE tag_key = ANY(:keys) AND next_due_at IS NOT NULL"
 )
 _SELECT_PREVIOUS_STATUS = text(
-    "SELECT status FROM lastfm_tag_cache WHERE provider = 'lastfm' AND tag_key = :tag_key FOR UPDATE"
+    "SELECT status FROM graph_tag WHERE provider = 'lastfm' AND tag_key = :tag_key FOR UPDATE"
 )
 _UPSERT_CACHE = text(
-    "INSERT INTO lastfm_tag_cache (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+    "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
     "VALUES ('lastfm', :tag_key, :tag_name, :version, :status, :next_due_at) "
     "ON CONFLICT (provider, tag_key) DO UPDATE SET tag_name = EXCLUDED.tag_name, "
     "normalizer_version = EXCLUDED.normalizer_version, status = EXCLUDED.status, "
     "next_due_at = EXCLUDED.next_due_at"
 )
-_DELETE_ROWS = text("DELETE FROM lastfm_tag_top_track WHERE provider = 'lastfm' AND tag_key = :tag_key")
+_DELETE_ROWS = text("DELETE FROM graph_tag_track WHERE provider = 'lastfm' AND tag_key = :tag_key")
 _INSERT_ROW = text(
-    "INSERT INTO lastfm_tag_top_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+    "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
     "VALUES ('lastfm', :tag_key, :artist_key, :title_key, :artist_name, :title, :rank) "
     "ON CONFLICT (provider, tag_key, artist_key, title_key) DO NOTHING"
 )

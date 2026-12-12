@@ -46,7 +46,7 @@ async def _seed(e: E, *, with_history: bool = True):  # noqa: F811
         other = f"{no_graph} sim{index}"
         await e.graph(other, similars=0, tags=0)
         await e.x(
-            "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) VALUES (:k, :s, :s, 0.9)",
+            "INSERT INTO graph_similar_artist (artist_key, similar_key, similar_name, match) VALUES (:k, :s, :s, 0.9)",
             k=no_graph,
             s=other,
         )
@@ -252,8 +252,8 @@ async def test_un_artist_mix_vencido_con_la_cache_de_su_semilla_vaciada_no_se_bo
     assert seed2 in artist
     # Caché vencida o Last.fm caído: el grafo de Seed2 no está. La semilla sigue en el perfil, así que no se sabe
     # si dejó de bastar y su mix vencido se conserva (R-sG3).
-    await e.x("DELETE FROM lastfm_similar_artist WHERE artist_key = :k", k=seed2)
-    await e.x("UPDATE lastfm_artist_cache SET similar_status = NULL WHERE artist_key = :k", k=seed2)
+    await e.x("DELETE FROM graph_similar_artist WHERE artist_key = :k", k=seed2)
+    await e.x("UPDATE graph_artist SET similar_status = NULL WHERE artist_key = :k", k=seed2)
     await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :i", i=artist[seed2]["id"])
 
     await _regenerate(e, runner, guard)

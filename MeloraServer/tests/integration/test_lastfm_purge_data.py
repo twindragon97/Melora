@@ -85,12 +85,12 @@ PRIVATE_TABLES = (
     "lastfm_love_sent",
 )
 SHARED_TABLES = (
-    "lastfm_artist_cache",
-    "lastfm_similar_artist",
-    "lastfm_artist_tag",
-    "lastfm_tag_cache",
-    "lastfm_tag_top_track",
-    "lastfm_track_duration",
+    "graph_artist",
+    "graph_similar_artist",
+    "graph_artist_tag",
+    "graph_tag",
+    "graph_tag_track",
+    "graph_track_duration",
     "mix_candidate_resolution",
     "lastfm_cache_usage",
 )
@@ -101,11 +101,11 @@ async def _seed_shared(p: P, key: str) -> None:
     await p.seed_shared(key)
     tag_key = f"tag-{key}"
     await p.x(
-        "INSERT INTO lastfm_tag_cache (tag_key, tag_name, normalizer_version) VALUES (:k, 'Rock', 1)", k=tag_key
+        "INSERT INTO graph_tag (tag_key, tag_name, normalizer_version) VALUES (:k, 'Rock', 1)", k=tag_key
     )
     for rank in (1, 2):
         await p.x(
-            "INSERT INTO lastfm_tag_top_track (tag_key, artist_key, title_key, artist_name, title, rank) "
+            "INSERT INTO graph_tag_track (tag_key, artist_key, title_key, artist_name, title, rank) "
             "VALUES (:k, :a, :t, 'Artista', 'Titulo', :r)",
             k=tag_key,
             a=f"{key}-a{rank}",

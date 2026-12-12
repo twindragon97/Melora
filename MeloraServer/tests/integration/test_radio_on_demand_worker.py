@@ -41,7 +41,7 @@ async def _graph(e: E, label: str, *, with_catalog: bool = True) -> tuple[str, l
     """Un artista con su caché de Last.fm leída (`similar` y `top_tracks` conocidos) y sus pistas en catálogo."""
     key = e.key(label)
     await e.graph(key, similars=0, tags=0)
-    await e.x("UPDATE lastfm_artist_cache SET top_tracks_status = 'ok' WHERE artist_key = :k", k=key)
+    await e.x("UPDATE graph_artist SET top_tracks_status = 'ok' WHERE artist_key = :k", k=key)
     track_ids: list[uuid.UUID] = []
     if with_catalog:
         artist_id = await e.artist(e.name(label))

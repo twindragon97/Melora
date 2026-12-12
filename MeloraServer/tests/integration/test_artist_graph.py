@@ -39,7 +39,7 @@ from tests.integration.test_signal_turns import (
     error_responder,
 )
 
-GRAPH_TABLES = ("lastfm_artist_cache", "lastfm_similar_artist", "lastfm_artist_tag")
+GRAPH_TABLES = ("graph_artist", "graph_similar_artist", "graph_artist_tag")
 FAR = NOW + timedelta(days=400)
 
 
@@ -149,7 +149,7 @@ class GraphHarness(Harness):
         top_tracks_due: datetime | None = FAR,
     ) -> None:
         await self.x(
-            "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
+            "INSERT INTO graph_artist (artist_key, artist_name, normalizer_version, similar_status, "
             "tags_status, similar_next_due_at, tags_next_due_at, top_tracks_status, top_tracks_next_due_at) "
             "VALUES (:k, :k, 1, "
             "CASE WHEN CAST(:s AS timestamptz) IS NULL THEN NULL ELSE 'ok' END, "
@@ -166,15 +166,15 @@ class GraphHarness(Harness):
         )
 
     async def cache(self, key: str):
-        rows = await self.q("SELECT * FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
+        rows = await self.q("SELECT * FROM graph_artist WHERE artist_key = :k", k=key)
         return dict(rows[0]) if rows else None
 
     async def similar(self, key: str) -> dict[str, float]:
-        rows = await self.q("SELECT similar_key, match FROM lastfm_similar_artist WHERE artist_key = :k", k=key)
+        rows = await self.q("SELECT similar_key, match FROM graph_similar_artist WHERE artist_key = :k", k=key)
         return {r["similar_key"]: r["match"] for r in rows}
 
     async def tags(self, key: str) -> dict[str, int]:
-        rows = await self.q("SELECT tag_key, weight FROM lastfm_artist_tag WHERE artist_key = :k", k=key)
+        rows = await self.q("SELECT tag_key, weight FROM graph_artist_tag WHERE artist_key = :k", k=key)
         return {r["tag_key"]: r["weight"] for r in rows}
 
     async def children(self, kind: str, key: str) -> dict:
@@ -193,7 +193,7 @@ async def g(test_db_env: Settings):
         yield harness
     finally:
         await harness.x("DELETE FROM app_user WHERE id = ANY(:ids)", ids=harness.user_ids)
-        await harness.x("DELETE FROM lastfm_artist_cache WHERE artist_key LIKE :p", p=f"{harness.prefix}-%")
+        await harness.x("DELETE FROM graph_artist WHERE artist_key LIKE :p", p=f"{harness.prefix}-%")
         await _reset_instance_state(harness)
         await owner.dispose()
         await worker.dispose()
@@ -218,7 +218,7 @@ async def test_dos_usuarios_con_la_misma_semilla_dejan_una_fila_una_peticion_y_n
     ]
     assert len(g.requests) == len(GRAPH_KINDS)
     assert all("user" not in p and "sk" not in p for p in g.requests), "las peticiones del grafo no llevan usuario"
-    assert len(await g.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=shared)) == 1
+    assert len(await g.q("SELECT 1 FROM graph_artist WHERE artist_key = :k", k=shared)) == 1
     assert await g.similar(shared) and await g.tags(shared)
 
     columns = await g.q(
@@ -456,7 +456,7 @@ async def test_dos_nombres_con_la_misma_clave_no_rompen_la_pk_y_gana_el_mayor(g:
     assert await record(g, guard, key, "tags", "ok", tags)
     assert await g.similar(key) == {"rock": pytest.approx(0.8)}
     assert await g.tags(key) == {"rock": 90}
-    names = await g.q("SELECT similar_name FROM lastfm_similar_artist WHERE artist_key = :k", k=key)
+    names = await g.q("SELECT similar_name FROM graph_similar_artist WHERE artist_key = :k", k=key)
     assert [r["similar_name"] for r in names] == ["ROCK"]
 
 
@@ -570,7 +570,7 @@ async def test_el_reclamo_ve_trabajo_de_grafo_exactamente_cuando_lo_ve_pick_grap
         await g.put_cache(key)
     assert await claim_agrees(g, guard) is False, "todo vigente y sin señales vencidas: no se reclama"
 
-    await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=keys[1])
+    await g.x("DELETE FROM graph_artist WHERE artist_key = :k", k=keys[1])
     assert await claim_agrees(g, guard) is True, "una semilla sin fila de caché"
 
     await g.put_cache(keys[1])
@@ -603,7 +603,7 @@ async def test_corte_de_diez_semillas_en_insufficient(g: GraphHarness) -> None:
         await g.put_cache(key)
 
     assert await claim_agrees(g, guard) is False, "las semillas 11 y 12 quedan fuera del corte"
-    await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=keys[9])
+    await g.x("DELETE FROM graph_artist WHERE artist_key = :k", k=keys[9])
     assert await claim_agrees(g, guard) is True, "la décima sí cuenta"
 
 
@@ -616,7 +616,7 @@ async def test_corte_de_veinticinco_semillas_en_warming_y_ready(g: GraphHarness,
         await g.put_cache(key)
 
     assert await claim_agrees(g, guard) is False
-    await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=keys[24])
+    await g.x("DELETE FROM graph_artist WHERE artist_key = :k", k=keys[24])
     assert await claim_agrees(g, guard) is True
 
 
@@ -702,7 +702,7 @@ def top_rows(*pairs: tuple[str, str, int]) -> list[ArtistTopTrackRow]:
 
 
 async def top_tracks_of(g: GraphHarness, key: str) -> dict[str, tuple[str, int]]:
-    rows = await g.q("SELECT title_key, title, rank FROM lastfm_artist_top_track WHERE artist_key = :k", k=key)
+    rows = await g.q("SELECT title_key, title, rank FROM graph_artist_top_track WHERE artist_key = :k", k=key)
     return {r["title_key"]: (r["title"], r["rank"]) for r in rows}
 
 
@@ -801,7 +801,7 @@ async def test_borrar_la_fila_de_cache_borra_sus_top_tracks_en_cascada(g: GraphH
     await record(g, guard, key, "top_tracks", "ok", top_rows(("A", "a", 1), ("B", "b", 2)))
     assert len(await top_tracks_of(g, key)) == 2
 
-    await g.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
+    await g.x("DELETE FROM graph_artist WHERE artist_key = :k", k=key)
     assert await top_tracks_of(g, key) == {}
 
 

@@ -218,7 +218,7 @@ def test_nunca_se_toca_settings_ni_la_cache_compartida() -> None:
     _purge(_candidates([USER], []), per_user)
     everything = " ".join(per_user.statements())
     assert "personalization_settings" not in everything
-    assert "lastfm_artist_cache" not in everything and "lastfm_similar_artist" not in everything
+    assert "graph_artist" not in everything and "graph_similar_artist" not in everything
 
 
 def test_auth_error_vencido_purga_loved_despues_de_los_mixes_y_avisa() -> None:

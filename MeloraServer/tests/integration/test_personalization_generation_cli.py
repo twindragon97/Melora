@@ -179,7 +179,7 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
     dead = [planned[2], planned[3], planned[5], planned[6], planned[7]]
     for key in (planned[2], planned[3]):
         await e.x(
-            "UPDATE lastfm_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
+            "UPDATE graph_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
             a=key[0], t=key[1],
         )
     for (artist_key, title_key), outcome in zip(
@@ -197,7 +197,7 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
     # Vivas: dos duraciones por etiqueta y el resto por `track_get_info`, todas en segundos (no nulas).
     for (artist_key, title_key), source in zip(replanned[:5], ("tag_top_tracks",) * 2 + ("track_get_info",) * 3):
         await e.x(
-            "UPDATE lastfm_track_duration SET source = :s, duration_s = 200 WHERE artist_key = :a AND title_key = :t",
+            "UPDATE graph_track_duration SET source = :s, duration_s = 200 WHERE artist_key = :a AND title_key = :t",
             s=source, a=artist_key, t=title_key,
         )
 
@@ -253,7 +253,7 @@ async def test_show_cuenta_las_claves_del_catalogo_con_memoria_o_duracion_nula_q
             artist_ids[artist_key] = await e.artist(artist_key)
         await e.track(artist_ids[artist_key], title_key)
         await e.x(
-            "UPDATE lastfm_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
+            "UPDATE graph_track_duration SET duration_s = NULL WHERE artist_key = :a AND title_key = :t",
             a=artist_key, t=title_key,
         )
     for (artist_key, title_key), outcome in zip(in_catalog, ("rejected", "no_match", "rejected")):

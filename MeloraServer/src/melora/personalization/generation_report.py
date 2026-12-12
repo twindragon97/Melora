@@ -69,7 +69,7 @@ _SELECT_HOME = text(
 _SELECT_CACHED_BY_SOURCE = text(
     "SELECT d.source, count(*) AS total FROM "
     "unnest(CAST(:artist_keys AS text[]), CAST(:title_keys AS text[])) AS k(artist_key, title_key) "
-    "JOIN lastfm_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key "
+    "JOIN graph_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key "
     "WHERE d.normalizer_version = :version AND d.expires_at > now() GROUP BY d.source"
 )
 

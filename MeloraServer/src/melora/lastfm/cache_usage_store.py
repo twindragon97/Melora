@@ -71,17 +71,17 @@ _SOURCES: dict[str, _Source] = {
     SOURCE_OTHER_SIGNALS: _Source("personalization_signal", "pg_column_size(c)", "c.kind <> 'loved'"),
     SOURCE_RECOMMENDATION_SETS: _Source("recommendation_set", "pg_column_size(c)"),
     SOURCE_TAG_CACHE: _Source(
-        "lastfm_tag_cache",
-        "pg_column_size(c)" + _children("c", "tag_key", ("lastfm_tag_top_track",)),
+        "graph_tag",
+        "pg_column_size(c)" + _children("c", "tag_key", ("graph_tag_track",)),
         age_column="last_used_at",
     ),
     SOURCE_ARTIST_CACHE: _Source(
-        "lastfm_artist_cache",
+        "graph_artist",
         "pg_column_size(c)"
-        + _children("c", "artist_key", ("lastfm_similar_artist", "lastfm_artist_tag", "lastfm_artist_top_track")),
+        + _children("c", "artist_key", ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track")),
         age_column="last_used_at",
     ),
-    SOURCE_TRACK_DURATION: _Source("lastfm_track_duration", "pg_column_size(c)", age_column="checked_at"),
+    SOURCE_TRACK_DURATION: _Source("graph_track_duration", "pg_column_size(c)", age_column="checked_at"),
     SOURCE_CANDIDATE_MEMORY: _Source("mix_candidate_resolution", "pg_column_size(c)", age_column="checked_at"),
 }
 assert set(EVICTION_ORDER) <= {name for name, source in _SOURCES.items() if source.age_column}

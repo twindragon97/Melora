@@ -88,12 +88,12 @@ async def test_0049_permisos_de_la_api_sobre_la_cache_de_duraciones(test_db_env:
         async with engine.connect() as connection:
             app = test_db_env.db_app.user
             assert (
-                await _usable_columns(connection, app, "lastfm_track_duration", "SELECT")
+                await _usable_columns(connection, app, "graph_track_duration", "SELECT")
                 == _DURATION_API_SELECT
             )
             for privilege in ("INSERT", "UPDATE"):
                 assert (
-                    await _usable_columns(connection, app, "lastfm_track_duration", privilege)
+                    await _usable_columns(connection, app, "graph_track_duration", privilege)
                     == set()
                 ), privilege
     finally:

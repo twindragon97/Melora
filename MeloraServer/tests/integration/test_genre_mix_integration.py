@@ -1,5 +1,5 @@
 """Genre mix de punta a punta contra PostgreSQL: snapshot, plan y publicación con la forma real de
-`lastfm_artist_tag` (`tag_key` normalizada, `tag_name` con la grafía de Last.fm, `weight` = count).
+`graph_artist_tag` (`tag_key` normalizada, `tag_name` con la grafía de Last.fm, `weight` = count).
 
 Siembra con etiquetas reales:«Power metal», «heavy metal», «metal», «german», «80s», las dos
 grafías de «Neue Deutsche Härte», «hard rock», «metalcore», «post-hardcore». Seis semillas S0..S5:
@@ -59,7 +59,7 @@ _CANDIDATE_TAG_KEYS = {"power metal", "hard rock", "metalcore", "neue deutsche h
 
 
 async def _wipe_tags(e: E) -> None:  # noqa: F811
-    await e.x("DELETE FROM lastfm_tag_cache WHERE tag_key = ANY(:keys)", keys=_ALL_TAG_KEYS)
+    await e.x("DELETE FROM graph_tag WHERE tag_key = ANY(:keys)", keys=_ALL_TAG_KEYS)
 
 
 @pytest.fixture(autouse=True)
@@ -74,7 +74,7 @@ async def _seed_genres(e: E, guard, *, cache_tag_tracks: bool = True, known_trac
     for name, count, owners in _TAGS:
         for owner in owners:
             await e.x(
-                "INSERT INTO lastfm_artist_tag (artist_key, tag_key, tag_name, weight) VALUES (:a, :k, :n, :w)",
+                "INSERT INTO graph_artist_tag (artist_key, tag_key, tag_name, weight) VALUES (:a, :k, :n, :w)",
                 a=seeds[owner],
                 k=normalize_name(name),
                 n=name,
@@ -236,7 +236,7 @@ async def test_un_genre_vencido_cuya_etiqueta_sigue_siendo_candidata_pero_no_tie
     genres = await _publish_three_genres(e, guard, runner)
     metalcore = genres["Metalcore Mix"]
     # Este turno metalcore no tiene material (sin caché de pistas ni conocidas): no se planifica, pero sigue siendo candidato.
-    await e.x("DELETE FROM lastfm_tag_cache WHERE tag_key = 'metalcore'")
+    await e.x("DELETE FROM graph_tag WHERE tag_key = 'metalcore'")
 
     await _expire_and_regenerate(e, guard, runner, metalcore["id"])
 
@@ -250,7 +250,7 @@ async def test_un_genre_vencido_cuya_etiqueta_ya_no_es_candidata_se_borra(e: E) 
     runner = _runner(e, _Provider())
     genres = await _publish_three_genres(e, guard, runner)
     metalcore = genres["Metalcore Mix"]
-    await e.x("DELETE FROM lastfm_artist_tag WHERE tag_key IN ('metalcore', 'post-hardcore')")
+    await e.x("DELETE FROM graph_artist_tag WHERE tag_key IN ('metalcore', 'post-hardcore')")
 
     await _expire_and_regenerate(e, guard, runner, metalcore["id"])
 
@@ -265,7 +265,7 @@ async def test_un_genre_vencido_no_se_borra_si_ninguna_semilla_tiene_etiquetas_c
     genres = await _publish_three_genres(e, guard, runner)
     metalcore = genres["Metalcore Mix"]
     # Las etiquetas de las semillas no están (caché vencida o Last.fm caído): no se sabe qué géneros siguen ahí.
-    await e.x("DELETE FROM lastfm_artist_tag WHERE tag_key = ANY(:keys)", keys=_ALL_TAG_KEYS)
+    await e.x("DELETE FROM graph_artist_tag WHERE tag_key = ANY(:keys)", keys=_ALL_TAG_KEYS)
 
     await _expire_and_regenerate(e, guard, runner, metalcore["id"])
 

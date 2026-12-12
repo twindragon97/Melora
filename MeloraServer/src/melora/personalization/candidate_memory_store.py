@@ -1,6 +1,6 @@
 """SQL de la memoria de candidatos.
 
-Tablas compartidas, sin usuario: `mix_candidate_resolution`, `lastfm_track_duration` y, para R2, lectura
+Tablas compartidas, sin usuario: `mix_candidate_resolution`, `graph_track_duration` y, para R2, lectura
 del catálogo. Las claves llegan en lote con `unnest`. `now()` es el del servidor (se lee en la misma
 sentencia). Sin registros: nada aquí debe salir a un log.
 """
@@ -50,7 +50,7 @@ _SELECT_EXACT = text(
 _SELECT_DURATIONS = text(
     "SELECT d.artist_key, d.title_key, d.normalizer_version, d.duration_s, d.expires_at, "
     f"now() AS db_now FROM {_KEYS} "
-    "JOIN lastfm_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key"
+    "JOIN graph_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key"
 )
 
 _UPSERT_MEMORY = text(

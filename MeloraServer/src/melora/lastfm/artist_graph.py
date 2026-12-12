@@ -51,7 +51,7 @@ class GraphSeed:
 
 @dataclass(frozen=True, slots=True)
 class CachedArtist:
-    """Plazos de una fila de `lastfm_artist_cache`; `None` es «nunca pedido»."""
+    """Plazos de una fila de `graph_artist`; `None` es «nunca pedido»."""
 
     similar_next_due_at: datetime | None
     tags_next_due_at: datetime | None

@@ -54,13 +54,13 @@ logger = logging.getLogger(__name__)
 
 # Hijas antes que padres: no se depende de que la FK sea `CASCADE` (la de top tracks ni existe).
 _SHARED_CACHE_TABLES = (
-    "lastfm_similar_artist",
-    "lastfm_artist_tag",
-    "lastfm_artist_top_track",
-    "lastfm_artist_cache",
-    "lastfm_tag_top_track",
-    "lastfm_tag_cache",
-    "lastfm_track_duration",
+    "graph_similar_artist",
+    "graph_artist_tag",
+    "graph_artist_top_track",
+    "graph_artist",
+    "graph_tag_track",
+    "graph_tag",
+    "graph_track_duration",
     "mix_candidate_resolution",
 )
 # Constantes de este módulo: nada viene de fuera.

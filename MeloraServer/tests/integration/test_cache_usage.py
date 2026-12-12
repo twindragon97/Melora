@@ -39,14 +39,14 @@ CATEGORIES = {"loved", "profile", "graph", "charts"}
 
 async def add_tag(h: Harness, tag_key: str, age_days: int, tracks: int = 3) -> None:
     await h.x(
-        "INSERT INTO lastfm_tag_cache (tag_key, tag_name, normalizer_version, last_used_at) "
+        "INSERT INTO graph_tag (tag_key, tag_name, normalizer_version, last_used_at) "
         "VALUES (:k, 'Rock', 1, :at)",
         k=tag_key,
         at=OLD + timedelta(days=age_days),
     )
     for rank in range(1, tracks + 1):
         await h.x(
-            "INSERT INTO lastfm_tag_top_track (tag_key, artist_key, title_key, artist_name, title, rank) "
+            "INSERT INTO graph_tag_track (tag_key, artist_key, title_key, artist_name, title, rank) "
             "VALUES (:k, :a, :t, 'Artista', 'Titulo', :r)",
             k=tag_key,
             a=f"a{rank}",
@@ -56,7 +56,7 @@ async def add_tag(h: Harness, tag_key: str, age_days: int, tracks: int = 3) -> N
 
 
 async def tag_keys(h: Harness, prefix: str) -> list[str]:
-    rows = await h.q("SELECT tag_key FROM lastfm_tag_cache WHERE tag_key LIKE :p ORDER BY tag_key", p=f"{prefix}%")
+    rows = await h.q("SELECT tag_key FROM graph_tag WHERE tag_key LIKE :p ORDER BY tag_key", p=f"{prefix}%")
     return [row["tag_key"] for row in rows]
 
 
@@ -95,9 +95,9 @@ async def test_eviction_removes_the_oldest_charts_first_and_stops(h: Harness) ->
         evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=before - 1).evict()
         assert evicted == {"tag_cache": 1}
         assert await tag_keys(h, prefix) == [prefix + "b", prefix + "c"]
-        assert await h.q("SELECT 1 FROM lastfm_tag_top_track WHERE tag_key = :k", k=prefix + "a") == []
+        assert await h.q("SELECT 1 FROM graph_tag_track WHERE tag_key = :k", k=prefix + "a") == []
     finally:
-        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM graph_tag WHERE tag_key LIKE :p", p=f"{prefix}%")
 
 
 async def test_graph_is_only_touched_after_charts_are_exhausted(h: Harness) -> None:
@@ -105,7 +105,7 @@ async def test_graph_is_only_touched_after_charts_are_exhausted(h: Harness) -> N
     prefix = f"s16-{uuid.uuid4().hex[:6]}-"
     await add_tag(h, prefix + "a", age_days=0)
     await h.x(
-        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, last_used_at) "
+        "INSERT INTO graph_artist (artist_key, artist_name, normalizer_version, last_used_at) "
         "VALUES (:k, 'X', 1, :at)",
         k=artist,
         at=OLD,
@@ -117,10 +117,10 @@ async def test_graph_is_only_touched_after_charts_are_exhausted(h: Harness) -> N
         evicted = await PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=threshold).evict()
         assert evicted["tag_cache"] >= 1 and evicted.get("artist_cache", 0) >= 1
         assert await tag_keys(h, prefix) == []
-        assert await h.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=artist) == []
+        assert await h.q("SELECT 1 FROM graph_artist WHERE artist_key = :k", k=artist) == []
     finally:
-        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
-        await h.x("DELETE FROM lastfm_artist_cache WHERE artist_key = :k", k=artist)
+        await h.x("DELETE FROM graph_tag WHERE tag_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM graph_artist WHERE artist_key = :k", k=artist)
 
 
 async def test_eviction_never_touches_private_signals(h: Harness) -> None:
@@ -135,7 +135,7 @@ async def test_eviction_never_touches_private_signals(h: Harness) -> None:
         await store.evict_in(connection)
         after = category_totals(await store.measure_sources(connection))
         await connection.rollback()
-    await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key = :k", k=tag_key)
+    await h.x("DELETE FROM graph_tag WHERE tag_key = :k", k=tag_key)
     assert after["loved"] == before["loved"] > 0
     assert after["profile"] == before["profile"] > 0
     assert after["charts"] == 0 and after["graph"] == 0 and before["charts"] > 0
@@ -198,7 +198,7 @@ async def test_private_over_the_cap_does_not_empty_the_shared_caches_and_warns(
         warnings = [r.getMessage() for r in caplog.records if "cache_private_over_quota" in r.getMessage()]
         assert warnings and f"private_bytes={private}" in warnings[0]
     finally:
-        await h.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM graph_tag WHERE tag_key LIKE :p", p=f"{prefix}%")
         await h.x("DELETE FROM lastfm_cache_usage")
 
 
@@ -240,25 +240,25 @@ async def test_over_quota_the_reader_does_not_ask_for_graph_data(h: Harness) -> 
     try:
         assert await reader_with_duration_demand(h, key, FakeQuota(graph=True)).run_turn() is False
         assert h.requests == []
-        assert await h.q("SELECT 1 FROM lastfm_track_duration WHERE artist_key = :a", a=key[0]) == []
+        assert await h.q("SELECT 1 FROM graph_track_duration WHERE artist_key = :a", a=key[0]) == []
         # Control: con la cuota libre, el mismo usuario sí pide la duración.
         assert await reader_with_duration_demand(h, key, FakeQuota(graph=False)).run_turn() is True
         assert h.methods() == ["track.getInfo"]
     finally:
-        await h.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a", a=key[0])
+        await h.x("DELETE FROM graph_track_duration WHERE artist_key = :a", a=key[0])
 
 
 async def test_graph_over_its_quota_is_evicted_by_category_and_unfreezes(h: Harness) -> None:
     """Con el umbral global lejos, una categoria sobre su cuota baja sola y `over_quota` deja de congelarla."""
     prefix = f"s16q-{uuid.uuid4().hex[:6]}-"
     await h.x(
-        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, last_used_at) "
+        "INSERT INTO graph_artist (artist_key, artist_name, normalizer_version, last_used_at) "
         "SELECT CAST(:p AS text) || g, 'X', 1, CAST(:old AS timestamptz) + make_interval(secs => g) FROM generate_series(1, 20) g",
         p=prefix,
         old=OLD,
     )
     await h.x(
-        "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) "
+        "INSERT INTO graph_similar_artist (artist_key, similar_key, similar_name, match) "
         "SELECT CAST(:p AS text) || a, 's' || s, 'Similar', 0.5 FROM generate_series(1, 20) a, generate_series(1, 40) s",
         p=prefix,
     )
@@ -284,7 +284,7 @@ async def test_graph_over_its_quota_is_evicted_by_category_and_unfreezes(h: Harn
         assert result.by_category["graph"] <= int(quota * QUOTA_EVICTION_TARGET)
         assert not await store.over_quota("graph")
     finally:
-        await h.x("DELETE FROM lastfm_artist_cache WHERE artist_key LIKE :p", p=f"{prefix}%")
+        await h.x("DELETE FROM graph_artist WHERE artist_key LIKE :p", p=f"{prefix}%")
         await h.x("DELETE FROM lastfm_cache_usage")
 
 
@@ -293,7 +293,7 @@ async def graph_bytes_without(h: Harness, prefix: str) -> int:
     store = PostgresCacheUsageStore(h.worker)
     async with h.worker.connect() as connection:
         await connection.execute(
-            text("DELETE FROM lastfm_artist_cache WHERE artist_key LIKE :p"), {"p": f"{prefix}%"}
+            text("DELETE FROM graph_artist WHERE artist_key LIKE :p"), {"p": f"{prefix}%"}
         )
         sizes = category_totals(await store.measure_sources(connection))
         await connection.rollback()

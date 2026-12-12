@@ -1,6 +1,6 @@
 """SQL del grafo compartido por artista.
 
-`lastfm_artist_cache`, `lastfm_similar_artist` y `lastfm_artist_tag` no llevan usuario: ninguna fila dice
+`graph_artist`, `graph_similar_artist` y `graph_artist_tag` no llevan usuario: ninguna fila dice
 quién las pidió. El usuario sólo interviene en dos sitios, y fuera de las tablas compartidas: las semillas se
 leen de `personalization_signal` por `user_id`, y toda escritura abre su transacción tomando `lastfm_link FOR
 SHARE` con la clave con la que se leyó (misma defensa que `signal_store.py`). Si el vínculo cambió, se descarta.
@@ -55,7 +55,7 @@ def _seeds_sql(user_ref: str) -> str:
 #: `pick_graph_work`, o el turno se reclamaría sin trabajo que hacer.
 GRAPH_WORK_PENDING_SQL = (
     f"EXISTS (SELECT 1 FROM ({_seeds_sql('link.user_id')}) seed "
-    "LEFT JOIN lastfm_artist_cache graph_cache ON graph_cache.artist_key = seed.artist_key "
+    "LEFT JOIN graph_artist graph_cache ON graph_cache.artist_key = seed.artist_key "
     "WHERE graph_cache.artist_key IS NULL "
     "OR graph_cache.similar_next_due_at IS NULL OR graph_cache.similar_next_due_at <= :now "
     "OR graph_cache.tags_next_due_at IS NULL OR graph_cache.tags_next_due_at <= :now "
@@ -66,7 +66,7 @@ _SELECT_SEEDS = text(f"SELECT artist_key, artist_name FROM ({_seeds_sql(':user_i
 _SELECT_CACHED = text(
     "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name, similar_status, tags_status, "
     "top_tracks_next_due_at, top_tracks_status "
-    "FROM lastfm_artist_cache "
+    "FROM graph_artist "
     "WHERE artist_key = ANY(:keys)"
 )
 _LOCK_LINK = text(
@@ -77,14 +77,14 @@ _LOCK_LINK = text(
 # dimensiones) se conserva el guardado; sin ella manda el de la semilla actual. Una lectura `ok` lo fija siempre.
 _NAME_ON_CONFLICT = (
     "CASE WHEN EXCLUDED.{kind}_status = 'ok' THEN EXCLUDED.artist_name "
-    "WHEN lastfm_artist_cache.similar_status = 'ok' OR lastfm_artist_cache.tags_status = 'ok' "
-    "OR lastfm_artist_cache.top_tracks_status = 'ok' "
-    "THEN lastfm_artist_cache.artist_name ELSE EXCLUDED.artist_name END"
+    "WHEN graph_artist.similar_status = 'ok' OR graph_artist.tags_status = 'ok' "
+    "OR graph_artist.top_tracks_status = 'ok' "
+    "THEN graph_artist.artist_name ELSE EXCLUDED.artist_name END"
 )
 # `last_used_at` no se toca al actualizar: lo fija el evaluador y alimenta la purga LRU.
 _UPSERT_CACHE = {
     SIMILAR: text(
-        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, similar_status, "
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
         "similar_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
         "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
         + _NAME_ON_CONFLICT.format(kind="similar") + ", "
@@ -92,7 +92,7 @@ _UPSERT_CACHE = {
         "similar_next_due_at = EXCLUDED.similar_next_due_at"
     ),
     TAGS: text(
-        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, tags_status, "
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, tags_status, "
         "tags_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
         "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
         + _NAME_ON_CONFLICT.format(kind="tags") + ", "
@@ -100,7 +100,7 @@ _UPSERT_CACHE = {
         "tags_next_due_at = EXCLUDED.tags_next_due_at"
     ),
     TOP_TRACKS: text(
-        "INSERT INTO lastfm_artist_cache (provider, artist_key, artist_name, normalizer_version, top_tracks_status, "
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, top_tracks_status, "
         "top_tracks_next_due_at) VALUES ('lastfm', :artist_key, :artist_name, :version, :status, :next_due_at) "
         "ON CONFLICT (provider, artist_key) DO UPDATE SET artist_name = "
         + _NAME_ON_CONFLICT.format(kind="top_tracks") + ", "
@@ -110,33 +110,33 @@ _UPSERT_CACHE = {
 }
 _SELECT_PREVIOUS_STATUS = {
     SIMILAR: text(
-        "SELECT similar_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "SELECT similar_status FROM graph_artist WHERE provider = 'lastfm' AND artist_key = :artist_key "
         "FOR UPDATE"
     ),
     TAGS: text(
-        "SELECT tags_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "SELECT tags_status FROM graph_artist WHERE provider = 'lastfm' AND artist_key = :artist_key "
         "FOR UPDATE"
     ),
     TOP_TRACKS: text(
-        "SELECT top_tracks_status FROM lastfm_artist_cache WHERE provider = 'lastfm' AND artist_key = :artist_key "
+        "SELECT top_tracks_status FROM graph_artist WHERE provider = 'lastfm' AND artist_key = :artist_key "
         "FOR UPDATE"
     ),
 }
-_DELETE_SIMILAR = text("DELETE FROM lastfm_similar_artist WHERE provider = 'lastfm' AND artist_key = :artist_key")
+_DELETE_SIMILAR = text("DELETE FROM graph_similar_artist WHERE provider = 'lastfm' AND artist_key = :artist_key")
 _INSERT_SIMILAR = text(
-    "INSERT INTO lastfm_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+    "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
     "VALUES ('lastfm', :artist_key, :similar_key, :similar_name, :match)"
 )
-_DELETE_TAGS = text("DELETE FROM lastfm_artist_tag WHERE provider = 'lastfm' AND artist_key = :artist_key")
+_DELETE_TAGS = text("DELETE FROM graph_artist_tag WHERE provider = 'lastfm' AND artist_key = :artist_key")
 _INSERT_TAG = text(
-    "INSERT INTO lastfm_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+    "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
     "VALUES ('lastfm', :artist_key, :tag_key, :tag_name, :weight)"
 )
 _DELETE_TOP_TRACKS = text(
-    "DELETE FROM lastfm_artist_top_track WHERE provider = 'lastfm' AND artist_key = :artist_key"
+    "DELETE FROM graph_artist_top_track WHERE provider = 'lastfm' AND artist_key = :artist_key"
 )
 _INSERT_TOP_TRACK = text(
-    "INSERT INTO lastfm_artist_top_track (provider, artist_key, title_key, title, rank) "
+    "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank) "
     "VALUES ('lastfm', :artist_key, :title_key, :title, :rank)"
 )
 

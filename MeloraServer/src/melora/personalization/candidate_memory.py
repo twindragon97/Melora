@@ -1,6 +1,6 @@
 """Parte pura de la memoria de candidatos.
 
-Decide qué filas de `mix_candidate_resolution` y `lastfm_track_duration` siguen vigentes y en qué
+Decide qué filas de `mix_candidate_resolution` y `graph_track_duration` siguen vigentes y en qué
 estado queda la duración de una clave. Sin base de datos: el almacén le pasa `now` del servidor.
 """
 

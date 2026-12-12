@@ -708,7 +708,7 @@ async def test_cf5_una_semilla_con_error_persistente_no_evalua_en_cada_ciclo(h: 
     reader = h.reader(with_graph=True, clock=lambda: clock[0])
 
     # Qué turnos llamaron a Last.fm y cuáles pidieron `similar`: el reparto de las llamadas de los otros tipos
-    # entre turnos depende de lo que ya hubiera en `lastfm_artist_cache` (con la tabla vacía caen en turnos
+    # entre turnos depende de lo que ya hubiera en `graph_artist` (con la tabla vacía caen en turnos
     # distintos, 0/10/20/... s), así que la prueba no puede suponer en qué turnos caen; mide contra los turnos
     # con llamadas, que es lo que de verdad se afirma.
     evaluations: list[datetime] = []
@@ -803,14 +803,14 @@ async def test_un_usuario_con_demanda_y_sin_otro_trabajo_recibe_turno_y_guarda_l
         assert h.methods() == ["track.getInfo"]
         assert h.requests[0]["autocorrect"] == "0" and h.requests[0]["artist"] == "Alpha"
         rows = await h.q(
-            "SELECT duration_s, source FROM lastfm_track_duration WHERE artist_key = :a AND title_key = :t",
+            "SELECT duration_s, source FROM graph_track_duration WHERE artist_key = :a AND title_key = :t",
             a=key[0],
             t=key[1],
         )
         assert [(r["duration_s"], r["source"]) for r in rows] == [(215, "track_get_info")]
         assert guard.user_id in h.user_ids
     finally:
-        await h.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a", a=key[0])
+        await h.x("DELETE FROM graph_track_duration WHERE artist_key = :a", a=key[0])
 
 
 async def test_sin_demanda_o_en_reposo_el_claim_no_da_turno(h: Harness) -> None:

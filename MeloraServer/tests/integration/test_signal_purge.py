@@ -147,13 +147,13 @@ class P(E):
 
     async def seed_shared(self, key: str) -> None:
         await self.x(
-            "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, source, "
+            "INSERT INTO graph_track_duration (artist_key, title_key, normalizer_version, duration_s, source, "
             "checked_at, expires_at) VALUES (:k, 'titulo', 1, 200, 'track_get_info', now(), now() + interval '30 days')",
             k=key,
         )
 
     async def shared_intact(self, key: str) -> bool:
-        durations = await self.q("SELECT 1 FROM lastfm_track_duration WHERE artist_key = :k", k=key)
+        durations = await self.q("SELECT 1 FROM graph_track_duration WHERE artist_key = :k", k=key)
         tracks = await self.q("SELECT 1 FROM track WHERE title LIKE :t", t=f"%GenTrack%{self.tag}%")
         return len(durations) == 1 and len(tracks) >= 1
 
@@ -173,9 +173,9 @@ class P(E):
                 await driver.remove_listener(PERSONALIZATION_MIXES_CHANNEL, callback)
 
     async def cache_intact(self, key: str) -> bool:
-        artist = await self.q("SELECT 1 FROM lastfm_artist_cache WHERE artist_key = :k", k=key)
-        similar = await self.q("SELECT 1 FROM lastfm_similar_artist WHERE artist_key = :k", k=key)
-        tags = await self.q("SELECT 1 FROM lastfm_artist_tag WHERE artist_key = :k", k=key)
+        artist = await self.q("SELECT 1 FROM graph_artist WHERE artist_key = :k", k=key)
+        similar = await self.q("SELECT 1 FROM graph_similar_artist WHERE artist_key = :k", k=key)
+        tags = await self.q("SELECT 1 FROM graph_artist_tag WHERE artist_key = :k", k=key)
         return (len(artist), len(similar), len(tags)) == (1, 6, 4)
 
     async def pending(self, guard: LinkGuard) -> None:
@@ -216,8 +216,8 @@ async def p(test_db_env: Settings):
         await _remove_users(harness)
         await harness.x("DELETE FROM track WHERE id = ANY(:ids)", ids=harness.track_ids)
         await harness.x("DELETE FROM artist WHERE id = ANY(:ids)", ids=harness.artist_ids)
-        await harness.x("DELETE FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{harness.tag}%")
-        await harness.x("DELETE FROM lastfm_artist_cache WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
+        await harness.x("DELETE FROM graph_track_duration WHERE artist_key LIKE :p", p=f"%{harness.tag}%")
+        await harness.x("DELETE FROM graph_artist WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
         await _reset_instance_state(harness)
         await owner.dispose()
         await worker.dispose()

@@ -105,7 +105,7 @@ class Seed:
         async with self.owner.begin() as connection:
             await connection.execute(
                 text(
-                    "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, "
+                    "INSERT INTO graph_track_duration (artist_key, title_key, normalizer_version, duration_s, "
                     f"source, checked_at, expires_at) VALUES (:a, :t, :v, :d, 'track_get_info', now(), {expires})"
                 ),
                 {"a": key[0], "t": key[1], "v": version, "d": duration_s},
@@ -138,7 +138,7 @@ async def seed(test_db_env: Settings):
         artist_keys = [k[0] for k in seeded.keys]
         async with owner.begin() as connection:
             await connection.execute(
-                text("DELETE FROM lastfm_track_duration WHERE artist_key = ANY(:k)"), {"k": artist_keys}
+                text("DELETE FROM graph_track_duration WHERE artist_key = ANY(:k)"), {"k": artist_keys}
             )
             await connection.execute(
                 text("DELETE FROM mix_candidate_resolution WHERE artist_key = ANY(:k)"), {"k": artist_keys}

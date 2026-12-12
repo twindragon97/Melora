@@ -89,8 +89,8 @@ async def _clean(e: E, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]: 
     monkeypatch.setattr(resolver_module, "rank_candidates", rank)
     monkeypatch.setattr(resolver_module, "decide", decide)
     yield
-    await e.x("DELETE FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
-    await e.x("DELETE FROM lastfm_tag_cache WHERE tag_key LIKE :p", p=f"%{e.tag}%")  # las filas caen en cascada
+    await e.x("DELETE FROM graph_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
+    await e.x("DELETE FROM graph_tag WHERE tag_key LIKE :p", p=f"%{e.tag}%")  # las filas caen en cascada
     await e.x(f"TRUNCATE mix_candidate_resolution, {TABLAS_DE_CATALOGO}")
     await e.x(_RESTORE_BUDGET)
 
@@ -152,7 +152,7 @@ async def _seed_user(  # noqa: PLR0913
             await top_track(e, artist, title, rank + 1)
             if durations:
                 await e.x(
-                    "INSERT INTO lastfm_track_duration (artist_key, title_key, normalizer_version, duration_s, "
+                    "INSERT INTO graph_track_duration (artist_key, title_key, normalizer_version, duration_s, "
                     "source, checked_at, expires_at) VALUES (:a, :t, 1, 200, 'track_get_info', now(), "
                     "now() + interval '30 days')",
                     a=artist,
@@ -436,7 +436,7 @@ async def test_las_muertas_frescas_no_acortan_la_regeneracion(e: E) -> None:  # 
     guard = await _seed_user(e, demand="regeneration", tracks_per_artist=9)
     artist_keys = sorted(
         r["artist_key"]
-        for r in await e.q("SELECT DISTINCT artist_key FROM lastfm_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
+        for r in await e.q("SELECT DISTINCT artist_key FROM graph_track_duration WHERE artist_key LIKE :p", p=f"%{e.tag}%")
     )
     assert len(artist_keys) == 8
     mix_id = uuid.uuid4()

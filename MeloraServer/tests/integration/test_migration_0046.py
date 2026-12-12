@@ -88,17 +88,17 @@ async def test_0046_check_de_match_y_de_rate_per_second(test_db_env: Settings) -
     await apply_migrations()
     engine = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
     try:
-        with pytest.raises(IntegrityError, match="ck_lastfm_similar_artist_match"):
+        with pytest.raises(IntegrityError, match="ck_graph_similar_artist_match"):
             async with engine.begin() as connection:
                 await connection.execute(
                     text(
-                        "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version) "
+                        "INSERT INTO graph_artist (artist_key, artist_name, normalizer_version) "
                         "VALUES ('t0046', 'T', 1)"
                     )
                 )
                 await connection.execute(
                     text(
-                        "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) "
+                        "INSERT INTO graph_similar_artist (artist_key, similar_key, similar_name, match) "
                         "VALUES ('t0046', 's', 'S', 1.5)"
                     )
                 )

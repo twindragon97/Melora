@@ -17,14 +17,14 @@ from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixt
 
 async def row(e: E, key: tuple[str, str]) -> dict | None:
     rows = await e.q(
-        "SELECT * FROM lastfm_track_duration WHERE artist_key = :a AND title_key = :t", a=key[0], t=key[1]
+        "SELECT * FROM graph_track_duration WHERE artist_key = :a AND title_key = :t", a=key[0], t=key[1]
     )
     return rows[0] if rows else None
 
 
 async def clean(e: E, *keys: tuple[str, str]) -> None:
     for artist_key, title_key in keys:
-        await e.x("DELETE FROM lastfm_track_duration WHERE artist_key = :a AND title_key = :t", a=artist_key, t=title_key)
+        await e.x("DELETE FROM graph_track_duration WHERE artist_key = :a AND title_key = :t", a=artist_key, t=title_key)
 
 
 async def test_track_info_ttl_with_value_and_without(e: E) -> None:
@@ -49,7 +49,7 @@ async def test_track_info_rewrites_an_expired_row(e: E) -> None:
     try:
         await store.record_from_track_info(key, None)
         await e.x(
-            "UPDATE lastfm_track_duration SET expires_at = now() - interval '1 day' "
+            "UPDATE graph_track_duration SET expires_at = now() - interval '1 day' "
             "WHERE artist_key = :a AND title_key = :t",
             a=key[0],
             t=key[1],
@@ -83,7 +83,7 @@ async def test_tag_top_tracks_replaces_an_expired_row_and_keeps_the_current_one(
         await store.record_from_track_info(expired, None)
         await store.record_from_track_info(current, 200)
         await e.x(
-            "UPDATE lastfm_track_duration SET expires_at = now() - interval '1 day' "
+            "UPDATE graph_track_duration SET expires_at = now() - interval '1 day' "
             "WHERE artist_key = :a AND title_key = :t",
             a=expired[0],
             t=expired[1],
@@ -110,6 +110,6 @@ async def test_tag_top_tracks_skips_missing_and_non_positive(e: E) -> None:
 
 async def test_table_has_no_user_column(e: E) -> None:
     columns = await e.q(
-        "SELECT column_name FROM information_schema.columns WHERE table_name = 'lastfm_track_duration'"
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'graph_track_duration'"
     )
     assert columns and not [c for c in columns if "user" in c["column_name"]]

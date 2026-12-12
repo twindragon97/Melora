@@ -6,7 +6,7 @@ resuelve hasta `MIX_NEW_RESOLUTIONS_PER_TURN` candidatos, publica y anota el res
 `needs_tag_fill` puesta y un `tag_store`.
 
 Nombres. `MatchTarget` busca por el nombre real, no por la clave normalizada. Los candidatos vienen de dos sitios:
-las pistas de `top_tracks` (título `TopTrack.title`, artista `artist_names`, o sea `lastfm_artist_cache`) y las
+las pistas de `top_tracks` (título `TopTrack.title`, artista `artist_names`, o sea `graph_artist`) y las
 conocidas del perfil (`signal_names`, de `personalization_signal`: `top_track`, `loved` y `recent_track`). Los likes
 son pistas del catálogo y casi siempre llegan ya con `track_id` por R2, así que no necesitan nombre. Un candidato
 sin nombre no se resuelve: cuenta como decidido en el turno.

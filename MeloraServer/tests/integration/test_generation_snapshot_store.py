@@ -17,7 +17,7 @@ DUE = datetime(2030, 1, 1, tzinfo=timezone.utc)
 
 async def similar(e: E, key: str, other: str, match: float = 0.9) -> None:
     await e.x(
-        "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) VALUES (:k, :s, :s, :m)",
+        "INSERT INTO graph_similar_artist (artist_key, similar_key, similar_name, match) VALUES (:k, :s, :s, :m)",
         k=key,
         s=other,
         m=match,
@@ -26,7 +26,7 @@ async def similar(e: E, key: str, other: str, match: float = 0.9) -> None:
 
 async def top_track(e: E, key: str, title: str, rank: int) -> None:
     await e.x(
-        "INSERT INTO lastfm_artist_top_track (artist_key, title_key, title, rank) VALUES (:k, :t, :title, :r)",
+        "INSERT INTO graph_artist_top_track (artist_key, title_key, title, rank) VALUES (:k, :t, :title, :r)",
         k=key,
         t=normalize_title(title),
         title=title,

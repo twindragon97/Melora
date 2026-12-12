@@ -113,7 +113,7 @@ def test_wanted_filters_by_user_and_awaiting_duration() -> None:
     assert "item.user_id = :user_id" in sql
     assert "awaiting_duration_since IS NOT NULL" in sql
     assert "item.normalizer_version = :normalizer_version" in sql
-    assert "NOT EXISTS (SELECT 1 FROM lastfm_track_duration duration" in sql
+    assert "NOT EXISTS (SELECT 1 FROM graph_track_duration duration" in sql
     assert "duration.expires_at > now()" in sql
     assert LOVED_AWAITING_DURATION_SQL in sql
 

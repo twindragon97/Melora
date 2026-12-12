@@ -58,29 +58,29 @@ _SELECT_LISTENS_SINCE = text(
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
 _SELECT_SIMILAR = text(
-    "SELECT artist_key, similar_key, match FROM lastfm_similar_artist "
+    "SELECT artist_key, similar_key, match FROM graph_similar_artist "
     "WHERE artist_key = ANY(CAST(:keys AS text[]))"
 )
 # El nombre con el que Last.fm listó al artista del pool; el de mayor `match` si varias semillas lo listan.
 _SELECT_POOL_NAMES = text(
-    "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM lastfm_similar_artist "
+    "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM graph_similar_artist "
     "WHERE similar_key = ANY(CAST(:keys AS text[])) ORDER BY similar_key, match DESC, artist_key"
 )
 _SELECT_GRAPH_KNOWN = text(
-    "SELECT artist_key FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "SELECT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
     "AND similar_status IS NOT NULL AND top_tracks_status IS NOT NULL"
 )
 # Para decidir si un mix sembrado dejó de ser candidato basta el grafo de similares; las pistas no entran en la selección.
 _SELECT_SIMILAR_KNOWN = text(
-    "SELECT artist_key FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "SELECT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
     "AND similar_status IS NOT NULL"
 )
 _SELECT_TOP_TRACKS = text(
-    "SELECT artist_key, title_key, title, rank FROM lastfm_artist_top_track "
+    "SELECT artist_key, title_key, title, rank FROM graph_artist_top_track "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, rank, title_key"
 )
 _SELECT_ARTIST_NAMES = text(
-    "SELECT artist_key, artist_name FROM lastfm_artist_cache WHERE artist_key = ANY(CAST(:keys AS text[]))"
+    "SELECT artist_key, artist_name FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[]))"
 )
 _SELECT_SIGNAL_NAMES = text(
     "SELECT DISTINCT ON (artist_key, title_key) artist_key, title_key, artist_name, title "
@@ -89,11 +89,11 @@ _SELECT_SIGNAL_NAMES = text(
     "ORDER BY artist_key, title_key, kind, period"
 )
 _SELECT_ARTIST_TAGS = text(
-    "SELECT artist_key, tag_key, tag_name, weight FROM lastfm_artist_tag "
+    "SELECT artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
     "WHERE artist_key = ANY(CAST(:keys AS text[])) ORDER BY artist_key, weight DESC, tag_key"
 )
 _SELECT_TAG_TRACKS = text(
-    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM lastfm_tag_top_track "
+    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
     "WHERE tag_key = ANY(CAST(:keys AS text[])) ORDER BY tag_key, rank"
 )
 _NEVER_DUE = timedelta(days=36500)
@@ -169,7 +169,7 @@ class GenerationSnapshot:
     #: están en `top_tracks`. Los likes no figuran: son pistas del catálogo y llegan con `track_id` por R2.
     signal_names: dict[TrackKey, tuple[str, str]] = field(default_factory=dict)
     #: `(artist_key, nombre)` del pool de Discovery, en el orden de `discovery_pool`: lo que el bucle de señales
-    #: necesita para pedir sus `top_tracks`. Un artista sin nombre en `lastfm_similar_artist` no figura.
+    #: necesita para pedir sus `top_tracks`. Un artista sin nombre en `graph_similar_artist` no figura.
     discovery_pool: tuple[tuple[str, str], ...] = ()
     #: Etiquetas de las semillas (`artist.getTopTags`), para el Genre mix.
     artist_tags: dict[str, tuple[ArtistTag, ...]] = field(default_factory=dict)

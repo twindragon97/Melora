@@ -1,7 +1,7 @@
 """Evaluador de readiness contra PostgreSQL real.
 
 `PostgresReadinessEvaluator` es el real y corre con el rol del worker; el propietario siembra y lee. Los nombres
-de artista llevan una etiqueta propia por prueba porque `artist` y `lastfm_artist_cache` son compartidas.
+de artista llevan una etiqueta propia por prueba porque `artist` y `graph_artist` son compartidas.
 """
 
 from __future__ import annotations
@@ -127,7 +127,7 @@ class E(Harness):
                     tags_status: str = "ok", last_used: datetime = OLD) -> None:
         self.cache_keys.append(key)
         await self.x(
-            "INSERT INTO lastfm_artist_cache (artist_key, artist_name, normalizer_version, similar_status, "
+            "INSERT INTO graph_artist (artist_key, artist_name, normalizer_version, similar_status, "
             "tags_status, last_used_at) VALUES (:k, :k, 1, :s, :t, :l)",
             k=key,
             s=similar_status,
@@ -136,20 +136,20 @@ class E(Harness):
         )
         for index in range(similars):
             await self.x(
-                "INSERT INTO lastfm_similar_artist (artist_key, similar_key, similar_name, match) "
+                "INSERT INTO graph_similar_artist (artist_key, similar_key, similar_name, match) "
                 "VALUES (:k, :s, :s, 0.5)",
                 k=key,
                 s=f"{key}-s{index}",
             )
         for index in range(tags):
             await self.x(
-                "INSERT INTO lastfm_artist_tag (artist_key, tag_key, tag_name, weight) VALUES (:k, :s, :s, 10)",
+                "INSERT INTO graph_artist_tag (artist_key, tag_key, tag_name, weight) VALUES (:k, :s, :s, 10)",
                 k=key,
                 s=f"{key}-t{index}",
             )
 
     async def last_used(self, key: str) -> datetime:
-        return (await self.q("SELECT last_used_at FROM lastfm_artist_cache WHERE artist_key = :k", k=key))[0][
+        return (await self.q("SELECT last_used_at FROM graph_artist WHERE artist_key = :k", k=key))[0][
             "last_used_at"
         ]
 
@@ -270,7 +270,7 @@ async def e(test_db_env: Settings):
         await harness.x("DELETE FROM app_user WHERE id = ANY(:ids)", ids=harness.user_ids)
         await harness.x("DELETE FROM track WHERE id = ANY(:ids)", ids=harness.track_ids)
         await harness.x("DELETE FROM artist WHERE id = ANY(:ids)", ids=harness.artist_ids)
-        await harness.x("DELETE FROM lastfm_artist_cache WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
+        await harness.x("DELETE FROM graph_artist WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
         await _reset_instance_state(harness)
         await owner.dispose()
         await worker.dispose()

@@ -45,7 +45,7 @@ async def c(test_db_env: Settings):
         await harness.x("DELETE FROM app_user WHERE id = ANY(:ids)", ids=harness.user_ids)
         await harness.x("DELETE FROM track WHERE id = ANY(:ids)", ids=harness.track_ids)
         await harness.x("DELETE FROM artist WHERE id = ANY(:ids)", ids=harness.artist_ids)
-        await harness.x("DELETE FROM lastfm_artist_cache WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
+        await harness.x("DELETE FROM graph_artist WHERE artist_key = ANY(:ks)", ks=harness.cache_keys)
         await _reset_instance_state(harness)
         await owner.dispose()
         await worker.dispose()
@@ -73,7 +73,7 @@ async def personal_rows(c: E, user_id: uuid.UUID) -> dict[str, list[str]]:
 
 async def rich_user(c: E):
     """Cuenta sana tipo owner con evaluación hecha (para que `coverage` sea un `Decimal` real)."""
-    c.tag = uuid.uuid4().hex[:8]  # `lastfm_artist_cache` es compartida: cada cuenta, sus propias claves
+    c.tag = uuid.uuid4().hex[:8]  # `graph_artist` es compartida: cada cuenta, sus propias claves
     guard = await c.rdy(evaluated_at=OLD)
     await c.full_account(guard)
     await c.x("INSERT INTO personalization_settings (user_id, use_listening_history) VALUES (:u, false)", u=guard.user_id)
@@ -150,13 +150,13 @@ async def test_show_no_escribe_nada_en_las_tablas_de_personalizacion(c: E, capsy
     other = await rich_user(c)
     login = await login_of(c, guard.user_id)
     before = (await personal_rows(c, guard.user_id), await personal_rows(c, other.user_id))
-    cache_before = await c.q("SELECT count(*) AS n, max(last_used_at) AS m FROM lastfm_artist_cache")
+    cache_before = await c.q("SELECT count(*) AS n, max(last_used_at) AS m FROM graph_artist")
 
     code, _out, err = await run(capsys, "show", "--user", login)
 
     assert code == 0, err
     assert (await personal_rows(c, guard.user_id), await personal_rows(c, other.user_id)) == before
-    assert await c.q("SELECT count(*) AS n, max(last_used_at) AS m FROM lastfm_artist_cache") == cache_before
+    assert await c.q("SELECT count(*) AS n, max(last_used_at) AS m FROM graph_artist") == cache_before
 
 
 # 4. evaluate -----------------------------------------------------------------------------------------

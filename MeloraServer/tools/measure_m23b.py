@@ -882,8 +882,8 @@ _SELECT_SIGNALS = (
     "FROM personalization_signal WHERE user_id = :user_id "
     "AND kind IN ('top_artist', 'top_track', 'loved', 'recent_artist', 'recent_track')"
 )
-_SELECT_SIMILAR = 'SELECT artist_key, similar_key, similar_name, "match" FROM lastfm_similar_artist WHERE artist_key = ANY(:keys)'
-_SELECT_TAGS = "SELECT artist_key, tag_key, tag_name, weight FROM lastfm_artist_tag WHERE artist_key = ANY(:keys)"
+_SELECT_SIMILAR = 'SELECT artist_key, similar_key, similar_name, "match" FROM graph_similar_artist WHERE provider = \'lastfm\' AND artist_key = ANY(:keys)'
+_SELECT_TAGS = "SELECT artist_key, tag_key, tag_name, weight FROM graph_artist_tag WHERE provider = 'lastfm' AND artist_key = ANY(:keys)"
 _SELECT_YEARS = (
     "SELECT k.a AS artist_key, k.t AS title_key, MIN(COALESCE(album.release_year, EXTRACT(YEAR FROM album.release_date)::smallint))::int AS year "
     "FROM unnest(CAST(:artists AS text[]), CAST(:titles AS text[])) AS k(a, t) "

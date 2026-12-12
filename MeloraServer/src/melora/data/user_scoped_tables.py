@@ -84,7 +84,7 @@ USER_SCOPED_TABLES: dict[str, str] = {
     "lastfm_love_sent": "user_id",
     # Lo que se lee de Last.fm sobre un usuario, su estado de
     # lectura, su preparación y su interruptor son suyos. La caché compartida
-    # (`lastfm_artist_cache`, `lastfm_similar_artist`, `lastfm_artist_tag`,
+    # (`graph_artist`, `graph_similar_artist`, `graph_artist_tag`,
     # `lastfm_cache_usage`) no tiene `user_id` y no entra.
     "personalization_signal": "user_id",
     "lastfm_signal_sync": "user_id",
