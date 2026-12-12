@@ -46,6 +46,14 @@ def test_lastfm_no_se_lee_si_la_puerta_o_la_clave_lo_impiden(gate: GateState, ke
         assert LISTENBRAINZ in access.readable[capability]
 
 
+def test_graph_inputs_deja_listenbrainz_sin_lector() -> None:
+    inputs = graph_inputs(_gate(), lastfm_key_configured=True)
+    assert inputs.listenbrainz_reader_enabled is False
+    access = graph_provider_access(inputs)
+    for capability in GRAPH_CAPABILITIES:
+        assert access.fetchable[capability] == (LASTFM,)
+
+
 def test_puerta_limpia_y_clave_leen_los_dos_proveedores() -> None:
     access = graph_provider_access(graph_inputs(_gate(), lastfm_key_configured=True))
     for capability in GRAPH_CAPABILITIES:

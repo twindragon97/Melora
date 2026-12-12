@@ -42,6 +42,8 @@ class GraphProviderInputs:
     listenbrainz_failing_capabilities: frozenset[str] = frozenset()
     lastfm_has_readable_rows: bool = False
     listenbrainz_has_readable_rows: bool = False
+    #: Sin lector de ListenBrainz no hay a quién pedirle nada: no cuenta como proveedor pedible.
+    listenbrainz_reader_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +68,8 @@ def graph_inputs(gate: GateState, *, lastfm_key_configured: bool) -> GraphProvid
         lastfm_stopped=gate.is_stopped,
         # Provisional: el token de ListenBrainz aún no se consulta aquí.
         listenbrainz_token_configured=False,
+        # Se activa cuando exista el lector de ListenBrainz; hasta entonces no se le pide nada.
+        listenbrainz_reader_enabled=False,
     )
 
 
@@ -76,8 +80,10 @@ def graph_provider_access(inputs: GraphProviderInputs) -> GraphProviderAccess:
     fetchable: dict[str, tuple[str, ...]] = {}
     readable: dict[str, tuple[str, ...]] = {}
     for capability in GRAPH_CAPABILITIES:
-        listenbrainz_fetchable = capability not in inputs.listenbrainz_failing_capabilities and (
-            inputs.listenbrainz_token_configured or capability not in _LISTENBRAINZ_TOKEN_CAPABILITIES
+        listenbrainz_fetchable = (
+            inputs.listenbrainz_reader_enabled
+            and capability not in inputs.listenbrainz_failing_capabilities
+            and (inputs.listenbrainz_token_configured or capability not in _LISTENBRAINZ_TOKEN_CAPABILITIES)
         )
         fetch_by_provider = {LASTFM: lastfm_available, LISTENBRAINZ: listenbrainz_fetchable}
         read_by_provider = {LASTFM: lastfm_available, LISTENBRAINZ: True}

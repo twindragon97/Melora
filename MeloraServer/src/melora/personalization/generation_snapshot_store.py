@@ -82,11 +82,13 @@ _SELECT_POOL_NAMES = text(
 )
 # Una fila por artista: si algún proveedor legible ya respondió sobre similares y sobre pistas.
 _SELECT_RADIO_GRAPH_KNOWN = text(
-    "SELECT artist_key, "
-    "bool_or(provider = ANY(CAST(:similar_readable AS text[])) AND similar_status IS NOT NULL) AS similar_known, "
-    "bool_or(provider = ANY(CAST(:top_tracks_readable AS text[])) AND top_tracks_status IS NOT NULL) "
-    "AS top_tracks_known "
-    "FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) GROUP BY artist_key"
+    "SELECT k.artist_key, "
+    "COALESCE(bool_or(g.provider = ANY(CAST(:similar_readable AS text[])) AND g.similar_status IS NOT NULL), "
+    "false) AS similar_known, "
+    "COALESCE(bool_or(g.provider = ANY(CAST(:top_tracks_readable AS text[])) AND g.top_tracks_status IS NOT NULL), "
+    "false) AS top_tracks_known "
+    "FROM unnest(CAST(:keys AS text[])) AS k(artist_key) "
+    "LEFT JOIN graph_artist g ON g.artist_key = k.artist_key GROUP BY k.artist_key"
 )
 # Para decidir si un mix sembrado dejó de ser candidato basta el grafo de similares; las pistas no entran en la selección.
 _SELECT_SIMILAR_KNOWN = text(

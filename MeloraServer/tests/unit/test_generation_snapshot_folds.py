@@ -39,6 +39,10 @@ class TestKnownRadioGraph:
         rows = [_known("a", False, True)]
         assert known_radio_graph(rows, _fetchable((LB,), (LASTFM,))) == frozenset()
 
+    def test_artist_without_any_stored_answer_is_known_when_nothing_is_fetchable(self) -> None:
+        rows = [_known("a", False, False)]
+        assert known_radio_graph(rows, _fetchable((), ())) == frozenset({"a"})
+
     def test_each_artist_is_judged_on_its_own_row(self) -> None:
         rows = [_known("a", True, True), _known("b", True, False)]
         assert known_radio_graph(rows, _fetchable((LASTFM,), (LASTFM,))) == frozenset({"a"})

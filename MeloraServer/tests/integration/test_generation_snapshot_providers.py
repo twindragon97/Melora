@@ -272,6 +272,40 @@ async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_an
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
 
 
+async def test_on_demand_radio_graph_is_known_with_lastfm_blocked_and_no_listenbrainz_rows(e: E) -> None:
+    guard = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 3)]
+    album_id = await seed_album_radio(e, guard, tracks, artist)
+    seed_key = e.key("Band")
+    try:
+        await put_artist(e, LASTFM, seed_key)
+        await block_lastfm_with_pro_required(e)
+
+        assert seed_key in (await snapshot_of(e, guard)).radio_graph_known
+    finally:
+        await restore_gate(e)
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
+async def test_on_demand_radio_seed_without_any_graph_row_is_known_when_nothing_can_be_fetched(e: E) -> None:
+    guard = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 3)]
+    album_id = await seed_album_radio(e, guard, tracks, artist)
+    seed_key = e.key("Band")
+    try:
+        open_gate = await snapshot_of(e, guard)
+        await block_lastfm_with_pro_required(e)
+        blocked_gate = await snapshot_of(e, guard)
+
+        assert seed_key not in open_gate.radio_graph_known  # Last.fm aún puede responder
+        assert seed_key in blocked_gate.radio_graph_known
+    finally:
+        await restore_gate(e)
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
 async def test_published_mixes_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
     """Last.fm exige Pro, no hay filas de ListenBrainz y las de Last.fm siguen en la base: el grafo no se puede leer,
     y los mixes ya publicados (incluidos los vencidos y sembrados) no se borran ni se vacían."""

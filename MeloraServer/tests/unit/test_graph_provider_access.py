@@ -20,6 +20,7 @@ def _inputs(**overrides: object) -> GraphProviderInputs:
         "lastfm_pro_required": False,
         "lastfm_stopped": False,
         "listenbrainz_token_configured": True,
+        "listenbrainz_reader_enabled": True,
     }
     base.update(overrides)
     return GraphProviderInputs(**base)  # type: ignore[arg-type]
@@ -30,6 +31,19 @@ def test_todo_disponible_pide_y_lee_los_dos_en_orden_fijo() -> None:
     for capability in GRAPH_CAPABILITIES:
         assert access.fetchable[capability] == ("lastfm", "listenbrainz")
         assert access.readable[capability] == ("lastfm", "listenbrainz")
+
+
+def test_sin_lector_listenbrainz_no_se_pide_en_ninguna_capacidad_pero_se_lee() -> None:
+    access = graph_provider_access(_inputs(listenbrainz_reader_enabled=False))
+    for capability in GRAPH_CAPABILITIES:
+        assert access.fetchable[capability] == ("lastfm",)
+        assert access.readable[capability] == ("lastfm", "listenbrainz")
+
+
+def test_sin_lector_y_sin_lastfm_no_se_pide_nada_y_listenbrainz_no_aporta_sin_filas() -> None:
+    access = graph_provider_access(_inputs(listenbrainz_reader_enabled=False, lastfm_pro_required=True))
+    assert all(providers == () for providers in access.fetchable.values())
+    assert not access.contributes("listenbrainz")
 
 
 @pytest.mark.parametrize(
