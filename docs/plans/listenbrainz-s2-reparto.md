@@ -148,16 +148,29 @@ Parámetros `:readable` (el de la capacidad) y `:order` = `list(GRAPH_PROVIDERS)
   tag_key`.
 - `_SELECT_TAG_TRACKS`: + `provider`, filtro `tag_tracks`, `merge_by_rank` por etiqueta; nombre del primero en orden
   fijo.
-- **Caducidad fuera de S2**: hoy ninguna de estas lecturas filtra por caducidad y LB aún no tiene regla; entra con la
-  pieza que escribe filas LB.
+- **Caducidad: pieza S2.10, después de S5a.** Medido: hoy **ninguna** lectura del grafo filtra por caducidad; las
+  columnas `*_next_due_at` de `graph_artist` sólo deciden cuándo **refrescar**, y lo vencido de Last.fm se sigue
+  leyendo. O sea que «lo caducado no se lee, igual que hoy con Last.fm» del plan principal es inexacto en su segunda
+  mitad. D-464.2 sí exige que lo caducado de LB no se lea, pero «caducado» para LB no tiene columna ni plazo hasta que
+  S5a defina qué escribe el lector. S2.10 añade el filtro a las lecturas de S2.6 y S2.7 sólo para `listenbrainz`
+  (Last.fm queda como hoy) y su caso de integración.
 
 ## 2. Piezas
 
-Orden: S2.1 → {S2.2, S2.3, S2.4} → S2.5 → S2.6 → S2.7 → S2.8 → S2.9. Cada una deja la batería verde.
+Orden: S2.1 → S2.2a → S2.2b → S2.3 → S2.4 → S2.5a → S2.5b → S2.6 → S2.7 → S2.8 → S2.9; S2.10 tras S5a. **En
+secuencia**, no en paralelo: todas corren la batería de unidad entera y una mutación a medias de una da rojas falsas a
+otra. Cada una deja la batería verde.
+
+- S2.2 se parte en **S2.2a** (Daily y Discovery) y **S2.2b** (Artist mix y radio, más las anotaciones).
+- S2.5 se parte en **S2.5a** (`read_gate_state`, `graph_inputs`, constructor y campos del snapshot, con sus pruebas
+  de unidad) y **S2.5b** (cableado de producción y las construcciones de integración: encontrarlas con
+  `grep -rn "PostgresGenerationSnapshotStore(" src tests`, no fiarse de un recuento).
+- S2.9 añade el caso (7): Last.fm sin Pro y **cero** filas LB (el estado real de la instancia del owner hasta S5) ⇒ un
+  turno de generación no borra ni vacía los mixes ya publicados.
 
 | Pieza | Ficheros | Pruebas y mutación |
 |---|---|---|
-| **S2.1** Primitivas puras | `provider_merge.py` (nuevo), `scoring.py` (1.1, 1.2) | `test_personalization_provider_merge.py` (nuevo) y casos en `test_personalization_scoring.py`: A=`{s:{a1:.30,a2:.26}}`, B=`{s:{b1:.90,a2:.90}}` ⇒ `(a1,b1,a2)` (mutaciones «sumar» y «ordenar por score», rojas); suelos por proveedor (LB `.40` fuera, Last.fm `.30` dentro; mutación «un solo suelo»); repetido en su primera posición; `merge_by_rank` A`[t1@1,t2@2]` B`[t2@1,t3@2]` ⇒ `t1@1(A),t2@1(B),t3@2(B)`; dict plano = lastfm; desconocido ⇒ `ValueError`; `ranked_neighbours` |
+| **S2.1** Primitivas puras | `provider_merge.py` (nuevo), `scoring.py` (1.1, 1.2) | `test_personalization_provider_merge.py` (nuevo) y casos en `test_personalization_scoring.py`: A=`{s:{a1:.30,a2:.26}}`, B=`{s:{b1:.95,a2:.90}}` ⇒ `(a1,b1,a2)` (sin empates: `_ordered` desempata por clave) (mutaciones «sumar» y «ordenar por score», rojas); suelos por proveedor (LB `.40` fuera, Last.fm `.30` dentro; mutación «un solo suelo»); repetido en su primera posición; `merge_by_rank` A`[t1@1,t2@2]` B`[t2@1,t3@2]` ⇒ `t1@1(A),t2@1(B),t3@2(B)`; dict plano = lastfm; desconocido ⇒ `ValueError`; `ranked_neighbours` |
 | **S2.2** Mixes que puntúan | `daily.py:118-143`, `discovery.py:53-65,84-100`, `artist_mix.py:38-53,76-105`, `radio_mix.py:82-100,123-147`; anotación en `radio_on_demand.py:68`, `batch_plan.py:178,203,260`; `match_floor` → `match_floors` | dos proveedores en `test_personalization_daily.py`, `_discovery.py`, `test_artist_mix.py`, `test_radio_mix.py`; mutaciones: Discovery «sumar»; Daily «ordenar por score tras intercalar»; Artist mix 3+3 vecinos elegible (≥5), «sólo el primer proveedor» rojo |
 | **S2.3** Usos estructurales | `daily_groups.py`, `because.py:38-79`, `radio_graph_demand.py:19-39` | arista LB 0,3 no agrupa (mutación «max entre proveedores con 0,25»); Last.fm con ≥2 elegibles agrupa con Last.fm; `candidate_artist_keys` intercala (mutación «ordenar por match global»); orden intercalado en `test_radio_graph_demand.py` |
 | **S2.4** Etiquetas y material con proveedor | `deep_cuts.py:53`, `tag_fill.py`, `genre_mix.py:58-100` | LB `rock` 500 y Last.fm `pop` 100 ⇒ `(pop, rock)` (mutación «sumar»); misma `tag_key` en dos sale una vez; género en los dos una vez con unión de `tag_keys`; un proveedor ⇒ idéntico a hoy |
@@ -173,6 +186,9 @@ Orden: S2.1 → {S2.2, S2.3, S2.4} → S2.5 → S2.6 → S2.7 → S2.8 → S2.9.
 - La unión de vecinos LB (~100 por artista) vuelve elegibles para Artist mix y radio a casi todas las semillas con
   datos LB.
 - `DAILY_GROUP_AFFINITIES[listenbrainz]` y la elección del proveedor de agrupado, sin medir.
+- Una **parada** de Last.fm (`suspended`, que sólo se levanta a mano; `invalid_key` y `bad_signature`, que limpia el
+  arranque) deja ilegible su grafo entero mientras dure, como pide §1.3 del plan. Ninguna es transitoria por sí sola,
+  y `seed_graph_known` vacío impide borrar mixes durante la parada.
 - Deep Cuts de LB depende de que S4 recorte a N ≥ 11.
 - Con Last.fm ilegible y LB sin token no hay material por artista hasta S8d (esperado).
 - Las demandas del worker (`pool_demand`, `radio_demand`, duraciones) calcularán demanda Last.fm sobre vecinos LB; la
