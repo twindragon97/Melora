@@ -9,15 +9,28 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from melora.lastfm.tag_cache_store import PostgresTagCacheStore
+from melora.personalization.batch_plan import DAILY, DISCOVERY, seeded_ref
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS
+from melora.personalization.mix_publisher_store import MixPresentation, PostgresMixPublisherStore
 from melora.personalization.profile_store import PostgresProfileStore
 from tests.integration.test_generation_snapshot_store import seed_album_radio
+from tests.integration.test_generation_turn_e2e import (  # noqa: F401  (`_clean` es un fixture autouse)
+    _DUE_NOW,
+    _clean,
+    _items,
+    _mixes,
+    _Provider,
+    _runner,
+    _seed_user,
+    _state,
+)
+from tests.integration.test_mix_publisher_store import tracks
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
 
 LASTFM = "lastfm"
 LISTENBRAINZ = "listenbrainz"
-TAG_KEY = "rock"
+TAG_KEY = "s29-rock"
 SHARED_TITLE = "Hit"
 DUE = datetime.now(timezone.utc) + timedelta(days=7)
 
@@ -257,3 +270,51 @@ async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_an
     finally:
         await restore_gate(e)
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
+async def test_published_mixes_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
+    """Last.fm exige Pro, no hay filas de ListenBrainz y las de Last.fm siguen en la base: el grafo no se puede leer,
+    y los mixes ya publicados (incluidos los vencidos y sembrados) no se borran ni se vacían."""
+    guard = await _seed_user(e, demand="regeneration")
+    pool = await tracks(e, 14)
+    store = PostgresMixPublisherStore(e.worker)
+    seed_key = e.key("Seed0")
+    past = "UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :m"
+    refs = {
+        "daily": ((DAILY, 1), None),
+        "discovery": ((DISCOVERY, 0), None),
+        "artist": (
+            seeded_ref("artist", "system", seed_key),
+            MixPresentation(title="Seed Mix", display_order=1, seed_kind="artist", seed_name="Seed"),
+        ),
+        "genre": (
+            seeded_ref("genre", "system", TAG_KEY),
+            MixPresentation(title="Rock Mix", display_order=2, seed_kind="tag", seed_name="Rock"),
+        ),
+    }
+    await drop_tag_rows(e)
+    try:
+        published = {}
+        for name, (ref, presentation) in refs.items():
+            made = await store.publish_initial(guard, ref, pool[:12], jitter_fraction=0.0, presentation=presentation)
+            assert made.published, name
+            await e.x(past, m=made.mix_id)
+            published[name] = made.mix_id
+        await block_lastfm_with_pro_required(e)
+        assert (await snapshot_of(e, guard)).seed_graph_known == frozenset()
+        before = {mix["id"]: await _items(e, mix) for mix in await _mixes(e, guard)}
+        assert set(before) == set(published.values()) and all(len(items) == 12 for items in before.values())
+
+        runner = _runner(e, _Provider())
+        for _ in range(8):
+            await e.x(_DUE_NOW, u=guard.user_id)
+            await runner.run_once()
+            if (await _state(e, guard))["demand"] == "none":
+                break
+        assert (await _state(e, guard))["demand"] == "none"  # el turno llegó al punto que borra los sembrados vencidos
+
+        after = {mix["id"]: await _items(e, mix) for mix in await _mixes(e, guard)}
+        assert after == before
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
