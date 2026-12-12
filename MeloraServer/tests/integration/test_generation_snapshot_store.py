@@ -9,6 +9,7 @@ from melora.catalog.normalization import normalize_title
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
+from melora.personalization.graph_provider_access import GRAPH_CAPABILITIES
 from melora.personalization.profile_store import PostgresProfileStore
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
 
@@ -60,9 +61,9 @@ async def item(e: E, mix_id: uuid.UUID, generation: int, position: int, track_id
     )
 
 
-async def load(e: E, guard, *, use_history: bool = True):
+async def load(e: E, guard, *, use_history: bool = True, lastfm_key_configured: bool = True):
     profile = await PostgresProfileStore(e.worker).load_profile(guard.user_id)
-    return await PostgresGenerationSnapshotStore(e.worker).load(
+    return await PostgresGenerationSnapshotStore(e.worker, lastfm_key_configured=lastfm_key_configured).load(
         guard.user_id, profile, use_listening_history=use_history
     )
 
@@ -251,3 +252,35 @@ async def test_progress_full_is_read_from_is_filling(e: E) -> None:
 
     assert snapshot.progress[(DAILY, 1)].full is True
     assert snapshot.progress[(DAILY, 2)].full is False
+
+
+async def test_lastfm_is_not_readable_while_the_gate_requires_pro(e: E) -> None:
+    g = await e.user()
+    try:
+        await e.x(
+            "UPDATE lastfm_instance_state SET pro_required_since = now(), pro_probe_due_at = now() WHERE id = 1"
+        )
+
+        snapshot = await load(e, g)
+
+        assert set(snapshot.readable) == set(GRAPH_CAPABILITIES)
+        assert all("lastfm" not in providers for providers in snapshot.readable.values())
+    finally:
+        await e.x("UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1")
+
+
+async def test_lastfm_is_not_readable_without_an_api_key(e: E) -> None:
+    g = await e.user()
+
+    snapshot = await load(e, g, lastfm_key_configured=False)
+
+    assert all("lastfm" not in providers for providers in snapshot.readable.values())
+
+
+async def test_lastfm_is_readable_with_a_key_and_a_clean_gate(e: E) -> None:
+    g = await e.user()
+
+    snapshot = await load(e, g, lastfm_key_configured=True)
+
+    assert set(snapshot.readable) == set(GRAPH_CAPABILITIES)
+    assert all("lastfm" in providers for providers in snapshot.readable.values())

@@ -27,7 +27,7 @@ from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.personalization.recommendation_store import PostgresRecommendationStore
 from melora.personalization.profile_store import PostgresProfileStore
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
-from melora.platform.config import load_matching_settings
+from melora.platform.config import load_lastfm_credentials, load_matching_settings
 from melora.providers.factory import build_catalog_provider
 from melora.providers.lazy import LazyCatalogProvider
 from melora.worker.scrobble_sender import _wait_or_stop
@@ -60,7 +60,9 @@ def build_generation_loop_parts(
     runner = GenerationTurnRunner(
         state_store=state_store,
         profile_store=PostgresProfileStore(engine),
-        snapshot_store=PostgresGenerationSnapshotStore(engine),
+        snapshot_store=PostgresGenerationSnapshotStore(
+            engine, lastfm_key_configured=load_lastfm_credentials() is not None
+        ),
         memory_store=memory_store,
         publisher=PostgresMixPublisherStore(engine),
         resolve=resolve,

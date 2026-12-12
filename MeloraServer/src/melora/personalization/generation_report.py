@@ -42,6 +42,7 @@ from melora.personalization.generation_turn import prepare_turn
 from melora.personalization.profile_store import PostgresProfileStore
 from melora.personalization.scoring import MATCH_FLOOR
 from melora.personalization.turn_queue import wanted_track_durations
+from melora.platform.config import load_lastfm_credentials
 
 _NO_DEMAND = "none"
 _NO_OUTCOME = "none"
@@ -127,7 +128,9 @@ async def load_generation_report(
     inputs = await prepare_turn(
         user_id,
         profile_store=PostgresProfileStore(engine),
-        snapshot_store=PostgresGenerationSnapshotStore(engine),
+        snapshot_store=PostgresGenerationSnapshotStore(
+            engine, lastfm_key_configured=load_lastfm_credentials() is not None
+        ),
         memory_store=PostgresCandidateMemoryStore(engine),
         tag_store=PostgresTagCacheStore(engine),
         tag_fill=needs_tag_fill,

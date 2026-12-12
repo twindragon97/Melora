@@ -114,7 +114,7 @@ def _runner(  # noqa: F811
     return GenerationTurnRunner(
         state_store=PostgresGenerationStateStore(engine),
         profile_store=PostgresProfileStore(engine),
-        snapshot_store=PostgresGenerationSnapshotStore(engine),
+        snapshot_store=PostgresGenerationSnapshotStore(engine, lastfm_key_configured=True),
         memory_store=memory_store,
         publisher=PostgresMixPublisherStore(engine),
         resolve=resolve,

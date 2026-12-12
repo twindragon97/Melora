@@ -167,7 +167,7 @@ async def test_show_cuenta_duraciones_y_memoria_sobre_datos_sembrados_y_no_impri
             await prepare_turn(
                 guard.user_id,
                 profile_store=PostgresProfileStore(e.owner),
-                snapshot_store=PostgresGenerationSnapshotStore(e.owner),
+                snapshot_store=PostgresGenerationSnapshotStore(e.owner, lastfm_key_configured=True),
                 memory_store=PostgresCandidateMemoryStore(e.owner),
             )
         ).keys
@@ -238,7 +238,7 @@ async def test_show_cuenta_las_claves_del_catalogo_con_memoria_o_duracion_nula_q
             await prepare_turn(
                 guard.user_id,
                 profile_store=PostgresProfileStore(e.owner),
-                snapshot_store=PostgresGenerationSnapshotStore(e.owner),
+                snapshot_store=PostgresGenerationSnapshotStore(e.owner, lastfm_key_configured=True),
                 memory_store=PostgresCandidateMemoryStore(e.owner),
             )
         ).keys

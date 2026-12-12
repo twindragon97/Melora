@@ -33,7 +33,13 @@ from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.genre_mix import select_genre_tags
-from melora.personalization.graph_provider_access import GRAPH_CAPABILITIES, GRAPH_PROVIDERS
+from melora.lastfm.gate_store import read_gate_state
+from melora.personalization.graph_provider_access import (
+    GRAPH_CAPABILITIES,
+    GRAPH_PROVIDERS,
+    graph_inputs,
+    graph_provider_access,
+)
 from melora.personalization.mix_models import RadioEntryKind
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.profile_store import read_artist_signals
@@ -203,14 +209,17 @@ class GenerationSnapshot:
 
 
 class PostgresGenerationSnapshotStore:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, lastfm_key_configured: bool) -> None:
         self._engine = engine
+        self._lastfm_key_configured = lastfm_key_configured
 
     async def load(
         self, user_id: UUID, profile: Profile, *, use_listening_history: bool, now: datetime | None = None
     ) -> GenerationSnapshot:
         now = now or datetime.now(UTC)
         async with self._engine.connect() as connection:
+            gate = await read_gate_state(connection)
+            access = graph_provider_access(graph_inputs(gate, lastfm_key_configured=self._lastfm_key_configured))
             seed_keys = [seed.artist_key for seed in profile.seeds]
             on_demand = await _read_on_demand_radios(
                 connection, user_id, profile, use_listening_history=use_listening_history
@@ -277,6 +286,8 @@ class PostgresGenerationSnapshotStore:
             radio_graph_known=radio_graph_known,
             radio_similar_names=radio_similar_names,
             seed_graph_known=seed_graph_known,
+            readable=access.readable,
+            fetchable=access.fetchable,
         )
 
 

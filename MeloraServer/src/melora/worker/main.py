@@ -302,7 +302,7 @@ def _lastfm_poll_loops(
                 wanted_durations_for,
                 state_store=PostgresGenerationStateStore(engine),
                 profile_store=PostgresProfileStore(engine),
-                snapshot_store=PostgresGenerationSnapshotStore(engine),
+                snapshot_store=PostgresGenerationSnapshotStore(engine, lastfm_key_configured=True),
                 memory_store=PostgresCandidateMemoryStore(engine),
             ),
             loved_store=LovedDurationDemandStore(engine),
@@ -312,13 +312,13 @@ def _lastfm_poll_loops(
             discovery_pool_for,
             state_store=PostgresGenerationStateStore(engine),
             profile_store=PostgresProfileStore(engine),
-            snapshot_store=PostgresGenerationSnapshotStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine, lastfm_key_configured=True),
         ),
         tag_demand=functools.partial(
             wanted_tags_for,
             state_store=PostgresGenerationStateStore(engine),
             profile_store=PostgresProfileStore(engine),
-            snapshot_store=PostgresGenerationSnapshotStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine, lastfm_key_configured=True),
             memory_store=PostgresCandidateMemoryStore(engine),
             tag_store=tag_store,
         ),
@@ -328,7 +328,7 @@ def _lastfm_poll_loops(
             radio_graph_for,
             state_store=PostgresGenerationStateStore(engine),
             profile_store=PostgresProfileStore(engine),
-            snapshot_store=PostgresGenerationSnapshotStore(engine),
+            snapshot_store=PostgresGenerationSnapshotStore(engine, lastfm_key_configured=True),
         ),
     )
     return [

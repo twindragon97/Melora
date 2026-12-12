@@ -145,7 +145,7 @@ async def test_el_snapshot_lee_las_pistas_solo_de_las_etiquetas_candidatas(e: E)
     await _seed_genres(e, guard)
 
     profile = await PostgresProfileStore(e.worker).load_profile(guard.user_id)
-    snapshot = await PostgresGenerationSnapshotStore(e.worker).load(guard.user_id, profile, use_listening_history=True)
+    snapshot = await PostgresGenerationSnapshotStore(e.worker, lastfm_key_configured=True).load(guard.user_id, profile, use_listening_history=True)
 
     candidates = select_genre_tags(profile, snapshot.artist_tags)
     assert {c.genre_key for c in candidates} == {"power metal", "hard rock", "metalcore", "neue deutsche härte"}
@@ -173,7 +173,7 @@ async def test_con_la_demanda_filling_y_sin_la_bandera_se_piden_las_etiquetas_de
         guard.user_id,
         state_store=PostgresGenerationStateStore(worker),
         profile_store=PostgresProfileStore(worker),
-        snapshot_store=PostgresGenerationSnapshotStore(worker),
+        snapshot_store=PostgresGenerationSnapshotStore(worker, lastfm_key_configured=True),
         memory_store=PostgresCandidateMemoryStore(worker),
         tag_store=PostgresTagCacheStore(worker),
     )
@@ -194,7 +194,7 @@ async def test_sin_pistas_conocidas_ni_cache_se_piden_las_etiquetas_de_los_candi
         guard.user_id,
         state_store=PostgresGenerationStateStore(worker),
         profile_store=PostgresProfileStore(worker),
-        snapshot_store=PostgresGenerationSnapshotStore(worker),
+        snapshot_store=PostgresGenerationSnapshotStore(worker, lastfm_key_configured=True),
         memory_store=PostgresCandidateMemoryStore(worker),
         tag_store=PostgresTagCacheStore(worker),
     )

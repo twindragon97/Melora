@@ -213,7 +213,7 @@ async def test_las_escuchas_de_otro_usuario_no_cuentan_para_la_radio(e: E) -> No
     await _listens(e, other.user_id, "Seed4", 50)
 
     profile = await PostgresProfileStore(e.worker).load_profile(guard.user_id)
-    snapshot = await PostgresGenerationSnapshotStore(e.worker).load(guard.user_id, profile, use_listening_history=True)
+    snapshot = await PostgresGenerationSnapshotStore(e.worker, lastfm_key_configured=True).load(guard.user_id, profile, use_listening_history=True)
     assert snapshot.radio_recent_plays == {e.key("Seed3"): 1}
 
     runner = _runner(e, _Provider())
