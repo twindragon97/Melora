@@ -16,18 +16,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from melora.catalog.normalization import NORMALIZER_VERSION
 from melora.lastfm.artist_graph import replaces_rows
 from melora.lastfm.track_duration_store import insert_tag_durations
+from melora.personalization.generation_snapshot_store import fold_artist_tags, fold_tag_tracks
+from melora.personalization.graph_provider_access import GRAPH_PROVIDERS
 from melora.personalization.profile import TrackKey
 from melora.personalization.tag_fill import ArtistTag, TagTrack
 from melora.personalization.wanted_tags import TagCacheState
 from melora.providers.lastfm_signal_parsers import TagTopTrackRow
 
 _SELECT_ARTIST_TAGS = text(
-    "SELECT artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
-    "WHERE artist_key = ANY(:keys) ORDER BY artist_key, weight DESC, tag_key"
+    "SELECT provider, artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
+    "WHERE artist_key = ANY(:keys) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY artist_key, array_position(CAST(:order AS text[]), provider), weight DESC, tag_key"
 )
 _SELECT_TAG_TOP_TRACKS = text(
-    "SELECT tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
-    "WHERE tag_key = ANY(:keys) ORDER BY tag_key, rank"
+    "SELECT provider, tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
+    "WHERE tag_key = ANY(:keys) AND provider = ANY(CAST(:readable AS text[])) "
+    "ORDER BY tag_key, rank"
 )
 _SELECT_CACHE_STATE = text(
     "SELECT tag_key, normalizer_version, next_due_at FROM graph_tag "
@@ -55,27 +59,30 @@ class PostgresTagCacheStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def artist_tags(self, artist_keys: Sequence[str]) -> dict[str, list[ArtistTag]]:
-        """Etiquetas del grafo de cada artista, de mayor a menor peso."""
+    async def artist_tags(
+        self, artist_keys: Sequence[str], *, readable: Sequence[str]
+    ) -> dict[str, tuple[ArtistTag, ...]]:
+        """Etiquetas de los proveedores legibles de cada artista, por proveedor en orden fijo y de mayor a menor peso."""
+        if not readable:
+            return {}
         async with self._engine.connect() as connection:
-            result = await connection.execute(_SELECT_ARTIST_TAGS, {"keys": list(artist_keys)})
-            tags: dict[str, list[ArtistTag]] = {}
-            for row in result:
-                tags.setdefault(row.artist_key, []).append(ArtistTag(row.tag_key, row.weight, row.tag_name))
-            return tags
+            result = await connection.execute(
+                _SELECT_ARTIST_TAGS,
+                {"keys": list(artist_keys), "readable": list(readable), "order": list(GRAPH_PROVIDERS)},
+            )
+            return fold_artist_tags(result.mappings().all())
 
     async def tag_top_tracks(
-        self, tag_keys: Sequence[str]
-    ) -> tuple[dict[str, list[TagTrack]], dict[TrackKey, tuple[str, str]]]:
-        """Las pistas guardadas de cada etiqueta y sus nombres `(artista, título)` para buscarlas."""
+        self, tag_keys: Sequence[str], *, readable: Sequence[str]
+    ) -> tuple[dict[str, tuple[TagTrack, ...]], dict[TrackKey, tuple[str, str]]]:
+        """Las pistas guardadas de cada etiqueta (proveedores legibles combinados por rango) y sus nombres `(artista, título)`."""
+        if not readable:
+            return {}, {}
         async with self._engine.connect() as connection:
-            result = await connection.execute(_SELECT_TAG_TOP_TRACKS, {"keys": list(tag_keys)})
-            tracks: dict[str, list[TagTrack]] = {}
-            names: dict[TrackKey, tuple[str, str]] = {}
-            for row in result:
-                tracks.setdefault(row.tag_key, []).append(TagTrack(row.artist_key, row.title_key, row.rank))
-                names[(row.artist_key, row.title_key)] = (row.artist_name, row.title)
-            return tracks, names
+            result = await connection.execute(
+                _SELECT_TAG_TOP_TRACKS, {"keys": list(tag_keys), "readable": list(readable)}
+            )
+            return fold_tag_tracks(result.mappings().all())
 
     async def cache_state(self, tag_keys: Sequence[str]) -> dict[str, TagCacheState]:
         async with self._engine.connect() as connection:

@@ -10,6 +10,12 @@ from melora.personalization import generation_turn
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, PlannedMix
 from melora.personalization.candidate_memory import Seconds
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
+from melora.personalization.graph_provider_access import (
+    ARTIST_TAGS,
+    GRAPH_CAPABILITIES,
+    GRAPH_PROVIDERS,
+    TAG_TRACKS,
+)
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.tag_fill import TAG_FILL_UP_TO, ArtistTag, TagTrack
 from melora.personalization.tag_fill_plan import add_tag_fill
@@ -21,14 +27,17 @@ SEED = Seed("seed", "Seed", 10, True)
 class FakeTagStore:
     def __init__(self, artists: int = 30, per_artist: int = 1) -> None:
         self.calls: list[str] = []
+        self.readable: dict[str, tuple[str, ...]] = {}
         self._keys = [(f"fa{n}", f"ft{m}") for n in range(artists) for m in range(per_artist)]
 
-    async def artist_tags(self, artist_keys):
+    async def artist_tags(self, artist_keys, *, readable):
         self.calls.append("artist_tags")
+        self.readable["artist_tags"] = tuple(readable)
         return {"seed": [ArtistTag("rock", 100, "rock")]}
 
-    async def tag_top_tracks(self, tag_keys):
+    async def tag_top_tracks(self, tag_keys, *, readable):
         self.calls.append("tag_top_tracks")
+        self.readable["tag_tracks"] = tuple(readable)
         tracks = {"rock": [TagTrack(a, t, rank) for rank, (a, t) in enumerate(self._keys, start=1)]}
         return tracks, {key: (f"Artist {key[0]}", f"Title {key[1]}") for key in self._keys}
 
@@ -48,11 +57,33 @@ def normal_keys(count: int) -> tuple[tuple[str, str], ...]:
     return tuple((f"n{n}", "t") for n in range(count))
 
 
-def snapshot(excluded: frozenset[str] = frozenset()) -> GenerationSnapshot:
+def snapshot(excluded: frozenset[str] = frozenset(), **overrides) -> GenerationSnapshot:
     return GenerationSnapshot(
         similar={}, top_tracks={}, discovery_excluded=excluded, recent_tracks={}, recent_artists=frozenset(),
-        published_tracks={}, progress={}, artist_names={}, signal_names={},
+        published_tracks={}, progress={}, artist_names={}, signal_names={}, **overrides,
     )
+
+
+async def test_both_tag_reads_use_the_providers_readable_in_the_snapshot() -> None:
+    store = FakeTagStore()
+    keys = normal_keys(3)
+    readable = {capability: GRAPH_PROVIDERS for capability in GRAPH_CAPABILITIES}
+    readable[ARTIST_TAGS] = ("listenbrainz",)
+    readable[TAG_TRACKS] = ("lastfm",)
+
+    await add_tag_fill(
+        (PlannedMix((DAILY, 1), keys, ("seed",)),),
+        profile=Profile((SEED,), frozenset(), {}),
+        snapshot=snapshot(readable=readable),
+        tag_store=store,
+        memory_store=FakeMemory(),
+        memory={},
+        catalog={key: uuid.uuid4() for key in keys},
+        durations={},
+        decided=set(keys),
+    )
+
+    assert store.readable == {"artist_tags": ("listenbrainz",), "tag_tracks": ("lastfm",)}
 
 
 async def fill_of(ref, normals, *, store=None, excluded=frozenset(), known=frozenset()):

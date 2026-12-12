@@ -18,6 +18,7 @@ from melora.personalization.batch_plan import DAILY, DISCOVERY
 from melora.personalization.generation_state_store import DEMAND_NONE
 from melora.personalization.generation_turn import load_snapshot, settle_plan
 from melora.personalization.genre_mix import GENRE_MIX_MAX, select_genre_tags
+from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.tag_fill import TAG_FILL_UP_TO
 from melora.personalization.turn_queue import MixProgress
 from melora.personalization.wanted_tags import wanted_tags
@@ -50,7 +51,7 @@ async def wanted_tags_for(
         and mix.ref[0] in (DAILY, DISCOVERY)
         and snapshot.progress.get(mix.ref, _NEVER_PUBLISHED).filled < TAG_FILL_UP_TO
     }
-    artist_tags = await tag_store.artist_tags([seed.artist_key for seed in profile.seeds])
+    artist_tags = await tag_store.artist_tags([seed.artist_key for seed in profile.seeds], readable=(LASTFM,))
     # Candidatos al tope de Genre aunque aún no estén planificados (les falta material, que llega al pedir su etiqueta).
     genre_candidates = select_genre_tags(profile, artist_tags)[:GENRE_MIX_MAX]
     tag_keys = sorted({tag.tag_key for tags in artist_tags.values() for tag in tags})

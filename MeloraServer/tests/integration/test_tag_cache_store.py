@@ -96,7 +96,64 @@ async def test_artist_tags_read_from_the_graph_heaviest_first(e: E) -> None:
                 "INSERT INTO graph_artist_tag (artist_key, tag_key, tag_name, weight) VALUES (:a, :k, :n, :w)",
                 a=artist, k=tag_key, n=name, w=weight,
             )
-        tags = (await PostgresTagCacheStore(e.worker).artist_tags([artist, "otro-sin-etiquetas"]))[artist]
+        tags = (
+            await PostgresTagCacheStore(e.worker).artist_tags([artist, "otro-sin-etiquetas"], readable=("lastfm",))
+        )[artist]
         assert [(tag.tag_key, tag.count, tag.tag_name) for tag in tags] == [("alto", 90, "Alto"), ("bajo", 10, "Bajo")]
     finally:
         await e.x("DELETE FROM graph_artist WHERE artist_key = :a", a=artist)  # las etiquetas caen en cascada
+
+
+async def test_artist_tags_only_come_from_the_readable_providers(e: E) -> None:
+    artist = f"ana-{e.tag}"
+    store = PostgresTagCacheStore(e.worker)
+    try:
+        for provider, tag_key in (("lastfm", "rock"), ("listenbrainz", "jazz")):
+            await e.x(
+                "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version) "
+                "VALUES (:p, :a, 'Ana', 1)",
+                p=provider, a=artist,
+            )
+            await e.x(
+                "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+                "VALUES (:p, :a, :k, :k, 50)",
+                p=provider, a=artist, k=tag_key,
+            )
+
+        only_lastfm = (await store.artist_tags([artist], readable=("lastfm",)))[artist]
+        both = (await store.artist_tags([artist], readable=("listenbrainz", "lastfm")))[artist]
+
+        assert [(tag.tag_key, tag.provider) for tag in only_lastfm] == [("rock", "lastfm")]
+        assert [(tag.tag_key, tag.provider) for tag in both] == [("rock", "lastfm"), ("jazz", "listenbrainz")]
+        assert await store.artist_tags([artist], readable=()) == {}
+    finally:
+        await e.x("DELETE FROM graph_artist WHERE artist_key = :a", a=artist)
+
+
+async def test_tag_top_tracks_only_come_from_the_readable_providers(e: E) -> None:
+    key = f"tag-{e.tag}"
+    artist = f"ana-{e.tag}"
+    store = PostgresTagCacheStore(e.worker)
+    try:
+        for provider, title_key, rank in (("lastfm", "uno", 1), ("listenbrainz", "dos", 1)):
+            await e.x(
+                "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+                "VALUES (:p, :k, 'Rock', 1, 'ok', :due)",
+                p=provider, k=key, due=DUE,
+            )
+            await e.x(
+                "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+                "VALUES (:p, :k, :a, :t, 'Ana', :t, :r)",
+                p=provider, k=key, a=artist, t=title_key, r=rank,
+            )
+
+        only_lastfm, names = await store.tag_top_tracks([key], readable=("lastfm",))
+        both, both_names = await store.tag_top_tracks([key], readable=("lastfm", "listenbrainz"))
+
+        assert [(t.title_key, t.provider) for t in only_lastfm[key]] == [("uno", "lastfm")]
+        assert set(names) == {(artist, "uno")}
+        assert [(t.title_key, t.provider) for t in both[key]] == [("uno", "lastfm"), ("dos", "listenbrainz")]
+        assert set(both_names) == {(artist, "uno"), (artist, "dos")}
+        assert await store.tag_top_tracks([key], readable=()) == ({}, {})
+    finally:
+        await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=key)  # las filas caen en cascada
