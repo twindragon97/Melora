@@ -3,7 +3,8 @@
 Sin base, sin red y sin reloj. Los similares llegan como `artist_key -> {similar_key: match}`.
 
 Regla:
-- `afinidad(a, b) = max(match(a->b), match(b->a), jaccard(similares(a)+a, similares(b)+b))`.
+- `afinidad(a, b) = max(match(a->b), match(b->a), jaccard(similares(a)+a, similares(b)+b))`, siempre sobre el
+  grafo de un solo proveedor (`grouping_provider`) y contra el umbral de ese proveedor.
 - Voraz con enlace medio: las semillas con >= `MIN_SIMILARS_TO_GROUP` similares, de mayor a menor peso
   (empate por clave), se unen al grupo de mayor afinidad media si esa media >= `affinity_threshold`;
   si no, abren un grupo.
@@ -21,10 +22,13 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
-from melora.personalization.scoring import is_valid_match
+from melora.personalization.scoring import SimilarInput, is_valid_match, provider_similar
 
-DAILY_GROUP_AFFINITY = 0.25
+#: Umbral de afinidad por proveedor: las escalas de `match` no son comparables entre ellos.
+DAILY_GROUP_AFFINITIES: Mapping[str, float] = {LASTFM: 0.25, LISTENBRAINZ: 0.5}
+DAILY_GROUP_AFFINITY = DAILY_GROUP_AFFINITIES[LASTFM]
 DAILY_GROUP_MIN_SEEDS = 2
 DAILY_GROUP_MIN_SHARE = 0.10
 DAILY_MIX_MAX = 6
@@ -67,28 +71,53 @@ def _best_group(key: str, groups: Sequence[Sequence[str]], similar: SimilarGraph
     return mean, -negative_index
 
 
+def grouping_provider(seeds: Sequence[Seed], similar: SimilarInput) -> str | None:
+    """El proveedor con cuyo grafo se agrupa: el primero, en orden fijo, con al menos `DAILY_GROUP_MIN_SEEDS`
+    semillas con `MIN_SIMILARS_TO_GROUP` vecinos en él; si ninguno llega, el primero con alguna semilla con vecinos.
+    """
+    providers = provider_similar(similar)
+    names = [name for name, _ in providers.graphs()]
+    for name in names:
+        eligible = sum(1 for seed in seeds if len(providers.neighbours(seed.artist_key, name)) >= MIN_SIMILARS_TO_GROUP)
+        if eligible >= DAILY_GROUP_MIN_SEEDS:
+            return name
+    for name in names:
+        if any(providers.neighbours(seed.artist_key, name) for seed in seeds):
+            return name
+    return None
+
+
 def group_seeds(
     seeds: Sequence[Seed],
-    similar: SimilarGraph,
+    similar: SimilarInput,
     *,
-    affinity_threshold: float = DAILY_GROUP_AFFINITY,
+    affinity_threshold: float | None = None,
     min_seeds: int = DAILY_GROUP_MIN_SEEDS,
     min_share: float = DAILY_GROUP_MIN_SHARE,
     max_groups: int = DAILY_MIX_MAX,
 ) -> tuple[DailyGroup, ...]:
+    """Agrupa con el grafo de un solo proveedor (`grouping_provider`); sin grafo, un único grupo."""
     if not seeds:
         return ()
+    provider = grouping_provider(seeds, similar)
+    graph: SimilarGraph = {}
+    if provider is not None:
+        graph = dict(provider_similar(similar).graphs())[provider]
+        if affinity_threshold is None:
+            affinity_threshold = DAILY_GROUP_AFFINITIES[provider]
+    if affinity_threshold is None:
+        affinity_threshold = DAILY_GROUP_AFFINITY
     weight_of = {seed.artist_key: seed.weight for seed in seeds}
     total_weight = sum(weight_of.values())
 
     eligible = sorted(
-        (seed for seed in seeds if len(similar.get(seed.artist_key, {})) >= MIN_SIMILARS_TO_GROUP),
+        (seed for seed in seeds if len(graph.get(seed.artist_key, {})) >= MIN_SIMILARS_TO_GROUP),
         key=lambda seed: (-seed.weight, seed.artist_key),
     )
     groups: list[list[str]] = []
     for seed in eligible:
         if groups:
-            mean, index = _best_group(seed.artist_key, groups, similar)
+            mean, index = _best_group(seed.artist_key, groups, graph)
             if mean >= affinity_threshold:
                 groups[index].append(seed.artist_key)
                 continue
@@ -111,7 +140,7 @@ def group_seeds(
         kept = [[seed.artist_key for seed in seeds]]
     else:
         for key in leftovers:
-            _, index = _best_group(key, kept, similar)
+            _, index = _best_group(key, kept, graph)
             kept[index].append(key)
 
     return tuple(

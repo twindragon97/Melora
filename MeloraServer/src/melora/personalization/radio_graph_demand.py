@@ -13,13 +13,14 @@ from collections.abc import Mapping, Sequence
 from melora.lastfm.artist_graph import SIMILAR, TOP_TRACKS, GraphSeed, GraphWork
 from melora.personalization.generation_turn import load_snapshot
 from melora.personalization.radio_on_demand import OnDemandRadio, effective_demand
+from melora.personalization.scoring import SimilarInput, ranked_neighbours
 from melora.personalization.turn_queue import MixProgress
 
 
 def radio_graph_work(
     radios: Sequence[OnDemandRadio],
     progress: Mapping[tuple[object, ...], MixProgress],
-    similar: Mapping[str, Mapping[str, float]],
+    similar: SimilarInput,
     similar_names: Mapping[str, str],
 ) -> tuple[GraphWork, ...]:
     """Primero, de cada radio en llenado, el `similar` y los `top_tracks` de su semilla; después, y una vez conocido
@@ -32,10 +33,8 @@ def radio_graph_work(
         for kind in (SIMILAR, TOP_TRACKS)
     ]
     for radio in filling:
-        neighbours = sorted(similar.get(radio.seed.artist_key, {}).items(), key=lambda item: (-item[1], item[0]))
-        work.extend(
-            GraphWork(GraphSeed(key, similar_names[key]), TOP_TRACKS) for key, _ in neighbours if key in similar_names
-        )
+        neighbours = ranked_neighbours(similar, radio.seed.artist_key)
+        work.extend(GraphWork(GraphSeed(key, similar_names[key]), TOP_TRACKS) for key in neighbours if key in similar_names)
     return tuple(dict.fromkeys(work))
 
 

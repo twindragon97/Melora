@@ -13,7 +13,9 @@ from melora.personalization import radio_graph_demand
 
 from melora.lastfm.artist_graph import SIMILAR, TAGS, TOP_TRACKS, GraphSeed, GraphWork
 from melora.personalization.batch_plan import seeded_ref
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
+from melora.personalization.scoring import ProviderSimilar
 from melora.personalization.radio_graph_demand import radio_graph_work
 from melora.personalization.radio_on_demand import OnDemandRadio
 from melora.personalization.turn_queue import MixProgress
@@ -48,6 +50,21 @@ def test_conocido_el_grafo_los_similares_van_despues_por_match() -> None:
 def test_una_radio_llena_no_pide_nada() -> None:
     full = {REF: MixProgress(published=True, filled=50, full=True)}
     assert radio_graph_work([RADIO], full, SIMILAR_GRAPH, NAMES) == ()
+
+
+def test_los_similares_de_dos_proveedores_van_intercalados_sin_suelo() -> None:
+    similar = ProviderSimilar(
+        by_provider={
+            LASTFM: {"queen": {"kiss": 0.5, "rush": 0.9}},
+            LISTENBRAINZ: {"queen": {"zz": 0.7, "aa": 0.6}},
+        }
+    )
+    names = {**NAMES, "zz": "Zz", "aa": "Aa"}
+
+    work = radio_graph_work([RADIO], FILLING, similar, names)
+
+    # Por match global el cuarto sería `aa` antes que `kiss`.
+    assert [item.seed.artist_key for item in work if item.kind == TOP_TRACKS] == ["queen", "rush", "zz", "kiss", "aa"]
 
 
 class _CountingStateStore:

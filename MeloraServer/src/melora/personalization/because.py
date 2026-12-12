@@ -8,13 +8,12 @@ artistas, no hay sección (devuelve vacío).
 
 from __future__ import annotations
 
-import math
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from melora.personalization.profile import Seed
-from melora.personalization.scoring import MATCH_FLOOR, SimilarGraph
+from melora.personalization.scoring import MATCH_FLOORS, SimilarInput, provider_similar, ranked_neighbours
 
 BECAUSE_ALBUMS = 3
 BECAUSE_MIN_ARTISTS = 2
@@ -36,15 +35,18 @@ class CatalogAlbum:
 
 def choose_seed(
     seeds: Sequence[Seed],
-    similar: SimilarGraph,
+    similar: SimilarInput,
     plays_30d: Mapping[str, int],
     previous_seed_key: str | None = None,
 ) -> Seed | None:
-    """La semilla con grafo y más escuchas en 30 días; a igualdad, la de clave menor.
+    """La semilla con grafo (en cualquier proveedor) y más escuchas en 30 días; a igualdad, la de clave menor.
 
     `previous_seed_key` sólo se descarta si queda otro candidato.
     """
-    candidates = [seed for seed in seeds if similar.get(seed.artist_key) and plays_30d.get(seed.artist_key, 0) > 0]
+    providers = provider_similar(similar)
+    candidates = [
+        seed for seed in seeds if providers.neighbours(seed.artist_key) and plays_30d.get(seed.artist_key, 0) > 0
+    ]
     if len(candidates) > 1:
         candidates = [seed for seed in candidates if seed.artist_key != previous_seed_key]
     if not candidates:
@@ -52,29 +54,29 @@ def choose_seed(
     return min(candidates, key=lambda seed: (-plays_30d[seed.artist_key], seed.artist_key))
 
 
-def candidate_artist_keys(seed_key: str, similar: SimilarGraph, *, match_floor: float = MATCH_FLOOR) -> tuple[str, ...]:
-    """X primero y luego sus similares con `match >= match_floor`, de mayor a menor."""
-    above_floor = [
-        (key, match)
-        for key, match in similar.get(seed_key, {}).items()
-        if key != seed_key and math.isfinite(match) and match_floor <= match <= 1.0
-    ]
-    above_floor.sort(key=lambda item: (-item[1], item[0]))
-    return (seed_key, *(key for key, _ in above_floor))
+def candidate_artist_keys(
+    seed_key: str, similar: SimilarInput, *, match_floors: Mapping[str, float] = MATCH_FLOORS
+) -> tuple[str, ...]:
+    """X primero y luego sus similares por encima del suelo de cada proveedor, intercalados.
+
+    Cada proveedor ordena por su `match`; las escalas no se comparan.
+    """
+    neighbours = ranked_neighbours(similar, seed_key, match_floors=match_floors)
+    return (seed_key, *(key for key in neighbours if key != seed_key))
 
 
 def select_albums(
     seed_key: str,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     albums: Sequence[CatalogAlbum],
     *,
-    match_floor: float = MATCH_FLOOR,
+    match_floors: Mapping[str, float] = MATCH_FLOORS,
 ) -> tuple[uuid.UUID, ...]:
     """Hasta `BECAUSE_ALBUMS` álbumes: uno por artista en orden (X primero) y, si faltan, más de los mismos.
 
     Vacío si no llega al número o a los artistas distintos mínimos.
     """
-    artist_keys = candidate_artist_keys(seed_key, similar, match_floor=match_floor)
+    artist_keys = candidate_artist_keys(seed_key, similar, match_floors=match_floors)
     by_artist: dict[str, list[CatalogAlbum]] = {key: [] for key in artist_keys}
     for album in albums:
         if album.artist_key in by_artist:

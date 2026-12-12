@@ -258,7 +258,7 @@ def unverifiable_seeded(
 
 def plan_batch(
     profile: Profile,
-    similar: SimilarGraph,
+    similar: SimilarInput,
     top_tracks: Mapping[str, tuple[TopTrack, ...] | list[TopTrack]],
     discovery_excluded: Collection[str],
     *,

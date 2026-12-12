@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from melora.personalization.daily_groups import DailyGroup, affinity, group_seeds
+from melora.personalization.daily_groups import DailyGroup, affinity, group_seeds, grouping_provider
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
+from melora.personalization.scoring import ProviderSimilar
 
 
 def _seed(key: str, weight: int) -> Seed:
@@ -155,3 +157,79 @@ def test_account_of_21_artists_shaped_like_the_owners_gives_two_groups() -> None
     assert [len(group.seed_keys) for group in groups] == [19, 2]
     assert groups[0].weight == 950
     assert groups[1].seed_keys == ("folk-a", "folk-b")
+
+
+def _edges(prefix: str, linked: dict[str, float]) -> dict[str, float]:
+    """`linked` más vecinos propios hasta 5, para que la semilla sea elegible sin compartir nada con otra."""
+    return {**linked, **{f"{prefix}-n{index}": 0.6 for index in range(5 - len(linked))}}
+
+
+def test_two_seeds_joined_only_by_a_weak_listenbrainz_edge_are_not_grouped() -> None:
+    listenbrainz = {
+        "c": _edges("c", {"d": 0.9}),
+        "d": _edges("d", {"c": 0.9}),
+        "a": _edges("a", {"b": 0.3}),
+        "b": _edges("b", {"a": 0.3}),
+    }
+    seeds = [_seed("c", 40), _seed("d", 30), _seed("a", 20), _seed("b", 10)]
+
+    groups = group_seeds(seeds, ProviderSimilar(by_provider={LISTENBRAINZ: listenbrainz}))
+
+    assert groups == (DailyGroup(slot=1, seed_keys=("c", "d", "a", "b"), weight=100),)
+
+
+def test_the_same_edge_does_group_with_lastfm_scale() -> None:
+    lastfm = {
+        "c": _edges("c", {"d": 0.9}),
+        "d": _edges("d", {"c": 0.9}),
+        "a": _edges("a", {"b": 0.3}),
+        "b": _edges("b", {"a": 0.3}),
+    }
+    seeds = [_seed("c", 40), _seed("d", 30), _seed("a", 20), _seed("b", 10)]
+
+    groups = group_seeds(seeds, lastfm)
+
+    assert [group.seed_keys for group in groups] == [("c", "d"), ("a", "b")]
+
+
+def _eligible(prefix: str) -> dict[str, float]:
+    return {f"{prefix}-n{index}": 0.6 for index in range(5)}
+
+
+def test_lastfm_wins_when_it_has_enough_eligible_seeds_even_if_listenbrainz_has_more() -> None:
+    similar = ProviderSimilar(
+        by_provider={
+            LASTFM: {"p": _eligible("p"), "q": _eligible("q")},
+            LISTENBRAINZ: {"p": _eligible("p"), "q": _eligible("q"), "r": _eligible("r")},
+        }
+    )
+    seeds = [_seed("p", 3), _seed("q", 2), _seed("r", 1)]
+
+    assert grouping_provider(seeds, similar) == LASTFM
+
+
+def test_listenbrainz_is_used_when_lastfm_has_too_few_eligible_seeds() -> None:
+    similar = ProviderSimilar(
+        by_provider={
+            LASTFM: {"p": _eligible("p")},
+            LISTENBRAINZ: {"p": _eligible("p"), "q": _eligible("q")},
+        }
+    )
+
+    assert grouping_provider([_seed("p", 3), _seed("q", 2)], similar) == LISTENBRAINZ
+
+
+def test_fallback_is_the_first_provider_with_any_seed_with_neighbours() -> None:
+    similar = ProviderSimilar(by_provider={LASTFM: {}, LISTENBRAINZ: {"p": {"x": 0.9}}})
+
+    assert grouping_provider([_seed("p", 3), _seed("q", 2)], similar) == LISTENBRAINZ
+
+
+def test_without_any_graph_there_is_no_provider_and_one_group() -> None:
+    seeds = [_seed("p", 3), _seed("q", 2)]
+
+    assert grouping_provider(seeds, {}) is None
+    assert grouping_provider(seeds, ProviderSimilar(by_provider={})) is None
+    assert group_seeds(seeds, ProviderSimilar(by_provider={})) == (
+        DailyGroup(slot=1, seed_keys=("p", "q"), weight=5),
+    )

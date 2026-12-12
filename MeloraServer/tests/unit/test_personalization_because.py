@@ -7,10 +7,13 @@ import uuid
 from melora.personalization.because import (
     BECAUSE_ALBUMS,
     CatalogAlbum,
+    candidate_artist_keys,
     choose_seed,
     select_albums,
 )
+from melora.personalization.graph_provider_access import LASTFM, LISTENBRAINZ
 from melora.personalization.profile import Seed
+from melora.personalization.scoring import ProviderSimilar
 
 
 def _seed(key: str) -> Seed:
@@ -81,3 +84,23 @@ def test_con_el_interruptor_apagado_listen_no_cuenta() -> None:
     # El llamador pasa sólo las escuchas de Last.fm cuando el interruptor está apagado: sin ellas, no hay X.
     lastfm_only: dict[str, int] = {}
     assert choose_seed([_seed("x")], SIMILAR, lastfm_only) is None
+
+
+TWO_PROVIDERS = ProviderSimilar(
+    by_provider={
+        LASTFM: {"x": {"a": 0.9, "b": 0.3, "low": 0.1}},
+        LISTENBRAINZ: {"x": {"c": 0.8, "d": 0.6, "weak": 0.4}},
+    }
+)
+
+
+def test_los_candidatos_intercalan_los_proveedores_con_su_suelo() -> None:
+    # Por match global saldría a, c, d, b: la escala de ListenBrainz no se compara con la de Last.fm.
+    assert candidate_artist_keys("x", TWO_PROVIDERS) == ("x", "a", "c", "b", "d")
+
+
+def test_x_puede_tener_grafo_sólo_en_listenbrainz() -> None:
+    only_listenbrainz = ProviderSimilar(by_provider={LISTENBRAINZ: {"x": {"c": 0.8}}})
+
+    assert choose_seed([_seed("x")], only_listenbrainz, {"x": 3}).artist_key == "x"
+    assert choose_seed([_seed("y")], only_listenbrainz, {"y": 3}) is None
