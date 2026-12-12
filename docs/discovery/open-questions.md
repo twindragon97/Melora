@@ -4699,6 +4699,24 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-462 · Milestone ListenBrainz: alcance y fuentes (2026-12-12, decidida)
+
+El owner da paso al milestone de ListenBrainz y decide, con las opciones recomendadas:
+
+1. **Alcance en dos milestones.** Primero **(A)**: ListenBrainz (+ MusicBrainz) como fuente **de instancia** de
+   artistas similares, pistas por artista y etiquetas para los mixes, sin cuenta de ningún usuario. Después, en un
+   milestone propio, **(B)**: vinculación por usuario (envío de escuchas, sincronización de likes, aviso de que las
+   escuchas pasan a ser públicas, emparejado de pistas con MusicBrainz).
+2. **Mixes para todos.** Cualquier usuario con historial en Melora recibe mixes, haya vinculado Last.fm o no.
+   **Deroga D-14** (y lo que ADR-0002 §2.4 y los ADR de generación fijan sobre la puerta `lastfm_link = linked`).
+3. **Grafo: Last.fm primero, ListenBrainz de reserva.** Con Pro, Last.fm como hasta ahora; sin Pro (`pro_required`),
+   ListenBrainz. Nunca se mezclan puntuaciones de las dos fuentes en la misma arista.
+4. **Registro en MetaBrainz (plan Non-profit):** lo hace el owner **antes de publicar**; se comprueba antes de la
+   subida, no bloquea el plan ni el código.
+
+Medido el mismo día, para el plan: en `melora` hay 116 artistas con canal de YouTube Music y 82 con MBID
+(`artist_provider_ref`, `musicbrainz_url`), resueltos por el bucle de MusicBrainz que ya existe.
+
 ### D-461 · Aviso «Last.fm requiere Pro» APROBADO (2026-12-11, decidida)
 
 El owner da el APROBADO a la pieza del aviso Pro (hasta `eeabc23d`), con el registro de prueba en
