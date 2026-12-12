@@ -206,6 +206,21 @@ otra. Cada una deja la batería verde.
   recuperables) y no bloquea las tablas entre la comprobación y los `ALTER` (sólo importa con un escritor LB vivo
   durante un downgrade, que se hace con el worker parado).
 
+**Revisión de S2.1-S2.8: FAIL, arreglado.** ALTA 1 (sin grafo se borraban Daily 2..N y se vaciaba «Because») →
+`6b766362`; ALTA 2 (LB «pedible» sin lector ⇒ radios `on_demand` colgadas) → `dde72940`
+(`listenbrainz_reader_enabled=False` hasta que exista el lector); MEDIA 3 (semilla sin fila) → `dde72940`; bajas →
+`d615cae5`.
+
+**Auditoría de S2 (`d5b09067..d615cae5`): PASS.** Para la pieza que **active el lector de ListenBrainz** (S5):
+- **H1, obligatorio revisarlo entonces.** `similar_graph_readable` es todo o nada («algún proveedor aportó alguna
+  fila»). Con Last.fm ilegible y filas LB sólo de algunas semillas, el plan vería menos grupos y podría borrar Daily
+  2..N o recalcular «Because» con un grafo parcial; y una fila LB con `similar_status` y sin vecinos marcaría la
+  semilla como conocida y su Artist/Radio podría borrarse. Hoy no ocurre (no hay lector). Remedio: guarda por semilla
+  o por cobertura.
+- H2: `tag_demand.py` lee etiquetas de Last.fm con `readable=(LASTFM,)` sin mirar la puerta; sólo decide qué pedir y la
+  petición sí pasa por la puerta. Revisable en S7.
+- H3: los valores por defecto de `readable`/`fetchable` en `GenerationSnapshot` son «todos»; sólo los usan pruebas.
+
 **Fuera de S2:** `generation_report.py:69-74` y `candidate_memory_store.durations` (S6); `generation_report.py:52-57`
 (puerta de readiness); `tag_cache_store.py:33`, escrituras y `tag_demand.py` (S7); `artist_graph_store`,
 `readiness_store`, `cache_usage_store`, `instance_purge`; caducidad LB.
