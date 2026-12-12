@@ -52,6 +52,19 @@ Lo que cambia en las piezas:
 - **S8d, forma del token:** 36 caracteres con **forma UUID**, así que la validación de arranque puede exigirla.
 - **MusicBrainz `inc=tags+genres`:** `genres` con `{name, count, id}`, y muchos géneros con un solo voto.
 
+### 0.2 Lo que S1a dejó para S2/S7 (revisión de `216cae71`)
+
+Lecturas que todavía no filtran por `provider`. Hoy no rompen; romperán en cuanto haya filas `listenbrainz`. Cada pieza
+las cierra todas en su ámbito:
+- `lastfm/artist_graph_store.py:58` (`GRAPH_WORK_PENDING_SQL`) y `:67-71` (`_SELECT_CACHED`).
+- `lastfm/tag_cache_store.py:25`, `:29` y `:33`.
+- `lastfm/readiness_store.py:97-103` y `:108` (`_TOUCH_SEEDS`).
+- `personalization/generation_snapshot_store.py:61-96` (ocho consultas).
+- Los JOIN a la tabla de duraciones solo por `(artist_key, title_key)`: `candidate_memory_store.py:53` y
+  `generation_report.py:72`.
+- `lastfm/cache_usage_store.py:53` (`_children`).
+- `lastfm/instance_purge.py:56-66`: hace `DELETE` sin filtro, y el comentario de `:55` está desfasado.
+
 ---
 
 ## 1. Diseño
