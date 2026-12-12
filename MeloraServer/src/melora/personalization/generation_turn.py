@@ -43,6 +43,7 @@ from melora.personalization.generation_state_store import (
     MIX_TURN_INTERVAL,
     GenerationState,
 )
+from melora.personalization.graph_provider_access import SIMILAR_ARTISTS
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
@@ -80,6 +81,11 @@ TURN_TIME_BUDGET = timedelta(minutes=4)
 
 class Resolver(Protocol):
     def __call__(self, candidate: MixCandidate, *, jitter_fraction: float) -> Awaitable[CandidateOutcome]: ...
+
+
+def similar_graph_readable(snapshot: GenerationSnapshot) -> bool:
+    """Hay grafo de similares si algún proveedor aportó al menos una fila al snapshot."""
+    return bool(snapshot.contributing.get(SIMILAR_ARTISTS))
 
 
 def names_by_key(snapshot: GenerationSnapshot) -> dict[TrackKey, tuple[str, str]]:
@@ -386,7 +392,9 @@ class GenerationTurnRunner:
             published=published_any,
             unread_graph_refs=unread_graph_refs,
         )
-        if end.demand_after == DEMAND_NONE and end.keep_daily_slots:
+        # Sin grafo de similares legible el plan sólo ve el Daily 1: borrar los demás sería confundir «no se puede
+        # leer» con «ya no corresponden».
+        if end.demand_after == DEMAND_NONE and end.keep_daily_slots and similar_graph_readable(snapshot):
             await self._publisher.remove_surplus_daily(guard, end.keep_daily_slots)
         if end.demand_after == DEMAND_NONE and inputs.seeds:
             # Un sembrado vencido sólo se borra si su semilla ya no es candidata (no si este turno no la
@@ -535,7 +543,7 @@ class GenerationTurnRunner:
 
     async def _renew_because(self, guard: LinkGuard, inputs: TurnInputs) -> None:
         """Recalcula «Because you played X» junto a las Quick picks. Sin búsquedas: sólo álbumes del catálogo."""
-        if self._recommendation_store is None:
+        if self._recommendation_store is None or not similar_graph_readable(inputs.snapshot):
             return
         store = self._recommendation_store
         user_id = guard.user_id

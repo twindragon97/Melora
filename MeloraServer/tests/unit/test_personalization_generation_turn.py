@@ -24,6 +24,7 @@ from melora.personalization.generation_state_store import (
     GenerationState,
 )
 from melora.personalization.generation_turn import GenerationTurnRunner
+from melora.personalization.graph_provider_access import SIMILAR_ARTISTS
 from melora.personalization.mix_publisher_store import PublishResult
 from melora.personalization.turn_logic import OUTCOME_AWAITING_DURATION, OUTCOME_PROVIDER_DOWN
 
@@ -129,6 +130,7 @@ def build(
     publish_result: PublishResult | None = None,
     signal_names: dict | None = None,
     ref: MixRef = REF,
+    similar_graph: bool = True,
 ) -> tuple[GenerationTurnRunner, FakeState, FakePublisher, list]:
     planned = (PlannedMix(ref, tuple(keys)),)
     monkeypatch.setattr(generation_turn, "plan_batch", lambda *args, **kwargs: planned)
@@ -145,6 +147,7 @@ def build(
         progress={},
         artist_names={artist: f"Artist {artist}" for artist in named_artists},
         signal_names=signal_names or {},
+        contributing={SIMILAR_ARTISTS: ("lastfm",)} if similar_graph else {},
     )
     catalog = {key: uuid.uuid4() for key in keys[:in_catalog]}
     duration_map = {key: Seconds(200) for key in keys} if durations else {}
@@ -257,6 +260,15 @@ async def test_demand_none_at_the_end_removes_surplus_daily(monkeypatch: pytest.
     assert ("remove_departed_seeded", ()) in publisher.calls
 
 
+async def test_unreadable_similar_graph_keeps_the_surplus_daily(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, state, publisher, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12, similar_graph=False)
+
+    await runner.run_once()
+
+    assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
+    assert not any(call[0] == "remove_surplus_daily" for call in publisher.calls)
+
+
 async def test_departed_seeded_cleanup_does_not_need_a_publishable_daily(monkeypatch: pytest.MonkeyPatch) -> None:
     # Sólo hay un Artist mix publicable: no hay Daily que conservar, pero el sembrado que salió se limpia (R-sG3 b).
     ref = seeded_ref("artist", "system", "a")
@@ -353,6 +365,44 @@ async def test_failure_renewing_recommendations_after_publishing_does_not_become
     assert kwargs["demand_after"] == DEMAND_NONE
     assert any("RuntimeError" in record.getMessage() for record in caplog.records)
     assert not any("quick picks exploded" in record.getMessage() for record in caplog.records)
+
+
+class RecordingRecommendations:
+    def __init__(self) -> None:
+        self.because_saves: list[tuple] = []
+
+    async def tracks_with_audio(self, track_ids):
+        return set()
+
+    async def previous_quick_picks(self, user_id):
+        return ()
+
+    async def save_quick_picks(self, guard, picks):
+        return True
+
+    async def artist_plays_30d(self, user_id, since, *, use_listening_history):
+        return {}
+
+    async def previous_because_seed(self, user_id):
+        return None
+
+    async def save_because(self, guard, artist_key, artist_name, albums):
+        self.because_saves.append((artist_key, artist_name, tuple(albums)))
+        return True
+
+
+@pytest.mark.parametrize(("similar_graph", "expected_saves"), [(False, 0), (True, 1)])
+async def test_because_is_only_renewed_when_the_similar_graph_is_readable(
+    monkeypatch: pytest.MonkeyPatch, similar_graph: bool, expected_saves: int
+) -> None:
+    runner, state, _, _ = build(monkeypatch, keys=keys_of("a", 12), in_catalog=12, similar_graph=similar_graph)
+    recommendations = RecordingRecommendations()
+    runner._recommendation_store = recommendations
+
+    await runner.run_once()
+
+    assert state.recorded[0][1] == "published"
+    assert len(recommendations.because_saves) == expected_saves
 
 
 def spacing_then_resolved(waits: list[float], spacing_times: int):

@@ -14,6 +14,8 @@ from melora.personalization.generation_snapshot_store import PostgresGenerationS
 from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS
 from melora.personalization.mix_publisher_store import MixPresentation, PostgresMixPublisherStore
 from melora.personalization.profile_store import PostgresProfileStore
+from melora.personalization.recommendation_store import PostgresRecommendationStore
+from tests.integration.test_recommendation_store import _because_albums, _catalog_albums
 from tests.integration.test_generation_snapshot_store import seed_album_radio
 from tests.integration.test_generation_turn_e2e import (  # noqa: F401  (`_clean` es un fixture autouse)
     _DUE_NOW,
@@ -304,6 +306,39 @@ async def test_on_demand_radio_seed_without_any_graph_row_is_known_when_nothing_
     finally:
         await restore_gate(e)
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
+async def test_daily_slots_and_because_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
+    """Sin grafo legible el plan sólo ve el Daily 1: el Daily 2 publicado no se borra y «Because» no se vacía."""
+    guard = await _seed_user(e, demand="regeneration")
+    pool = await tracks(e, 14)
+    store = PostgresMixPublisherStore(e.worker)
+    await drop_tag_rows(e)
+    try:
+        async with _catalog_albums(e, 3) as ((albums,)):
+            for slot in (1, 2):
+                made = await store.publish_initial(guard, (DAILY, slot), pool[:12], jitter_fraction=0.0)
+                assert made.published, slot
+                await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :m", m=made.mix_id)
+            assert await PostgresRecommendationStore(e.worker).save_because(guard, "x", "X", albums) is True
+            await block_lastfm_with_pro_required(e)
+            before = {(mix["kind"], mix["slot"]): await _items(e, mix) for mix in await _mixes(e, guard)}
+            assert before[(DAILY, 2)] and before[(DAILY, 1)]
+
+            runner = _runner(e, _Provider(), with_recommendations=True)
+            for _ in range(8):
+                await e.x(_DUE_NOW, u=guard.user_id)
+                await runner.run_once()
+                if (await _state(e, guard))["demand"] == "none":
+                    break
+            assert (await _state(e, guard))["demand"] == "none"
+
+            after = {(mix["kind"], mix["slot"]): await _items(e, mix) for mix in await _mixes(e, guard)}
+            assert after == before
+            assert await _because_albums(e, guard) == albums
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
 
 
 async def test_published_mixes_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
