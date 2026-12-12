@@ -9,9 +9,10 @@ facturar. Aproximaciones, a propósito:
 - `groups`: «clear» son los grupos que devuelve `group_seeds` (que ya reparte los sobrantes; si ninguno es claro hay
   uno solo con todas las semillas); `unassigned` son las semillas con menos de `MIN_SIMILARS_TO_GROUP` similares,
   que sólo entran a un grupo como sobrantes.
-- `similar`: artistas distintos que aparecen como similares de las semillas, sin las semillas ni los excluidos de
-  Discovery; `above_floor`, los que tienen algún `match >= MATCH_FLOOR`. Es el espacio de puntuación, no el pool
-  recortado a 40.
+- `similar`: artistas distintos que aparecen como similares de las semillas en cualquier proveedor legible, sin las
+  semillas ni los excluidos de Discovery; `above_floor`, los que llegan al suelo de algún proveedor (cada uno con el
+  suyo). Es el espacio de puntuación, no el pool recortado a 40.
+- `providers`: qué proveedores aportaron filas a cada capacidad; sólo nombres de proveedor.
 - `tag_tracks_used`: candidatos de relleno ya decididos como `resolved` (por memoria o por catálogo), no los que
   acabaron en un mix publicado.
 - Todo se cuenta sobre la tanda ya asentada por `settle_plan`, que saca las claves muertas sin `track_id`: lo
@@ -36,16 +37,26 @@ from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY
 from melora.personalization.candidate_memory import NoDuration, Unqueried
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
-from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP, group_seeds
+from melora.personalization.daily_groups import MIN_SIMILARS_TO_GROUP, group_seeds, grouping_provider
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_turn import prepare_turn
+from melora.personalization.graph_provider_access import ARTIST_TAGS, ARTIST_TOP_TRACKS, SIMILAR_ARTISTS, TAG_TRACKS
 from melora.personalization.profile_store import PostgresProfileStore
-from melora.personalization.scoring import MATCH_FLOOR
+from melora.personalization.scoring import MATCH_FLOORS, SimilarInput, provider_similar
 from melora.personalization.turn_queue import wanted_track_durations
 from melora.platform.config import load_lastfm_credentials
 
 _NO_DEMAND = "none"
 _NO_OUTCOME = "none"
+_NO_PROVIDER = "-"
+# Capacidad y etiqueta con que se muestra en la línea `providers`, en este orden.
+_CAPABILITY_LABELS = (
+    (SIMILAR_ARTISTS, "similar"),
+    (ARTIST_TOP_TRACKS, "top_tracks"),
+    (ARTIST_TAGS, "tags"),
+    (TAG_TRACKS, "tag_tracks"),
+)
+_CAPABILITY_ORDER = tuple(capability for capability, _ in _CAPABILITY_LABELS)
 
 # Mismo criterio que `_BOOTSTRAP_MISSING` (generation_state_store): sólo quien está `ready` y vinculado. Sin esto la
 # orden crearía una fila de demanda para alguien a quien el worker no debe generarle nada. `FOR SHARE OF l`: ver
@@ -85,6 +96,7 @@ class GenerationReport:
     group_count: int
     group_seed_sizes: tuple[int, ...]
     unassigned_seeds: int
+    providers: tuple[tuple[str, tuple[str, ...]], ...]
     similar_candidates: int
     similar_above_floor: int
     fill_daily: int
@@ -101,6 +113,28 @@ class GenerationReport:
     cached_null: int
     quick_picks: int
     because_you_played: int
+
+
+def count_similar(
+    seed_keys: set[str], excluded: set[str] | frozenset[str], similar: SimilarInput
+) -> tuple[int, int]:
+    """(candidatos, por encima del suelo) sobre la unión de vecinos de las semillas en todos los proveedores.
+
+    Un vecino está por encima del suelo si en algún proveedor llega al suelo de ese proveedor; las escalas de los
+    proveedores no se comparan entre sí.
+    """
+    graphs = provider_similar(similar).graphs()
+    candidates: set[str] = set()
+    above_floor: set[str] = set()
+    for provider, graph in graphs:
+        for seed_key in seed_keys:
+            for other, match in graph.get(seed_key, {}).items():
+                if other in excluded:
+                    continue
+                candidates.add(other)
+                if match >= MATCH_FLOORS[provider]:
+                    above_floor.add(other)
+    return len(candidates), len(above_floor)
 
 
 async def request_generation(engine: AsyncEngine, user_id: uuid.UUID) -> str | None:
@@ -153,14 +187,13 @@ async def load_generation_report(
             ).mappings()
         }
 
-    groups = group_seeds(inputs.seeds, inputs.snapshot.similar)
+    similar = inputs.snapshot.similar
+    groups = group_seeds(inputs.seeds, similar)
+    grouped_by = grouping_provider(inputs.seeds, similar)
     seed_keys = {seed.artist_key for seed in inputs.seeds}
-    best_match: dict[str, float] = {}
-    for seed_key in seed_keys:
-        for other, match in inputs.snapshot.similar.get(seed_key, {}).items():
-            best_match[other] = max(best_match.get(other, 0.0), match)
-    for excluded in seed_keys | inputs.snapshot.discovery_excluded:
-        best_match.pop(excluded, None)
+    similar_candidates, similar_above_floor = count_similar(
+        seed_keys, seed_keys | inputs.snapshot.discovery_excluded, similar
+    )
 
     outcomes = [hit.outcome for hit in inputs.memory.values()]
     fill_keys = [key for mix in inputs.planned for key in mix.fill_candidates]
@@ -179,10 +212,16 @@ async def load_generation_report(
         group_count=len(groups),
         group_seed_sizes=tuple(len(group.seed_keys) for group in groups),
         unassigned_seeds=sum(
-            1 for seed in inputs.seeds if len(inputs.snapshot.similar.get(seed.artist_key, {})) < MIN_SIMILARS_TO_GROUP
+            1
+            for seed in inputs.seeds
+            if grouped_by is None or len(similar.neighbours(seed.artist_key, grouped_by)) < MIN_SIMILARS_TO_GROUP
         ),
-        similar_candidates=len(best_match),
-        similar_above_floor=sum(1 for match in best_match.values() if match >= MATCH_FLOOR),
+        providers=tuple(
+            (capability, tuple(inputs.snapshot.contributing.get(capability, ())))
+            for capability in _CAPABILITY_ORDER
+        ),
+        similar_candidates=similar_candidates,
+        similar_above_floor=similar_above_floor,
         fill_daily=fill_of(DAILY),
         fill_discovery=fill_of(DISCOVERY),
         tag_tracks_used=sum(
@@ -213,11 +252,17 @@ def render_generation_report(report: GenerationReport) -> str:
     if report.daily_sizes:
         daily += f" ({', '.join(str(size) for size in report.daily_sizes)})"
     seeds = ", ".join(str(size) for size in report.group_seed_sizes)
+    labels = dict(_CAPABILITY_LABELS)
+    providers = "  ".join(
+        f"{labels.get(capability, capability)} {','.join(names) or _NO_PROVIDER}"
+        for capability, names in report.providers
+    )
     return "\n".join(
         (
             f"mixes:     {daily}  discovery {report.discovery_size}  deep_cuts {report.deep_cuts_size}  "
             f"demand {report.demand}  last_outcome {report.last_outcome}",
             f"groups:    {report.group_count} clear, seeds ({seeds}), unassigned {report.unassigned_seeds}",
+            f"providers: {providers}",
             f"similar:   candidates {report.similar_candidates}  above_floor {report.similar_above_floor}",
             f"fill:      daily {report.fill_daily}  discovery {report.fill_discovery}  "
             f"tag_tracks_used {report.tag_tracks_used}",

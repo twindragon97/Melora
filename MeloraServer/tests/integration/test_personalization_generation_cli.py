@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import re
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -18,7 +19,7 @@ from melora.personalization.candidate_memory_store import PostgresCandidateMemor
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_turn import prepare_turn
 from melora.personalization.profile_store import PostgresProfileStore
-from melora.platform.config import Environment, Settings
+from melora.platform.config import Environment, LastFmCredentials, Settings
 from tests.integration.test_generation_turn_e2e import (  # noqa: F401  (`_clean` es un fixture autouse)
     _clean,
     _items,
@@ -41,7 +42,12 @@ async def _run_cli(
     settings: Settings, capsys: pytest.CaptureFixture[str], command: str, login: str
 ) -> tuple[int, str, str]:
     args = cli._build_parser(Environment.PRODUCTION).parse_args(["personalization", command, "--user", login])
-    code = await asyncio.to_thread(cli._personalization, settings, args)
+    # Sin clave de Last.fm configurada el informe no lee ese grafo, y estas pruebas siembran filas de Last.fm.
+    with patch(
+        "melora.personalization.generation_report.load_lastfm_credentials",
+        lambda: LastFmCredentials("key", "secret"),
+    ):
+        code = await asyncio.to_thread(cli._personalization, settings, args)
     captured = capsys.readouterr()
     return code, captured.out, captured.err
 
