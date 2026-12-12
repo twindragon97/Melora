@@ -211,6 +211,23 @@ otra. Cada una deja la batería verde.
 (`listenbrainz_reader_enabled=False` hasta que exista el lector); MEDIA 3 (semilla sin fila) → `dde72940`; bajas →
 `d615cae5`.
 
+**Re-revisión de los arreglos (`717871e5..d615cae5`): FAIL por M1, pendiente (S2-F4).** ALTA 1, ALTA 2, MEDIA 3 y
+bajas, cerradas. Queda:
+- **M1 (MEDIA):** `_renew_quick_picks` (`generation_turn.py:512-542`) no lleva la guarda `similar_graph_readable`;
+  sin grafo, un Daily 1 regenerado sólo con lo conocido entra en `_renew_recommendations` y `save_quick_picks`
+  (`recommendation_store.py:74-89`) borra el conjunto antes de insertar ⇒ Quick picks se reduce o desaparece.
+- **Decisión del owner D-465:** sin grafo legible el **Daily 1 se congela** (no se regenera). S2-F4 = no regenerar
+  Daily sin grafo + guarda en Quick picks (o en `_renew_recommendations` entera) + prueba de unidad gemela de la de
+  Because.
+- **BAJA (prueba vacua):** en `test_daily_slots_and_because_survive_a_full_turn_when_the_graph_cannot_be_read` la
+  aserción de Because no discrimina (`_seed_user` sólo siembra `top_artist`, el Daily 1 no tiene candidatos y no se
+  llega a `_renew_because`). S2-F4i (test-verifier): sembrar `top_track` del usuario para que haya Daily 1 con
+  candidatos conocidos; con D-465 debe quedar **intacto**, y Quick picks y Because también.
+- **BAJA (anotada):** con Last.fm sano pero ninguna fila de similares para ninguna semilla, antes se quitaban los Daily
+  sobrantes y se renovaba Because; ahora se congelan. Aceptado por D-465.
+- **Batería completa tras S2: sin medir.** Se lanzó y se paró al ~5 % al cerrar la sesión; hay que repetirla tras
+  S2-F4.
+
 **Auditoría de S2 (`d5b09067..d615cae5`): PASS.** Para la pieza que **active el lector de ListenBrainz** (S5):
 - **H1, obligatorio revisarlo entonces.** `similar_graph_readable` es todo o nada («algún proveedor aportó alguna
   fila»). Con Last.fm ilegible y filas LB sólo de algunas semillas, el plan vería menos grupos y podría borrar Daily

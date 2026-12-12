@@ -4699,6 +4699,14 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-465 · Daily Mix 1 sin grafo de similares legible: congelado (2026-12-12, decidida)
+
+Mientras ningún proveedor aporte similares (hoy: Last.fm sin Pro y ListenBrainz aún sin lector ni filas), el
+**Daily Mix 1 no se regenera**: conserva sus canciones hasta que vuelva a haber grafo. Descartada la alternativa de
+regenerarlo sólo con lo conocido (escuchas y favoritos, sin descubrimientos). Coherente con S2-F2 (`6b766362`), que ya
+deja intactos los Daily 2..N y «Because»; la re-revisión de S2 (M1) pide además no recalcular **Quick picks** sobre
+ese plan sin grafo, porque `save_quick_picks` borra el conjunto antes de insertar.
+
 ### D-464 · Plan ListenBrainz: preguntas Q1-Q5 (2026-12-12, decidida)
 
 Sobre `docs/plans/listenbrainz-graph-provider.md` (`8bdb21af`). El owner decide:
