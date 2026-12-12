@@ -4699,6 +4699,28 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-463 · ListenBrainz: títulos, almacenamiento, varios proveedores a la vez y apertura (2026-12-12, decidida)
+
+Tras la enmienda de ADR-0002 (`c2ff535c`), el owner decide:
+
+1. **Títulos y material por artista: cuenta de ListenBrainz del servidor.** El admin configura un token de ListenBrainz
+   de instancia (como la clave de Last.fm, cifrado), que abre `top-recordings-for-artist` (top ordenado con título).
+   **Sin verificar** que el token lo abra: el owner crea la cuenta y lo comprueba con un comando que se le da. Es una
+   cuenta del administrador de la instancia, no de cada usuario, así que no contradice D-462.1.
+2. **Almacenamiento unificado para todos los proveedores** (palabras del owner: *«unificar para que funcione con todos
+   los proveedores; puede que dos o más proveedores funcionen a la vez dando recomendaciones»*). Elegido frente a las
+   tablas paralelas que proponía el arquitecto.
+3. **Varios proveedores a la vez: se usan todos los que funcionen.** Cada uno aporta sus similares y su material, el mix
+   combina lo de todos, cada dato guarda su proveedor y las puntuaciones de proveedores distintos nunca se suman entre
+   sí. **Sustituye a D-462.3** («Last.fm primero, ListenBrainz de reserva»).
+4. **Aristas de Last.fm guardadas antes del 1-dic: no se leen mientras falte Pro.** No se borran; vuelven a usarse
+   cuando haya Pro. Los artistas sin MBID no aportan similares de ListenBrainz.
+5. **Radio y recomendaciones abiertas a todos**, igual que los mixes (amplía D-462.2): ninguna de las seis puertas
+   `lastfm_link = linked` de la personalización exige ya Last.fm vinculado.
+
+Consecuencia aplicada, no preguntada: una instancia **sin clave de Last.fm configurada** simplemente no tiene ese
+proveedor funcionando, y los mixes salen de los que sí funcionen.
+
 ### D-462 · Milestone ListenBrainz: alcance y fuentes (2026-12-12, decidida)
 
 El owner da paso al milestone de ListenBrainz y decide, con las opciones recomendadas:
