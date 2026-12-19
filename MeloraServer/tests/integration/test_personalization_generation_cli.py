@@ -111,13 +111,24 @@ async def test_generate_con_fila_solo_toca_not_before(
     assert due[0]["due"] is True
 
 
-@pytest.mark.parametrize(
-    ("engine", "status"), [("warming", "linked"), ("insufficient", "linked"), ("ready", "auth_error")]
-)
-async def test_generate_sin_motor_ready_o_sin_vinculo_sale_con_1_y_no_crea_fila(
-    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str], engine: str, status: str  # noqa: F811
+async def test_generate_con_motor_ready_pide_turno_aunque_el_vinculo_no_este_linked(
+    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str]  # noqa: F811
 ) -> None:
-    guard = await e.rdy(engine=engine, status=status)
+    guard = await e.rdy(engine="ready", status="auth_error")
+
+    code, out, _ = await _run_cli(test_db_env, capsys, "generate", await _login(e, guard))
+
+    assert code == 0
+    assert "demand: initial" in out
+    row = await _state_row(e, guard)
+    assert row is not None and row["demand"] == "initial"
+
+
+@pytest.mark.parametrize("engine", ["warming", "insufficient"])
+async def test_generate_sin_motor_ready_sale_con_1_y_no_crea_fila(
+    e: E, test_db_env: Settings, capsys: pytest.CaptureFixture[str], engine: str  # noqa: F811
+) -> None:
+    guard = await e.rdy(engine=engine)
 
     code, out, err = await _run_cli(test_db_env, capsys, "generate", await _login(e, guard))
 

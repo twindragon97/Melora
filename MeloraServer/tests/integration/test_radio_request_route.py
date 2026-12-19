@@ -332,26 +332,26 @@ async def test_rsa3_dos_post_concurrentes_con_nueve_radios_dejan_diez_no_once(
     assert len(await _radios_of(owner_engine, user)) == 10
 
 
-async def test_as2_la_radio_espera_a_la_desvinculacion_y_no_deja_huerfana(
+async def test_as2_la_radio_espera_al_cerrojo_de_la_cuenta_y_no_la_lee_sin_el(
     make_client, test_db_env, owner_engine  # noqa: F811
 ) -> None:
     client = make_client()
     header, user = await _linked_user(client, test_db_env, owner_engine)
     artist = await _artist(owner_engine, "Rose Tattoo")
 
-    # Hace de desvinculación: toma el vínculo FOR UPDATE, como `unlink`, y lo borra al confirmar.
-    async with owner_engine.connect() as unlink:
-        transaction = await unlink.begin()
-        await unlink.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": user})
+    # Hace de borrado de la cuenta: toma `app_user FOR UPDATE`. La auditoría impide borrar la fila de verdad.
+    async with owner_engine.connect() as deletion:
+        transaction = await deletion.begin()
+        await deletion.execute(text("SELECT 1 FROM app_user WHERE id = :u FOR UPDATE"), {"u": user})
         request = asyncio.create_task(_post(client, header, "artist", artist))
         await asyncio.sleep(0.7)
-        assert not request.done(), "la radio debe esperar al cerrojo del vínculo, no leerlo sin él"
-        await unlink.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": user})
+        assert not request.done(), "la radio debe esperar al cerrojo de la cuenta, no leerla sin él"
+        assert await _radios_of(owner_engine, user) == []
         await transaction.commit()
     response = await _bounded(request)
 
-    assert response.status_code == 409, response.text
-    assert await _radios_of(owner_engine, user) == []
+    assert response.status_code == 202, response.text
+    assert len(await _radios_of(owner_engine, user)) == 1
 
 
 async def test_caso7_la_oncena_desaloja_la_mas_antigua_con_sus_items(
@@ -389,18 +389,20 @@ async def test_caso7_la_oncena_desaloja_la_mas_antigua_con_sus_items(
     assert await _run(owner_engine, "SELECT 1 FROM mix_item WHERE mix_id = :m", m=oldest) == []
 
 
-async def test_caso8_sin_lastfm_es_409_y_no_crea_fila(
+async def test_caso8_sin_lastfm_la_radio_se_crea_igual(
     make_client, test_db_env, owner_engine  # noqa: F811
 ) -> None:
     client = make_client()
     header, user, _ = await _cuenta_y_sesion(client, test_db_env)
+    await _state(owner_engine, user, "none")
+    assert await _run(owner_engine, "SELECT 1 FROM lastfm_link WHERE user_id = :u", u=user) == []
     artist = await _artist(owner_engine, "Rose Tattoo")
 
     response = await _post(client, header, "artist", artist)
 
-    assert response.status_code == 409, response.text
-    assert response.json()["code"] == "conflict.radio_unavailable"
-    assert await _radios_of(owner_engine, user) == []
+    assert response.status_code == 202, response.text
+    assert len(await _radios_of(owner_engine, user)) == 1
+    assert (await _demand(owner_engine, user)).demand == "filling"
 
 
 async def test_caso9_entidad_inexistente_es_404(

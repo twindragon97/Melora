@@ -305,7 +305,7 @@ async def test_todo_sin_duracion_registra_awaiting_y_no_cuenta_ni_gasta(e: E) ->
     assert await _mixes(e, guard) == []
 
 
-async def test_si_el_vinculo_cambia_antes_de_publicar_no_queda_mix_ni_published(e: E) -> None:  # noqa: F811
+async def test_si_el_vinculo_desaparece_antes_de_publicar_el_turno_publica_igual(e: E) -> None:  # noqa: F811
     guard = await _seed_user(e)
     armed = False
 
@@ -332,11 +332,9 @@ async def test_si_el_vinculo_cambia_antes_de_publicar_no_queda_mix_ni_published(
 
     assert await runner.run_once() is True
 
-    assert await _mixes(e, guard) == []
-    state = await _state(e, guard)
-    assert state["last_outcome"] == "no_candidates"
-    assert state["cycle_turns"] == 1  # el turno abortado no cuenta
-    assert state["demand"] == "initial"
+    assert await e.q("SELECT 1 FROM lastfm_link WHERE user_id = :u", u=guard.user_id) == []
+    assert await _mixes(e, guard) != []  # la guarda es la cuenta, no el vínculo: el turno publica
+    assert (await _state(e, guard))["last_outcome"] == "published"
 
 
 async def test_cuenta_corta_publica_a_doce_con_el_relleno_y_no_pasa_de_doce(e: E) -> None:  # noqa: F811

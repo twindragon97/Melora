@@ -169,21 +169,20 @@ async def test_el_daily_sobrante_se_borra_con_sus_items(e: E) -> None:
     assert await items(e, other.mix_id, 1) == pool
 
 
-async def test_con_la_guarda_cambiada_no_se_escribe_nada(e: E) -> None:
+async def test_la_clave_de_lastfm_de_la_guarda_ya_no_condiciona_la_escritura_sino_la_cuenta(e: E) -> None:
     g = await e.user()
     store = PostgresMixPublisherStore(e.worker)
     pool = await tracks(e, 25)
     first = await store.publish_initial(g, (DAILY, 1), pool[:12], jitter_fraction=0.0)
-    stale = LinkGuard(g.user_id, "otra-cuenta")
+    other_key = LinkGuard(g.user_id, "otra-cuenta")
+    no_key = LinkGuard(g.user_id, None)
 
-    assert (await store.publish_initial(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is False
-    assert (await store.append(stale, (DAILY, 1), pool)).published is False
-    assert (await store.publish_regeneration(stale, (DAILY, 1), pool, jitter_fraction=0.0)).published is False
-    assert await store.remove_surplus_daily(stale, ()) == ()
+    assert (await store.publish_initial(other_key, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is True
+    assert (await store.publish_regeneration(no_key, (DAILY, 1), pool, jitter_fraction=0.0)).published is True
 
-    assert await e.count("mix", g) == 1
-    assert (await mix_row(e, first.mix_id))["current_generation"] == 1
-    assert await items(e, first.mix_id, 1) == pool[:12]
+    assert await e.count("mix", g) == 2
+    assert (await mix_row(e, first.mix_id))["current_generation"] == 2
+    assert len(await items(e, first.mix_id, 2)) >= 12
 
 
 async def test_sin_cuenta_no_se_publica_nada_y_no_se_lanza(e: E) -> None:

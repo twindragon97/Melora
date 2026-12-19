@@ -84,7 +84,8 @@ async def test_dos_publish_initial_simultaneos_de_la_misma_semilla_dejan_una_fil
     ref = artist_ref("alpha")
 
     async with e.owner.connect() as holder:
-        await holder.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": g.user_id})
+        # Los dos esperan la lectura de la cuenta; el índice único parcial de la semilla decide quién crea la fila.
+        await holder.execute(text("LOCK TABLE app_user IN ACCESS EXCLUSIVE MODE"))
         one = asyncio.create_task(
             store.publish_initial(g, ref, pool[:12], jitter_fraction=0.0, presentation=shown("Alpha"))
         )

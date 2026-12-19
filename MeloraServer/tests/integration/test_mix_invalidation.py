@@ -91,19 +91,20 @@ async def test_publicar_pasa_a_ready_y_avisa_del_estado_y_de_los_mixes(e: E) -> 
     assert mixes == [{"user_id": str(guard.user_id), "scope": "mixes"}]
 
 
-async def test_con_la_guarda_cambiada_no_llega_ningun_aviso_ni_cambia_el_estado(e: E) -> None:
+async def test_sin_cuenta_no_llega_ningun_aviso_ni_cambia_el_estado_de_otro_usuario(e: E) -> None:
     guard = await e.rdy(engine="ready")
     store = PostgresMixPublisherStore(e.worker)
     pool = await _tracks(e, 12)
-    stale = LinkGuard(guard.user_id, "otra-cuenta")
+    gone = LinkGuard(uuid.uuid4(), None)
     async with _listening(e) as received:
-        result = await store.publish_initial(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)
+        result = await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)
         assert result.published is False
-        assert (await store.append(stale, (DISCOVERY, 0), pool)).published is False
-        assert await store.remove_surplus_daily(stale, ()) == ()
-        notes = await _of(e, received, guard)
+        assert (await store.append(gone, (DISCOVERY, 0), pool)).published is False
+        assert await store.remove_surplus_daily(gone, ()) == ()
+        notes = await _of(e, received, gone)
+        others = await _of(e, received, guard)
 
-    assert notes == []
+    assert notes == [] and others == []
     assert (await e.row(guard))["published_state"] == "insufficient"
 
 

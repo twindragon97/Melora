@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
@@ -89,13 +90,25 @@ async def test_el_reclamo_devuelve_la_username_key_y_aparta_al_usuario(e: E) -> 
     assert await store.claim_next() is None
 
 
-async def test_no_se_reclama_con_not_before_futuro_ni_sin_demanda_ni_con_vinculo_no_linked(e: E) -> None:
+async def test_no_se_reclama_con_not_before_futuro_ni_sin_demanda(e: E) -> None:
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     await candidate(e, not_before=datetime.now(timezone.utc) + timedelta(hours=1))
     await candidate(e, demand="none")
-    await candidate(e, status="auth_error")
 
+    assert await store.claim_next() is None
+
+
+async def test_se_reclama_con_vinculo_no_linked_o_sin_vinculo_y_la_clave_es_none(e: E) -> None:
+    await only_mine(e)
+    store = PostgresGenerationStateStore(e.worker)
+    broken = await candidate(e, status="auth_error")
+    without_link = await candidate(e)
+    await e.x("DELETE FROM lastfm_link WHERE user_id = :u", u=without_link)
+
+    claimed = {turn.user_id: turn.username_key for turn in [await store.claim_next(), await store.claim_next()]}
+
+    assert claimed == {broken: None, without_link: None}
     assert await store.claim_next() is None
 
 
@@ -280,7 +293,7 @@ async def test_request_initial_crea_con_jitter_acotado_y_no_pisa_una_demanda_en_
     assert (await state(e, idle))["demand"] == "initial"
 
 
-async def test_bootstrap_crea_fila_solo_para_ready_vinculado_sin_fila(e: E) -> None:
+async def test_bootstrap_crea_fila_para_todo_ready_sin_fila_con_o_sin_vinculo(e: E) -> None:
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     ready = (await e.rdy(engine="ready")).user_id
@@ -291,13 +304,14 @@ async def test_bootstrap_crea_fila_solo_para_ready_vinculado_sin_fila(e: E) -> N
 
     created = await store.bootstrap_missing_states(timedelta(minutes=30))
 
-    assert created == 1
-    row = await state(e, ready)
+    assert created == 2
     now = datetime.now(timezone.utc)
-    assert row["demand"] == "initial" and now - timedelta(minutes=1) <= row["not_before"] <= now + timedelta(minutes=30)
+    for user_id in (ready, unlinked):
+        row = await state(e, user_id)
+        assert row["demand"] == "initial"
+        assert now - timedelta(minutes=1) <= row["not_before"] <= now + timedelta(minutes=30)
     assert (await state(e, already))["demand"] == "filling"
     assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=not_ready) == []
-    assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=unlinked) == []
     assert await store.bootstrap_missing_states() == 0
 
 
@@ -351,19 +365,21 @@ async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> No
     assert await publisher.defer_overdue_regenerations(stale, timedelta(days=9)) == 0
 
 
-async def test_bootstrap_espera_a_la_purga_y_no_crea_fila_huerfana(e: E) -> None:
-    """La purga toma `lastfm_link` en EXCLUSIVE; el barrido no puede ver el vínculo con una foto anterior."""
+async def test_bootstrap_con_el_usuario_borrandose_no_deja_fila_huerfana(e: E) -> None:
+    """El barrido que corre mientras se borra la cuenta no puede dejar una fila de estado sin usuario."""
     await only_mine(e)
     store = PostgresGenerationStateStore(e.worker)
     ready = (await e.rdy(engine="ready")).user_id
 
-    async with e.owner.connect() as purge:
-        await purge.execute(text("LOCK TABLE lastfm_link IN EXCLUSIVE MODE"))
-        await purge.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": ready})
+    async with e.owner.connect() as deletion:
+        await deletion.execute(text("DELETE FROM app_user WHERE id = :u"), {"u": ready})
         sweeping = asyncio.create_task(store.bootstrap_missing_states(timedelta(minutes=30)))
         await asyncio.sleep(1)
-        assert not sweeping.done()  # espera al bloqueo en vez de leer el vínculo viejo
-        await purge.commit()
+        await deletion.commit()
 
-    assert await asyncio.wait_for(sweeping, 10) == 0
+    try:
+        await asyncio.wait_for(sweeping, 10)
+    except IntegrityError:
+        pass  # la clave foránea rechazó la fila: tampoco queda huérfana
     assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=ready) == []
+    assert await e.q("SELECT 1 FROM app_user WHERE id = :u", u=ready) == []

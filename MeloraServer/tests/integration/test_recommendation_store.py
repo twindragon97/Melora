@@ -95,16 +95,18 @@ async def test_con_menos_de_cuatro_borra_lo_anterior(e: E) -> None:  # noqa: F81
     assert sets == []
 
 
-async def test_con_la_guarda_cambiada_no_escribe(e: E) -> None:  # noqa: F811
+async def test_sin_cuenta_no_escribe_y_con_otra_clave_de_lastfm_si(e: E) -> None:  # noqa: F811
     guard = await e.rdy()
     store = PostgresRecommendationStore(e.worker)
     tracks = await _tracks(e, 6)
     await store.save_quick_picks(guard, tracks[:5])
 
-    stale = LinkGuard(guard.user_id, "otro-" + guard.username_key)
-    assert await store.save_quick_picks(stale, tracks) is False
-
+    assert await store.save_quick_picks(LinkGuard(uuid.uuid4(), None), tracks) is False
     assert await _saved(e, guard) == tracks[:5]
+
+    other_key = LinkGuard(guard.user_id, "otro-" + guard.username_key)
+    assert await store.save_quick_picks(other_key, tracks) is True
+    assert await _saved(e, guard) == tracks
 
 
 async def test_avisa_a_los_clientes_de_que_los_mixes_cambiaron(e: E) -> None:  # noqa: F811
@@ -211,15 +213,16 @@ async def test_because_con_menos_de_tres_albumes_borra_el_conjunto(e: E) -> None
         assert await _because_albums(e, guard) == []
 
 
-async def test_because_con_la_guarda_cambiada_no_escribe(e: E) -> None:  # noqa: F811
+async def test_because_sin_cuenta_no_escribe_y_con_otra_clave_de_lastfm_si(e: E) -> None:  # noqa: F811
     guard = await e.rdy()
     store = PostgresRecommendationStore(e.worker)
     async with _catalog_albums(e, 3) as ((albums,)):
-        stale = LinkGuard(guard.user_id, "otro-" + guard.username_key)
-
-        assert await store.save_because(stale, "x", "X", albums) is False
-
+        assert await store.save_because(LinkGuard(uuid.uuid4(), None), "x", "X", albums) is False
         assert await _because(e, guard) is None
+
+        other_key = LinkGuard(guard.user_id, "otro-" + guard.username_key)
+        assert await store.save_because(other_key, "x", "X", albums) is True
+        assert await _because(e, guard) is not None
 
 
 async def test_albums_of_artists_lee_con_el_rol_del_worker_y_solo_los_pedidos(e: E) -> None:  # noqa: F811
