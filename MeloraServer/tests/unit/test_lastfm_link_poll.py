@@ -56,7 +56,7 @@ class _Turn:
         self.age_seconds = store.pending_age_seconds
 
     async def take_user_locks(self) -> bool:
-        return True
+        return self._store.locks_available
 
     async def complete(self, username, ciphertext, key_version) -> bool:
         self._store.completed.append(self._user_id)
@@ -72,6 +72,7 @@ class _Turn:
 class _Store:
     def __init__(self) -> None:
         self.pending_age_seconds = 0.0
+        self.locks_available = True
         self.due: list[uuid.UUID] = []
         self.expired: list[uuid.UUID] = []
         self.completed: list[uuid.UUID] = []
@@ -123,11 +124,24 @@ class _Gateway:
         return "https://example.invalid/"
 
 
+class _Grant:
+    def __init__(self, granted: bool) -> None:
+        self._granted = granted
+        self.released = False
+
+    def __bool__(self) -> bool:
+        return self._granted
+
+    def release_unused(self) -> None:
+        self.released = True
+
+
 class _Pacer:
     """Doble de `LastFmPacer`: concede o niega según `granted` y anota la clase pedida."""
 
     def __init__(self) -> None:
         self.granted = True
+        self.grants: list[_Grant] = []
         self.priorities: list[Priority] = []
         self.failures: list[Exception] = []  # una por llamada a `permit`, en orden
 
@@ -136,7 +150,9 @@ class _Pacer:
         self.priorities.append(priority)
         if self.failures:
             raise self.failures.pop(0)
-        yield self.granted
+        grant = _Grant(self.granted)
+        self.grants.append(grant)
+        yield grant
 
 
 class _World:
@@ -227,6 +243,25 @@ async def test_un_fallo_del_permiso_no_deja_sin_turno_a_los_demas() -> None:
     await world.poller.run_turn()
 
     assert world.store.completed == [second]
+
+
+async def test_un_cerrojo_ocupado_devuelve_el_permiso_y_se_registra_como_aviso(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    world = _World()
+    user = uuid.uuid4()
+    world.store.due = [user]
+    world.store.locks_available = False
+
+    with caplog.at_level(logging.WARNING):
+        await world.poller.run_turn()
+
+    assert world.gateway.calls == 0
+    assert [grant.released for grant in world.pacer.grants] == [True]
+    assert world.store.completed == [] and world.changes == []
+    busy = [record for record in caplog.records if "lock_busy" in record.getMessage()]
+    assert [record.levelno for record in busy] == [logging.WARNING]
+    assert not any(record.levelno >= logging.ERROR for record in caplog.records)
 
 
 async def test_el_turno_pide_como_mucho_diez_pendientes() -> None:

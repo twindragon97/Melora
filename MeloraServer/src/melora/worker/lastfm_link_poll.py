@@ -26,6 +26,7 @@ from melora.lastfm.link_service import (
 )
 from melora.lastfm.link_store import LastFmLinkStore
 from melora.lastfm.pacer import LastFmPacer, Priority
+from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,12 @@ class LinkPoller:
                     return await self._service.confirm_pending(user_id, None, self._gateway)
                 except LastFmNoPendingError:
                     grant.release_unused()  # lo cerró otro camino entre el SELECT y el turno: no hubo petición
+                    return None
+                except DatabaseUnavailableError:
+                    # Cerrojo del usuario ocupado: `confirm_pending` lo comprueba antes de canjear, así que no hubo
+                    # petición a Last.fm. No es un fallo: el pendiente sigue vencido para el turno siguiente.
+                    grant.release_unused()
+                    logger.warning("lastfm.poll.lock_busy user=%s; se reintenta en el siguiente turno", user_id)
                     return None
                 except LastFmUnavailableError:
                     logger.warning("lastfm.poll.unavailable user=%s; se reintenta en el siguiente turno", user_id)

@@ -34,6 +34,7 @@ from melora.data.advisory_lock import (
 )
 from melora.lastfm.loved_sync_notify import LOVED_SYNC_CHANNEL
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
+from melora.platform.errors import PersonalizationLockTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -199,8 +200,11 @@ class PostgresSignalPurger:
         """Un fallo (p. ej. el cerrojo del usuario ocupado) no corta la pasada de los demás: se reintenta a la hora."""
         try:
             return await self._purge_if_still_expired(user_id, cutoff, status=status)
-        except Exception as error:
-            logger.warning("signals.grace_purge_failed user=%s error=%s", user_id, type(error).__name__)
+        except PersonalizationLockTimeoutError:
+            logger.warning("signals.grace_purge_lock_busy user=%s", user_id)
+            return 0
+        except Exception as error:  # noqa: BLE001 - un usuario roto no corta la pasada de los demás
+            logger.error("signals.grace_purge_failed user=%s error=%s", user_id, type(error).__name__)
             return 0
 
     async def _purge_if_still_expired(self, user_id: UUID, cutoff: datetime, *, status: str) -> int:

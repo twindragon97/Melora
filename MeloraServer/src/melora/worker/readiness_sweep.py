@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
@@ -45,6 +45,13 @@ _DUE_USERS = text(
 )
 
 
+_DEADLOCK_DETECTED_SQLSTATE = "40P01"
+
+
+def _sqlstate(error: DBAPIError) -> str:
+    return str(getattr(error.orig, "sqlstate", "") or "").upper()
+
+
 class ReadinessSweep:
     def __init__(
         self,
@@ -60,7 +67,7 @@ class ReadinessSweep:
         self._clock = clock
 
     async def run_pass(self) -> bool:
-        """Crea las filas que faltan y evalúa un lote de vencidas. `True` si el lote se llenó de éxitos."""
+        """Crea las filas que faltan y evalúa un lote de vencidas. `True` si el lote venía lleno y evaluó a alguien."""
         now = self._clock()
         await self._ensure_rows(now)
         async with self._engine.begin() as connection:
@@ -76,11 +83,20 @@ class ReadinessSweep:
                 # Cerrojo ocupado por otra operación del usuario: no es un fallo suyo. Sin aplazo, así no se pisa el
                 # «evaluar ya» de quien lo adelantó; la pasada siguiente (60 s) lo reintenta.
                 logger.warning("readiness.sweep_lock_busy user=%s", user_id)
+            except DBAPIError as error:
+                if _sqlstate(error) != _DEADLOCK_DETECTED_SQLSTATE:
+                    logger.error("readiness.sweep_failed user=%s (%s)", user_id, type(error).__name__)
+                    await self._defer_failed(user_id, now)
+                    continue
+                # Interbloqueo detectado con otra transacción: contención pasajera, como el cerrojo ocupado.
+                logger.warning("readiness.sweep_deadlock user=%s", user_id)
             except Exception as error:  # noqa: BLE001 - un usuario roto no deja sin evaluar al resto
                 logger.error("readiness.sweep_failed user=%s (%s)", user_id, type(error).__name__)
                 await self._defer_failed(user_id, now)
-        # Los fallos no cuentan: repetir sin esperar sobre usuarios que fallan sólo llenaría el log.
-        return evaluated >= self._batch
+        # Lote lleno = había un lote entero de vencidos y al menos uno se evaluó: los que quedan detrás siguen en
+        # cabeza y no hay que esperar 60 s por un usuario con el cerrojo ocupado. Si ninguno se evalúa (todos fallan
+        # o están ocupados) no se repite: giraría en caliente sobre los mismos usuarios.
+        return len(due) >= self._batch and evaluated > 0
 
     async def _ensure_rows(self, now: datetime) -> None:
         """En su propia transacción: una cuenta borrada a mitad de la inserción no tumba la pasada."""

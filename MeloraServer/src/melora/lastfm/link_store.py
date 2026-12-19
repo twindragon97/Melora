@@ -342,7 +342,8 @@ class PendingTurn:
         Se llama antes de canjear el token en Last.fm: el token se gasta al canjearse, así que no se
         puede canjear para descubrir después que no hay claves. No se espera a la 16 con la fila del
         pendiente tomada (el borrado de la cuenta toma la 16 y después espera esta fila: esperar sería un
-        interbloqueo), por eso es un intento sin espera. `False`: no se ha tomado nada y el pendiente sigue intacto.
+        interbloqueo), por eso es un intento sin espera. `False`: no se tomó el juego completo y el pendiente sigue
+        intacto, pero la 17 pudo quedar tomada hasta el final de la transacción (se suelta con el rollback).
         """
         self._locks_taken = await try_acquire_personalization_locks(self._connection, self._user_id)
         return self._locks_taken

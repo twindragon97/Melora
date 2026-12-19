@@ -60,10 +60,18 @@ _RESET_ROW = text(
     "WHERE provider = 'listenbrainz' AND artist_key = :artist_key "
     "AND external_id IS DISTINCT FROM :external_id RETURNING artist_key"
 )
-# Las duraciones de ListenBrainz llevan la clave del artista: con otro MBID ya no son de este artista.
-_DELETE_CHILDREN = tuple(
-    text(f"DELETE FROM {table} WHERE provider = 'listenbrainz' AND artist_key = ANY(CAST(:keys AS text[]))")
-    for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track", "graph_track_duration")
+# De las duraciones sólo se van las que vinieron de las mejores grabaciones del MBID anterior. Las del lector de
+# etiquetas (`recording_metadata` y `musicbrainz_recording`) salen del nombre del artista de la grabación, no de este
+# MBID, y volver a pedirlas gasta cupo de MusicBrainz.
+_DELETE_CHILDREN = (
+    *(
+        text(f"DELETE FROM {table} WHERE provider = 'listenbrainz' AND artist_key = ANY(CAST(:keys AS text[]))")
+        for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track")
+    ),
+    text(
+        "DELETE FROM graph_track_duration WHERE provider = 'listenbrainz' AND source = 'top_recordings' "
+        "AND artist_key = ANY(CAST(:keys AS text[]))"
+    ),
 )
 
 
@@ -143,8 +151,10 @@ async def lock_artist_keys(connection: AsyncConnection, artist_keys: Collection[
     """Bloquea las filas existentes de `graph_artist` de esas claves, en orden `(clave, proveedor)`.
 
     Quien toque varias claves en una misma transacción lo llama antes de cualquier otra sentencia sobre la tabla:
-    dos transacciones que cruzan claves toman así los bloqueos en el mismo orden y no se interbloquean.
-    Las filas que aún no existen no se bloquean; `request_artist_rows` las inserta en orden de clave.
+    dos transacciones que cruzan claves toman así los bloqueos en el mismo orden.
+    Cubre las filas que ya existen. Las que nacen entre medias (`request_artist_rows` las inserta en orden de
+    clave) no estaban bloqueadas y, con tres transacciones, pueden dar un interbloqueo que Postgres detecta
+    (`40P01`); quien llama lo reintenta en su siguiente pasada.
     """
     keys = sorted(set(artist_keys))
     if keys:

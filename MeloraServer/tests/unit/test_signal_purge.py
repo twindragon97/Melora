@@ -8,6 +8,7 @@ no se toca nunca y cuándo se respeta la gracia.
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -295,7 +296,22 @@ def test_un_fallo_con_un_usuario_no_corta_la_pasada_de_los_demas(caplog: pytest.
     purged, engine = _purge(_candidates([USER, other], []), _Busy({}), _per_user("auth_error"))
     assert purged == 1
     assert len(engine.used) == 3
-    assert "PersonalizationLockTimeoutError" in caplog.text
+    assert "grace_purge_lock_busy" in caplog.text
+    assert not [record for record in caplog.records if record.levelno >= logging.ERROR]
+
+
+def test_un_fallo_distinto_del_cerrojo_se_registra_como_error_con_su_tipo(caplog: pytest.LogCaptureFixture) -> None:
+    class _Broken(_Connection):
+        async def execute(self, statement, params=None):  # noqa: ANN001, ANN201
+            if _SHARED_GATE in str(statement):
+                raise RuntimeError("roto")
+            return await super().execute(statement, params)
+
+    purged, _engine = _purge(_candidates([USER], []), _Broken({}), _per_user("auth_error"))
+
+    assert purged == 0
+    errors = [record for record in caplog.records if record.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "RuntimeError" in errors[0].getMessage()
 
 
 # --- unlink -----------------------------------------------------------------------------------------------

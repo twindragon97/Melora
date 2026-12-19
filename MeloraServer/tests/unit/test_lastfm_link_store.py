@@ -127,13 +127,13 @@ async def test_sin_las_claves_no_se_toman_y_no_se_escribe_nada(monkeypatch) -> N
     connection = _Connection(None)
     turn = _turn(connection)
     assert await turn.take_user_locks() is False
-    with pytest.raises(DatabaseUnavailableError):
+    with pytest.raises(DatabaseUnavailableError, match="claves de personalización"):
         await turn.complete("x", b"sk", 1)
     assert connection.executed == []
 
 
 async def test_completar_sin_haber_tomado_las_claves_no_escribe_nada() -> None:
     connection = _Connection(None)
-    with pytest.raises(DatabaseUnavailableError):
+    with pytest.raises(DatabaseUnavailableError, match="claves de personalización"):
         await _turn(connection).complete("x", b"sk", 1)
     assert connection.executed == []

@@ -7,7 +7,7 @@ import contextlib
 import uuid
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from melora.worker.readiness_sweep import ReadinessSweep, run_readiness_sweep_loop
 
@@ -124,9 +124,68 @@ async def test_un_cerrojo_ocupado_no_aplaza_al_usuario_ni_corta_la_pasada() -> N
     batch_was_full = await sweep.run_pass()
 
     assert seen == [busy, fine]
-    assert batch_was_full is False
+    # Lote entero de vencidos y uno evaluado: los de detrás siguen en cabeza, no se espera 60 s.
+    assert batch_was_full is True
     # Sin aplazo: el «evaluar ya» de quien lo adelantó se conserva.
     assert not any("UPDATE personalization_readiness" in sql for sql in engine.statements)
+
+
+async def test_un_lote_entero_de_cerrojos_ocupados_no_pide_repetir_sin_esperar() -> None:
+    from melora.platform.errors import PersonalizationLockTimeoutError
+
+    class AllBusy:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            raise PersonalizationLockTimeoutError("busy")
+
+    sweep = ReadinessSweep(_FakeEngine(due=[uuid.uuid4(), uuid.uuid4()]), AllBusy(), batch=2)  # type: ignore[arg-type]
+
+    assert await sweep.run_pass() is False
+
+
+async def test_un_lote_a_medias_no_pide_repetir_sin_esperar() -> None:
+    sweep = ReadinessSweep(_FakeEngine(due=[uuid.uuid4()]), _CountingEvaluator(), batch=2)  # type: ignore[arg-type]
+
+    assert await sweep.run_pass() is False
+
+
+class _DeadlockDriverError(Exception):
+    sqlstate = "40P01"
+
+
+class _OtherDriverFailure(Exception):
+    sqlstate = "57014"
+
+
+async def test_un_interbloqueo_se_trata_como_cerrojo_ocupado_y_no_aplaza() -> None:
+    deadlocked, fine = uuid.uuid4(), uuid.uuid4()
+    seen: list[uuid.UUID] = []
+
+    class FirstDeadlocks:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            seen.append(user_id)
+            if user_id == deadlocked:
+                raise DBAPIError("SELECT", {}, _DeadlockDriverError())
+
+    engine = _FakeEngine(due=[deadlocked, fine])
+    sweep = ReadinessSweep(engine, FirstDeadlocks(), batch=2)  # type: ignore[arg-type]
+
+    await sweep.run_pass()
+
+    assert seen == [deadlocked, fine]
+    assert not any("UPDATE personalization_readiness" in sql for sql in engine.statements)
+
+
+async def test_otro_error_de_base_de_datos_sigue_aplazando_al_usuario() -> None:
+    class FailsWithOtherSqlstate:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            raise DBAPIError("SELECT", {}, _OtherDriverFailure())
+
+    engine = _FakeEngine(due=[uuid.uuid4()])
+    sweep = ReadinessSweep(engine, FailsWithOtherSqlstate(), batch=2)  # type: ignore[arg-type]
+
+    await sweep.run_pass()
+
+    assert sum("UPDATE personalization_readiness" in sql for sql in engine.statements) == 1
 
 
 async def test_una_pasada_rota_no_tumba_el_bucle() -> None:

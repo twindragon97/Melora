@@ -93,7 +93,9 @@ class SignalTurnStore:
         Con `duration_demand`, tener demanda de mixes también cuenta como trabajo, salvo para `idle_users`.
         """
         # Lote de todos los usuarios: no toma las claves 17 y 16 (no hay un usuario al que atarlas). Crea filas y
-        # reclama con `FOR UPDATE SKIP LOCKED`, así que no espera a quien las tenga y no forma ciclo con el borrado.
+        # reclama con `FOR UPDATE SKIP LOCKED`, así que no espera a quien tenga la fila. Aun así el `FOR SHARE` del
+        # vínculo y la clave foránea hacia `app_user` pueden cruzarse con el borrado de la cuenta: Postgres lo detecta
+        # (`40P01`), y sólo ocurre cuando faltan filas por crear.
         params: dict[str, object] = {"now": now}
         if self._duration_demand:
             params["idle_users"] = list(idle_users)

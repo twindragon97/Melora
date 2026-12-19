@@ -222,6 +222,36 @@ async def test_retirar_una_fila_borra_las_duraciones_de_listenbrainz_de_la_clave
     assert await h.durations(key) == ["lastfm"]
 
 
+async def test_al_cambiar_el_mbid_sobreviven_las_duraciones_del_lector_de_etiquetas(h: Harness) -> None:
+    key = h.key("etiquetas")
+    await h.neighbour("padre", key, new_mbid())
+    await h.request({key: key})
+    for title, source in (
+        ("de top", "top_recordings"),
+        ("de metadatos", "recording_metadata"),
+        ("de musicbrainz", "musicbrainz_recording"),
+    ):
+        await h.run(
+            "INSERT INTO graph_track_duration (provider, artist_key, title_key, normalizer_version, duration_s, "
+            "source, checked_at, expires_at) VALUES ('listenbrainz', :k, :t, 1, 200, :s, now(), "
+            "now() + interval '1 day')",
+            k=key,
+            t=title,
+            s=source,
+        )
+
+    await h.catalog(f"etiquetas {h.tag}", new_mbid())
+    await h.request({key: key})
+
+    async with h.owner.connect() as connection:
+        remaining = (
+            await connection.execute(
+                text("SELECT source FROM graph_track_duration WHERE artist_key = :k ORDER BY source"), {"k": key}
+            )
+        ).scalars().all()
+    assert remaining == ["musicbrainz_recording", "recording_metadata"]
+
+
 async def test_dos_llamadas_que_deciden_el_mismo_reinicio_no_borran_lo_que_el_lector_escribio_entre_medias(
     h: Harness,
 ) -> None:
