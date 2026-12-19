@@ -200,6 +200,9 @@ ProviderRowContent describeProvider(
             ),
         ],
       );
+    case ProviderKind.listenbrainz:
+      // Sale de `describeListenbrainz`: no hay un `ProviderReport` suyo.
+      return ProviderRowContent(chip: chip, lines: const <ProviderLine>[]);
     case ProviderKind.lastfm:
       if (chip == ProviderChip.notConfigured) {
         return ProviderRowContent(
@@ -257,6 +260,28 @@ ProviderRowContent describeProvider(
         ],
       );
   }
+}
+
+/// Fila de ListenBrainz: el token solo se dice si está; se pone en el servidor.
+ProviderRowContent describeListenbrainz(
+  ListenbrainzReport report, {
+  bool isDesktop = false,
+}) {
+  final bool hasToken = report.isTokenConfigured;
+  return ProviderRowContent(
+    chip: listenbrainzChip(report),
+    lines: <ProviderLine>[
+      ProviderLine(
+        AppStrings.providersListenbrainzToken(isConfigured: hasToken),
+        hasToken ? ProviderLineTone.normal : ProviderLineTone.warn,
+      ),
+      if (!hasToken)
+        ProviderLine(
+          AppStrings.providersListenbrainzSetup,
+          isDesktop ? ProviderLineTone.info : ProviderLineTone.mono,
+        ),
+    ],
+  );
 }
 
 class _StampedList {
@@ -435,7 +460,7 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
     if (isWaiting) {
       body = _Card(
         children: <Widget>[
-          for (int i = 0; i < ProviderKind.values.length; i++)
+          for (int i = 0; i < listedProviderCount; i++)
             const _SkeletonRow(),
         ],
       );
@@ -447,6 +472,15 @@ class _AdminProvidersViewState extends ConsumerState<AdminProvidersView>
             _ProviderRow(
               kind: report.kind,
               content: describeProvider(report, now, isDesktop: isDesktop),
+              isDesktop: isDesktop,
+            ),
+          if (result.listenbrainz != null)
+            _ProviderRow(
+              kind: ProviderKind.listenbrainz,
+              content: describeListenbrainz(
+                result.listenbrainz!,
+                isDesktop: isDesktop,
+              ),
               isDesktop: isDesktop,
             ),
         ],
@@ -807,22 +841,26 @@ String _initials(ProviderKind kind, bool isDesktop) => switch (kind) {
   ProviderKind.youtubeMusic => isDesktop ? 'YT' : '▶',
   ProviderKind.spotifyImport => isDesktop ? 'SP' : '♫',
   ProviderKind.lastfm => isDesktop ? 'FM' : 'fm',
+  ProviderKind.listenbrainz => isDesktop ? 'LB' : 'lb',
 };
 
 String _name(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'YouTube Music',
   ProviderKind.spotifyImport => AppStrings.providersSpotifyImportName,
   ProviderKind.lastfm => 'Last.fm',
+  ProviderKind.listenbrainz => 'ListenBrainz',
 };
 
 String _gradientKey(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'zep',
   ProviderKind.spotifyImport => 'night',
   ProviderKind.lastfm => 'thunder',
+  ProviderKind.listenbrainz => 'night',
 };
 
 Color _chipColor(ProviderChip chip) => switch (chip) {
   ProviderChip.working || ProviderChip.configured => AppColors.success,
+  ProviderChip.noData => AppColors.textSecondary,
   ProviderChip.requiresUpdate ||
   ProviderChip.authError ||
   ProviderChip.suspended => AppColors.errorLight,
@@ -849,7 +887,7 @@ String _chipGlyph(ProviderChip chip) => switch (chip) {
   ProviderChip.slowedDown || ProviderChip.rateLimited => '⏸',
   ProviderChip.requiresUpdate || ProviderChip.authError => '✕',
   ProviderChip.havingProblems || ProviderChip.proRequired => '⚠',
-  ProviderChip.notConfigured => '–',
+  ProviderChip.notConfigured || ProviderChip.noData => '–',
   ProviderChip.suspended => '⛔',
 };
 
@@ -858,6 +896,7 @@ String _shortName(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'YouTube',
   ProviderKind.spotifyImport => 'Spotify',
   ProviderKind.lastfm => 'Last.fm',
+  ProviderKind.listenbrainz => 'ListenBrainz',
 };
 
 /// La línea de resultado de un Test, con su tono. `null` si no hay ninguna.
@@ -974,6 +1013,9 @@ class _ProviderRow extends ConsumerWidget {
       cantTestReason: content.cantTestReason,
       lines: <ProviderLine>[
         ...content.lines,
+        // Labs es lento: mientras espera se dice que es normal.
+        if (entry.isTesting && kind == ProviderKind.listenbrainz)
+          ProviderLine(AppStrings.providersListenbrainzSlowTest),
         ?resultLine,
         if (isDesktop && lastChecked != null)
           ProviderLine(

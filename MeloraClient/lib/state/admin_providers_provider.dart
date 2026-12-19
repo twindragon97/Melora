@@ -22,6 +22,7 @@ enum ProviderChip {
   rateLimited,
   proRequired,
   configured,
+  noData,
 }
 
 /// Los chips que no cuentan como «necesita atención» en el hub.
@@ -29,6 +30,7 @@ const Set<ProviderChip> _quietChips = <ProviderChip>{
   ProviderChip.working,
   ProviderChip.configured,
   ProviderChip.notConfigured,
+  ProviderChip.noData,
 };
 
 /// Una clase de fallo cuenta si es posterior al último éxito, o si no hubo
@@ -80,7 +82,28 @@ ProviderChip providerChip(ProviderReport report) {
         return ProviderChip.proRequired;
       }
       return ProviderChip.configured;
+    case ProviderKind.listenbrainz:
+      // ListenBrainz no llega como `ProviderReport`: su chip sale de
+      // `listenbrainzChip`.
+      return ProviderChip.working;
   }
+}
+
+/// Alguna capacidad con fallos manda; sin ninguna medida aún, «sin datos».
+ProviderChip listenbrainzChip(ListenbrainzReport report) {
+  final Iterable<ListenbrainzCapabilityState> states = report.capabilities.map(
+    (ListenbrainzCapability capability) => capability.state,
+  );
+  if (states.contains(ListenbrainzCapabilityState.failing)) {
+    return ProviderChip.havingProblems;
+  }
+  if (states.every(
+    (ListenbrainzCapabilityState state) =>
+        state == ListenbrainzCapabilityState.unknown,
+  )) {
+    return ProviderChip.noData;
+  }
+  return ProviderChip.working;
 }
 
 /// Cuántos proveedores piden atención: los que no están en Working,

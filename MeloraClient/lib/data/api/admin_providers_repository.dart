@@ -12,7 +12,66 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'auth_repository.dart' show sessionDioProvider;
 
-enum ProviderKind { youtubeMusic, spotifyImport, lastfm }
+/// `listenbrainz` no viene en la lista `providers`: va en su propia clave y por
+/// eso no cuenta entre los tres proveedores que la lista debe traer.
+enum ProviderKind { youtubeMusic, spotifyImport, lastfm, listenbrainz }
+
+/// Cuántos proveedores trae siempre la lista `providers`.
+const int listedProviderCount = 3;
+
+enum ListenbrainzCapabilityState { ok, failing, unknown }
+
+class ListenbrainzCapability {
+  const ListenbrainzCapability({required this.id, required this.state});
+
+  final String id;
+  final ListenbrainzCapabilityState state;
+}
+
+/// Bloque `listenbrainz` de `GET /admin/providers`. El token se pone en el
+/// servidor; aquí solo se sabe si está.
+class ListenbrainzReport {
+  const ListenbrainzReport({
+    required this.isTokenConfigured,
+    required this.capabilities,
+  });
+
+  final bool isTokenConfigured;
+  final List<ListenbrainzCapability> capabilities;
+
+  /// `null` si el bloque no tiene la forma del contrato: sin fila, sin error.
+  static ListenbrainzReport? fromJson(Object? json) {
+    if (json is! Map<String, dynamic>) {
+      return null;
+    }
+    final Object? token = json['token_configured'];
+    final Object? list = json['capabilities'];
+    if (token is! bool || list is! List<dynamic>) {
+      return null;
+    }
+    final List<ListenbrainzCapability> capabilities =
+        <ListenbrainzCapability>[];
+    for (final Object? item in list) {
+      if (item is! Map<String, dynamic> || item['id'] is! String) {
+        return null;
+      }
+      capabilities.add(
+        ListenbrainzCapability(
+          id: item['id'] as String,
+          state: switch (item['state']) {
+            'ok' => ListenbrainzCapabilityState.ok,
+            'failing' => ListenbrainzCapabilityState.failing,
+            _ => ListenbrainzCapabilityState.unknown,
+          },
+        ),
+      );
+    }
+    return ListenbrainzReport(
+      isTokenConfigured: token,
+      capabilities: capabilities,
+    );
+  }
+}
 
 /// Último fallo de YouTube Music o de Spotify import.
 class ProviderLastFailure {
@@ -125,9 +184,12 @@ sealed class AdminProvidersResult {
 
 /// Los tres proveedores, en el orden del servidor.
 class AdminProvidersApplied extends AdminProvidersResult {
-  const AdminProvidersApplied(this.providers);
+  const AdminProvidersApplied(this.providers, {this.listenbrainz});
 
   final List<ProviderReport> providers;
+
+  /// `null` si el servidor es anterior y no manda la clave.
+  final ListenbrainzReport? listenbrainz;
 
   /// `null` si el cuerpo no trae los tres proveedores del contrato.
   static AdminProvidersApplied? fromJson(Object? json) {
@@ -148,11 +210,16 @@ class AdminProvidersApplied extends AdminProvidersResult {
     final Set<ProviderKind> kinds = <ProviderKind>{
       for (final ProviderReport report in reports) report.kind,
     };
-    if (reports.length != ProviderKind.values.length ||
-        kinds.length != ProviderKind.values.length) {
+    if (reports.length != listedProviderCount ||
+        kinds.length != listedProviderCount) {
       return null;
     }
-    return AdminProvidersApplied(reports);
+    return AdminProvidersApplied(
+      reports,
+      listenbrainz: ListenbrainzReport.fromJson(
+        (json as Map<String, dynamic>)['listenbrainz'],
+      ),
+    );
   }
 }
 
@@ -238,6 +305,7 @@ String _providerPathId(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'youtube_music',
   ProviderKind.spotifyImport => 'spotify_import',
   ProviderKind.lastfm => 'lastfm',
+  ProviderKind.listenbrainz => 'listenbrainz',
 };
 
 abstract class AdminProvidersRepository {

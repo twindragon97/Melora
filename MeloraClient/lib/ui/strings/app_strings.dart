@@ -3610,7 +3610,18 @@ abstract final class AppStrings {
     ProviderChip.rateLimited => AppCatalog.of('Rate limited'),
     ProviderChip.proRequired => AppCatalog.of('Pro required'),
     ProviderChip.configured => AppCatalog.of('Configured'),
+    ProviderChip.noData => AppCatalog.of('No data yet'),
   };
+
+  static String providersListenbrainzToken({required bool isConfigured}) =>
+      isConfigured
+      ? AppCatalog.of('Token configured: yes')
+      : AppCatalog.of('Token configured: no');
+  static String get providersListenbrainzSetup => AppCatalog.of(
+    'Set MELORA_LISTENBRAINZ_TOKEN on the server and restart it',
+  );
+  static String get providersListenbrainzSlowTest =>
+      AppCatalog.of('This can take a few minutes');
 
   /// Clase de fallo legible (maquetas 04). Las que la maqueta no enseña se
   /// redactan en el mismo tono.
@@ -3712,6 +3723,8 @@ abstract final class AppStrings {
         'bad_signature' => AppCatalog.of('Last.fm rejected the signature'),
         'suspended' => AppCatalog.of('Last.fm suspended this server'),
         'pro_required' => AppCatalog.of('Last.fm needs Last.fm Pro'),
+        'labs_unavailable' => AppCatalog.of('ListenBrainz Labs is not responding'),
+        'token_rejected' => AppCatalog.of('ListenBrainz rejected the token'),
         'rate_limited' => AppCatalog.of(
           '{name} rate limit',
         ).replaceAll('{name}', name),
