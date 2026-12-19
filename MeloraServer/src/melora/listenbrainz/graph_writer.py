@@ -1,0 +1,318 @@
+"""Escritura del grafo compartido con lo que devuelve ListenBrainz/MusicBrainz, y reclamo de las filas pendientes.
+
+Las tablas no llevan usuario: ninguna fila dice quién las pidió. Todo lo que se escribe o se reclama aquí es del
+proveedor `listenbrainz`, fijado en el propio SQL y nunca como parámetro. Sin registros: nada sale a un log.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
+from melora.providers.listenbrainz import ArtistTag, SimilarArtist, TopRecording
+
+STATUS_OK = "ok"
+STATUS_EMPTY = "empty"
+
+SIMILAR = "similar"
+TAGS = "tags"
+TOP_TRACKS = "top_tracks"
+
+#: Refresco de una fila con datos; un vacío se reintenta antes.
+LISTENBRAINZ_REFRESH = timedelta(days=30)
+LISTENBRAINZ_EMPTY_REFRESH = timedelta(days=7)
+#: Tras un vacío que conservó las filas previas se reintenta pronto: el segundo vacío ya borra.
+CONSERVED_RETRY = timedelta(hours=24)
+#: Vigencia de una duración aprendida de las grabaciones top.
+DURATION_TTL = timedelta(days=30)
+#: Una clave más larga no cabe en el índice.
+MAX_KEY_BYTES = 1200
+
+SOURCE_TOP_RECORDINGS = "top_recordings"
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedArtist:
+    artist_key: str
+    mbid: str
+
+
+def replaces_rows(new_status: str, previous_status: str | None) -> bool:
+    """Un vacío sobre datos `ok` conserva las filas hijas; el segundo vacío seguido ya las borra."""
+    if new_status == STATUS_OK:
+        return True
+    return previous_status != STATUS_OK
+
+
+def _fits_index(key: str) -> bool:
+    return bool(key) and len(key.encode("utf-8")) <= MAX_KEY_BYTES
+
+
+def _valid_mbid(raw: str) -> str | None:
+    try:
+        return str(uuid.UUID(raw.strip()))
+    except ValueError:
+        return None
+
+
+def similar_rows(
+    artist_key: str, artists: Sequence[SimilarArtist]
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Filas de `graph_similar_artist` y filas pendientes de `graph_artist` para los vecinos.
+
+    Un vecino con MBID inválido, sin clave que quepa o igual al propio artista se descarta. Si dos nombres
+    normalizan a la misma clave gana el de mayor `match`.
+    """
+    best: dict[str, tuple[SimilarArtist, str]] = {}
+    for artist in artists:
+        mbid = _valid_mbid(artist.mbid)
+        key = normalize_name(artist.name)
+        if mbid is None or key == artist_key or not _fits_index(key):
+            continue
+        if key not in best or artist.score > best[key][0].score:
+            best[key] = (artist, mbid)
+    similar = [
+        {
+            "artist_key": artist_key,
+            "similar_key": key,
+            "similar_name": artist.name,
+            "match": artist.score,
+            "similar_external_id": mbid,
+        }
+        for key, (artist, mbid) in best.items()
+    ]
+    neighbours = [
+        {"artist_key": key, "artist_name": artist.name, "version": NORMALIZER_VERSION, "external_id": mbid}
+        for key, (artist, mbid) in best.items()
+    ]
+    return similar, neighbours
+
+
+def tag_rows(artist_key: str, tags: Sequence[ArtistTag]) -> list[dict[str, object]]:
+    """Etiquetas con la clave normalizada; si dos nombres coinciden gana el de más votos."""
+    best: dict[str, ArtistTag] = {}
+    for tag in tags:
+        key = normalize_name(tag.name)
+        if not _fits_index(key):
+            continue
+        if key not in best or tag.count > best[key].count:
+            best[key] = tag
+    return [
+        {"artist_key": artist_key, "tag_key": key, "tag_name": tag.name, "weight": tag.count}
+        for key, tag in best.items()
+    ]
+
+
+def top_track_rows(
+    artist_key: str, recordings: Sequence[TopRecording]
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Filas de `graph_artist_top_track` y de duración (sólo si la grabación trae `length_ms`).
+
+    Si dos títulos normalizan a la misma clave se queda el de menor `rank`.
+    """
+    best: dict[str, TopRecording] = {}
+    for recording in recordings:
+        key = normalize_title(recording.title)
+        if not _fits_index(key):
+            continue
+        if key not in best or recording.rank < best[key].rank:
+            best[key] = recording
+    tracks: list[dict[str, object]] = []
+    durations: list[dict[str, object]] = []
+    for key, recording in best.items():
+        tracks.append(
+            {
+                "artist_key": artist_key,
+                "title_key": key,
+                "title": recording.title,
+                "rank": recording.rank,
+                "external_id": recording.recording_mbid,
+            }
+        )
+        if recording.length_ms is not None:
+            durations.append(
+                {
+                    "artist_key": artist_key,
+                    "title_key": key,
+                    "version": NORMALIZER_VERSION,
+                    "duration_s": max(1, round(recording.length_ms / 1000)),
+                    "source": SOURCE_TOP_RECORDINGS,
+                    "ttl_seconds": DURATION_TTL.total_seconds(),
+                }
+            )
+    return tracks, durations
+
+
+# Reclamo de una fila: se alarga su plazo (arrendamiento) y se devuelve. Si el proceso cae o la petición falla
+# sin escribir, la fila vuelve a estar pendiente cuando vence el arrendamiento.
+_CLAIM_SQL = {
+    kind: text(
+        "WITH picked AS ("
+        "SELECT artist_key, external_id FROM graph_artist "
+        "WHERE provider = 'listenbrainz' AND external_id IS NOT NULL "
+        f"AND ({column}_next_due_at IS NULL OR {column}_next_due_at <= now()) "
+        f"ORDER BY {column}_next_due_at NULLS FIRST, artist_key LIMIT 1 FOR UPDATE SKIP LOCKED) "
+        f"UPDATE graph_artist g SET {column}_next_due_at = now() + make_interval(secs => :lease_seconds) "
+        "FROM picked WHERE g.provider = 'listenbrainz' AND g.artist_key = picked.artist_key "
+        "RETURNING g.artist_key, picked.external_id"
+    )
+    for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
+}
+_SELECT_PREVIOUS_STATUS = {
+    kind: text(
+        f"SELECT {column}_status FROM graph_artist WHERE provider = 'listenbrainz' "
+        "AND artist_key = :artist_key FOR UPDATE"
+    )
+    for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
+}
+_UPDATE_STATUS = {
+    kind: text(
+        f"UPDATE graph_artist SET {column}_status = :status, {column}_next_due_at = :next_due_at, "
+        "normalizer_version = :version WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+    )
+    for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
+}
+_DELETE_SIMILAR = text(
+    "DELETE FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+)
+_INSERT_SIMILAR = text(
+    "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match, similar_external_id) "
+    "VALUES ('listenbrainz', :artist_key, :similar_key, :similar_name, :match, :similar_external_id)"
+)
+# Sin tocar lo que ya hay: una fila del vecino que ya se leyó no vuelve a quedar pendiente.
+_INSERT_PENDING_NEIGHBOUR = text(
+    "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id) "
+    "VALUES ('listenbrainz', :artist_key, :artist_name, :version, :external_id) "
+    "ON CONFLICT (provider, artist_key) DO NOTHING"
+)
+_DELETE_TAGS = text("DELETE FROM graph_artist_tag WHERE provider = 'listenbrainz' AND artist_key = :artist_key")
+_INSERT_TAG = text(
+    "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+    "VALUES ('listenbrainz', :artist_key, :tag_key, :tag_name, :weight)"
+)
+_DELETE_TOP_TRACKS = text(
+    "DELETE FROM graph_artist_top_track WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+)
+_INSERT_TOP_TRACK = text(
+    "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank, external_id) "
+    "VALUES ('listenbrainz', :artist_key, :title_key, :title, :rank, :external_id)"
+)
+_UPSERT_DURATION = text(
+    "INSERT INTO graph_track_duration "
+    "(provider, artist_key, title_key, normalizer_version, duration_s, source, checked_at, expires_at) "
+    "VALUES ('listenbrainz', :artist_key, :title_key, :version, :duration_s, :source, now(), "
+    "now() + make_interval(secs => CAST(:ttl_seconds AS double precision))) "
+    "ON CONFLICT (provider, artist_key, title_key) DO UPDATE SET "
+    "normalizer_version = EXCLUDED.normalizer_version, duration_s = EXCLUDED.duration_s, "
+    "source = EXCLUDED.source, checked_at = EXCLUDED.checked_at, expires_at = EXCLUDED.expires_at"
+)
+
+
+class PostgresListenBrainzGraphStore:
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def claim(self, kind: str, *, lease: timedelta) -> ClaimedArtist | None:
+        """Reclama una fila pendiente o vencida de ese tipo, o `None` si no hay."""
+        async with self._engine.begin() as connection:
+            row = (
+                await connection.execute(_CLAIM_SQL[kind], {"lease_seconds": lease.total_seconds()})
+            ).first()
+        return None if row is None else ClaimedArtist(row[0], row[1])
+
+    async def record_similar(
+        self,
+        artist_key: str,
+        status: str,
+        artists: Sequence[SimilarArtist],
+        *,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool:
+        """Guarda los similares del artista y deja pendientes a sus vecinos. `False`: la fila ya no existe."""
+        similar, neighbours = similar_rows(artist_key, artists)
+        async with self._engine.begin() as connection:
+            replaces = await self._update_status(connection, SIMILAR, artist_key, status, next_due_at, retry_due_at)
+            if replaces is None:
+                return False
+            if replaces:
+                await connection.execute(_DELETE_SIMILAR, {"artist_key": artist_key})
+                if similar:
+                    await connection.execute(_INSERT_SIMILAR, similar)
+                    await connection.execute(_INSERT_PENDING_NEIGHBOUR, neighbours)
+        return True
+
+    async def record_tags(
+        self,
+        artist_key: str,
+        status: str,
+        tags: Sequence[ArtistTag],
+        *,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool:
+        rows = tag_rows(artist_key, tags)
+        async with self._engine.begin() as connection:
+            replaces = await self._update_status(connection, TAGS, artist_key, status, next_due_at, retry_due_at)
+            if replaces is None:
+                return False
+            if replaces:
+                await connection.execute(_DELETE_TAGS, {"artist_key": artist_key})
+                if rows:
+                    await connection.execute(_INSERT_TAG, rows)
+        return True
+
+    async def record_top_tracks(
+        self,
+        artist_key: str,
+        status: str,
+        recordings: Sequence[TopRecording],
+        *,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool:
+        tracks, durations = top_track_rows(artist_key, recordings)
+        async with self._engine.begin() as connection:
+            replaces = await self._update_status(
+                connection, TOP_TRACKS, artist_key, status, next_due_at, retry_due_at
+            )
+            if replaces is None:
+                return False
+            if replaces:
+                await connection.execute(_DELETE_TOP_TRACKS, {"artist_key": artist_key})
+                if tracks:
+                    await connection.execute(_INSERT_TOP_TRACK, tracks)
+                if durations:
+                    await connection.execute(_UPSERT_DURATION, durations)
+        return True
+
+    @staticmethod
+    async def _update_status(
+        connection: AsyncConnection,
+        kind: str,
+        artist_key: str,
+        status: str,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool | None:
+        """Fija estado y plazo con la fila bloqueada. `None`: no hay fila; si no, si debe sustituir las hijas."""
+        found = (await connection.execute(_SELECT_PREVIOUS_STATUS[kind], {"artist_key": artist_key})).first()
+        if found is None:
+            return None
+        replaces = replaces_rows(status, found[0])
+        await connection.execute(
+            _UPDATE_STATUS[kind],
+            {
+                "artist_key": artist_key,
+                "status": status,
+                "next_due_at": next_due_at if replaces else retry_due_at,
+                "version": NORMALIZER_VERSION,
+            },
+        )
+        return replaces
