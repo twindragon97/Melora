@@ -327,6 +327,8 @@ void main() {
             expect(find.text('Last.fm'), findsNothing);
             expect(find.text(AppStrings.recommendationsEmpty), findsNothing);
             expect(find.byType(CircularProgressIndicator), findsOneWidget);
+            expect(find.text(AppStrings.homeLoadError), findsOneWidget);
+            expect(find.text(AppStrings.retry), findsNothing);
 
             repository.pending!.complete(
               _list(<RecommendationProviderId, RecommendationProviderState>{

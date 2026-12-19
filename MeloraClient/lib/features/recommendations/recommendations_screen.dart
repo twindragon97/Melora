@@ -92,22 +92,28 @@ class RecommendationsScreen extends ConsumerWidget {
       children: <Widget>[
         if (rows.isNotEmpty) SettingsGroup(shell: shell, rows: rows),
         if (hasFailed)
-          Semantics(
-            container: true,
-            liveRegion: true,
-            child: Column(
+          Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(AppStrings.homeLoadError, style: AppTypography.body),
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    AppStrings.homeLoadError,
+                    style: AppTypography.body,
+                  ),
+                ),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: isWaiting
-                      ? const Padding(
-                          padding: EdgeInsets.all(12),
+                      ? Padding(
+                          padding: const EdgeInsets.all(12),
                           child: SizedBox(
                             width: 20,
                             height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              semanticsLabel: AppStrings.privacyUseHistoryLoading,
+                            ),
                           ),
                         )
                       : TextButton(
@@ -117,8 +123,7 @@ class RecommendationsScreen extends ConsumerWidget {
                         ),
                 ),
               ],
-            ),
-          )
+            )
         else if (providers == null)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 16),

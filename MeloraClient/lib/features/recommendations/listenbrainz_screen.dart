@@ -98,16 +98,32 @@ SettingsRow _linkRow(
   );
 }
 
-/// Abre [url] en el navegador del sistema; si no se puede, lo dice.
+/// Únicos sitios a los que esta pantalla lleva al usuario.
+const Set<String> allowedExternalHosts = <String>{
+  'listenbrainz.org',
+  'musicbrainz.org',
+  'creativecommons.org',
+};
+
+/// Si [url] es `https` y su host es exactamente uno de los permitidos.
+bool isAllowedExternalUrl(String url) {
+  final Uri? uri = Uri.tryParse(url);
+  return uri != null &&
+      uri.scheme == 'https' &&
+      allowedExternalHosts.contains(uri.host);
+}
+
+/// Abre [url] en el navegador del sistema; si no se puede, lo dice. Una URL
+/// fuera de la lista permitida no se abre.
 Future<void> openExternalLink(
   BuildContext context,
   WidgetRef ref,
   String url,
 ) async {
   final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
-  final bool isOpened = await ref.read(systemBrowserLauncherProvider)(
-    Uri.parse(url),
-  );
+  final bool isOpened =
+      isAllowedExternalUrl(url) &&
+      await ref.read(systemBrowserLauncherProvider)(Uri.parse(url));
   if (!isOpened) {
     messenger
       ..hideCurrentSnackBar()
