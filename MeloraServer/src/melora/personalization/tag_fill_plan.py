@@ -20,9 +20,9 @@ from dataclasses import dataclass, replace
 
 from melora.personalization.assembly import DAILY_MAX_TRACKS_PER_ARTIST, DISCOVERY_MAX_TRACKS_PER_ARTIST
 from melora.personalization.batch_plan import BATCH_MAX_SHARED, DAILY, DISCOVERY, MixRef, PlannedMix
-from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
+from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration, preferred_providers, settle_unfetchable
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
-from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS
+from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS, TRACK_DURATION
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.tag_fill import TAG_FILL_UP_TO, choose_fill_tags, select_tag_fill
 from melora.personalization.turn_logic import assemble_mix_tracks, track_id_of
@@ -89,7 +89,17 @@ async def add_tag_fill(
     new_keys = [key for key in fill_names if key not in memory and key not in catalog and key not in durations]
     all_memory = {**memory, **await memory_store.decided(new_keys)}
     all_catalog = {**catalog, **await memory_store.exact_catalog_matches(new_keys)}
-    all_durations = {**durations, **await memory_store.durations(new_keys)}
+    all_durations = {
+        **durations,
+        **settle_unfetchable(
+            await memory_store.durations(
+                new_keys,
+                readable=snapshot.readable[TRACK_DURATION],
+                preferred=preferred_providers(snapshot.top_tracks, tag_tracks),
+            ),
+            fetchable=snapshot.fetchable[TRACK_DURATION],
+        ),
+    }
 
     # Rechazadas y sin duración fuera antes de elegir: si no, ocuparían cupo en cada turno sin poder entrar.
     known = set(profile.known_tracks)

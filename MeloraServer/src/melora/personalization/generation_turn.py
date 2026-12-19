@@ -34,7 +34,13 @@ from typing import Protocol
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
 from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seeded_candidates, seed_of, unverifiable_seeded
-from melora.personalization.candidate_memory import DurationState, MemoryHit, NoDuration
+from melora.personalization.candidate_memory import (
+    DurationState,
+    MemoryHit,
+    NoDuration,
+    preferred_providers,
+    settle_unfetchable,
+)
 from melora.personalization.candidate_resolver import CandidateOutcome, CandidateOutcomeKind, MixCandidate
 from melora.personalization.generation_snapshot_store import GenerationSnapshot
 from melora.personalization.generation_state_store import (
@@ -43,7 +49,7 @@ from melora.personalization.generation_state_store import (
     MIX_TURN_INTERVAL,
     GenerationState,
 )
-from melora.personalization.graph_provider_access import SIMILAR_ARTISTS
+from melora.personalization.graph_provider_access import SIMILAR_ARTISTS, TRACK_DURATION
 from melora.personalization.profile import Profile, Seed, TrackKey
 from melora.personalization.quick_picks import select_quick_picks
 from melora.personalization.tag_fill_plan import add_tag_fill
@@ -188,7 +194,14 @@ async def settle_plan(profile: Profile, snapshot: GenerationSnapshot, memory_sto
         keys = list(dict.fromkeys(key for mix in planned for key in mix.candidates))
         memory = await memory_store.decided(keys)
         catalog = await memory_store.exact_catalog_matches(keys)
-        durations: Mapping[TrackKey, DurationState] = await memory_store.durations(keys)
+        durations: Mapping[TrackKey, DurationState] = settle_unfetchable(
+            await memory_store.durations(
+                keys,
+                readable=snapshot.readable[TRACK_DURATION],
+                preferred=preferred_providers(snapshot.top_tracks, snapshot.tag_tracks),
+            ),
+            fetchable=snapshot.fetchable[TRACK_DURATION],
+        )
         dead = {
             key
             for key in keys

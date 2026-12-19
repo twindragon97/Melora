@@ -328,3 +328,17 @@ Todas respondidas en **D-464** (2026-12-12):
   artistas al empezar va a mejoras. Aplicado en 1.8 y C3.
 
 Sin preguntas nuevas.
+
+## 5. Notas de implementación (lo que una pieza deja a otra)
+
+- **S4a `88b9dfa0` / S4b `43b0c50a`:** `ListenBrainzAdapter(client, pacer, version, musicbrainz_pacer=None)` con
+  `similar_artists`, `top_recordings(token=…)`, `artist_tags`, `tag_recordings`, `recording_metadata`,
+  `recording_length`. Sin `musicbrainz_pacer` crea uno propio.
+- **Para S5c — ritmo de MusicBrainz compartido:** `worker/musicbrainz_resolution.py` **no** se pasó al `ServicePacer`
+  (espera 1 s *después* de pedir, dentro de la transacción y con el cerrojo de la clave 8; cambiarlo altera la
+  carrera entre réplicas). Así que hoy hay **dos** ritmos independientes hacia MusicBrainz en el mismo worker: el
+  lector LB y la resolución canal→MBID. Juntos pueden pasar de 1 req/s. S5c debe crear **un** `ServicePacer` de
+  MusicBrainz y hacer que la resolución canal→MBID llame también a `wait_turn()` **antes** de su petición (además de
+  su espera posterior), sin tocar el cerrojo.
+- **S6:** sin ningún proveedor que pueda pedir duraciones (hoy: Last.fm sin Pro y lector LB apagado), `Unqueried`
+  se trata como `NoDuration` en memoria; si no, el turno quedaba en `awaiting_duration` para siempre.

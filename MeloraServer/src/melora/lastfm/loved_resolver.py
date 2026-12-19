@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -22,6 +23,7 @@ from melora.matching.service import QueuedOutcome
 from melora.media.artwork_store import ArtworkStore
 from melora.personalization.candidate_memory import Seconds, Unqueried
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -59,7 +61,9 @@ class LovedResolver:
         resolution_service,
         artwork_store: ArtworkStore | None,
         resolve_timeout_seconds: float,
+        duration_providers: Callable[[], Awaitable[tuple[str, ...]]],
     ) -> None:
+        self._duration_providers = duration_providers
         self._item_store = item_store
         self._free_stages = free_stages
         self._case_store = case_store
@@ -128,7 +132,11 @@ class LovedResolver:
         if item.normalizer_version != NORMALIZER_VERSION:
             return None, False
         key = (item.artist_key, item.title_key)
-        state = (await self._memory_store.durations([key]))[key]
+        # Un loved lo aportó Last.fm; si ese proveedor no está legible, vale el de otro que sí lo esté.
+        states = await self._memory_store.durations(
+            [key], readable=await self._duration_providers(), preferred={key: LASTFM}
+        )
+        state = states[key]
         if isinstance(state, Seconds):
             return state.value, False
         if isinstance(state, Unqueried) and (

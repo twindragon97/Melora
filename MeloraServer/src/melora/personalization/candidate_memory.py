@@ -7,9 +7,16 @@ estado queda la duración de una clave. Sin base de datos: el almacén le pasa `
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+from melora.personalization.profile import TrackKey
+
+if TYPE_CHECKING:
+    from melora.personalization.deep_cuts import TopTrack
+    from melora.personalization.tag_fill import TagTrack
 
 #: `no_match` y `rejected` se reintentan al cabo de este tiempo; `resolved` no caduca (una pista del
 #: catálogo no caduca, y la FK a `track` borra la fila en cascada si la pista desaparece).
@@ -72,3 +79,52 @@ def classify_duration(
     if duration_s is None:
         return NoDuration()
     return Seconds(duration_s)
+
+
+def combine_provider_durations(
+    by_provider: Mapping[str, DurationState],
+    *,
+    readable: Sequence[str],
+    preferred: str | None = None,
+) -> DurationState:
+    """Duración de una clave a partir del estado que tiene cada proveedor.
+
+    Sólo cuentan los proveedores legibles. Gana la duración del proveedor que aportó el candidato; si no
+    la tiene, la del primer legible (en el orden de `readable`) que sí. Sin segundos en ninguno, `NoDuration`
+    si algún legible vigente dice que no la tiene, y `Unqueried` si nadie ha contestado.
+    """
+    states = [(provider, by_provider[provider]) for provider in readable if provider in by_provider]
+    ordered = sorted(states, key=lambda item: item[0] != preferred)
+    for _, state in ordered:
+        if isinstance(state, Seconds):
+            return state
+    if any(isinstance(state, NoDuration) for _, state in ordered):
+        return NoDuration()
+    return Unqueried()
+
+
+def settle_unfetchable(
+    durations: Mapping[TrackKey, DurationState], *, fetchable: Sequence[str]
+) -> Mapping[TrackKey, DurationState]:
+    """Sin proveedor al que pedir duraciones, un `Unqueried` no cambiará nunca: se trata como `NoDuration`.
+
+    Sólo en memoria, no se guarda nada. Con algún proveedor pedible devuelve el mapa tal cual.
+    """
+    if fetchable:
+        return durations
+    return {key: NoDuration() if isinstance(state, Unqueried) else state for key, state in durations.items()}
+
+
+def preferred_providers(
+    top_tracks: Mapping[str, Sequence[TopTrack]],
+    tag_tracks: Mapping[str, Sequence[TagTrack]],
+) -> dict[TrackKey, str]:
+    """`(artist_key, title_key) -> proveedor` que aportó la pista; ante dos, el primero visto."""
+    preferred: dict[TrackKey, str] = {}
+    for artist_key, tracks in top_tracks.items():
+        for track in tracks:
+            preferred.setdefault((artist_key, track.title_key), track.provider)
+    for tracks in tag_tracks.values():
+        for track in tracks:
+            preferred.setdefault((track.artist_key, track.title_key), track.provider)
+    return preferred

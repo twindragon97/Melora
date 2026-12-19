@@ -36,6 +36,7 @@ from melora.matching import service as service_module
 from melora.matching.models import Band
 from melora.matching.resolver import Ranking
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
+from melora.personalization.graph_provider_access import GRAPH_PROVIDERS
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ResolutionClass
 from melora.platform.config import Settings
 from melora.providers.catalog import OFFICIAL_AUDIO_VIDEO_TYPE, SongDetails
@@ -56,6 +57,10 @@ _EXHAUST_BUDGET = (
     "UPDATE ytm_background_budget SET tokens = 0, loved_tokens = 0, breaker_open_until = NULL, "
     "refilled_at = now() - interval '10 seconds', loved_refilled_at = now() WHERE id = 1"
 )
+
+
+async def _all_providers() -> tuple[str, ...]:
+    return GRAPH_PROVIDERS
 
 
 class RaisingResolver:
@@ -82,6 +87,7 @@ class Harness:
             resolution_service=_resolver(app),
             artwork_store=None,
             resolve_timeout_seconds=30,
+            duration_providers=_all_providers,
         )
         self.user_ids: list[uuid.UUID] = []
         self.video_ids: list[str] = []

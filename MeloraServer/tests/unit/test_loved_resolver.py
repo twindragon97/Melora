@@ -55,6 +55,9 @@ class Fakes:
         self.open_case: OpenedCase | None = None
         self.opened: OpenedCase | None = OpenedCase(uuid.uuid4(), "queued", True)
         self.duration = Unqueried()
+        self.readable_providers: tuple[str, ...] = ("listenbrainz",)
+        self.duration_readable: tuple[str, ...] | None = None
+        self.duration_preferred: dict | None = None
         self.reservation = GRANTED
         self.queued: QueuedOutcome = QueuedOutcome(ResolutionState.NO_CANDIDATES)
         self.resolve_error: BaseException | None = None
@@ -106,8 +109,10 @@ class Fakes:
                 return fakes.opened
 
         class Memory:
-            async def durations(self, keys):
+            async def durations(self, keys, *, readable, preferred=None):
                 fakes.calls.append("durations")
+                fakes.duration_readable = readable
+                fakes.duration_preferred = preferred
                 return {key: fakes.duration for key in keys}
 
         class Budget:
@@ -136,8 +141,12 @@ class Fakes:
                     raise fakes.resolve_error
                 return fakes.queued
 
+        async def duration_providers():
+            return fakes.readable_providers
+
         self.artwork = object()
         return LovedResolver(
+            duration_providers=duration_providers,
             item_store=ItemStore(),
             free_stages=FreeStages(),
             case_store=CaseStore(),
@@ -292,6 +301,16 @@ async def test_seconds_are_passed_to_open_case():
     fakes.duration = Seconds(215)
     await run(fakes)
     assert fakes.open_duration == 215
+
+
+async def test_duration_is_read_only_from_the_readable_providers_preferring_lastfm():
+    fakes = Fakes()
+    fakes.duration = Seconds(215)
+    fakes.readable_providers = ("listenbrainz",)
+    item = make_item()
+    await run(fakes, item)
+    assert fakes.duration_readable == ("listenbrainz",)
+    assert fakes.duration_preferred == {(item.artist_key, item.title_key): "lastfm"}
 
 
 async def test_no_duration_reserves_with_none():

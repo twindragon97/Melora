@@ -15,6 +15,7 @@ from melora.personalization.graph_provider_access import (
     GRAPH_CAPABILITIES,
     GRAPH_PROVIDERS,
     TAG_TRACKS,
+    TRACK_DURATION,
 )
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.tag_fill import TAG_FILL_UP_TO, ArtistTag, TagTrack
@@ -43,13 +44,17 @@ class FakeTagStore:
 
 
 class FakeMemory:
+    def __init__(self) -> None:
+        self.duration_calls: list[tuple[tuple[str, ...], dict]] = []
+
     async def decided(self, keys):
         return {}
 
     async def exact_catalog_matches(self, keys):
         return {}
 
-    async def durations(self, keys):
+    async def durations(self, keys, *, readable, preferred=None):
+        self.duration_calls.append((readable, dict(preferred or {})))
         return {key: Seconds(200) for key in keys}
 
 
@@ -84,6 +89,29 @@ async def test_both_tag_reads_use_the_providers_readable_in_the_snapshot() -> No
     )
 
     assert store.readable == {"artist_tags": ("listenbrainz",), "tag_tracks": ("lastfm",)}
+
+
+async def test_fill_durations_read_the_readable_providers_and_prefer_the_one_that_listed_the_track() -> None:
+    memory = FakeMemory()
+    keys = normal_keys(3)
+    readable = {capability: GRAPH_PROVIDERS for capability in GRAPH_CAPABILITIES}
+    readable[TRACK_DURATION] = ("listenbrainz",)
+
+    await add_tag_fill(
+        (PlannedMix((DAILY, 1), keys, ("seed",)),),
+        profile=Profile((SEED,), frozenset(), {}),
+        snapshot=snapshot(readable=readable),
+        tag_store=FakeTagStore(artists=2),
+        memory_store=memory,
+        memory={},
+        catalog={key: uuid.uuid4() for key in keys},
+        durations={},
+        decided=set(keys),
+    )
+
+    [(provider_list, preferred)] = memory.duration_calls
+    assert provider_list == ("listenbrainz",)
+    assert preferred == {("fa0", "ft0"): "lastfm", ("fa1", "ft0"): "lastfm"}
 
 
 async def fill_of(ref, normals, *, store=None, excluded=frozenset(), known=frozenset()):

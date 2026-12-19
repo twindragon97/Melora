@@ -8,6 +8,7 @@ sentencia). Sin registros: nada aquí debe salir a un log.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -17,8 +18,8 @@ from melora.personalization.candidate_memory import (
     UNRESOLVED_MEMORY_TTL,
     DurationState,
     MemoryHit,
-    Unqueried,
     classify_duration,
+    combine_provider_durations,
     is_current,
 )
 from melora.personalization.profile import TrackKey
@@ -48,9 +49,10 @@ _SELECT_EXACT = text(
 )
 
 _SELECT_DURATIONS = text(
-    "SELECT d.artist_key, d.title_key, d.normalizer_version, d.duration_s, d.expires_at, "
+    "SELECT d.provider, d.artist_key, d.title_key, d.normalizer_version, d.duration_s, d.expires_at, "
     f"now() AS db_now FROM {_KEYS} "
-    "JOIN graph_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key"
+    "JOIN graph_track_duration d ON d.artist_key = k.artist_key AND d.title_key = k.title_key "
+    "AND d.provider = ANY(CAST(:readable AS text[]))"
 )
 
 _UPSERT_MEMORY = text(
@@ -103,22 +105,37 @@ class PostgresCandidateMemoryStore:
             rows = (await connection.execute(_SELECT_EXACT, _key_params(keys))).all()
         return {(row.artist_key, row.title_key): row.track_id for row in rows}
 
-    async def durations(self, keys: list[TrackKey]) -> dict[TrackKey, DurationState]:
-        """Una entrada por clave pedida: `Unqueried`, `NoDuration` o `Seconds`."""
+    async def durations(
+        self,
+        keys: list[TrackKey],
+        *,
+        readable: tuple[str, ...],
+        preferred: Mapping[TrackKey, str] | None = None,
+    ) -> dict[TrackKey, DurationState]:
+        """Una entrada por clave pedida: `Unqueried`, `NoDuration` o `Seconds`.
+
+        Sólo se leen filas de los proveedores `readable`; `preferred` dice qué proveedor aportó cada clave.
+        """
         if not keys:
             return {}
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(_SELECT_DURATIONS, _key_params(keys))).all()
-        states: dict[TrackKey, DurationState] = {key: Unqueried() for key in keys}
+            rows = (
+                await connection.execute(_SELECT_DURATIONS, {**_key_params(keys), "readable": list(readable)})
+            ).all()
+        by_key: dict[TrackKey, dict[str, DurationState]] = {}
         for row in rows:
-            states[(row.artist_key, row.title_key)] = classify_duration(
+            by_key.setdefault((row.artist_key, row.title_key), {})[row.provider] = classify_duration(
                 duration_s=row.duration_s,
                 normalizer_version=row.normalizer_version,
                 expires_at=row.expires_at,
                 now=row.db_now,
                 current_version=NORMALIZER_VERSION,
             )
-        return states
+        wanted = preferred or {}
+        return {
+            key: combine_provider_durations(by_key.get(key, {}), readable=readable, preferred=wanted.get(key))
+            for key in keys
+        }
 
     async def remember_resolved(self, key: TrackKey, track_id: uuid.UUID) -> None:
         """Sin caducidad: una pista del catálogo no caduca."""

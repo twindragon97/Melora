@@ -54,6 +54,17 @@ async def restore_gate(e: E) -> None:
     )
 
 
+async def copy_durations_to_listenbrainz(e: E) -> None:
+    """Con Last.fm bloqueado sus duraciones no se leen: el mismo dato, guardado por ListenBrainz, sí."""
+    await e.x(
+        "INSERT INTO graph_track_duration (provider, artist_key, title_key, normalizer_version, duration_s, source, "
+        "checked_at, expires_at) SELECT 'listenbrainz', artist_key, title_key, normalizer_version, duration_s, "
+        "source, checked_at, expires_at FROM graph_track_duration WHERE provider = 'lastfm' "
+        "AND artist_key LIKE :p ON CONFLICT DO NOTHING",
+        p=f"%{e.tag}%",
+    )
+
+
 async def drop_tag_rows(e: E) -> None:
     await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=TAG_KEY)  # las pistas caen en cascada
 
@@ -429,6 +440,7 @@ async def test_first_daily_publication_without_a_readable_graph_leaves_quick_pic
             assert await store.save_quick_picks(guard, pool) is True
             assert await store.save_because(guard, "x", "X", albums) is True
             await block_lastfm_with_pro_required(e)
+            await copy_durations_to_listenbrainz(e)
 
             await run_until_idle(e, guard, runner)
 

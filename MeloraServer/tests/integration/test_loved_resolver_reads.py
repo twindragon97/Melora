@@ -171,7 +171,7 @@ async def test_durations_clasifica_las_cuatro_clases_en_una_llamada(seed: Seed) 
     await seed.duration(other_version, 190, version=NORMALIZER_VERSION + 1)
     keys = [missing, valued, null, expired, other_version]
 
-    result = await PostgresCandidateMemoryStore(seed.app).durations(keys)
+    result = await PostgresCandidateMemoryStore(seed.app).durations(keys, readable=("lastfm", "listenbrainz"))
 
     assert result == {
         missing: Unqueried(),

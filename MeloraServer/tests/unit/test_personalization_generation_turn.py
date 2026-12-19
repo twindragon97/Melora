@@ -10,7 +10,7 @@ import pytest
 
 from melora.personalization import generation_turn
 from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, seeded_ref
-from melora.personalization.candidate_memory import Seconds
+from melora.personalization.candidate_memory import Seconds, Unqueried
 from melora.personalization.profile import Profile, Seed
 from melora.personalization.candidate_resolver import CandidateOutcome
 from melora.personalization.candidate_resolver import CandidateOutcomeKind as Kind
@@ -25,7 +25,7 @@ from melora.personalization.generation_state_store import (
     GenerationState,
 )
 from melora.personalization.generation_turn import GenerationTurnRunner
-from melora.personalization.graph_provider_access import SIMILAR_ARTISTS
+from melora.personalization.graph_provider_access import GRAPH_CAPABILITIES, GRAPH_PROVIDERS, SIMILAR_ARTISTS
 from melora.personalization.mix_publisher_store import PublishResult
 from melora.personalization.turn_logic import OUTCOME_AWAITING_DURATION, OUTCOME_PROVIDER_DOWN
 from melora.personalization.turn_queue import MixProgress
@@ -76,8 +76,9 @@ class FakeMemory:
     async def exact_catalog_matches(self, keys):
         return {key: self.catalog[key] for key in keys if key in self.catalog}
 
-    async def durations(self, keys):
-        return {key: self._durations[key] for key in keys if key in self._durations}
+    async def durations(self, keys, *, readable, preferred=None):
+        # Como el almacén real: una entrada por clave pedida.
+        return {key: self._durations.get(key, Unqueried()) for key in keys}
 
 
 class FakePublisher:
@@ -133,6 +134,7 @@ def build(
     signal_names: dict | None = None,
     ref: MixRef = REF,
     similar_graph: bool = True,
+    duration_fetchable: tuple[str, ...] | None = None,
 ) -> tuple[GenerationTurnRunner, FakeState, FakePublisher, list]:
     planned = (PlannedMix(ref, tuple(keys)),)
     monkeypatch.setattr(generation_turn, "plan_batch", lambda *args, **kwargs: planned)
@@ -150,6 +152,11 @@ def build(
         artist_names={artist: f"Artist {artist}" for artist in named_artists},
         signal_names=signal_names or {},
         contributing={SIMILAR_ARTISTS: ("lastfm",)} if similar_graph else {},
+        **(
+            {}
+            if duration_fetchable is None
+            else {"fetchable": {**dict.fromkeys(GRAPH_CAPABILITIES, GRAPH_PROVIDERS), "track_duration": duration_fetchable}}
+        ),
     )
     catalog = {key: uuid.uuid4() for key in keys[:in_catalog]}
     duration_map = {key: Seconds(200) for key in keys} if durations else {}
@@ -224,6 +231,28 @@ async def test_all_unqueried_records_awaiting_duration_without_counting(monkeypa
     assert outcome == OUTCOME_AWAITING_DURATION
     assert kwargs["counts_toward_cycle"] is False
     assert kwargs["demand_after"] == DEMAND_INITIAL
+
+
+async def test_unqueried_with_no_provider_to_ask_does_not_wait_for_durations(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, state, publisher, seen = build(
+        monkeypatch, keys=keys_of("a", 16), durations=False, duration_fetchable=()
+    )
+
+    await runner.run_once()
+
+    (_, outcome, _), = state.recorded
+    assert outcome != OUTCOME_AWAITING_DURATION
+    assert seen == [] and publisher.calls == []
+
+
+async def test_unqueried_with_a_provider_to_ask_still_waits_for_durations(monkeypatch: pytest.MonkeyPatch) -> None:
+    runner, state, _, _ = build(
+        monkeypatch, keys=keys_of("a", 16), durations=False, duration_fetchable=("listenbrainz",)
+    )
+
+    await runner.run_once()
+
+    assert state.recorded[0][1] == OUTCOME_AWAITING_DURATION
 
 
 async def test_exception_mid_turn_still_records_and_reraises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -608,10 +637,41 @@ class _RoundsMemory:
     async def exact_catalog_matches(self, keys):
         return {}
 
-    async def durations(self, keys):
+    async def durations(self, keys, *, readable, preferred=None):
         from melora.personalization.candidate_memory import NoDuration
 
+        self.duration_args = (readable, dict(preferred or {}))
         return {key: NoDuration() for key in keys if key in self.no_duration}
+
+
+def _duration_snapshot(*, readable=("listenbrainz",), top_tracks=None, tag_tracks=None):
+    """Sólo lo que `settle_plan` lee de la fotografía para las duraciones."""
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        readable={"track_duration": readable},
+        fetchable={"track_duration": ("listenbrainz",)},
+        top_tracks=top_tracks or {},
+        tag_tracks=tag_tracks or {},
+    )
+
+
+async def test_settle_plan_reads_durations_from_readable_providers_preferring_the_one_that_listed_the_track(
+    monkeypatch,
+) -> None:
+    from melora.personalization.deep_cuts import TopTrack
+
+    key = ("a", "1")
+    monkeypatch.setattr(generation_turn, "plan_for", lambda *a, excluded=frozenset(): (PlannedMix(REF, (key,)),))
+    monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {key: ("A", "1")})
+    snapshot = _duration_snapshot(
+        readable=("listenbrainz",), top_tracks={"a": (TopTrack("One", "1", 1, provider="listenbrainz"),)}
+    )
+    memory = _RoundsMemory(set(), set())
+
+    await generation_turn.settle_plan(None, snapshot, memory)
+
+    assert memory.duration_args == (("listenbrainz",), {key: "listenbrainz"})
 
 
 async def test_settle_plan_repeats_until_no_new_dead_keys(monkeypatch) -> None:
@@ -628,7 +688,7 @@ async def test_settle_plan_repeats_until_no_new_dead_keys(monkeypatch) -> None:
     # Ronda 1 planifica 0,1,2: la 0 está rechazada. Ronda 2 planifica 1,2,3: la 3 no tiene duración.
     memory = _RoundsMemory(rejected={pool[0]}, no_duration={pool[3]})
 
-    settled = await generation_turn.settle_plan(None, None, memory)
+    settled = await generation_turn.settle_plan(None, _duration_snapshot(),memory)
 
     assert seen == [set(), {pool[0]}, {pool[0], pool[3]}]
     assert settled.keys == [pool[1], pool[2], pool[4]]
@@ -647,7 +707,7 @@ async def test_settle_plan_stops_after_max_rounds(monkeypatch) -> None:
     monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
     monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
     # Sin nombres todo candidato está muerto: cada ronda descubre uno nuevo y nunca converge.
-    await generation_turn.settle_plan(None, None, _RoundsMemory(set(), set()))
+    await generation_turn.settle_plan(None, _duration_snapshot(),_RoundsMemory(set(), set()))
 
     assert len(calls) == generation_turn.MAX_PLAN_ROUNDS
 
@@ -664,7 +724,7 @@ async def test_settle_plan_keeps_resolved_and_catalog_keys(monkeypatch) -> None:
     monkeypatch.setattr(generation_turn, "plan_for", lambda *a, excluded=frozenset(): (PlannedMix(REF, (key,)),))
     monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
 
-    settled = await generation_turn.settle_plan(None, None, Memory(set(), set()))
+    settled = await generation_turn.settle_plan(None, _duration_snapshot(),Memory(set(), set()))
 
     assert settled.keys == [key]
 
@@ -689,7 +749,7 @@ async def test_settle_plan_keeps_publishable_keys_without_duration(monkeypatch) 
     monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
     monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {})
 
-    settled = await generation_turn.settle_plan(None, None, Memory(set(), {in_catalog, resolved}))
+    settled = await generation_turn.settle_plan(None, _duration_snapshot(),Memory(set(), {in_catalog, resolved}))
 
     assert settled.keys == [in_catalog, resolved]
 
@@ -705,6 +765,6 @@ async def test_settle_plan_plans_once_when_there_are_no_dead_keys(monkeypatch) -
     monkeypatch.setattr(generation_turn, "plan_for", fake_plan)
     monkeypatch.setattr(generation_turn, "names_by_key", lambda snapshot: {key: ("A", "1")})
 
-    await generation_turn.settle_plan(None, None, _RoundsMemory(set(), set()))
+    await generation_turn.settle_plan(None, _duration_snapshot(),_RoundsMemory(set(), set()))
 
     assert calls == [set()]
