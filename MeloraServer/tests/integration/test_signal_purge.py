@@ -131,15 +131,29 @@ class P(E):
             t=track_id,
         )
 
+    async def generation_state(self, guard: LinkGuard) -> tuple[int, str] | None:
+        """`(purge_epoch, demand)` del estado de generación, o `None` si no hay fila."""
+        rows = await self.q(
+            "SELECT purge_epoch, demand FROM mix_generation_state WHERE user_id = :u", u=guard.user_id
+        )
+        return (rows[0]["purge_epoch"], rows[0]["demand"]) if rows else None
+
     async def generated_shape(self, guard: LinkGuard) -> tuple[int, int, int, int, int]:
-        """mix, mix_item, mix_generation_state, recommendation_set, recommendation_item."""
+        """mix, mix_item, estado de generación sin purgar (época 0), recommendation_set, recommendation_item.
+
+        Las purgas no borran la fila del estado de generación: suben su época. Se cuenta la que sigue en 0.
+        """
         mix_items = await self.q(
             "SELECT count(*) AS n FROM mix_item i JOIN mix m ON m.id = i.mix_id WHERE m.user_id = :u", u=guard.user_id
         )
         return (
             await self.count("mix", guard),
             mix_items[0]["n"],
-            await self.count("mix_generation_state", guard),
+            len(
+                await self.q(
+                    "SELECT 1 FROM mix_generation_state WHERE user_id = :u AND purge_epoch = 0", u=guard.user_id
+                )
+            ),
             await self.count("recommendation_set", guard),
             await self.count("recommendation_item", guard),
         )
@@ -470,6 +484,9 @@ async def test_revincular_otra_cuenta_borra_mixes_y_recomendaciones_y_avisa(p: P
 
     assert await p.generated_shape(guard) == GENERATED_NONE
     assert await p.generated_shape(other) == GENERATED_FULL
+    # La fila no se borra: sube la época y la demanda vuelve a `none`.
+    assert await p.generation_state(guard) == (1, "none")
+    assert await p.generation_state(other) == (0, "none")
     assert scopes == [INVALIDATED_ALL]
 
 
@@ -503,6 +520,7 @@ async def test_auth_error_borra_mixes_solo_a_los_siete_dias(p: P, age: timedelta
 
     assert await p.generated_shape(guard) == (GENERATED_NONE if purged else GENERATED_FULL)
     assert await p.generated_shape(other) == GENERATED_FULL
+    assert await p.generation_state(guard) == ((1 if purged else 0), "none")
     assert scopes == ([INVALIDATED_ALL] if purged else [])
     assert (await p.link_row(guard)) is not None
 

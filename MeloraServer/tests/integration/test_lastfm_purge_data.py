@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -75,7 +76,6 @@ PRIVATE_TABLES = (
     "personalization_readiness",
     "mix",
     "mix_item",
-    "mix_generation_state",
     "recommendation_set",
     "recommendation_item",
     "lastfm_link",
@@ -264,6 +264,9 @@ async def test_con_yes_borra_todo_de_todos_vinculos_incluidos_y_conserva_ajustes
     )
     assert await _total(p, PRIVATE_TABLES) == 0
     assert await _total(p, SHARED_TABLES) == 0
+    # El estado de generación no se borra: sube la época de cada fila y la demanda vuelve a `none`.
+    states = await p.q("SELECT purge_epoch, demand FROM mix_generation_state")
+    assert [(row["purge_epoch"], row["demand"]) for row in states] == [(1, "none")] * 2
     for guard in (first, second):
         assert (await p.snapshot(guard))["settings"] == [{"use_listening_history": False}]
         assert await p.link_row(guard) is None
@@ -396,13 +399,14 @@ async def test_es_idempotente_la_segunda_vez_da_cero(p: P) -> None:
     await _seed_instance(p)
     await purge_instance_lastfm_data(p.owner)
 
-    async with p.listening() as received:
-        counts = await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
-        await asyncio.sleep(0.4)
+    counts = await asyncio.wait_for(purge_instance_lastfm_data(p.owner), STEP_TIMEOUT)
 
-    assert counts == InstancePurgeCounts(*([0] * 16))
-    assert received == []
+    # Lo único que la segunda vez vuelve a tocar son las filas del estado de generación, que no se borran:
+    # cada purga sube su época, y con ellas se cuentan sus dos usuarios.
+    assert counts == replace(InstancePurgeCounts(*([0] * 16)), generation_states=2, affected_users=2)
     assert (await _last_audit(p))["change_summary"]["signal_count"] == 0
+    states = await p.q("SELECT purge_epoch FROM mix_generation_state")
+    assert [row["purge_epoch"] for row in states] == [2, 2]
 
 
 async def _hold_link_share(p: P, guard: LinkGuard):

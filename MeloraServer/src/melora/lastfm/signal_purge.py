@@ -28,6 +28,10 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+)
 from melora.lastfm.loved_sync_notify import LOVED_SYNC_CHANNEL
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
 
@@ -49,7 +53,12 @@ _DELETE_SIGNALS = text("DELETE FROM personalization_signal WHERE user_id = :user
 _EVALUATE_NOW = text("UPDATE personalization_readiness SET next_eval_at = now() WHERE user_id = :user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync WHERE user_id = :user_id")
 _DELETE_MIXES = text("DELETE FROM mix WHERE user_id = :user_id")
-_DELETE_GENERATION_STATE = text("DELETE FROM mix_generation_state WHERE user_id = :user_id")
+# No se borra la fila: subir la época descarta el turno del worker que la reclamó antes de la purga. La demanda
+# vuelve a `none` porque quien llama borra también la readiness, y el cruce a `ready` pedirá `initial` otra vez.
+_RESET_GENERATION_STATE = text(
+    "UPDATE mix_generation_state SET purge_epoch = purge_epoch + 1, demand = 'none', not_before = now(), "
+    "cycle_turns = 0 WHERE user_id = :user_id"
+)
 _DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set WHERE user_id = :user_id")
 # Sólo los que aún tienen algo que borrar: si no, cada hora se repetiría la purga (y su aviso) en vano.
 _EXPIRED_AUTH_ERROR_USERS = text(
@@ -130,11 +139,12 @@ async def delete_generated_data(connection: AsyncConnection, user_id: UUID) -> N
     """Borra los mixes y recomendaciones del usuario, que dependían de la cuenta que ya no es.
 
     En la misma transacción que la purga de señales; `mix_item` y `recommendation_item` caen por `CASCADE`.
+    El estado de generación no se borra: sube su época y vuelve a `none`. Con las claves 17 y 16 ya tomadas.
     Se conserva lo compartido (catálogo, `mix_candidate_resolution`, cachés). El aviso sale al confirmar.
     """
     params = {"user_id": user_id}
     await connection.execute(_DELETE_MIXES, params)
-    await connection.execute(_DELETE_GENERATION_STATE, params)
+    await connection.execute(_RESET_GENERATION_STATE, params)
     await connection.execute(_DELETE_RECOMMENDATION_SETS, params)
     await notify_mixes_invalidated(connection, user_id, SCOPE_ALL)
 
@@ -189,6 +199,8 @@ class PostgresSignalPurger:
     async def _purge_if_still_expired(self, user_id: UUID, cutoff: datetime, *, status: str) -> int:
         """Vuelve a comprobar con el vínculo bloqueado: entre la búsqueda y aquí pudo revincularse o leerse bien."""
         async with self._engine.begin() as connection:
+            await acquire_personalization_instance_gate(connection, exclusive=False)
+            await acquire_personalization_user_lock(connection, user_id)
             link = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).first()
             if link is None or link.status != status:
                 return 0

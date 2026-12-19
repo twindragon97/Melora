@@ -13,10 +13,12 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import text
 
+from melora.data.advisory_lock import personalization_user_lock_objid
 from melora.data.engine import create_app_engine, create_worker_engine
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.lastfm.scrobble_outcome import BatchPlan, OutboxState, RowPlan
+from melora.platform.errors import DatabaseUnavailableError
 from tests.integration.seed_playback import insertar_pista
 from tests.integration.test_lastfm_t2 import Stack, _migrated, stack  # noqa: F401
 
@@ -254,6 +256,41 @@ async def test_revincular_espera_al_for_share_de_encolar_antes_de_descartar(stac
         await engine.dispose()
     (row,) = (await _states(stack, user_id)).values()
     assert row["state"] == "dropped"
+
+
+async def test_confirmar_con_la_clave_16_ajena_no_se_interbloquea_con_el_borrado_del_pendiente(
+    stack: Stack, store: LastFmLinkStore
+) -> None:
+    """El borrado de cuenta toma la 16 y luego espera la fila del pendiente que `attend_pending` ya tiene.
+
+    `complete` no puede esperar a la 16 con esa fila tomada: sale como no disponible y suelta la fila.
+    """
+    user_id, _ = await stack.login()
+    await stack.seed_pending(user_id, token="tokDeadlock1")
+    deleter = await stack.engine.connect()
+    deletion = await deleter.begin()
+    try:
+        await deleter.execute(
+            text("SELECT pg_advisory_xact_lock(16, :objid)"),
+            {"objid": personalization_user_lock_objid(user_id)},
+        )
+        confirmer = asyncio.create_task(_attend_and_complete(store, user_id, "CuentaNueva"))
+        await asyncio.sleep(0.5)  # el confirmador ya tiene la fila del pendiente y espera la 16
+
+        async def delete_pending() -> None:
+            await deleter.execute(text("DELETE FROM lastfm_link_pending WHERE user_id = :u"), {"u": user_id})
+
+        outcomes = await asyncio.wait_for(
+            asyncio.gather(confirmer, delete_pending(), return_exceptions=True), timeout=30
+        )
+    finally:
+        if deletion.is_active:
+            await deletion.rollback()
+        await deleter.close()
+    confirm_outcome, delete_outcome = outcomes
+    assert delete_outcome is None, f"el borrado fracasó: {delete_outcome!r}"
+    assert isinstance(confirm_outcome, DatabaseUnavailableError), repr(confirm_outcome)
+    assert await stack.count("SELECT count(*) FROM lastfm_link WHERE user_id = :u", u=user_id) == 0
 
 
 async def _attend_and_complete(store: LastFmLinkStore, user_id: uuid.UUID, username: str) -> bool:

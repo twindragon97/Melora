@@ -46,6 +46,10 @@ from melora.identity.user_deletion import (
     UserDeletionError,
     delete_user_in_transaction,
 )
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+)
 from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.writer import KindClass
 
@@ -146,6 +150,10 @@ class UserDeletionService:
     async def _transaction(self, *, actor_id: UUID, session_id: UUID, target_id: UUID) -> UserDeletionResult:
         async with self._engine.connect() as connection:
             async with connection.begin():
+                # Los cerrojos de personalización del objetivo van antes que cualquier fila de
+                # `app_user`: el worker toma la 16 y luego lee `app_user`, y el orden inverso es un ciclo.
+                await acquire_personalization_instance_gate(connection, exclusive=False)
+                await acquire_personalization_user_lock(connection, target_id)
                 # Filas de `app_user` en orden de `id`.
                 locked = {}
                 for user_id in sorted({actor_id, target_id}):

@@ -25,7 +25,11 @@ from melora.audit import store as audit_store
 from melora.audit.actor_snapshot import load_audit_actor
 from melora.audit.entry import AuditAction, AuditEntry, AuditOutcome, ChangeSummary
 from melora.catalog.normalization import normalize_name
-from melora.data.advisory_lock import acquire_radio_request_lock
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+    acquire_radio_request_lock,
+)
 from melora.personalization.generation_state_store import (
     DEMAND_FILLING,
     DEMAND_NONE,
@@ -218,6 +222,10 @@ async def request_radio(
     await acquire_radio_request_lock(
         connection, objid=_lock_objid(user_id), lock_timeout_ms=_REQUEST_LOCK_TIMEOUT_MS
     )
+    # Orden de cerrojos: 14, 17 compartida, 16 y sólo entonces la fila de `app_user`; el borrado de la
+    # cuenta toma 17 y 16 antes de bloquearla y la radio escribe `mix` y `mix_generation_state`.
+    await acquire_personalization_instance_gate(connection, exclusive=False)
+    await acquire_personalization_user_lock(connection, user_id)
     if (await connection.execute(_USER_EXISTS, {"user_id": user_id})).first() is None:
         return RadioOutcome(RadioStatus.LINK_MISSING)
 

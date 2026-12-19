@@ -52,9 +52,14 @@ from melora.audit.entry import (
 from melora.audit.store import record
 from melora.audit.tombstone import generate_pseudonym
 from melora.data.user_scoped_tables import USER_SCOPED_TABLES
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+)
 from melora.identity.account_events_notify import notify_sessions_revoked
 from melora.identity.permissions import Role
 from melora.platform.config import Settings, security_journal_directory
+from melora.platform.errors import PersonalizationLockTimeoutError
 from melora.platform.keyring import Keyring
 from melora.platform.security_journal.writer import flush, journal_path
 
@@ -81,6 +86,8 @@ class DeletedUser:
     audit_rows_as_actor: int
     audit_rows_as_target: int
 
+
+_SELECT_USER_ID_SQL = text("SELECT id FROM app_user WHERE lower(username) = lower(:username)")
 
 # `FOR UPDATE`: el usuario queda bloqueado hasta el final de la transacción, de
 # modo que ni un cambio de rol ni de estado concurrente invalidan la
@@ -273,11 +280,31 @@ async def delete_user(settings: Settings, keyring: Keyring, username: str) -> De
     try:
         async with engine.connect() as connection:
             async with connection.begin():
+                # Las claves de personalización van antes de la fila de `app_user`, pero sólo se
+                # conoce el `id` por el nombre: se lee sin cerrojo, se toman las claves y se vuelve a leer
+                # bloqueando para comprobar que el nombre sigue siendo de la misma cuenta.
+                unlocked_id = (
+                    await connection.execute(_SELECT_USER_ID_SQL, {"username": username})
+                ).scalar_one_or_none()
+                if unlocked_id is None:
+                    raise UserDeletionError("No existe ninguna cuenta con ese nombre de usuario.")
+                try:
+                    await acquire_personalization_instance_gate(connection, exclusive=False)
+                    await acquire_personalization_user_lock(connection, unlocked_id)
+                except PersonalizationLockTimeoutError:
+                    raise UserDeletionError(
+                        "No se pudo obtener a tiempo el cerrojo de personalización de la cuenta; "
+                        "no se ha borrado nada, vuelva a intentarlo."
+                    ) from None
                 row = (
                     await connection.execute(_SELECT_USER_SQL, {"username": username})
                 ).one_or_none()
                 if row is None:
                     raise UserDeletionError("No existe ninguna cuenta con ese nombre de usuario.")
+                if row.id != unlocked_id:
+                    raise UserDeletionError(
+                        "La cuenta cambió mientras se preparaba el borrado; no se ha borrado nada, vuelva a intentarlo."
+                    )
                 user_id: uuid.UUID = row.id
                 role = Role(row.role)
 

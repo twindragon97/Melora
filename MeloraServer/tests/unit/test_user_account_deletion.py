@@ -24,7 +24,7 @@ from melora.identity.permissions import (
     Role,
 )
 from melora.identity.user_deletion import LastOwnerDeletionError, UserDeletionError
-from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.errors import DatabaseUnavailableError, PersonalizationLockTimeoutError
 from melora.platform.security_journal.writer import JournalUnavailable as JournalFailure
 from melora.platform.security_journal.writer import KindClass
 
@@ -95,6 +95,7 @@ class _Engine:
     def __init__(self) -> None:
         self.order: list[str] = []
         self.locked: list[uuid.UUID] = []
+        self.user_locked: list[uuid.UUID] = []
         self.down = False
         self.rows = dict(ROWS)
 
@@ -131,6 +132,7 @@ class _Harness:
         self.notified: tuple | None = None
         self.last_owner = False
         self.delete_raises: Exception | None = None
+        self.lock_expires = False
 
         def preflight(klass: KindClass):  # type: ignore[no-untyped-def]
             self.engine.order.append(f"preflight:{klass.name}")
@@ -158,6 +160,17 @@ class _Harness:
             self.engine.order.append("notify")
             self.notified = (user_id, list(session_ids), reason_code)
 
+        async def fake_gate(connection, *, exclusive):  # type: ignore[no-untyped-def]
+            self.engine.order.append("gate:exclusive" if exclusive else "gate:shared")
+
+        async def fake_user_lock(connection, user_id):  # type: ignore[no-untyped-def]
+            self.engine.order.append("user_lock")
+            self.engine.user_locked.append(user_id)
+            if self.lock_expires:
+                raise PersonalizationLockTimeoutError("vencida")
+
+        monkeypatch.setattr(module, "acquire_personalization_instance_gate", fake_gate)
+        monkeypatch.setattr(module, "acquire_personalization_user_lock", fake_user_lock)
         monkeypatch.setattr(module, "load_audit_actor", fake_actor)
         monkeypatch.setattr(module, "delete_user_in_transaction", fake_delete)
         monkeypatch.setattr(module, "notify_sessions_revoked", fake_notify)
@@ -178,11 +191,25 @@ async def test_borra_en_el_orden_de_la_spec_y_vacia_tras_el_commit(monkeypatch: 
 
     assert result == module.UserDeleted()
     assert harness.engine.order == [
-        "preflight:EXPANSIVE", "connect", "begin", "lock", "lock", "sessions", "delete", "notify", "commit", "flush",
+        "preflight:EXPANSIVE", "connect", "begin", "gate:shared", "user_lock", "lock", "lock", "sessions",
+        "delete", "notify", "commit", "flush",
     ]
+    # La clave 16 es la del objetivo, no la del actor.
+    assert harness.engine.user_locked == [LISTENER_ID]
     # El actor lleva usuario y sesión; las sesiones se recogieron antes de borrar.
     assert harness.deleted[0]["actor"].session_id == SESSION_ID
     assert harness.notified == (LISTENER_ID, TARGET_SESSIONS, module.REVOKE_REASON_ACCOUNT_DELETED)
+
+
+async def test_si_vence_un_cerrojo_de_personalizacion_es_base_no_disponible_y_no_borra(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, Role.ADMIN)
+    harness.lock_expires = True
+    with pytest.raises(DatabaseUnavailableError):
+        await harness.delete(ADMIN_ID, LISTENER_ID)
+    assert harness.engine.locked == []
+    assert harness.deleted == []
 
 
 async def test_bloquea_actor_y_objetivo_en_orden_de_id(monkeypatch: pytest.MonkeyPatch) -> None:

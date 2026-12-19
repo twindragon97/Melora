@@ -61,6 +61,11 @@ def audited(monkeypatch, tmp_path):
 
     monkeypatch.setattr(instance_purge, "flush", fake_flush)
 
+    async def fake_gate(connection, *, exclusive):
+        return None
+
+    monkeypatch.setattr(instance_purge, "acquire_personalization_instance_gate", fake_gate)
+
     async def fake_record(connection, entry):
         entries.append(entry)
 

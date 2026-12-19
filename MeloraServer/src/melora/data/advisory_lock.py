@@ -33,7 +33,9 @@ esté registrada aquí sea imposible sin añadir primero una función:
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 import uuid
 import zlib
 from collections.abc import AsyncIterator
@@ -363,6 +365,40 @@ async def acquire_personalization_instance_gate(
         objid=PERSONALIZATION_INSTANCE_GATE_OBJID,
         description="la puerta de instancia de personalización",
     )
+
+
+async def try_acquire_personalization_locks(
+    connection: AsyncConnection, user_id: uuid.UUID, *, pause_seconds: float = 0.05
+) -> bool:
+    """Claves 17 (compartida) y 16 del usuario **sin espera bloqueante**; `False` si no se consiguen a tiempo.
+
+    Para quien ya tiene bloqueada una fila (p. ej. el pendiente de Last.fm) y esperar a la clave con ella
+    tomada puede cerrar un ciclo con el borrado de la cuenta, que toma la 16 y después espera esa fila.
+    Reintenta con pausas cortas hasta el mismo plazo que las esperas bloqueantes. Con `False` no se ha
+    escrito nada y el llamador decide cómo terminar; las claves que sí se tomaron se liberan con la transacción.
+    """
+    deadline = time.monotonic() + PERSONALIZATION_LOCK_TIMEOUT_MS / 1000
+    params_user = {
+        "classid": PERSONALIZATION_USER_LOCK_CLASSID,
+        "objid": personalization_user_lock_objid(user_id),
+    }
+    params_gate = {
+        "classid": PERSONALIZATION_INSTANCE_GATE_CLASSID,
+        "objid": PERSONALIZATION_INSTANCE_GATE_OBJID,
+    }
+    while True:
+        gate = await connection.execute(
+            text("SELECT pg_try_advisory_xact_lock_shared(:classid, :objid)"), params_gate
+        )
+        if gate.scalar_one():
+            user_lock = await connection.execute(
+                text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"), params_user
+            )
+            if user_lock.scalar_one():
+                return True
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(pause_seconds)
 
 
 @asynccontextmanager

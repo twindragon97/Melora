@@ -34,12 +34,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.audit.entry import AuditAction, AuditActor, AuditEntry, AuditOutcome, ChangeSummary
 from melora.audit.store import record
+from melora.data.advisory_lock import acquire_personalization_instance_gate
 from melora.lastfm.link_notify import notify_link_changed
 from melora.lastfm.link_service import HINT_UNLINKED
 from melora.lastfm.link_store import JOURNAL_PROVIDER
 from melora.lastfm.personalization_notify import SCOPE_ALL, notify_mixes_invalidated, notify_status_changed
 from melora.lastfm.purge_pending_marker import clear_purge_pending_marker, write_last_purge_watermark
 from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
+from melora.platform.errors import PersonalizationLockTimeoutError
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
 from melora.platform.config import security_journal_directory
 from melora.platform.security_journal.writer import (
@@ -85,7 +87,12 @@ _DELETE_READINESS = text("DELETE FROM personalization_readiness RETURNING user_i
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync RETURNING user_id")
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal RETURNING user_id")
 _DELETE_MIXES = text("DELETE FROM mix RETURNING user_id")
-_DELETE_GENERATION_STATE = text("DELETE FROM mix_generation_state RETURNING user_id")
+# No se borra la fila: un turno del worker en vuelo lleva la época con que la reclamó y, sin fila, no habría con qué
+# compararla. Subirla lo descarta, y la demanda vuelve a `none` porque la readiness se borra en esta transacción.
+_RESET_GENERATION_STATE = text(
+    "UPDATE mix_generation_state SET purge_epoch = purge_epoch + 1, demand = 'none', not_before = now(), "
+    "cycle_turns = 0 RETURNING user_id"
+)
 _DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set RETURNING user_id")
 _DELETE_OUTBOX = text("DELETE FROM scrobble_outbox RETURNING user_id")
 _DELETE_LOVE_QUEUE = text("DELETE FROM lastfm_love_queue RETURNING user_id")
@@ -160,6 +167,10 @@ async def purge_instance_lastfm_data(
     directory = instance_directory or security_journal_directory()
     try:
         return await _purge(engine, lock_timeout, directory)
+    except PersonalizationLockTimeoutError:
+        raise PurgeLockTimeout(
+            "otro proceso está escribiendo personalización de algún usuario; no se ha borrado nada, vuelve a intentarlo"
+        ) from None
     except DBAPIError as error:
         if getattr(error.orig, "sqlstate", None) != _LOCK_NOT_AVAILABLE_SQLSTATE:
             raise
@@ -171,6 +182,9 @@ async def purge_instance_lastfm_data(
 async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Path) -> InstancePurgeCounts:
     async with engine.begin() as connection:
         await connection.execute(_SET_LOCK_TIMEOUT, {"timeout": lock_timeout})
+        # Exclusiva: espera a que terminen todos los que escriben personalización de un usuario (que la toman
+        # compartida) y, mientras dura, ninguno empieza. Va antes que los vínculos, como en el resto de escritores.
+        await acquire_personalization_instance_gate(connection, exclusive=True)
         await connection.execute(_LOCK_LINKS)
         affected: set[UUID] = set()
         link_holders: set[UUID] = set()
@@ -178,7 +192,7 @@ async def _purge(engine: AsyncEngine, lock_timeout: str, instance_directory: Pat
         signal_syncs = await _delete_returning_users(connection, _DELETE_SYNC, affected)
         signals = await _delete_returning_users(connection, _DELETE_SIGNALS, affected)
         mixes = await _delete_returning_users(connection, _DELETE_MIXES, affected)
-        generation_states = await _delete_returning_users(connection, _DELETE_GENERATION_STATE, affected)
+        generation_states = await _delete_returning_users(connection, _RESET_GENERATION_STATE, affected)
         recommendation_sets = await _delete_returning_users(connection, _DELETE_RECOMMENDATION_SETS, affected)
 
         scrobble_outbox = await _delete_returning_users(connection, _DELETE_OUTBOX, affected)

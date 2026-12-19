@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from melora.lastfm import link_store
 from melora.lastfm.link_store import AttendStatus, LastFmLinkIntegrityError, PendingTurn
+from melora.platform.errors import DatabaseUnavailableError, PersonalizationLockTimeoutError
 
 _USER = uuid.UUID("11111111-1111-1111-1111-111111111111")
 _DETAIL = 'DETAIL:  Key (lastfm_username_key)=(secretaccount) already exists.'
@@ -76,6 +77,16 @@ def _no_audit(monkeypatch):
     monkeypatch.setattr(link_store, "linked_entry", lambda actor: None)
 
 
+@pytest.fixture(autouse=True)
+def _locks_available(monkeypatch):
+    """Las claves 17 y 16 se consiguen; el SQL real de tomarlas lo cubre la integración."""
+
+    async def acquired(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(link_store, "try_acquire_personalization_locks", acquired)
+
+
 def _turn(connection: _Connection) -> PendingTurn:
     return PendingTurn(connection, _USER, None, AttendStatus.LOCKED, b"ct", 1)  # type: ignore[arg-type]
 
@@ -100,3 +111,14 @@ async def test_carrera_start_confirm_pk_ya_vinculado_cierra_el_pendiente_sin_500
     connection = _Connection(_integrity_error("lastfm_link_pkey"))
     assert await _turn(connection).complete("x", b"sk", 1) is True
     assert connection.executed[-1].startswith("DELETE FROM lastfm_link_pending")
+
+
+async def test_sin_las_claves_la_confirmacion_sale_ocupada_y_no_escribe_nada(monkeypatch) -> None:
+    async def not_acquired(*args, **kwargs):
+        return False
+
+    monkeypatch.setattr(link_store, "try_acquire_personalization_locks", not_acquired)
+    connection = _Connection(None)
+    with pytest.raises(DatabaseUnavailableError):
+        await _turn(connection).complete("x", b"sk", 1)
+    assert connection.executed == []

@@ -20,6 +20,7 @@ from melora.lastfm.signal_purge import (
     PURGE_INTERVAL,
     RELINK_GRACE_PERIOD,
     PostgresSignalPurger,
+    delete_generated_data,
 )
 
 NOW = datetime(2026, 10, 31, 12, 0, 0, tzinfo=UTC)
@@ -169,6 +170,29 @@ def test_auth_error_vencido_se_purga_con_el_vinculo_bloqueado_antes_que_readines
     assert "DELETE FROM mix " in " ".join(per_user.statements())
 
 
+_SHARED_GATE = "pg_advisory_xact_lock_shared"
+_USER_LOCK = "pg_advisory_xact_lock("
+
+
+def test_la_purga_por_gracia_toma_la_puerta_compartida_y_la_clave_de_usuario_antes_del_vinculo() -> None:
+    per_user = _per_user("auth_error")
+    _purge(_candidates([USER], []), per_user)
+    assert per_user.index_of(_SHARED_GATE) < per_user.index_of(_USER_LOCK) < per_user.index_of("FOR SHARE")
+
+
+def test_delete_generated_data_sube_la_epoca_en_vez_de_borrar_el_estado_de_generacion() -> None:
+    connection = _Connection({})
+    asyncio.run(delete_generated_data(connection, USER))  # type: ignore[arg-type]
+    statements = " ".join(connection.statements())
+    assert "DELETE FROM mix_generation_state" not in statements
+    assert "purge_epoch = purge_epoch + 1" in statements
+    assert "demand = 'none'" in statements
+    assert "cycle_turns = 0" in statements
+    # Los mixes y las recomendaciones sí se siguen borrando.
+    assert "DELETE FROM mix " in statements
+    assert "DELETE FROM recommendation_set" in statements
+
+
 def test_auth_error_dentro_de_la_gracia_no_se_toca_aunque_la_busqueda_lo_viera_vencido() -> None:
     """Entre la búsqueda y el bloqueo pudo cambiar `status_changed_at` (revincular y volver a fallar)."""
     per_user = _per_user("auth_error", changed_at=CUTOFF + timedelta(seconds=1))
@@ -296,6 +320,12 @@ def test_unlink_borra_las_senales_con_el_vinculo_bloqueado_y_antes_de_borrarlo(_
     assert connection.notifications() == []
 
 
+def test_unlink_toma_la_puerta_compartida_y_la_clave_de_usuario_antes_de_bloquear_el_vinculo(_no_audit: None) -> None:
+    connection = _unlink_connection(has_link=True)
+    _unlink(connection)
+    assert connection.index_of(_SHARED_GATE) < connection.index_of(_USER_LOCK) < connection.index_of("FOR UPDATE")
+
+
 def test_unlink_conserva_mixes_y_recomendaciones_y_purga_loved_antes_de_borrar_el_vinculo(_no_audit: None) -> None:
     connection = _unlink_connection(has_link=True)
     _unlink(connection)
@@ -341,10 +371,17 @@ def _relink(previous: _Row | None) -> _Connection:
     link_store.load_audit_actor, saved = actor, link_store.load_audit_actor
     link_store.audit_store.record, saved_record = actor, link_store.audit_store.record
     link_store.linked_entry, saved_entry = (lambda actor: None), link_store.linked_entry
+
+    async def acquired(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        return True
+
+    # `complete` toma las claves sin esperar; el SQL real de tomarlas lo cubre la integración.
+    link_store.try_acquire_personalization_locks, saved_locks = acquired, link_store.try_acquire_personalization_locks
     try:
         turn = PendingTurn(connection, USER, None, AttendStatus.LOCKED, b"ct", 1)  # type: ignore[arg-type]
         asyncio.run(turn.complete("Otra", b"sk", 1))
     finally:
+        link_store.try_acquire_personalization_locks = saved_locks
         link_store.load_audit_actor = saved
         link_store.audit_store.record = saved_record
         link_store.linked_entry = saved_entry

@@ -12,6 +12,7 @@ from typing import Any
 
 from melora.personalization import radio_request
 from melora.personalization.mix_models import RadioEntryKind
+from melora.platform.errors import DatabaseUnavailableError, PersonalizationLockTimeoutError
 from melora.personalization.radio_request import (
     RADIO_ON_DEMAND_MAX_PER_USER,
     RadioStatus,
@@ -33,11 +34,14 @@ class _ConexionFalsa:
         self._user_exists = user_exists
         self.sentencias: list[str] = []
         self.escrituras: list[tuple[str, dict[str, Any]]] = []
+        #: Los cerrojos de personalización y la lectura de `app_user`, en el orden en que se piden.
+        self.cerrojos: list[str] = []
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
         sql = str(statement)
         self.sentencias.append(sql)
         if "FROM app_user" in sql:
+            self.cerrojos.append("app_user")
             return SimpleNamespace(first=lambda: (1,) if self._user_exists else None)
         if "FOR UPDATE" in sql and "FROM mix WHERE" in sql:
             return SimpleNamespace(first=lambda: self._existing)
@@ -52,6 +56,7 @@ async def _pedir_radio_existente(
     is_filling: bool,
     due_in: timedelta,
     user_exists: bool = True,
+    vence_el_16: bool = False,
 ) -> tuple[Any, _ConexionFalsa]:
     mix_id = uuid.uuid4()
     existing = SimpleNamespace(
@@ -62,8 +67,16 @@ async def _pedir_radio_existente(
     async def semilla(*_: Any) -> Any:
         return seed_from_artist_name("AC/DC")
 
-    async def sin_cerrojo(*_: Any, **__: Any) -> None:
-        return None
+    async def sin_cerrojo(conexion: _ConexionFalsa, **__: Any) -> None:
+        conexion.cerrojos.append("14")
+
+    async def puerta_de_instancia(conexion: _ConexionFalsa, *, exclusive: bool) -> None:
+        conexion.cerrojos.append("17 exclusiva" if exclusive else "17 compartida")
+
+    async def cerrojo_de_usuario(conexion: _ConexionFalsa, user_id: uuid.UUID) -> None:
+        if vence_el_16:
+            raise PersonalizationLockTimeoutError("vencida")
+        conexion.cerrojos.append("16")
 
     async def sin_demanda(*_: Any, **__: Any) -> None:
         return None
@@ -73,6 +86,8 @@ async def _pedir_radio_existente(
 
     monkeypatch.setattr(radio_request, "_seed_of", semilla)
     monkeypatch.setattr(radio_request, "acquire_radio_request_lock", sin_cerrojo)
+    monkeypatch.setattr(radio_request, "acquire_personalization_instance_gate", puerta_de_instancia)
+    monkeypatch.setattr(radio_request, "acquire_personalization_user_lock", cerrojo_de_usuario)
     monkeypatch.setattr(radio_request, "_mark_demand", sin_demanda)
     monkeypatch.setattr(radio_request, "_summary", resumen)
     outcome = await request_radio(
@@ -115,6 +130,26 @@ async def test_la_guarda_es_la_cuenta_y_no_el_vinculo_de_lastfm(monkeypatch: pyt
     assert outcome.status is RadioStatus.FRESH
     assert not any("lastfm_link" in sql for sql in connection.sentencias)
     assert any("FROM app_user" in sql and "FOR SHARE" in sql for sql in connection.sentencias)
+
+
+@pytest.mark.asyncio
+async def test_los_cerrojos_van_en_orden_14_17_compartida_16_y_despues_la_cuenta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _, connection = await _pedir_radio_existente(
+        monkeypatch, item_count=7, is_filling=False, due_in=timedelta(hours=1)
+    )
+    assert connection.cerrojos == ["14", "17 compartida", "16", "app_user"]
+
+
+@pytest.mark.asyncio
+async def test_si_vence_un_cerrojo_de_personalizacion_sale_como_base_no_disponible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(DatabaseUnavailableError):
+        await _pedir_radio_existente(
+            monkeypatch, item_count=7, is_filling=False, due_in=timedelta(hours=1), vence_el_16=True
+        )
 
 
 @pytest.mark.asyncio

@@ -40,10 +40,16 @@ from melora.lastfm.signal_purge import (
     purge_lastfm_signals,
     purge_loved_data,
 )
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+    try_acquire_personalization_locks,
+)
 from melora.platform.config import (
     load_scrobble_enqueue_window_days,
     load_scrobble_terminal_retention_days,
 )
+from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.security_journal.reapply_plan import EXTERNAL_ACCOUNT_UNLINKED_KIND
 from melora.platform.security_journal.writer import stage
 
@@ -334,6 +340,14 @@ class PendingTurn:
 
         En el conflicto no se guarda nada (la `sk` se descarta) y no se sabe a quién pertenece.
         """
+        # Las claves no se toman al abrir el turno: éste puede esperar a Last.fm con la fila del pendiente
+        # bloqueada. Y aquí tampoco se espera a la clave 16 con esa fila tomada: el borrado de la cuenta toma
+        # la 16 y después espera esta fila, así que esperar sería un interbloqueo. Si no se consiguen,
+        # no se escribe nada y el pendiente se conserva para el siguiente intento.
+        if not await try_acquire_personalization_locks(self._connection, self._user_id):
+            raise DatabaseUnavailableError(
+                "No se pudieron tomar las claves de personalización para confirmar el vínculo de Last.fm."
+            )
         try:
             async with self._connection.begin_nested():
                 # Un vínculo en `auth_error` se sustituye; si el INSERT falla, el savepoint lo devuelve
@@ -429,6 +443,16 @@ class PendingTurn:
             self._connection, user_id=self._user_id, session_id=self._session_id
         )
         await audit_store.record(self._connection, build_entry(actor))
+
+
+async def _take_personalization_locks(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Claves 17 (compartida) y 16 del usuario, antes de cualquier fila del vínculo o del pendiente.
+
+    Quien rehace o descarta lo generado de un usuario comparte orden con el borrado de la cuenta y con el
+    worker. Si vencen, sale `PersonalizationLockTimeoutError`, que es un `DatabaseUnavailableError` (503 en las rutas).
+    """
+    await acquire_personalization_instance_gate(connection, exclusive=False)
+    await acquire_personalization_user_lock(connection, user_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -666,6 +690,7 @@ class LastFmLinkStore:
         """
         params = {"user_id": user_id}
         async with self._engine.begin() as connection:
+            await _take_personalization_locks(connection, user_id)
             locked = (await connection.execute(_LOCK_LINK_FOR_RELINK, params)).first()
             undelivered = 0
             if locked is not None:

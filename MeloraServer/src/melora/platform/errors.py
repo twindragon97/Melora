@@ -48,8 +48,11 @@ class OwnerBootstrapLockTimeoutError(MeloraError):
     """No se pudo obtener el advisory lock de bootstrap del Owner (clave 2) a tiempo."""
 
 
-class PersonalizationLockTimeoutError(MeloraError):
-    """No se pudo obtener a tiempo un advisory lock de personalización (clave 16 o 17)."""
+class PersonalizationLockTimeoutError(DatabaseUnavailableError):
+    """No se pudo obtener a tiempo un advisory lock de personalización (clave 16 o 17).
+
+    Es un `DatabaseUnavailableError`: las rutas que ya traducen ése a 503 traducen también éste.
+    """
 
 
 class SchemaMismatchError(MeloraError):

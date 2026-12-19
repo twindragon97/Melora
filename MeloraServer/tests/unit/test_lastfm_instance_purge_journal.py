@@ -12,9 +12,11 @@ from melora.lastfm import instance_purge
 from melora.lastfm.instance_purge import (
     _DELETE_LINK,
     _DELETE_PENDING,
+    PurgeLockTimeout,
     PurgeWatermarkWriteError,
     purge_instance_lastfm_data,
 )
+from melora.platform.errors import PersonalizationLockTimeoutError
 from melora.lastfm.purge_pending_marker import (
     LAST_PURGE_WATERMARK_NAME,
     PURGE_PENDING_MARKER_NAME,
@@ -39,6 +41,7 @@ class FakeConnection:
     def __init__(self, rows_by_statement):
         self._rows_by_statement = rows_by_statement
         self.events: list = []
+        self.gate_calls: list = []
 
     async def execute(self, statement, parameters=None):
         self.events.append(statement)
@@ -70,6 +73,11 @@ def journal(monkeypatch, tmp_path):
         staged.append((kind, dict(payload), user_id))
         return len(staged)
 
+    async def fake_gate(connection, *, exclusive):
+        # Sin tocar `events`: las pruebas comparan el orden de las sentencias; la posición se guarda aparte.
+        connection.gate_calls.append((exclusive, len(connection.events)))
+
+    monkeypatch.setattr(instance_purge, "acquire_personalization_instance_gate", fake_gate)
     monkeypatch.setattr(instance_purge, "record", fake_record)
     monkeypatch.setattr(instance_purge, "notify_status_changed", fake_notify)
     monkeypatch.setattr(instance_purge, "notify_mixes_invalidated", fake_notify)
@@ -97,6 +105,30 @@ async def test_una_linea_por_usuario_con_vinculo_y_ninguna_por_quien_solo_tenia_
     assert {user_id for _, _, user_id in journal} == {ALICE, BOB}
     assert all(kind == "external_account_unlinked" for kind, _, _ in journal)
     assert all(payload == {"provider": "lastfm"} for _, payload, _ in journal)
+
+
+async def test_la_purga_toma_la_puerta_exclusiva_antes_de_bloquear_los_vinculos(journal):
+    connection = FakeConnection({})
+
+    await purge_instance_lastfm_data(FakeEngine(connection))
+
+    # Tras `set_config('lock_timeout')` (una sentencia) y antes de `LOCK TABLE lastfm_link`.
+    assert connection.gate_calls == [(True, 1)]
+    assert connection.events[1] is instance_purge._LOCK_LINKS
+
+
+async def test_si_la_puerta_vence_la_purga_falla_como_timeout_y_no_borra_nada(journal, monkeypatch):
+    connection = FakeConnection({})
+
+    async def expired_gate(connection, *, exclusive):
+        raise PersonalizationLockTimeoutError("vencida")
+
+    monkeypatch.setattr(instance_purge, "acquire_personalization_instance_gate", expired_gate)
+
+    with pytest.raises(PurgeLockTimeout):
+        await purge_instance_lastfm_data(FakeEngine(connection))
+
+    assert instance_purge._LOCK_LINKS not in connection.events
 
 
 async def test_sin_vinculos_no_registra_nada(journal):
