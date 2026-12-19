@@ -84,7 +84,9 @@ _SOURCES: dict[str, _Source] = {
         where="c.provider = 'lastfm'",
         age_column="last_used_at",
     ),
-    SOURCE_TRACK_DURATION: _Source("graph_track_duration", "pg_column_size(c)", age_column="checked_at"),
+    SOURCE_TRACK_DURATION: _Source(
+        "graph_track_duration", "pg_column_size(c)", where="c.provider = 'lastfm'", age_column="checked_at"
+    ),
     SOURCE_CANDIDATE_MEMORY: _Source("mix_candidate_resolution", "pg_column_size(c)", age_column="checked_at"),
 }
 assert set(EVICTION_ORDER) <= {name for name, source in _SOURCES.items() if source.age_column}

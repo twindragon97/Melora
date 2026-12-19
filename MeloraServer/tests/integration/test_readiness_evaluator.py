@@ -315,6 +315,45 @@ async def test_todas_las_consultas_ejecutan_y_las_semillas_cuentan_similares_y_e
     assert (await e.dims(g))["failed_prerequisites"] == list(result.failed_prerequisites)
 
 
+async def test_una_semilla_en_dos_proveedores_no_se_duplica_y_su_cobertura_no_suma_entre_ellos(e: E) -> None:
+    g = await e.rdy()
+    key = e.key("Dos proveedores")
+    await e.top(g, key, 100)
+    e.cache_keys.append(key)
+    for provider in ("lastfm", "listenbrainz"):
+        await e.x(
+            "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
+            "tags_status) VALUES (:p, :k, :k, 1, 'ok', 'ok')",
+            p=provider,
+            k=key,
+        )
+        for index in range(3):  # 3 + 3 = 6 >= 5 sumando; 3 < 5 por proveedor
+            await e.x(
+                "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+                "VALUES (:p, :k, :s, :s, 0.5)",
+                p=provider,
+                k=key,
+                s=f"{key}-s{index}",
+            )
+        for index in range(2):  # 2 + 2 = 4 >= 3 sumando; 2 < 3 por proveedor
+            await e.x(
+                "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+                "VALUES (:p, :k, :s, :s, 10)",
+                p=provider,
+                k=key,
+                s=f"{key}-t{index}",
+            )
+
+    assert await e.ev.seed_counts(g.user_id) == (1, 0, 0)
+
+    await e.x(
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "SELECT 'listenbrainz', :k, :k || '-extra' || n, 'x', 0.5 FROM generate_series(1, 2) n",
+        k=key,
+    )
+    assert await e.ev.seed_counts(g.user_id) == (1, 1, 0), "con 5 en un solo proveedor sí cuenta, y una sola vez"
+
+
 # 2. Aislamiento ---------------------------------------------------------------------------------------
 
 

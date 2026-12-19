@@ -298,3 +298,49 @@ async def graph_bytes_without(h: Harness, prefix: str) -> int:
         sizes = category_totals(await store.measure_sources(connection))
         await connection.rollback()
     return sizes["graph"]
+
+
+_LISTENBRAINZ_ROWS = (
+    "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, last_used_at) "
+    "VALUES ('listenbrainz', :k, 'X', 1, :old)",
+    "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+    "VALUES ('listenbrainz', :k, 'otro', 'otro', 0.5)",
+    "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+    "VALUES ('listenbrainz', :k, :k, 'T', 10)",
+    "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, last_used_at) "
+    "VALUES ('listenbrainz', :k, 'Rock', 1, :old)",
+    "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+    "VALUES ('listenbrainz', :k, :k, 'titulo', 'Artista', 'Titulo', 1)",
+    "INSERT INTO graph_track_duration (provider, artist_key, title_key, normalizer_version, duration_s, source, "
+    "checked_at, expires_at) VALUES ('listenbrainz', :k, 'titulo', 1, 200, 'track_get_info', :old, "
+    "now() + interval '30 days')",
+)
+_LISTENBRAINZ_COUNTS = (
+    "SELECT (SELECT count(*) FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k) AS artists, "
+    "(SELECT count(*) FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :k) AS tags, "
+    "(SELECT count(*) FROM graph_track_duration WHERE provider = 'listenbrainz' AND artist_key = :k) AS durations"
+)
+
+
+async def test_listenbrainz_rows_are_neither_counted_nor_evicted_by_the_lastfm_cache(h: Harness) -> None:
+    key = f"s7i-{uuid.uuid4().hex[:6]}"
+    store = PostgresCacheUsageStore(h.worker, eviction_threshold_bytes=0)
+    async with h.worker.connect() as connection:
+        before = await store.measure_sources(connection)
+        await connection.rollback()
+    try:
+        for statement in _LISTENBRAINZ_ROWS:
+            await h.x(statement, k=key, old=OLD)
+        async with h.worker.connect() as connection:
+            after = await store.measure_sources(connection)
+            # Umbral 0: se desaloja todo lo desalojable de Last.fm; la transacción se deshace.
+            evicted = await store.evict_in(connection)
+            counts = (await connection.execute(text(_LISTENBRAINZ_COUNTS), {"k": key})).one()
+            await connection.rollback()
+        for source in ("tag_cache", "artist_cache", "track_duration"):
+            assert after[source] == before[source], source
+        assert counts.artists == 1 and counts.tags == 1 and counts.durations == 1, (evicted, counts)
+    finally:
+        for table in ("graph_tag", "graph_artist", "graph_track_duration"):
+            await h.x(f"DELETE FROM {table} WHERE provider = 'listenbrainz' AND " + (
+                "artist_key = :k" if table != "graph_tag" else "tag_key = :k"), k=key)

@@ -130,6 +130,23 @@ async def test_artist_tags_only_come_from_the_readable_providers(e: E) -> None:
         await e.x("DELETE FROM graph_artist WHERE artist_key = :a", a=artist)
 
 
+async def test_cache_state_ignores_listenbrainz_tag_rows(e: E) -> None:
+    key = f"tag-{e.tag}"
+    store = PostgresTagCacheStore(e.worker)
+    insert = (
+        "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+        "VALUES (:p, :k, 'Rock', 1, 'ok', :due)"
+    )
+    try:
+        await e.x(insert, p="listenbrainz", k=key, due=DUE)
+        assert await store.cache_state([key]) == {}
+
+        await e.x(insert, p="lastfm", k=key, due=DUE)
+        assert set(await store.cache_state([key])) == {key}
+    finally:
+        await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=key)
+
+
 async def test_tag_top_tracks_only_come_from_the_readable_providers(e: E) -> None:
     key = f"tag-{e.tag}"
     artist = f"ana-{e.tag}"

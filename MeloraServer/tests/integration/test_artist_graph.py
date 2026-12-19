@@ -595,6 +595,25 @@ async def test_el_reclamo_ve_trabajo_de_grafo_exactamente_cuando_lo_ve_pick_grap
     assert await claim_agrees(g, guard) is True, "con una señal de usuario vencida se reclama aunque el grafo esté vigente"
 
 
+async def test_una_fila_de_listenbrainz_ni_se_da_por_leida_ni_quita_trabajo_de_lastfm(g: GraphHarness) -> None:
+    key = g.key("lb")
+    guard = await g.seed_user([key])
+    await g.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
+        "tags_status, similar_next_due_at, tags_next_due_at, top_tracks_status, top_tracks_next_due_at) "
+        "VALUES ('listenbrainz', :k, :k, 1, 'ok', 'ok', :d, :d, 'ok', :d)",
+        k=key,
+        d=FAR,
+    )
+
+    assert await g.graph.cached([key]) == {}, "Last.fm no da por leído un artista que sólo leyó ListenBrainz"
+    assert await claim_agrees(g, guard) is True, "la fila de ListenBrainz no quita el trabajo pendiente de Last.fm"
+
+    await g.put_cache(key)
+    assert set(await g.graph.cached([key])) == {key}
+    assert await claim_agrees(g, guard) is False, "con su propia fila vigente, Last.fm ya no tiene trabajo"
+
+
 async def test_corte_de_diez_semillas_en_insufficient(g: GraphHarness) -> None:
     keys = [g.key(f"{n:02d}") for n in range(12)]
     guard = await g.seed_user(keys, state="insufficient")
