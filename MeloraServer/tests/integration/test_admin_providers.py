@@ -6,6 +6,8 @@ columnas que lee el lector, la ruta daria 503. Se siembra con el rol propietario
 
 from __future__ import annotations
 
+import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
@@ -14,6 +16,10 @@ import httpx
 import pytest
 from sqlalchemy import text
 
+from melora.interfaces.http.provider_probes import probe_listenbrainz
+from melora.platform.config import ListenBrainzToken
+from melora.platform.service_pacer import ServicePacer
+from melora.providers.listenbrainz import ListenBrainzAdapter
 from tests.integration.seed_playback import insertar_asset, insertar_pista, vaciar_catalogo
 from tests.integration.test_me_password_end_to_end import (  # noqa: F401  (fixtures: pytest las resuelve por nombre)
     _Env,
@@ -43,6 +49,7 @@ async def _clean(env: _Env) -> AsyncIterator[None]:
         async with env.owner_engine.begin() as connection:
             await connection.execute(text(_RESET_STATE_SQL))
             await connection.execute(text(_RESET_LASTFM_SQL))
+            await connection.execute(text("DELETE FROM listenbrainz_instance_state"))
 
     await reset()
     yield
@@ -264,3 +271,218 @@ async def test_response_is_no_store(env: _Env, client: httpx.AsyncClient) -> Non
     response = await _get(env, client)
 
     assert response.headers["cache-control"] == "no-store"
+
+
+# --- ListenBrainz -------------------------------------------------------------------------------
+
+_FAKE_TOKEN = "00000000-0000-4000-8000-000000000000"
+_LABS_HOST = "labs.api.listenbrainz.org"
+_CAPABILITIES = ["similar_artists", "artist_tags", "artist_top_tracks", "tag_tracks", "track_duration"]
+_TEST_PATH = "/api/v1/admin/providers/listenbrainz/test"
+_NEIGHBOUR = [{"artist_mbid": "a", "name": "Pink Floyd", "score": 10}]
+_TOP = [{"recording_mbid": "11111111-2222-4333-8444-555555555555", "recording_name": "Kashmir", "length": 1000}]
+
+
+def _with_token(monkeypatch: pytest.MonkeyPatch, token: str | None) -> None:
+    monkeypatch.setattr(
+        "melora.interfaces.http.app.load_listenbrainz_token",
+        lambda: None if token is None else ListenBrainzToken(value=token),
+    )
+
+
+def _fake_upstream(
+    monkeypatch: pytest.MonkeyPatch, labs: httpx.Response, top: httpx.Response | None = None
+) -> list[httpx.Request]:
+    """Sustituye el sondeo por el real contra un transporte simulado: no sale ninguna petición."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.host == _LABS_HOST:
+            return labs
+        assert top is not None, "no debía llamarse a top-recordings"
+        return top
+
+    async def probe(_real_adapter: object, token: str | None):
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False)
+        adapter = ListenBrainzAdapter(client=client, pacer=ServicePacer(min_interval_seconds=0.0), version="1.0.0")
+        try:
+            return await probe_listenbrainz(adapter, token)
+        finally:
+            await client.aclose()
+
+    monkeypatch.setattr("melora.interfaces.http.app.probe_listenbrainz", probe)
+    return requests
+
+
+async def _seed_failures(env: _Env, capability: str, failures: int, minutes_ago: int) -> None:
+    async with env.owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO listenbrainz_instance_state (capability, consecutive_failures, failing_since, "
+                "last_failure_reason) VALUES (:c, :n, now() - make_interval(mins => :m), 'unavailable')"
+            ),
+            {"c": capability, "n": failures, "m": minutes_ago},
+        )
+
+
+async def test_listenbrainz_without_health_rows_reports_all_capabilities_unknown(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, None)
+
+    body = (await _get(env, client)).json()
+
+    assert body["listenbrainz"] == {
+        "token_configured": False,
+        "capabilities": [{"id": capability, "state": "unknown"} for capability in _CAPABILITIES],
+    }
+    assert [p["id"] for p in body["providers"]] == ["youtube_music", "spotify_import", "lastfm"]
+
+
+async def test_listenbrainz_sustained_failures_show_failing_and_short_streak_does_not(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, None)
+    await _seed_failures(env, "similar_artists", 3, 20)
+    await _seed_failures(env, "artist_tags", 3, 5)
+
+    states = {c["id"]: c["state"] for c in (await _get(env, client)).json()["listenbrainz"]["capabilities"]}
+
+    assert states["similar_artists"] == "failing"
+    assert states["artist_tags"] == "ok"
+    assert states["tag_tracks"] == "unknown"
+
+
+async def test_listenbrainz_token_configured_is_true_and_the_token_is_never_in_the_body(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+
+    response = await _get(env, client)
+
+    assert response.json()["listenbrainz"]["token_configured"] is True
+    assert _FAKE_TOKEN not in response.text
+
+
+async def test_listenbrainz_test_ok_with_token_asks_labs_and_top_recordings(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+    requests = _fake_upstream(
+        monkeypatch, httpx.Response(200, content=json.dumps(_NEIGHBOUR).encode()), httpx.Response(200, content=json.dumps(_TOP).encode())
+    )
+    admin = await _account(env, "admin")
+
+    response = await client.post(_TEST_PATH, headers=admin.headers)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["result"], body["reason"], body["token_configured"]) == ("ok", None, True)
+    assert [r.url.host for r in requests] == [_LABS_HOST, "api.listenbrainz.org"]
+    assert _FAKE_TOKEN not in response.text
+
+
+async def test_listenbrainz_test_without_token_only_probes_labs(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, None)
+    requests = _fake_upstream(monkeypatch, httpx.Response(200, content=json.dumps(_NEIGHBOUR).encode()))
+    admin = await _account(env, "admin")
+
+    response = await client.post(_TEST_PATH, headers=admin.headers)
+
+    body = response.json()
+    assert (body["result"], body["reason"], body["token_configured"]) == ("ok", None, False)
+    assert [r.url.host for r in requests] == [_LABS_HOST]
+
+
+async def test_listenbrainz_test_reports_token_rejected_when_top_recordings_answers_401(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+    _fake_upstream(
+        monkeypatch, httpx.Response(200, content=json.dumps(_NEIGHBOUR).encode()), httpx.Response(401, content=_FAKE_TOKEN.encode())
+    )
+    admin = await _account(env, "admin")
+
+    response = await client.post(_TEST_PATH, headers=admin.headers)
+
+    body = response.json()
+    assert (body["result"], body["reason"], body["token_configured"]) == ("failed", "token_rejected", True)
+    assert _FAKE_TOKEN not in response.text
+
+
+async def test_listenbrainz_test_reports_labs_unavailable_on_5xx(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+    requests = _fake_upstream(monkeypatch, httpx.Response(503))
+    admin = await _account(env, "admin")
+
+    response = await client.post(_TEST_PATH, headers=admin.headers)
+
+    body = response.json()
+    assert (body["result"], body["reason"]) == ("failed", "labs_unavailable")
+    assert [r.url.host for r in requests] == [_LABS_HOST]
+
+
+async def test_listenbrainz_test_reports_rate_limited_on_429_from_labs(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, None)
+    _fake_upstream(monkeypatch, httpx.Response(429))
+    admin = await _account(env, "admin")
+
+    response = await client.post(_TEST_PATH, headers=admin.headers)
+
+    body = response.json()
+    assert (body["result"], body["reason"]) == ("failed", "rate_limited")
+
+
+async def test_listenbrainz_test_while_another_is_running_gets_429(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_probe(_adapter: object, _token: str | None):
+        started.set()
+        await release.wait()
+        return await probe_listenbrainz(
+            ListenBrainzAdapter(
+                client=httpx.AsyncClient(
+                    transport=httpx.MockTransport(lambda r: httpx.Response(200, content=json.dumps(_NEIGHBOUR).encode())),
+                    trust_env=False,
+                ),
+                pacer=ServicePacer(min_interval_seconds=0.0),
+                version="1.0.0",
+            ),
+            None,
+        )
+
+    monkeypatch.setattr("melora.interfaces.http.app.probe_listenbrainz", slow_probe)
+    admin = await _account(env, "admin")
+
+    first = asyncio.create_task(client.post(_TEST_PATH, headers=admin.headers))
+    await asyncio.wait_for(started.wait(), timeout=10)
+    second = await client.post(_TEST_PATH, headers=admin.headers)
+    release.set()
+    first_response = await first
+
+    assert second.status_code == 429, second.text
+    assert int(second.headers["Retry-After"]) >= 1
+    assert _FAKE_TOKEN not in second.text
+    assert first_response.status_code == 200, first_response.text
+
+
+async def test_listenbrainz_test_is_forbidden_to_a_listener(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_token(monkeypatch, _FAKE_TOKEN)
+    listener = await _account(env, "listener")
+
+    response = await client.post(_TEST_PATH, headers=listener.headers)
+
+    assert response.status_code == 403, response.text
