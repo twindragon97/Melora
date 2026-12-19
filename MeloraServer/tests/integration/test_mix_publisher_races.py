@@ -12,6 +12,7 @@ import uuid
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from melora.data.advisory_lock import acquire_personalization_user_lock
 from melora.personalization.batch_plan import DAILY, DISCOVERY
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from tests.integration.test_mix_publisher_store import items, mix_row, tracks
@@ -82,9 +83,9 @@ async def test_dos_publish_initial_simultaneos_crean_un_solo_mix(e: E) -> None:
     pool = await tracks(e, 25)
 
     async with e.owner.connect() as holder:
-        # Los dos se bloquean en la lectura de la cuenta y arrancan a la vez al soltarla; desde ahí sólo el índice
-        # único parcial de `mix` y su `ON CONFLICT DO NOTHING` decide quién crea la fila.
-        await holder.execute(text("LOCK TABLE app_user IN ACCESS EXCLUSIVE MODE"))
+        # Los dos se bloquean en la clave consultiva del usuario y arrancan a la vez al soltarla; el que entre
+        # primero crea la fila y el otro ya la encuentra. Sólo se retiene la clave de ESTE usuario: nada global.
+        await acquire_personalization_user_lock(holder, g.user_id)
         one = asyncio.create_task(store.publish_initial(g, (DISCOVERY, 0), pool[:12], jitter_fraction=0.0))
         two = asyncio.create_task(store.publish_initial(g, (DISCOVERY, 0), pool[:13], jitter_fraction=0.0))
         await wait_until_blocked(e, 2)

@@ -51,6 +51,13 @@ async def c(test_db_env: Settings):
         await worker.dispose()
 
 
+@pytest.fixture
+def lastfm_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """La instancia tiene clave de Last.fm: la CLI construye su propio evaluador y lee las credenciales del entorno,
+    que en la prueba no existen; sin clave Last.fm no es un proveedor legible y no cuenta en la cobertura."""
+    monkeypatch.setattr("melora.lastfm.readiness_store.load_lastfm_credentials", lambda: object())
+
+
 async def login_of(c: E, user_id: uuid.UUID) -> str:
     return (await c.q("SELECT username FROM app_user WHERE id = :u", u=user_id))[0]["username"]
 
@@ -84,7 +91,7 @@ async def rich_user(c: E):
 # 1. show con un usuario sembrado ---------------------------------------------------------------------
 
 
-async def test_show_ejecuta_cada_consulta_y_los_recuentos_cuadran_con_lo_sembrado(c: E, capsys) -> None:
+async def test_show_ejecuta_cada_consulta_y_los_recuentos_cuadran_con_lo_sembrado(c: E, capsys, lastfm_key) -> None:
     guard = await rich_user(c)
     login = await login_of(c, guard.user_id)
     row = await c.row(guard)
@@ -163,7 +170,7 @@ async def test_show_no_escribe_nada_en_las_tablas_de_personalizacion(c: E, capsy
 
 
 async def test_evaluate_reevalua_sin_red_y_avisa_solo_si_cambia_lo_publicado(
-    c: E, capsys, monkeypatch: pytest.MonkeyPatch
+    c: E, capsys, monkeypatch: pytest.MonkeyPatch, lastfm_key
 ) -> None:
     def no_network(*_args, **_kwargs):
         raise AssertionError("`evaluate` no debe llamar a Last.fm ni a ninguna red")
@@ -194,18 +201,30 @@ async def test_evaluate_reevalua_sin_red_y_avisa_solo_si_cambia_lo_publicado(
     assert len(second_notes) == 1, "la segunda evaluación no cambia lo publicado y no debe avisar"
 
 
-async def test_evaluate_sin_vincular_o_sin_fila_sale_con_1_y_no_escribe(c: E, capsys) -> None:
+async def test_evaluate_sin_fila_sale_con_1_y_no_escribe(c: E, capsys) -> None:
     no_row = await c.rdy(with_row=False)
+
+    before = await personal_rows(c, no_row.user_id)
+    code, out, _err = await run(capsys, "evaluate", "--user", await login_of(c, no_row.user_id))
+
+    assert code == 1
+    assert "nothing evaluated" in out
+    assert await personal_rows(c, no_row.user_id) == before
+
+
+async def test_evaluate_sin_vinculo_o_con_vinculo_roto_evalua_igualmente(c: E, capsys) -> None:
+    """Los mixes no exigen Last.fm: una cuenta sin vínculo, o con el vínculo en `auth_error`, se evalúa."""
     auth_error = await c.rdy(status="auth_error", evaluated_at=OLD)
     unlinked = await c.rdy(evaluated_at=OLD)
     await c.x("DELETE FROM lastfm_link WHERE user_id = :u", u=unlinked.user_id)
 
-    for guard in (no_row, auth_error, unlinked):
-        before = await personal_rows(c, guard.user_id)
-        code, out, _err = await run(capsys, "evaluate", "--user", await login_of(c, guard.user_id))
-        assert code == 1
-        assert "nothing evaluated" in out
-        assert await personal_rows(c, guard.user_id) == before
+    for guard in (auth_error, unlinked):
+        assert (await c.row(guard))["evaluated_at"] == OLD
+        code, out, err = await run(capsys, "evaluate", "--user", await login_of(c, guard.user_id))
+        assert code == 0, err
+        assert "evaluated: engine" in out
+        assert "nothing evaluated" not in out
+        assert (await c.row(guard))["evaluated_at"] > OLD
 
 
 @pytest.mark.parametrize("command", ["show", "evaluate"])

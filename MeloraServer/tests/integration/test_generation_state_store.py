@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
@@ -376,9 +377,9 @@ async def test_bootstrap_con_el_usuario_borrandose_no_deja_fila_huerfana(e: E) -
         await asyncio.sleep(1)
         await deletion.commit()
 
-    try:
+    # El barrido lee la fila de readiness antes del borrado y la clave foránea del `INSERT` espera al commit: al
+    # confirmarse, rechaza la fila y todo el barrido se deshace (el siguiente pasa de largo a ese usuario).
+    with pytest.raises(IntegrityError, match="mix_generation_state_user_id_fkey|foreign key"):
         await asyncio.wait_for(sweeping, 10)
-    except IntegrityError:
-        pass  # la clave foránea rechazó la fila: tampoco queda huérfana
     assert await e.q("SELECT 1 FROM mix_generation_state WHERE user_id = :u", u=ready) == []
     assert await e.q("SELECT 1 FROM app_user WHERE id = :u", u=ready) == []

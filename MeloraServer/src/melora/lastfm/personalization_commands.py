@@ -154,7 +154,7 @@ def render_report(report: PersonalizationReport) -> str:
 
 def render_evaluation(login: str, result: ReadinessResult | None) -> str:
     if result is None:
-        return f"user: {login}  nothing evaluated: link is not `linked` or there is no readiness row"
+        return f"user: {login}  nothing evaluated: there is no readiness row"
     coverage = "none" if result.coverage is None else f"{float(result.coverage):.1f}"
     return (
         f"user: {login}  evaluated: engine {result.engine_state}  published {result.published_state} / "

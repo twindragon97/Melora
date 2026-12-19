@@ -186,16 +186,38 @@ async def test_la_clave_de_lastfm_de_la_guarda_ya_no_condiciona_la_escritura_sin
     assert len(await items(e, first.mix_id, 2)) >= 12
 
 
-async def test_sin_cuenta_no_se_publica_nada_y_no_se_lanza(e: E) -> None:
-    gone = TurnGuard(uuid.uuid4(), 0)
+async def test_una_guarda_vencida_no_publica_nada_aunque_los_mixes_existan(e: E) -> None:
+    """Los mixes existen y hay un Daily sobrante: sólo la guarda (época distinta) puede impedir cada escritura."""
+    g = await e.user()
     store = PostgresMixPublisherStore(e.worker)
-    pool = await tracks(e, 12)
+    pool = await tracks(e, 30)
+    assert (await store.publish_initial(g, (DISCOVERY, 0), pool[:12], jitter_fraction=0.0)).published is True
+    assert (await store.publish_initial(g, (DAILY, 1), pool[:12], jitter_fraction=0.0)).published is True
+    before = await e.q("SELECT id, current_generation FROM mix WHERE user_id = :u ORDER BY id", u=g.user_id)
+    items_before = await e.q(
+        "SELECT mix_id, generation, track_id FROM mix_item WHERE mix_id IN (SELECT id FROM mix WHERE user_id = :u) "
+        "ORDER BY mix_id, generation, position",
+        u=g.user_id,
+    )
+    assert len(before) == 2
+    stale = TurnGuard(g.user_id, g.purge_epoch + 1)
 
-    assert (await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is False
-    assert (await store.append(gone, (DISCOVERY, 0), pool)).published is False
-    assert (await store.publish_regeneration(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is False
-    assert await store.remove_surplus_daily(gone, ()) == ()
-    assert await e.q("SELECT 1 FROM mix WHERE user_id = :u", u=gone.user_id) == []
+    initial = await store.publish_initial(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)
+    appended = await store.append(stale, (DISCOVERY, 0), pool)
+    regenerated = await store.publish_regeneration(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)
+
+    for result in (initial, appended, regenerated):
+        assert result.published is False and result.link_lost is True
+    assert await store.remove_surplus_daily(stale, ()) == ()
+    assert await e.q("SELECT id, current_generation FROM mix WHERE user_id = :u ORDER BY id", u=g.user_id) == before
+    assert (
+        await e.q(
+            "SELECT mix_id, generation, track_id FROM mix_item WHERE mix_id IN (SELECT id FROM mix WHERE user_id = :u) "
+            "ORDER BY mix_id, generation, position",
+            u=g.user_id,
+        )
+        == items_before
+    )
 
 
 async def test_la_cuenta_borrada_tras_la_lectura_cae_en_la_clave_foranea_y_no_se_publica(
