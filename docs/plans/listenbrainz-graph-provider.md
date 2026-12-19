@@ -418,3 +418,107 @@ Sin preguntas nuevas.
   - **N7 (baja):** `claim_tag` sin ventana de demanda: anotado como decisión (coste acotado por el vocabulario) →
     `improvements.md`.
   - Heredado: alinear `loved_duration_demand` con `fetchable[track_duration]`, en la pieza del interruptor.
+
+## S3e: cerrojo por usuario (system-architect, 2026-12-19; sin código)
+
+**Decisión del owner primero: la purga de instancia (hallazgo 3).** Propongo **no** alinearla. Es una propuesta y
+decide él. Motivos:
+- la purga existe por los términos de Last.fm («ToS 9.3», `m23a-signals.md:270`);
+- §1.9 de este plan ya dejó escrito «los mixes se siguen borrando»;
+- un mix generado con datos de Last.fm es derivado de lo que la purga debe retirar.
+
+No leí la línea de M23b en la que los mixes entraron en la purga.
+
+Dos preguntas para el owner:
+- **(a)** ¿La purga de instancia conserva lo generado, como al desvincular? Si dice que sí, sobran la clave 17 y la
+  época en esa purga.
+- **(b)** ¿Revincular otra cuenta y la gracia de `auth_error` deben seguir borrando lo generado? Si dejan de hacerlo,
+  el hallazgo 2 desaparece y la migración también.
+
+**Mecanismo.**
+1. **Clave consultiva 16, por usuario.** `pg_advisory_xact_lock(16, objid)`, con el CRC32 de la clave 5. Una colisión
+   sólo serializa a dos usuarios sin relación.
+   - La toma, **como primera sentencia**, toda transacción que escriba con más de una sentencia, o tras otro
+     cerrojo, en `personalization_readiness`, `mix*`, `mix_generation_state` o `recommendation_*` de un usuario.
+   - En el borrado va **antes** de `app_user FOR UPDATE`. Después, la FK del worker reabriría el ciclo.
+   - Bajo la 16, el orden entre esas tablas deja de importar.
+   - Se descarta anclar en una fila: `FOR UPDATE` no bloquea una fila inexistente, y el borrado se lleva el ancla.
+2. **Clave 17, global.** `pg_advisory_xact_lock_shared(17, 0)` justo antes de la 16. La purga de instancia la toma
+   exclusiva antes de `LOCK TABLE lastfm_link`. Tomar N claves 16 no tendría tope.
+3. **Época** (migración **0093**, o la siguiente libre). `mix_generation_state.purge_epoch bigint NOT NULL DEFAULT 0`,
+   con CHECK ≥ 0 e idempotente.
+   - **Las purgas no borran la fila.** En lugar de `DELETE`: `UPDATE … SET purge_epoch = purge_epoch + 1,
+     demand = 'none', not_before = now(), cycle_turns = 0`.
+   - `'none'` basta porque las tres purgas borran readiness en la misma transacción. Medido: `purge_and_publish` va
+     antes de `delete_generated_data` en `link_store` y en `signal_purge`, y la de instancia borra readiness entera.
+     El cruce a `ready` vuelve a pedir `initial` (`_REQUEST_INITIAL` actualiza cuando la demanda es `'none'`).
+   - Sin fila no hay turno en vuelo, y la fila sólo muere con la cuenta, así que no hay ABA.
+   - La existencia de la fila no sirve de ficha: `request_initial_on` y `_BOOTSTRAP_MISSING` la recrean.
+   - **Dónde viaja.** `_CLAIM_NEXT` devuelve `s.purge_epoch` y `ClaimedTurn` la lleva. La guarda es un tipo **propio
+     del turno de generación**, `TurnGuard(user_id, purge_epoch)`, no un campo de `LinkGuard`: `LinkGuard` lo
+     construye también el turno de señales (`signal_turn_store`), que no pasa por el reclamo.
+   - **Quién la compara**, bajo 17 y 16: `append`, `publish_regeneration`, `close_*`, `remove_*`, `defer_*`,
+     `save_quick_picks`, `save_because` y `_RECORD_TURN` (con `AND purge_epoch = :epoch`). Si falta la fila o la
+     época no coincide, devuelven el mismo «no publicado» que `when_account_gone`.
+   - **GRANT.** A `melora_app` le faltan `SELECT (purge_epoch)` y `UPDATE (purge_epoch, demand, not_before,
+     cycle_turns)`. Hoy tiene `SELECT (user_id)` y `DELETE` (0047:347), `SELECT (demand)` (0052) y las columnas de
+     `_MIX_STATE_API_UPDATE_COLUMNS` (0051). Se concede lo que falte de esa lista. `melora_worker` ya tiene la tabla
+     entera por `_WORKER_FULL_TABLES` (0047:350): comprobar que la incluye. La purga de instancia corre como
+     `melora_owner`.
+4. **`lock_timeout`.** El ayudante actual deja `SET LOCAL lock_timeout` puesto toda la transacción. El de 16 y 17 debe
+   **restaurar** el valor previo. Si no, el borrado fallaría con 55P03 ante cualquier espera de fila. Si vence:
+   - en el api, 503;
+   - en el worker, «no publicado», y reintenta en el turno siguiente.
+
+**Orden:** `14 (sólo radio) → 17 compartida (exclusiva: purga de instancia) → 16(usuario) → app_user (FOR UPDATE
+borrado, FOR SHARE radio, lectura simple worker) → lastfm_link → tablas de personalización del usuario, sin orden entre
+sí`.
+
+**Ficheros y funciones.**
+- **`data/advisory_lock.py`:** `acquire_personalization_user_lock` (16) y `acquire_personalization_instance_gate`
+  (17, compartida o exclusiva). `personalization` no importa `acquisition`, así que la derivación se replica o se sube
+  a `data`.
+- **`docs/specifications/advisory-lock-keys.md`:** filas 16 y 17, y el orden de la fila 14 reescrito. Comprobar si
+  alguna prueba de arquitectura compara el registro con el código; no lo verifiqué.
+- **Migración 0093** y `test_migration_0093.py`.
+- **`personalization/generation_state_store.py`:** `_CLAIM_NEXT`, `ClaimedTurn` y `_RECORD_TURN`.
+- **`personalization/mix_publisher_store.py`:** cada método público que abre transacción.
+- **`personalization/recommendation_store.py`:** `save_quick_picks` y `save_because`.
+- **`personalization/generation_turn.py`:** la `TurnGuard`. El fichero está sucio en el árbol por otro agente.
+- **`lastfm/readiness_store.py`:** la transacción de evaluación.
+- **`personalization/radio_request.py`:** 14, 17, 16, y luego `_USER_EXISTS`.
+- **`identity/user_account_deletion.py::_transaction`:** 17 y 16 del objetivo antes de `_LOCK_USER_SQL`.
+- **`identity/user_deletion.py`, borrado por consola:** leer el `id` por `username` sin cerrojo, tomar 17 y 16, hacer
+  `FOR UPDATE` y comprobar que el `id` es el mismo.
+- **`lastfm/signal_purge.py`:** `delete_generated_data` incrementa la época en vez de borrar. `PostgresSignalPurger`
+  toma 17 y 16 antes de `_LOCK_LINK`.
+- **`lastfm/link_store.py`:** la transacción que llama a `_discard_data_of_previous_account` y la de desvincular toman
+  17 y 16 al principio.
+- **`lastfm/instance_purge.py`:** 17 exclusiva antes de `_LOCK_LINKS`. `_DELETE_GENERATION_STATE` pasa a ser el
+  incremento masivo de la época.
+- **Exentos**, por ser sentencias sueltas sin cerrojo previo:
+  - `_PROMOTE_DUE` y `_BOOTSTRAP_MISSING`;
+  - el `next_eval_at` de S3d;
+  - el reclamo de `signal_turn_store`, que es `FOR UPDATE SKIP LOCKED` y `_STAMP_TURN`;
+  - `worker/readiness_sweep.py`: un 23503 por un borrado concurrente se registra y reintenta (comprobar que hoy no
+    tira el bucle).
+- **Heredado, fuera de alcance.** `_ENSURE_READINESS_ROWS` y `_ENSURE_SYNC_ROWS` de `signal_turn_store`, igual que los
+  escritores de señales y de loved, hacen `lastfm_link FOR SHARE` y luego insertan con FK a `app_user`. Es el mismo
+  ciclo con el borrado y ya existía antes de S3b. Son lotes de todos los usuarios, así que no pueden tomar la 16.
+  Hoy lo resuelve el detector con 40P01: se anota en `improvements.md`.
+
+**Pruebas de integración** (test-verifier, `melora_ci`). En cada una, el caso verde termina **sin 40P01 ni 55P03**, y
+la mutación vista en rojo da **exactamente** el sqlstate esperado.
+1. **Borrado frente a `publish_regeneration`.** Coreografía con dos conexiones en el orden del worker (`mix FOR
+   UPDATE` y luego readiness) contra el `delete_user_in_transaction` real, más una carrera de las funciones reales ×N.
+   - Mutación: quitar la 16 del borrado. Da 40P01.
+2. **Borrado frente a `save_quick_picks`** con un conjunto previo. Igual que la 1.
+3. **Revincular a mitad de turno.** Reclamo, `_discard_data_of_previous_account`, y después las publicaciones y
+   `_RECORD_TURN`. Ni mix ni quick picks reaparecen, y la demanda queda en `'none'`.
+   - Mutación: quitar la comparación de época.
+4. **Época frente a existencia.** Reclamo, purga, `request_initial_on` y el turno viejo, que se descarta.
+5. **Gracia de `auth_error`** a mitad de turno. Igual que la 3.
+6. **Purga de instancia** frente a una publicación, si se mantiene la 17.
+7. **Radio** frente al borrado.
+8. **`test_migration_0093`:** el `DEFAULT`, los GRANT y un doble `upgrade`, más las baterías de migración de
+   `server.md`.
