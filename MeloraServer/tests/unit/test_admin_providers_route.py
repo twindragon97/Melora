@@ -101,9 +101,9 @@ async def test_forma_exacta_y_orden_fijo() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert list(body) == ["providers"]
-    youtube, spotify, lastfm, listenbrainz = body["providers"]
-    assert listenbrainz["id"] == "listenbrainz"
+    assert list(body) == ["providers", "listenbrainz"]
+    youtube, spotify, lastfm = body["providers"]
+    assert set(body["listenbrainz"]) == {"token_configured", "capabilities"}
     assert youtube == {
         "id": "youtube_music",
         "configuration": "not_required",
@@ -128,6 +128,14 @@ async def test_forma_exacta_y_orden_fijo() -> None:
         },
         "links_needing_reconnect": 3,
     }
+
+
+async def test_compatibilidad_con_apps_instaladas_providers_solo_lleva_los_tres_conocidos() -> None:
+    # Las apps instaladas rechazan la lista entera si aparece un proveedor que no conocen o sin `configuration`.
+    body = (await _get(_app(Role.ADMIN, _reading()))).json()
+
+    assert [p["id"] for p in body["providers"]] == ["youtube_music", "spotify_import", "lastfm"]
+    assert all("configuration" in provider for provider in body["providers"])
 
 
 async def test_pro_required_since_sale_con_fecha_y_no_toca_stop_reason_ni_el_estado() -> None:
@@ -172,7 +180,7 @@ async def test_rate_limited_until_se_devuelve_tal_cual_aunque_haya_vencido() -> 
 async def test_sin_datos_todo_es_null() -> None:
     body = (await _get(_app(Role.OWNER, _reading()))).json()
 
-    youtube, spotify, lastfm, _listenbrainz = body["providers"]
+    youtube, spotify, lastfm = body["providers"]
     assert (youtube["last_failure"], youtube["last_success_at"], youtube["brake"]) == (None, None, None)
     assert (spotify["last_failure"], spotify["last_success_at"]) == (None, None)
     assert lastfm["gate"] == {

@@ -111,12 +111,12 @@ def build_admin_providers_router(
                         },
                         "links_needing_reconnect": reading.lastfm_links_needing_reconnect,
                     },
-                    {
-                        "id": "listenbrainz",
-                        "token_configured": is_listenbrainz_token_configured(),
-                        "capabilities": listenbrainz_capability_states(reading, now()),
-                    },
-                ]
+                ],
+                # Fuera de `providers`: las apps ya instaladas rechazan la lista entera si aparece un id que no conocen.
+                "listenbrainz": {
+                    "token_configured": is_listenbrainz_token_configured(),
+                    "capabilities": listenbrainz_capability_states(reading, now()),
+                },
             },
         )
 

@@ -80,16 +80,15 @@ async def _get_row(reading: ProviderStatusReading, token_configured: bool) -> di
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
         response = await client.get("/api/v1/admin/providers")
     assert response.status_code == 200
-    providers = response.json()["providers"]
-    assert [p["id"] for p in providers] == ["youtube_music", "spotify_import", "lastfm", "listenbrainz"]
-    assert set(providers[2]) == {"id", "configuration", "gate", "links_needing_reconnect"}
-    return providers[3]
+    body = response.json()
+    assert [p["id"] for p in body["providers"]] == ["youtube_music", "spotify_import", "lastfm"]
+    assert set(body["providers"][2]) == {"id", "configuration", "gate", "links_needing_reconnect"}
+    return body["listenbrainz"]
 
 
 async def test_fila_sin_token_y_sin_filas_de_salud() -> None:
     row = await _get_row(_reading(), token_configured=False)
     assert row == {
-        "id": "listenbrainz",
         "token_configured": False,
         "capabilities": [
             {"id": "similar_artists", "state": "unknown"},
