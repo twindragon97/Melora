@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
 from melora.data.advisory_lock import acquire_personalization_instance_gate, acquire_personalization_user_lock
-from melora.listenbrainz.mbid_map import request_artist_rows
+from melora.listenbrainz.mbid_map import lock_artist_keys, request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
 from melora.personalization.graph_freshness import (
     GRACE_PARAMS,
@@ -368,6 +368,8 @@ class PostgresReadinessEvaluator:
             },
         )
         if seeds.keys:
+            # Primera sentencia sobre `graph_artist` de la transacción, en el mismo orden que la demanda del pool.
+            await lock_artist_keys(connection, seeds.keys)
             await connection.execute(_TOUCH_SEEDS, {"now": now, "keys": seeds.keys})
             # El grafo de ListenBrainz no depende de ningún usuario: las semillas con MBID quedan pendientes
             # para el lector. Las filas pendientes (estados NULL, sin hijas) no cuentan en ninguna cobertura.

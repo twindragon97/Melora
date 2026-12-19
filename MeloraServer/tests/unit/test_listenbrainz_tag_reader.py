@@ -236,16 +236,16 @@ async def test_un_nombre_invalido_deja_la_fila_empty_sin_abortar() -> None:
     assert provider.calls == []
 
 
-async def test_un_value_error_del_analisis_aparta_la_etiqueta_y_el_turno_sigue() -> None:
+async def test_un_value_error_del_adaptador_se_propaga_y_no_aplaza_la_etiqueta_en_silencio() -> None:
     provider, store, health = _Provider(), _Store(pending=2), _Health()
     provider.raise_value_error = True
 
-    turn = await _reader(provider, store, health).run_turn(_access())
+    with pytest.raises(ValueError, match="tag no puede estar vacia"):
+        await _reader(provider, store, health).run_turn(_access())
 
     assert store.records == []
-    assert store.deferred == [("rock", CONSERVED_RETRY)] * 2
-    assert ("failure", TAG_TRACKS, "malformed") in health.events
-    assert turn.rows_written == 0
+    assert store.deferred == []
+    assert not any(event[0] == "failure" for event in health.events)
 
 
 async def test_un_malformado_de_los_metadatos_aparta_la_etiqueta_y_sigue_con_la_siguiente() -> None:

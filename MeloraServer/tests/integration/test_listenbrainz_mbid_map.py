@@ -15,7 +15,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.catalog.normalization import normalize_name
 from melora.data.migrate import apply_migrations
-from melora.listenbrainz.mbid_map import request_artist_rows, resolve_mbids
+from melora.listenbrainz.mbid_map import _reset_changed_rows, request_artist_rows, resolve_mbids
 from melora.platform.config import Settings
 
 
@@ -134,8 +134,16 @@ class Harness:
                 counts.append(result.scalar_one())
         return counts[0], counts[1], counts[2]
 
+    async def durations(self, key: str) -> list[str]:
+        async with self.owner.connect() as connection:
+            result = await connection.execute(
+                text("SELECT provider FROM graph_track_duration WHERE artist_key = :k ORDER BY provider"), {"k": key}
+            )
+            return [row[0] for row in result]
+
     async def clean(self) -> None:
         pattern = f"% {self.tag}"
+        await self.run("DELETE FROM graph_track_duration WHERE artist_key LIKE :p", p=pattern)
         await self.run(
             "DELETE FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key LIKE :p", p=pattern
         )
@@ -191,6 +199,63 @@ async def test_vecino_primero_y_catalogo_despues_retira_la_fila_y_sus_hijas(h: H
     assert await h.children(key) == (0, 0, 0)
     assert await h.request({key: key}) == 0
     assert await h.row(key) == (None, None, None, None, None)
+
+
+async def test_retirar_una_fila_borra_las_duraciones_de_listenbrainz_de_la_clave_y_no_las_de_lastfm(
+    h: Harness,
+) -> None:
+    key = h.key("duraciones")
+    await h.neighbour("padre", key, new_mbid())
+    await h.request({key: key})
+    for provider, source in (("listenbrainz", "top_recordings"), ("lastfm", "track_get_info")):
+        await h.run(
+            "INSERT INTO graph_track_duration (provider, artist_key, title_key, normalizer_version, duration_s, "
+            "source, checked_at, expires_at) VALUES (:p, :k, 'cancion', 1, 200, :s, now(), now() + interval '1 day')",
+            p=provider,
+            k=key,
+            s=source,
+        )
+
+    await h.catalog(f"duraciones {h.tag}", new_mbid())
+    await h.request({key: key})
+
+    assert await h.durations(key) == ["lastfm"]
+
+
+async def test_dos_llamadas_que_deciden_el_mismo_reinicio_no_borran_lo_que_el_lector_escribio_entre_medias(
+    h: Harness,
+) -> None:
+    key = h.key("carrera")
+    await h.own(key, new_mbid())
+    new = new_mbid()
+    await h.neighbour("padre", key, new)
+    await h.read_done(key)
+    stale_decision = ({key: new}, {key: (await h.row(key))[0]})
+    async with h.worker.begin() as connection:
+        await _reset_changed_rows(connection, *stale_decision)
+    await h.read_done(key)  # el lector responde con el MBID nuevo
+    assert await h.children(key) == (1, 1, 1)
+
+    async with h.worker.begin() as connection:
+        await _reset_changed_rows(connection, *stale_decision)  # decide con la lectura vieja: A -> B otra vez
+
+    assert (await h.row(key))[:4] == (new, "ok", "ok", "ok")
+    assert await h.children(key) == (1, 1, 1)
+
+
+async def test_un_cambio_de_mbid_converge_en_dos_pasos_retirar_y_rellenar(h: Harness) -> None:
+    old, new = new_mbid(), new_mbid()
+    key = h.key("dos pasos")
+    await h.own(key, old)
+    await h.neighbour("padre", key, new)
+    await h.read_done(key)
+
+    assert await h.request({key: key}) == 0  # el guardado y el vecino chocan: se retira
+    assert (await h.row(key))[0] is None
+
+    assert await h.request({key: key}) == 1  # con el vecino como única fuente, se rellena
+    assert (await h.row(key))[0] == new
+    assert await h.children(key) == (0, 0, 0)
 
 
 async def test_una_fila_retirada_vuelve_a_pendiente_si_el_conflicto_desaparece(h: Harness) -> None:

@@ -44,16 +44,26 @@ _LOCK_ROWS = text(
     "SELECT 1 FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = ANY(CAST(:keys AS text[])) "
     "ORDER BY artist_key FOR UPDATE"
 )
-_RESET_ROWS = text(
+# Primera sentencia sobre `graph_artist` de quien va a tocar varias claves a la vez (la demanda del pool y el
+# evaluador): todas las filas de esas claves, de cualquier proveedor, en orden `(clave, proveedor)`.
+_LOCK_KEYS = text(
+    "SELECT 1 FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
+    "ORDER BY artist_key, provider FOR UPDATE"
+)
+# `IS DISTINCT FROM` en el propio UPDATE: si otra llamada ya dejó la fila con este MBID, no se reinicia otra vez
+# (el lector pudo escribir sus hijas entre medias) y la clave no vuelve en `RETURNING`.
+_RESET_ROW = text(
     "UPDATE graph_artist SET external_id = :external_id, "
     "similar_status = NULL, similar_next_due_at = NULL, similar_claimed_until = NULL, "
     "tags_status = NULL, tags_next_due_at = NULL, tags_claimed_until = NULL, "
     "top_tracks_status = NULL, top_tracks_next_due_at = NULL, top_tracks_claimed_until = NULL "
-    "WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+    "WHERE provider = 'listenbrainz' AND artist_key = :artist_key "
+    "AND external_id IS DISTINCT FROM :external_id RETURNING artist_key"
 )
+# Las duraciones de ListenBrainz llevan la clave del artista: con otro MBID ya no son de este artista.
 _DELETE_CHILDREN = tuple(
     text(f"DELETE FROM {table} WHERE provider = 'listenbrainz' AND artist_key = ANY(CAST(:keys AS text[]))")
-    for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track")
+    for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track", "graph_track_duration")
 )
 
 
@@ -110,19 +120,35 @@ async def _reset_changed_rows(
 ) -> None:
     """Las filas cuyo MBID cambió (o quedó sin resolver) pierden lo leído y quedan pendientes de nuevo.
 
-    Sin MBID la fila se conserva con `external_id` nulo, que el lector no reclama. Bloqueo previo en orden de
-    clave, como el escritor de ListenBrainz, para no interbloquearse con él.
+    Sin MBID la fila se conserva con `external_id` nulo, que el lector no reclama; el siguiente paso, con el
+    conflicto resuelto, la rellena (retirar y rellenar son dos pasos, no un cambio directo de A a B). La decisión
+    se vuelve a comprobar en el UPDATE y sólo se borran las hijas de las claves que de verdad se reiniciaron.
+    Bloqueo previo en orden de clave, como el escritor de ListenBrainz, para no interbloquearse con él.
     """
     changed = sorted(key for key, old in stored.items() if mbids.get(key) != _normalized_mbid(old))
     if not changed:
         return
     await connection.execute(_LOCK_ROWS, {"keys": changed})
-    await connection.execute(
-        _RESET_ROWS,
-        [{"artist_key": key, "external_id": mbids.get(key)} for key in changed],
-    )
+    reset: list[str] = []
+    for key in changed:
+        returned = await connection.execute(_RESET_ROW, {"artist_key": key, "external_id": mbids.get(key)})
+        reset.extend(row[0] for row in returned)
+    if not reset:
+        return
     for delete in _DELETE_CHILDREN:
-        await connection.execute(delete, {"keys": changed})
+        await connection.execute(delete, {"keys": reset})
+
+
+async def lock_artist_keys(connection: AsyncConnection, artist_keys: Collection[str]) -> None:
+    """Bloquea las filas existentes de `graph_artist` de esas claves, en orden `(clave, proveedor)`.
+
+    Quien toque varias claves en una misma transacción lo llama antes de cualquier otra sentencia sobre la tabla:
+    dos transacciones que cruzan claves toman así los bloqueos en el mismo orden y no se interbloquean.
+    Las filas que aún no existen no se bloquean; `request_artist_rows` las inserta en orden de clave.
+    """
+    keys = sorted(set(artist_keys))
+    if keys:
+        await connection.execute(_LOCK_KEYS, {"keys": keys})
 
 
 async def request_artist_rows(connection: AsyncConnection, names_by_key: Mapping[str, str]) -> int:
@@ -137,6 +163,8 @@ async def request_artist_rows(connection: AsyncConnection, names_by_key: Mapping
     mbids, stored = await _resolve(connection, keys)
     await _reset_changed_rows(connection, mbids, stored)
     if mbids:
+        # `mbids` conserva el orden de `keys` (ordenadas): dos inserciones concurrentes toman los bloqueos en el
+        # mismo orden y no se cruzan.
         await connection.execute(
             _INSERT_PENDING_ARTIST,
             [

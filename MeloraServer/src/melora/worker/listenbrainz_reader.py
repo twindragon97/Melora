@@ -228,19 +228,16 @@ class ListenBrainzArtistReader:
             if not await self._write(capability, claim, STATUS_EMPTY, ()):
                 return _Outcome.DISCARDED
             return _Outcome.WRITTEN
-        try:
-            if capability == SIMILAR_ARTISTS:
-                similar = await self._provider.similar_artists(claim.mbid)
-                status, rows = similar.status, similar.artists
-            elif capability == ARTIST_TAGS:
-                tags = await self._provider.artist_tags(claim.mbid)
-                status, rows = tags.status, tags.tags
-            else:
-                top = await self._provider.top_recordings(claim.mbid, token=token, limit=TOP_TRACKS_LIMIT)
-                status, rows = top.status, top.recordings
-        except ValueError:
-            # Con el MBID ya validado, un ValueError viene del análisis de la respuesta: es una respuesta malformada.
-            status, rows = ListenBrainzStatus.MALFORMED, ()
+        # El adaptador devuelve MALFORMED sin lanzar; un `ValueError` aquí sería un error de programación y debe verse.
+        if capability == SIMILAR_ARTISTS:
+            similar = await self._provider.similar_artists(claim.mbid)
+            status, rows = similar.status, similar.artists
+        elif capability == ARTIST_TAGS:
+            tags = await self._provider.artist_tags(claim.mbid)
+            status, rows = tags.status, tags.tags
+        else:
+            top = await self._provider.top_recordings(claim.mbid, token=token, limit=TOP_TRACKS_LIMIT)
+            status, rows = top.status, top.recordings
         return await self._finish(capability, claim, status, rows)
 
     async def _finish(
@@ -358,11 +355,7 @@ class ListenBrainzTagReader:
             # Un nombre vacío no tiene lectura posible: la fila queda vacía, sin abortar el turno.
             await self._write(claim, STATUS_EMPTY, (), ())
             return _Outcome.WRITTEN, lookups_left, None
-        try:
-            listed = await self._provider.tag_recordings(claim.tag_name, count=TAG_RECORDINGS_COUNT)
-        except ValueError:
-            # Con el nombre ya validado, un ValueError viene del análisis de la respuesta: es una respuesta malformada.
-            return await self._fail(claim, TAG_TRACKS, ListenBrainzStatus.MALFORMED, lookups_left)
+        listed = await self._provider.tag_recordings(claim.tag_name, count=TAG_RECORDINGS_COUNT)
         if listed.status is ListenBrainzStatus.NOT_FOUND:
             await self._write(claim, STATUS_EMPTY, (), ())
             await self._health.record_success(TAG_TRACKS)

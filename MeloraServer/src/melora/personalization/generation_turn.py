@@ -364,13 +364,14 @@ class GenerationTurnRunner:
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations
         decided, unnamed = inputs.decided, inputs.unnamed
         demand = inputs.demand
-        await self._request_pool_graph(snapshot)
 
         # La radio `on_demand` publica antes de resolver nada, con lo ya materializado («arranque inmediato»).
         early_refs, early_link_held, early_published = await self._publish_materialized_radios(guard, inputs)
         if not early_link_held:
             logger.warning("generation turn aborted: link changed user=%s", user_id)
             return TurnEnd(OUTCOME_NO_CANDIDATES, False, demand, state.needs_tag_fill, None, ())
+        # Después de esa publicación: la demanda toma bloqueos de filas compartidas y no debe retrasar el arranque.
+        await self._request_pool_graph(snapshot)
 
         deadline = self._clock() + TURN_TIME_BUDGET
         resolved, stop = await self._resolve_queue(inputs.queue, durations, decided, inputs.names, deadline)
@@ -452,7 +453,7 @@ class GenerationTurnRunner:
         if self._graph_demand_store is None:
             return
         try:
-            await self._graph_demand_store.request_neighbours(snapshot.discovery_pool)
+            await self._graph_demand_store.request_neighbours(snapshot.discovery_pool)  # lleva su `lock_timeout`
         except Exception as error:  # noqa: BLE001 - paso opcional: el turno sigue sin la demanda
             logger.warning("generation.pool_graph_demand_failed (%s)", type(error).__name__)
 

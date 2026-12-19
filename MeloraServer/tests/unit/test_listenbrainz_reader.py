@@ -275,16 +275,16 @@ async def test_un_mbid_invalido_deja_la_fila_vacia_y_el_turno_sigue() -> None:
     assert not any(event == "failure" for event, _, _ in health.events)
 
 
-async def test_un_value_error_del_analisis_cuenta_como_malformado_y_no_como_vacio() -> None:
+async def test_un_value_error_del_adaptador_se_propaga_y_no_aplaza_la_fila_en_silencio() -> None:
     provider, store, health = _Provider(), _Store({"similar": 1}), _Health()
     provider.raise_value_error = True
 
-    turn = await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+    with pytest.raises(ValueError, match="MBID debe ser un UUID"):
+        await _reader(provider, store, health).run_turn(_access(token=False), token=None)
 
     assert store.records == []
-    assert store.deferred == [("similar", "artista-similar", CONSERVED_RETRY)]
-    assert ("failure", "similar_artists", "malformed") in health.events
-    assert turn.rows_written == 0
+    assert store.deferred == []
+    assert not any(event == "failure" for event, _, _ in health.events)
 
 
 async def test_sin_token_el_adaptador_ni_se_llama_para_las_grabaciones() -> None:
