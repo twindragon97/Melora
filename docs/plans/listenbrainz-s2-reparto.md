@@ -228,6 +228,12 @@ bajas, cerradas. Queda:
 - **Batería completa tras S2: sin medir.** Se lanzó y se paró al ~5 % al cerrar la sesión; hay que repetirla tras
   S2-F4.
 
+**S2-F4 (`5f84a596`): revisión PASS y auditoría PASS.** Sin grafo se suprimen las `OP_REGENERATION` de Daily y
+`_renew_recommendations` sale sin tocar Quick picks ni Because; `OP_INITIAL` y `OP_APPEND` (sólo añade al final) siguen.
+Sin bucle: la demanda llega a `none` y `defer_overdue_regenerations` aplaza 24 h. Anotado, no bloqueante: mientras
+falte el grafo, cada 24 h hay hasta 6 turnos de resolución YTM para un Daily que no se publica (acotado; lo resuelto
+queda en memoria) → candidato a mejoras: no promover la regeneración de Daily sin grafo.
+
 **Auditoría de S2 (`d5b09067..d615cae5`): PASS.** Para la pieza que **active el lector de ListenBrainz** (S5):
 - **H1, obligatorio revisarlo entonces.** `similar_graph_readable` es todo o nada («algún proveedor aportó alguna
   fila»). Con Last.fm ilegible y filas LB sólo de algunas semillas, el plan vería menos grupos y podría borrar Daily
