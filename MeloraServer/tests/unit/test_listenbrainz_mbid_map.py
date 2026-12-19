@@ -1,4 +1,4 @@
-"""Elección del MBID de un artista: lo propio manda, un único MBID de vecinos y catálogo vale y los homónimos no eligen."""
+"""Elección del MBID de un artista: un único MBID entre guardado, vecinos y catálogo vale y los homónimos no eligen."""
 
 from __future__ import annotations
 
@@ -42,8 +42,15 @@ def test_dos_vecinos_distintos_no_eligen_ninguno() -> None:
     assert choose_mbid(None, [MBID_A, MBID_B], ()) is None
 
 
-def test_lo_propio_gana_a_vecinos_y_catalogo() -> None:
-    assert choose_mbid(MBID_C, [MBID_A, MBID_B], [MBID_A]) == MBID_C
+def test_lo_guardado_es_una_fuente_mas_y_no_gana() -> None:
+    assert choose_mbid(MBID_C, [MBID_A, MBID_B], [MBID_A]) is None
+    assert choose_mbid(MBID_A, (), [MBID_B]) is None
+    assert choose_mbid(MBID_A, [MBID_B], ()) is None
+
+
+def test_lo_guardado_sin_contradiccion_se_mantiene() -> None:
+    assert choose_mbid(MBID_A, (), ()) == MBID_A
+    assert choose_mbid(MBID_A, [MBID_A], [MBID_A.upper()]) == MBID_A
 
 
 def test_un_mbid_invalido_se_ignora() -> None:

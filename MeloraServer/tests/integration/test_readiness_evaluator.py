@@ -1084,13 +1084,13 @@ async def test_las_semillas_con_mbid_dejan_filas_pendientes_que_no_cuentan_como_
                          ks=list(keys.values()))) == 2
 
 
-async def test_la_demanda_no_pisa_una_fila_de_listenbrainz_ya_respondida_ni_su_mbid_aprendido(e: E) -> None:
+async def test_la_demanda_no_pisa_una_fila_de_listenbrainz_ya_respondida_con_el_mismo_mbid(e: E) -> None:
     g = await e.rdy()
     name = e.name("Aprendido")
     key = normalize_name(name)
     await e.top(g, key, 100)
-    await _artist_with_mbid(e, name, str(uuid.uuid4()))  # el catálogo dice otro MBID
     learned = str(uuid.uuid4())
+    await _artist_with_mbid(e, name, learned)  # el catálogo coincide con lo guardado
     e.cache_keys.append(key)
     await e.x(
         "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, "
@@ -1106,7 +1106,28 @@ async def test_la_demanda_no_pisa_una_fila_de_listenbrainz_ya_respondida_ni_su_m
     assert (row["external_id"], row["similar_status"]) == (learned, "ok")
 
 
-async def test_el_mapa_prefiere_lo_aprendido_y_no_elige_entre_homonimos(e: E) -> None:
+async def test_la_demanda_retira_una_fila_cuyo_mbid_guardado_choca_con_el_catalogo(e: E) -> None:
+    g = await e.rdy()
+    name = e.name("Choque")
+    key = normalize_name(name)
+    await e.top(g, key, 100)
+    await _artist_with_mbid(e, name, str(uuid.uuid4()))  # el catálogo dice otro MBID
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, "
+        "similar_status) VALUES ('listenbrainz', :k, :k, 1, :m, 'ok')",
+        k=key,
+        m=str(uuid.uuid4()),
+    )
+
+    await e.ev.evaluate(g.user_id, NOW)
+
+    row = (await e.q("SELECT external_id, similar_status FROM graph_artist WHERE provider = 'listenbrainz' "
+                     "AND artist_key = :k", k=key))[0]
+    assert (row["external_id"], row["similar_status"]) == (None, None)
+
+
+async def test_el_mapa_trata_lo_aprendido_como_una_fuente_mas_y_no_elige_entre_homonimos(e: E) -> None:
     from melora.listenbrainz.mbid_map import resolve_mbids
 
     learned_name, plain_name, homonym_name = e.name("Aprendido2"), e.name("Plano"), e.name("Homonimo2")
@@ -1127,4 +1148,4 @@ async def test_el_mapa_prefiere_lo_aprendido_y_no_elige_entre_homonimos(e: E) ->
     async with e.worker.connect() as connection:
         resolved = await resolve_mbids(connection, [learned_key, plain_key, homonym_key, e.key("Nadie")])
 
-    assert resolved == {learned_key: learned_mbid, plain_key: plain_mbid}
+    assert resolved == {plain_key: plain_mbid}, "lo guardado choca con el catálogo: homónimos, sin MBID"

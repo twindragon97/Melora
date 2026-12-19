@@ -15,7 +15,7 @@ from sqlalchemy.pool import NullPool
 
 from melora.catalog.normalization import normalize_name
 from melora.data.migrate import apply_migrations
-from melora.listenbrainz.mbid_map import resolve_mbids
+from melora.listenbrainz.mbid_map import request_artist_rows, resolve_mbids
 from melora.platform.config import Settings
 
 
@@ -81,6 +81,59 @@ class Harness:
         async with self.worker.connect() as connection:
             return await resolve_mbids(connection, keys)
 
+    async def request(self, names: dict[str, str]) -> int:
+        async with self.worker.begin() as connection:
+            return await request_artist_rows(connection, names)
+
+    async def read_done(self, key: str) -> None:
+        """Simula que el lector respondió: estados, plazos y una fila hija de cada tipo."""
+        await self.run(
+            "UPDATE graph_artist SET similar_status = 'ok', similar_next_due_at = now() + interval '1 day', "
+            "tags_status = 'ok', tags_next_due_at = now() + interval '1 day', "
+            "top_tracks_status = 'ok', top_tracks_next_due_at = now() + interval '1 day' "
+            "WHERE provider = 'listenbrainz' AND artist_key = :k",
+            k=key,
+        )
+        await self.run(
+            "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match, "
+            "similar_external_id) VALUES ('listenbrainz', :k, :s, :s, 0.5, :m)",
+            k=key,
+            s=self.key("hijo"),
+            m=new_mbid(),
+        )
+        await self.run(
+            "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+            "VALUES ('listenbrainz', :k, 'rock', 'rock', 3)",
+            k=key,
+        )
+        await self.run(
+            "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank) "
+            "VALUES ('listenbrainz', :k, 'cancion', 'cancion', 1)",
+            k=key,
+        )
+
+    async def row(self, key: str) -> tuple[object, ...]:
+        async with self.owner.connect() as connection:
+            result = await connection.execute(
+                text(
+                    "SELECT external_id, similar_status, tags_status, top_tracks_status, similar_next_due_at "
+                    "FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k"
+                ),
+                {"k": key},
+            )
+            return tuple(result.one())
+
+    async def children(self, key: str) -> tuple[int, int, int]:
+        counts = []
+        async with self.owner.connect() as connection:
+            for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track"):
+                result = await connection.execute(
+                    text(f"SELECT count(*) FROM {table} WHERE provider = 'listenbrainz' AND artist_key = :k"),
+                    {"k": key},
+                )
+                counts.append(result.scalar_one())
+        return counts[0], counts[1], counts[2]
+
     async def clean(self) -> None:
         pattern = f"% {self.tag}"
         await self.run(
@@ -106,14 +159,69 @@ async def h(test_db_env: Settings):
         await worker.dispose()
 
 
-async def test_la_fuente_propia_gana_a_vecinos_y_catalogo(h: Harness) -> None:
-    own, other = new_mbid(), new_mbid()
+async def test_lo_guardado_es_una_fuente_mas_y_un_choque_no_resuelve(h: Harness) -> None:
     key = h.key("propio")
-    await h.own(key, own)
-    await h.neighbour("padre", key, other)
+    await h.own(key, new_mbid())
+    await h.neighbour("padre", key, new_mbid())
     await h.catalog(f"propio {h.tag}", new_mbid())
 
-    assert await h.resolve([key]) == {key: own}
+    assert await h.resolve([key]) == {}
+
+
+async def test_lo_guardado_sin_choque_sigue_resolviendo(h: Harness) -> None:
+    mbid = new_mbid()
+    key = h.key("guardado")
+    await h.own(key, mbid)
+    await h.neighbour("padre", key, mbid)
+
+    assert await h.resolve([key]) == {key: mbid}
+
+
+async def test_vecino_primero_y_catalogo_despues_retira_la_fila_y_sus_hijas(h: Harness) -> None:
+    key = h.key("nirvana")
+    await h.neighbour("padre", key, new_mbid())
+    assert await h.request({key: key}) == 1
+    await h.read_done(key)
+    assert await h.children(key) == (1, 1, 1)
+
+    await h.catalog(f"nirvana {h.tag}", new_mbid())
+
+    assert await h.request({key: key}) == 0
+    assert await h.row(key) == (None, None, None, None, None)
+    assert await h.children(key) == (0, 0, 0)
+    assert await h.request({key: key}) == 0
+    assert await h.row(key) == (None, None, None, None, None)
+
+
+async def test_una_fila_retirada_vuelve_a_pendiente_si_el_conflicto_desaparece(h: Harness) -> None:
+    mbid = new_mbid()
+    key = h.key("vuelve")
+    await h.neighbour("padre", key, mbid)
+    await h.request({key: key})
+    await h.catalog(f"vuelve {h.tag}", new_mbid())
+    await h.request({key: key})
+    assert (await h.row(key))[0] is None
+    await h.run("DELETE FROM artist_provider_ref WHERE artist_id = :a", a=h.artist_ids[0])
+
+    assert await h.request({key: key}) == 1
+    assert (await h.row(key))[0] == mbid
+
+
+async def test_el_mismo_mbid_en_todas_las_fuentes_no_reescribe_nada(h: Harness) -> None:
+    mbid = new_mbid()
+    key = h.key("estable")
+    await h.neighbour("padre", key, mbid)
+    await h.catalog(f"estable {h.tag}", mbid)
+    assert await h.request({key: key}) == 1
+    await h.read_done(key)
+    before = await h.row(key)
+
+    assert await h.request({key: key}) == 1
+
+    assert await h.row(key) == before
+    assert before[0] == mbid
+    assert before[1] == "ok"
+    assert await h.children(key) == (1, 1, 1)
 
 
 async def test_un_vecino_aporta_el_mbid_de_una_clave_sin_otra_fuente(h: Harness) -> None:
