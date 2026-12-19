@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from melora.catalog.normalization import normalize_title
 from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.personalization.batch_plan import DAILY, DISCOVERY, seeded_ref
-from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
+from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore, _read_artist_names
 from melora.personalization.graph_provider_access import ARTIST_TAGS, TAG_TRACKS
 from melora.personalization.mix_publisher_store import MixPresentation, PostgresMixPublisherStore
 from melora.personalization.profile_store import PostgresProfileStore
@@ -324,6 +324,136 @@ async def test_lastfm_similar_rows_are_read_even_when_long_overdue(e: E) -> None
     assert set(snapshot.similar.by_provider) == {LASTFM}
     assert snapshot.discovery_pool
     assert scene.first in snapshot.seed_graph_known
+
+
+PAST_GRACE = timedelta(days=61)
+
+
+async def set_listenbrainz_artist_due(e: E, column: str, due: datetime | None) -> None:
+    """Cambia el plazo de refresco de una capacidad en las filas de ListenBrainz de esta prueba."""
+    await e.x(
+        f"UPDATE graph_artist SET {column} = :d WHERE provider = 'listenbrainz' AND artist_key LIKE :p",
+        d=due,
+        p=f"%{e.tag}%",
+    )
+
+
+async def set_listenbrainz_tag_due(e: E, due: datetime | None) -> None:
+    await e.x("UPDATE graph_tag SET next_due_at = :d WHERE provider = 'listenbrainz' AND tag_key = :k", d=due, k=TAG_KEY)
+
+
+async def test_listenbrainz_top_tracks_are_read_only_while_not_stale(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+
+        fresh = await snapshot_of(e, guard)
+        assert {track.provider for tracks in fresh.top_tracks.values() for track in tracks} == {LISTENBRAINZ}
+        assert scene.first in fresh.top_tracks and scene.first in fresh.artist_names
+
+        for stale in (datetime.now(timezone.utc) - PAST_GRACE, None):
+            await set_listenbrainz_artist_due(e, "top_tracks_next_due_at", stale)
+            snapshot = await snapshot_of(e, guard)
+            assert snapshot.top_tracks == {}, stale
+            assert snapshot.artist_names == {}, stale
+            assert snapshot.discovery_pool  # los similares siguen vigentes: sólo caducó la capacidad de pistas
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_listenbrainz_top_tracks_still_in_grace_are_read(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+        await set_listenbrainz_artist_due(e, "top_tracks_next_due_at", datetime.now(timezone.utc) - timedelta(days=59))
+
+        assert scene.first in (await snapshot_of(e, guard)).top_tracks
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_artist_names_ignore_a_stale_listenbrainz_row(e: E) -> None:
+    """Por `load` no se ve: un artista sin pistas vigentes no llega a esta consulta, así que se ejerce directa."""
+    key = e.key("Ana")
+    await put_artist(e, LISTENBRAINZ, key)
+
+    async with e.worker.connect() as connection:
+        assert await _read_artist_names(connection, [key], (LISTENBRAINZ,)) == {key: f"{key} {LISTENBRAINZ}"}
+
+        for stale in (datetime.now(timezone.utc) - PAST_GRACE, None):
+            await set_listenbrainz_artist_due(e, "top_tracks_next_due_at", stale)
+            assert await _read_artist_names(connection, [key], (LISTENBRAINZ,)) == {}, stale
+
+
+async def test_pool_names_ignore_a_stale_listenbrainz_neighbour_list(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await put_artist(e, LISTENBRAINZ, scene.first, similar_due=datetime.now(timezone.utc) - PAST_GRACE)
+    await put_artist(e, LISTENBRAINZ, scene.second)
+    await put_artist(e, LISTENBRAINZ, scene.neighbour)
+    insert = (
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "VALUES (:p, :k, :o, :n, :m)"
+    )
+    # La lista caducada es la de mayor `match`: si se leyera, daría el nombre del vecino.
+    await e.x(insert, p=LISTENBRAINZ, k=scene.first, o=scene.neighbour, n="Nombre caducado", m=0.99)
+    await e.x(insert, p=LISTENBRAINZ, k=scene.second, o=scene.neighbour, n="Nombre vigente", m=0.5)
+
+    snapshot = await snapshot_of(e, guard)
+
+    assert snapshot.discovery_pool == ((scene.neighbour, "Nombre vigente"),)
+
+
+async def test_listenbrainz_artist_tags_are_read_only_while_not_stale(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+        assert (await snapshot_of(e, guard)).artist_tags
+
+        for stale in (datetime.now(timezone.utc) - PAST_GRACE, None):
+            await set_listenbrainz_artist_due(e, "tags_next_due_at", stale)
+            assert (await snapshot_of(e, guard)).artist_tags == {}, stale
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_listenbrainz_tag_tracks_are_read_only_while_their_tag_is_not_stale(e: E) -> None:
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await drop_tag_rows(e)
+    try:
+        await scene.seed(LISTENBRAINZ, match=0.9, extra_title="Solo LB")
+        fresh = await snapshot_of(e, guard)
+        assert fresh.tag_tracks[TAG_KEY] and fresh.artist_tags
+
+        await set_listenbrainz_tag_due(e, datetime.now(timezone.utc) - PAST_GRACE)
+        stale = await snapshot_of(e, guard)
+        assert stale.tag_tracks == {}
+        assert stale.artist_tags  # las etiquetas de los artistas siguen vigentes: sólo caducó la lista de la etiqueta
+    finally:
+        await drop_tag_rows(e)
+
+
+async def test_radio_graph_needs_fresh_listenbrainz_top_tracks_while_lastfm_can_still_answer(e: E) -> None:
+    guard = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 3)]
+    album_id = await seed_album_radio(e, guard, tracks, artist)
+    seed_key = e.key("Band")
+    try:
+        await put_artist(e, LISTENBRAINZ, seed_key)
+        assert seed_key in (await snapshot_of(e, guard)).radio_graph_known
+
+        await set_listenbrainz_artist_due(e, "top_tracks_next_due_at", datetime.now(timezone.utc) - PAST_GRACE)
+        assert seed_key not in (await snapshot_of(e, guard)).radio_graph_known  # Last.fm aún puede dar las pistas
+    finally:
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
 
 
 async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_and_top_tracks_cannot_be_fetched(

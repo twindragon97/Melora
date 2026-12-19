@@ -151,6 +151,45 @@ async def test_cache_state_ignores_listenbrainz_tag_rows(e: E) -> None:
         await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=key)
 
 
+async def test_tag_top_tracks_of_listenbrainz_caducate_with_their_tag(e: E) -> None:
+    key = f"tag-{e.tag}"
+    artist = f"ana-{e.tag}"
+    store = PostgresTagCacheStore(e.worker)
+    readable = ("lastfm", "listenbrainz")
+    try:
+        for provider, title_key in (("lastfm", "uno"), ("listenbrainz", "dos")):
+            await e.x(
+                "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version, status, next_due_at) "
+                "VALUES (:p, :k, 'Rock', 1, 'ok', :due)",
+                p=provider, k=key, due=DUE,
+            )
+            await e.x(
+                "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+                "VALUES (:p, :k, :a, :t, 'Ana', :t, 1)",
+                p=provider, k=key, a=artist, t=title_key,
+            )
+
+        fresh, _ = await store.tag_top_tracks([key], readable=readable)
+        assert {t.provider for t in fresh[key]} == {"lastfm", "listenbrainz"}
+
+        for due in (datetime.now(UTC) - timedelta(days=59), None):
+            await e.x("UPDATE graph_tag SET next_due_at = :d WHERE provider = 'listenbrainz' AND tag_key = :k", d=due, k=key)
+            tracks, names = await store.tag_top_tracks([key], readable=readable)
+            expected = {"lastfm", "listenbrainz"} if due is not None else {"lastfm"}
+            assert {t.provider for t in tracks[key]} == expected, due
+            assert set(names) == ({(artist, "uno"), (artist, "dos")} if due is not None else {(artist, "uno")}), due
+
+        await e.x(
+            "UPDATE graph_tag SET next_due_at = now() - interval '61 days' WHERE provider = 'listenbrainz' AND tag_key = :k",
+            k=key,
+        )
+        tracks, names = await store.tag_top_tracks([key], readable=readable)
+        assert {t.provider for t in tracks[key]} == {"lastfm"}  # la de Last.fm se lee aunque venza
+        assert set(names) == {(artist, "uno")}
+    finally:
+        await e.x("DELETE FROM graph_tag WHERE tag_key = :k", k=key)  # las filas caen en cascada
+
+
 async def test_tag_top_tracks_only_come_from_the_readable_providers(e: E) -> None:
     key = f"tag-{e.tag}"
     artist = f"ana-{e.tag}"
