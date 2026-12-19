@@ -48,6 +48,7 @@ import '../../state/toast_controller.dart';
 import '../../ui/empty_state.dart';
 import '../../ui/mix_card.dart' show mixCoverGradientKey, mixDisplayTitle;
 import '../../ui/strings/app_strings.dart';
+import '../common/page_layout.dart' show pageSideGap;
 import '../downloads/download_row_overlay.dart';
 import '../downloads/needs_pick_screen.dart'
     show showNeedsPickSheetForResolution;
@@ -57,6 +58,7 @@ import '../home/made_for_you_region.dart'
 import '../playlists/reorder_playlist_item.dart';
 import 'detail_meta.dart';
 import 'detail_scaffold.dart';
+import 'mix_attribution_footer.dart';
 import 'playlist_import_progress.dart';
 import 'unresolved_playlist_rows.dart';
 
@@ -603,6 +605,15 @@ class _MixScreenState extends ConsumerState<MixScreen> {
       extraButtons: <Widget>[
         if (detail.generation case final int generation)
           _SaveMixAsPlaylistButton(mixId: mixId, generation: generation),
+      ],
+      extraSections: <Widget>[
+        if (mix.kind == MixKind.genre)
+          MixAttributionFooter(
+            horizontalPadding:
+                ref.watch(meloraShellProvider) == MeloraShell.desktop
+                ? 0
+                : pageSideGap,
+          ),
       ],
       leadingSections: <Widget>[
         if (isBuilding && items.isNotEmpty)
