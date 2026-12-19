@@ -66,7 +66,7 @@ def _writes(connection: _Connection) -> list[str]:
 
 
 def test_similares_normalizan_clave_y_guardan_mbid_y_match() -> None:
-    similar, neighbours = similar_rows("led zeppelin", [SimilarArtist(MBID_A, "Deep Purple", 1.0)])
+    similar = similar_rows("led zeppelin", [SimilarArtist(MBID_A, "Deep Purple", 1.0)])
 
     assert similar == [
         {
@@ -77,12 +77,18 @@ def test_similares_normalizan_clave_y_guardan_mbid_y_match() -> None:
             "similar_external_id": MBID_A,
         }
     ]
-    assert neighbours[0]["external_id"] == MBID_A
-    assert neighbours[0]["artist_key"] == normalize_name("Deep Purple")
+
+
+def test_similares_salen_ordenados_por_clave_del_vecino() -> None:
+    similar = similar_rows(
+        "queen", [SimilarArtist(MBID_A, "Zeta", 0.1), SimilarArtist(MBID_B, "Alfa", 0.9)]
+    )
+
+    assert [row["similar_key"] for row in similar] == ["alfa", "zeta"]
 
 
 def test_similares_descartan_mbid_invalido_y_al_propio_artista() -> None:
-    similar, neighbours = similar_rows(
+    similar = similar_rows(
         "queen",
         [
             SimilarArtist("no-es-uuid", "Roto", 0.9),
@@ -92,11 +98,10 @@ def test_similares_descartan_mbid_invalido_y_al_propio_artista() -> None:
     )
 
     assert [row["similar_name"] for row in similar] == ["Genesis"]
-    assert len(neighbours) == 1
 
 
 def test_similares_con_clave_repetida_se_queda_el_de_mayor_match() -> None:
-    similar, _ = similar_rows(
+    similar = similar_rows(
         "queen",
         [SimilarArtist(MBID_A, "Genesis", 0.3), SimilarArtist(MBID_B, "GENESIS", 0.9)],
     )
@@ -145,7 +150,7 @@ def test_un_vacio_sobre_datos_conserva_y_el_segundo_vacio_borra() -> None:
     assert replaces_rows("empty", None) is True
 
 
-async def test_similares_ok_borran_inserten_y_dejan_pendientes_a_los_vecinos() -> None:
+async def test_similares_ok_borran_inserten_y_no_dejan_pendientes_a_los_vecinos() -> None:
     store, connection = _store(None)
 
     written = await store.record_similar("queen", "ok", [SimilarArtist(MBID_A, "Genesis", 1.0)], **_due())
@@ -154,7 +159,7 @@ async def test_similares_ok_borran_inserten_y_dejan_pendientes_a_los_vecinos() -
     writes = _writes(connection)
     assert any(sql.startswith("DELETE FROM graph_similar_artist") for sql in writes)
     assert any(sql.startswith("INSERT INTO graph_similar_artist") for sql in writes)
-    assert any("ON CONFLICT (provider, artist_key) DO NOTHING" in sql for sql in writes)
+    assert not any(sql.startswith("INSERT INTO graph_artist ") for sql in writes)
 
 
 async def test_todo_lo_que_se_escribe_es_del_proveedor_listenbrainz() -> None:

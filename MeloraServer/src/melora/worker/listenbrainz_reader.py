@@ -220,9 +220,9 @@ class ListenBrainzArtistReader:
         self, capability: str, claim: ClaimedArtist, status: ListenBrainzStatus, rows: Sequence[object]
     ) -> _Outcome:
         if status is ListenBrainzStatus.OK or status is ListenBrainzStatus.NOT_FOUND:
-            await self._health.record_success(capability)
             graph_status = STATUS_OK if status is ListenBrainzStatus.OK else STATUS_EMPTY
             await self._write(capability, claim, graph_status, rows)
+            await self._health.record_success(capability)
             return _Outcome.WRITTEN
         if status is ListenBrainzStatus.RATE_LIMITED:
             await self._health.record_failure(capability, ListenBrainzStatus.RATE_LIMITED.value)
@@ -317,8 +317,8 @@ class ListenBrainzTagReader:
             await self._write(claim, STATUS_EMPTY, (), ())
             return _Outcome.WRITTEN, lookups_left, None
         if listed.status is ListenBrainzStatus.NOT_FOUND:
-            await self._health.record_success(TAG_TRACKS)
             await self._write(claim, STATUS_EMPTY, (), ())
+            await self._health.record_success(TAG_TRACKS)
             return _Outcome.WRITTEN, lookups_left, None
         if listed.status is not ListenBrainzStatus.OK:
             return await self._fail(TAG_TRACKS, listed.status, lookups_left)
@@ -330,15 +330,16 @@ class ListenBrainzTagReader:
         position = {mbid: index for index, mbid in enumerate(mbids)}
         ordered = sorted(described.recordings, key=lambda item: position.get(item.recording_mbid, len(position)))
         tracks, durations = tag_track_rows(ordered)
-        await self._health.record_success(TAG_TRACKS)
         if not tracks:
             await self._write(claim, STATUS_EMPTY, (), ())
+            await self._health.record_success(TAG_TRACKS)
             return _Outcome.WRITTEN, lookups_left, None
 
         known = {(row["artist_key"], row["title_key"]) for row in durations}
         missing = [track for track in tracks if (track["artist_key"], track["title_key"]) not in known]
         extra, lookups_left, limited = await self._look_up_lengths(missing, lookups_left)
         await self._write(claim, STATUS_OK, ordered, extra)
+        await self._health.record_success(TAG_TRACKS)
         return _Outcome.WRITTEN, lookups_left, limited
 
     async def _look_up_lengths(

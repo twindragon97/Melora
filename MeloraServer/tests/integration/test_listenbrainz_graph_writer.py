@@ -20,6 +20,7 @@ from melora.catalog.normalization import normalize_name, normalize_title
 from melora.data.migrate import apply_migrations
 from melora.listenbrainz.graph_writer import (
     _CLAIM_SQL,
+    LISTENBRAINZ_DEMAND_WINDOW,
     SIMILAR,
     SOURCE_MUSICBRAINZ_RECORDING,
     SOURCE_RECORDING_METADATA,
@@ -230,6 +231,46 @@ async def test_una_fila_reclamada_no_se_reclama_hasta_vencer_el_arrendamiento_y_
     assert (await h.artist_row(key))[1] == h.next_due
 
 
+async def test_el_reclamo_no_toma_filas_sin_demanda_reciente(h: Harness) -> None:
+    stale_key, _ = await h.seed_artist("olvidada")
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() - interval '46 days' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=stale_key,
+    )
+    for kind in (SIMILAR, TAGS, TOP_TRACKS):
+        assert await h.store.claim(kind, lease=LEASE) is None
+
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() - interval '44 days' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=stale_key,
+    )
+    claim = await h.store.claim(SIMILAR, lease=LEASE)
+    assert claim is not None and claim.artist_key == stale_key
+
+
+async def test_el_reclamo_ordena_por_plazo_y_a_igualdad_por_uso_reciente(h: Harness) -> None:
+    pending_old, _ = await h.seed_artist("a pendiente poco usada")
+    pending_new, _ = await h.seed_artist("z pendiente muy usada")
+    due_key, _ = await h.seed_artist("m vencida")
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() - interval '20 days' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=pending_old,
+    )
+    await h.run(
+        "UPDATE graph_artist SET similar_next_due_at = now() - interval '1 day', last_used_at = now() "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=due_key,
+    )
+
+    order = [(await h.store.claim(SIMILAR, lease=LEASE)).artist_key for _ in range(3)]  # type: ignore[union-attr]
+
+    # Las pendientes (sin plazo) van antes que la vencida; entre ellas, la usada más recientemente.
+    assert order == [pending_new, pending_old, due_key]
+
+
 async def test_el_reclamo_ignora_las_filas_de_lastfm(h: Harness) -> None:
     # La fila de Last.fm sembrada por el fixture está pendiente, con `external_id` y sortea la primera.
     for kind in (SIMILAR, TAGS, TOP_TRACKS):
@@ -239,9 +280,16 @@ async def test_el_reclamo_ignora_las_filas_de_lastfm(h: Harness) -> None:
 async def test_un_reclamo_no_espera_ni_repite_la_fila_que_otro_tiene_bloqueada(h: Harness) -> None:
     first_key, _ = await h.seed_artist("aaa")
     second_key, _ = await h.seed_artist("bbb")
+    # Mismo uso: decide la clave.
+    await h.run("UPDATE graph_artist SET last_used_at = now() WHERE provider = 'listenbrainz'")
 
     async with h.worker.connect() as holder:
-        held = (await holder.execute(_CLAIM_SQL[SIMILAR], {"lease_seconds": 3600.0})).first()
+        held = (
+            await holder.execute(
+                _CLAIM_SQL[SIMILAR],
+                {"lease_seconds": 3600.0, "demand_seconds": LISTENBRAINZ_DEMAND_WINDOW.total_seconds()},
+            )
+        ).first()
         assert held is not None
         assert held[0] == first_key
         # Con la primera fila bloqueada y sin confirmar, el segundo reclamo salta a la siguiente.
@@ -255,7 +303,7 @@ async def test_un_reclamo_no_espera_ni_repite_la_fila_que_otro_tiene_bloqueada(h
 # 2. Escritor por artista ------------------------------------------------------------------------------
 
 
-async def test_record_similar_escribe_hijas_y_vecinos_pendientes_y_el_segundo_las_sustituye(h: Harness) -> None:
+async def test_record_similar_escribe_hijas_sin_filas_de_vecinos_y_el_segundo_las_sustituye(h: Harness) -> None:
     key, _ = await h.seed_artist("origen")
     first = [SimilarArtist(new_mbid(), f"Vecino uno {h.tag}", 1.0), SimilarArtist(new_mbid(), f"Vecino dos {h.tag}", 0.5)]
     neighbour_mbid = first[0].mbid
@@ -268,12 +316,8 @@ async def test_record_similar_escribe_hijas_y_vecinos_pendientes_y_el_segundo_la
         k=key,
     )
     assert children == sorted([(h.key("Vecino uno"), neighbour_mbid), (h.key("Vecino dos"), first[1].mbid)])
-    neighbours = await h.rows(
-        "SELECT artist_key, external_id, similar_status FROM graph_artist "
-        "WHERE provider = 'listenbrainz' AND artist_key = ANY(:ks) ORDER BY artist_key",
-        ks=[h.key("Vecino uno"), h.key("Vecino dos")],
-    )
-    assert neighbours == sorted([(h.key("Vecino uno"), neighbour_mbid, None), (h.key("Vecino dos"), first[1].mbid, None)])
+    # Los vecinos no se convierten en filas del grafo: sólo su MBID queda en la hija.
+    assert await h.rows("SELECT artist_key FROM graph_artist WHERE provider = 'listenbrainz'") == [(key,)]
     row = await h.artist_row(key)
     assert row[0] == "ok"
     assert row[1] == h.next_due

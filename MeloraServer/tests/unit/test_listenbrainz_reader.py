@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from melora.listenbrainz.graph_writer import ClaimedArtist
 from melora.personalization.graph_provider_access import (
     GraphProviderInputs,
@@ -108,6 +110,21 @@ def _reader(provider, store, health) -> ListenBrainzArtistReader:
     return ListenBrainzArtistReader(
         provider=provider, store=store, health=health, clock=lambda: NOW, jitter=lambda: 0.0
     )
+
+
+class _FailingWriteStore(_Store):
+    async def record_similar(self, artist_key, status, artists, **due) -> bool:
+        raise RuntimeError("la escritura falla")
+
+
+async def test_la_salud_no_consta_como_sana_si_la_escritura_falla() -> None:
+    provider, store, health = _Provider(), _FailingWriteStore({"similar": 1}), _Health()
+
+    with pytest.raises(RuntimeError, match="la escritura falla"):
+        await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+
+    assert ("success", "similar_artists", None) not in health.events
+    assert health.events == []
 
 
 def test_solo_se_piden_las_capacidades_fetchable() -> None:

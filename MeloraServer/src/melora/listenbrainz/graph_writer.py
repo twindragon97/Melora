@@ -27,6 +27,10 @@ TOP_TRACKS = "top_tracks"
 #: Refresco de una fila con datos; un vacío se reintenta antes.
 LISTENBRAINZ_REFRESH = timedelta(days=30)
 LISTENBRAINZ_EMPTY_REFRESH = timedelta(days=7)
+#: Sólo se reclama un artista pedido (`last_used_at`) en este plazo. Mayor que el refresco de 30 días, para que un
+#: artista en uso se renueve antes de que lo leído caduque (refresco más la gracia de 60 días), y lo bastante corto
+#: para que uno que nadie pide deje de gastar peticiones.
+LISTENBRAINZ_DEMAND_WINDOW = timedelta(days=45)
 #: Tras un vacío que conservó las filas previas se reintenta pronto: el segundo vacío ya borra.
 CONSERVED_RETRY = timedelta(hours=24)
 #: Vigencia de una duración aprendida de las grabaciones top.
@@ -66,6 +70,11 @@ def _fits_index(key: str) -> bool:
     return bool(key) and len(key.encode("utf-8")) <= MAX_KEY_BYTES
 
 
+def _by_key(rows: Sequence[dict[str, object]]) -> list[dict[str, object]]:
+    """Orden estable de escritura: dos escritores con claves comunes no se interbloquean."""
+    return sorted(rows, key=lambda row: (str(row["artist_key"]), str(row["title_key"])))
+
+
 def _valid_mbid(raw: str) -> str | None:
     try:
         return str(uuid.UUID(raw.strip()))
@@ -75,11 +84,12 @@ def _valid_mbid(raw: str) -> str | None:
 
 def similar_rows(
     artist_key: str, artists: Sequence[SimilarArtist]
-) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    """Filas de `graph_similar_artist` y filas pendientes de `graph_artist` para los vecinos.
+) -> list[dict[str, object]]:
+    """Filas de `graph_similar_artist`, ordenadas por clave del vecino.
 
     Un vecino con MBID inválido, sin clave que quepa o igual al propio artista se descarta. Si dos nombres
-    normalizan a la misma clave gana el de mayor `match`.
+    normalizan a la misma clave gana el de mayor `match`. Los vecinos no se dejan como filas pendientes de
+    `graph_artist`: eso haría recorrer el grafo entero; su MBID queda en `similar_external_id`.
     """
     best: dict[str, tuple[SimilarArtist, str]] = {}
     for artist in artists:
@@ -99,11 +109,7 @@ def similar_rows(
         }
         for key, (artist, mbid) in best.items()
     ]
-    neighbours = [
-        {"artist_key": key, "artist_name": artist.name, "version": NORMALIZER_VERSION, "external_id": mbid}
-        for key, (artist, mbid) in best.items()
-    ]
-    return similar, neighbours
+    return sorted(similar, key=lambda row: str(row["similar_key"]))
 
 
 def tag_rows(artist_key: str, tags: Sequence[ArtistTag]) -> list[dict[str, object]]:
@@ -117,7 +123,7 @@ def tag_rows(artist_key: str, tags: Sequence[ArtistTag]) -> list[dict[str, objec
             best[key] = tag
     return [
         {"artist_key": artist_key, "tag_key": key, "tag_name": tag.name, "weight": tag.count}
-        for key, tag in best.items()
+        for key, tag in sorted(best.items())
     ]
 
 
@@ -223,7 +229,9 @@ _CLAIM_SQL = {
         "WHERE provider = 'listenbrainz' AND external_id IS NOT NULL "
         f"AND ({column}_next_due_at IS NULL OR {column}_next_due_at <= now()) "
         f"AND ({column}_claimed_until IS NULL OR {column}_claimed_until <= now()) "
-        f"ORDER BY {column}_next_due_at NULLS FIRST, artist_key LIMIT 1 FOR UPDATE SKIP LOCKED) "
+        "AND last_used_at >= now() - make_interval(secs => :demand_seconds) "
+        f"ORDER BY {column}_next_due_at NULLS FIRST, last_used_at DESC, artist_key "
+        "LIMIT 1 FOR UPDATE SKIP LOCKED) "
         f"UPDATE graph_artist g SET {column}_claimed_until = now() + make_interval(secs => :lease_seconds) "
         "FROM picked WHERE g.provider = 'listenbrainz' AND g.artist_key = picked.artist_key "
         "RETURNING g.artist_key, picked.external_id"
@@ -250,12 +258,6 @@ _DELETE_SIMILAR = text(
 _INSERT_SIMILAR = text(
     "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match, similar_external_id) "
     "VALUES ('listenbrainz', :artist_key, :similar_key, :similar_name, :match, :similar_external_id)"
-)
-# Sin tocar lo que ya hay: una fila del vecino que ya se leyó no vuelve a quedar pendiente.
-_INSERT_PENDING_NEIGHBOUR = text(
-    "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id) "
-    "VALUES ('listenbrainz', :artist_key, :artist_name, :version, :external_id) "
-    "ON CONFLICT (provider, artist_key) DO NOTHING"
 )
 _DELETE_TAGS = text("DELETE FROM graph_artist_tag WHERE provider = 'listenbrainz' AND artist_key = :artist_key")
 _INSERT_TAG = text(
@@ -318,7 +320,10 @@ class PostgresListenBrainzGraphStore:
         """Reclama una fila pendiente o vencida de ese tipo, o `None` si no hay."""
         async with self._engine.begin() as connection:
             row = (
-                await connection.execute(_CLAIM_SQL[kind], {"lease_seconds": lease.total_seconds()})
+                await connection.execute(
+                    _CLAIM_SQL[kind],
+                    {"lease_seconds": lease.total_seconds(), "demand_seconds": LISTENBRAINZ_DEMAND_WINDOW.total_seconds()},
+                )
             ).first()
         return None if row is None else ClaimedArtist(row[0], row[1])
 
@@ -331,8 +336,8 @@ class PostgresListenBrainzGraphStore:
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool:
-        """Guarda los similares del artista y deja pendientes a sus vecinos. `False`: la fila ya no existe."""
-        similar, neighbours = similar_rows(artist_key, artists)
+        """Guarda los similares del artista, sin crear filas para sus vecinos. `False`: la fila ya no existe."""
+        similar = similar_rows(artist_key, artists)
         async with self._engine.begin() as connection:
             replaces = await self._update_status(connection, SIMILAR, artist_key, status, next_due_at, retry_due_at)
             if replaces is None:
@@ -341,7 +346,6 @@ class PostgresListenBrainzGraphStore:
                 await connection.execute(_DELETE_SIMILAR, {"artist_key": artist_key})
                 if similar:
                     await connection.execute(_INSERT_SIMILAR, similar)
-                    await connection.execute(_INSERT_PENDING_NEIGHBOUR, neighbours)
         return True
 
     async def record_tags(
@@ -363,7 +367,8 @@ class PostgresListenBrainzGraphStore:
                 if rows:
                     await connection.execute(_INSERT_TAG, rows)
                     if status == STATUS_OK:
-                        await connection.execute(_INSERT_PENDING_TAG, demanded_tag_rows(rows))
+                        demanded = sorted(demanded_tag_rows(rows), key=lambda row: str(row["tag_key"]))
+                        await connection.execute(_INSERT_PENDING_TAG, demanded)
         return True
 
     async def claim_tag(self, *, lease: timedelta) -> ClaimedTag | None:
@@ -406,8 +411,9 @@ class PostgresListenBrainzGraphStore:
             if replaces:
                 await connection.execute(_DELETE_TAG_TRACKS, {"tag_key": tag_key})
                 if tracks:
-                    await connection.execute(_INSERT_TAG_TRACK, [{"tag_key": tag_key, **track} for track in tracks])
-            all_durations = [*durations, *extra_durations]
+                    ordered_tracks = sorted(tracks, key=lambda row: (str(row["artist_key"]), str(row["title_key"])))
+                    await connection.execute(_INSERT_TAG_TRACK, [{"tag_key": tag_key, **track} for track in ordered_tracks])
+            all_durations = _by_key([*durations, *extra_durations])
             if all_durations:
                 await connection.execute(_UPSERT_DURATION, all_durations)
         return True
@@ -431,9 +437,9 @@ class PostgresListenBrainzGraphStore:
             if replaces:
                 await connection.execute(_DELETE_TOP_TRACKS, {"artist_key": artist_key})
                 if tracks:
-                    await connection.execute(_INSERT_TOP_TRACK, tracks)
+                    await connection.execute(_INSERT_TOP_TRACK, sorted(tracks, key=lambda row: str(row["title_key"])))
                 if durations:
-                    await connection.execute(_UPSERT_DURATION, durations)
+                    await connection.execute(_UPSERT_DURATION, _by_key(durations))
         return True
 
     @staticmethod
