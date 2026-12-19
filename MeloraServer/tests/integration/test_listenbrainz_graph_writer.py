@@ -109,6 +109,14 @@ class Harness:
         )
         return row
 
+    async def artist_leases(self, key: str) -> tuple:
+        (row,) = await self.rows(
+            "SELECT similar_claimed_until, tags_claimed_until, top_tracks_claimed_until FROM graph_artist "
+            "WHERE provider = 'listenbrainz' AND artist_key = :k",
+            k=key,
+        )
+        return row
+
     async def lastfm_fingerprint(self) -> list[str]:
         return [
             (
@@ -166,13 +174,60 @@ async def test_el_reclamo_entrega_la_fila_una_vez_y_no_toma_filas_sin_external_i
     assert claim is not None
     assert (claim.artist_key, claim.mbid) == (key, mbid)
     assert await h.store.claim(SIMILAR, lease=LEASE) is None
-    due = (await h.artist_row(key))[1]
-    assert due > datetime.now(UTC) + LEASE - timedelta(minutes=5)
-    # Cada tipo lleva su propio plazo: el arrendamiento de `similar` no consume `tags`.
+    # El reclamo escribe el arrendamiento y deja intacto el plazo de refresco.
+    assert (await h.artist_row(key))[1] is None
+    similar_lease, tags_lease, top_lease = await h.artist_leases(key)
+    assert similar_lease > datetime.now(UTC) + LEASE - timedelta(minutes=5)
+    assert tags_lease is None and top_lease is None
+    # Cada tipo lleva su propio arrendamiento: el de `similar` no consume `tags`.
     other = await h.store.claim(TAGS, lease=LEASE)
     assert other is not None
     assert other.artist_key == key
-    assert (await h.artist_row(key))[3] is not None
+    assert (await h.artist_leases(key))[1] is not None
+    assert (await h.artist_row(key))[3] is None
+
+
+async def test_reclamar_una_fila_caducada_no_la_vuelve_legible(h: Harness) -> None:
+    key, _ = await h.seed_artist("caducada")
+    for column in ("similar", "tags", "top_tracks"):
+        await h.run(
+            f"UPDATE graph_artist SET {column}_next_due_at = now() - interval '70 days' "  # noqa: S608
+            "WHERE provider = 'listenbrainz' AND artist_key = :k",
+            k=key,
+        )
+    before = await h.artist_row(key)
+
+    for kind in (SIMILAR, TAGS, TOP_TRACKS):
+        assert await h.store.claim(kind, lease=LEASE) is not None
+
+    assert await h.artist_row(key) == before
+    (still_stale,) = await h.rows(
+        "SELECT similar_next_due_at + interval '60 days' <= now() AND tags_next_due_at + interval '60 days' <= now() "
+        "AND top_tracks_next_due_at + interval '60 days' <= now() FROM graph_artist "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=key,
+    )
+    assert still_stale == (True,)
+
+
+async def test_una_fila_reclamada_no_se_reclama_hasta_vencer_el_arrendamiento_y_guardar_lo_limpia(
+    h: Harness,
+) -> None:
+    key, _ = await h.seed_artist("arriendo")
+    assert await h.store.claim(SIMILAR, lease=LEASE) is not None
+    assert await h.store.claim(SIMILAR, lease=LEASE) is None
+
+    await h.run(
+        "UPDATE graph_artist SET similar_claimed_until = now() - interval '1 minute' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=key,
+    )
+    again = await h.store.claim(SIMILAR, lease=LEASE)
+    assert again is not None and again.artist_key == key
+
+    assert await h.store.record_similar(key, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert (await h.artist_leases(key))[0] is None
+    assert (await h.artist_row(key))[1] == h.next_due
 
 
 async def test_el_reclamo_ignora_las_filas_de_lastfm(h: Harness) -> None:
@@ -316,6 +371,13 @@ async def test_claim_tag_y_record_tag_tracks_guardan_pistas_y_duraciones(h: Harn
     assert other is not None
     assert other.tag_key == normalize_name(tags[1].name)
     assert await h.store.claim_tag(lease=LEASE) is None
+    # El reclamo de etiqueta tampoco toca el plazo de refresco: sólo el arrendamiento.
+    claimed = await h.rows(
+        "SELECT next_due_at, claimed_until FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=claim.tag_key,
+    )
+    assert claimed[0][0] is None
+    assert claimed[0][1] > datetime.now(UTC) + LEASE - timedelta(minutes=5)
 
     recordings = [
         RecordingMetadata(new_mbid(), "Pista A", f"Artista uno {h.tag}", 180_000),
@@ -346,13 +408,46 @@ async def test_claim_tag_y_record_tag_tracks_guardan_pistas_y_duraciones(h: Harn
         ]
     )
     status = await h.rows(
-        "SELECT status, next_due_at FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :t",
+        "SELECT status, next_due_at, claimed_until FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :t",
         t=claim.tag_key,
     )
-    assert status == [("ok", h.next_due)]
+    assert status == [("ok", h.next_due, None)]
     assert not await h.store.record_tag_tracks(
         h.key("no existe"), "ok", [], [], next_due_at=h.next_due, retry_due_at=h.retry_due
     )
+
+
+async def test_claim_tag_de_una_etiqueta_caducada_no_la_vuelve_legible_ni_se_repite_hasta_vencer(
+    h: Harness,
+) -> None:
+    key, _ = await h.seed_artist("origen caducada")
+    tag = ArtistTag(f"etiqueta vieja {h.tag}", 10)
+    await h.store.record_tags(key, "ok", [tag], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    tag_key = normalize_name(tag.name)
+    await h.run(
+        "UPDATE graph_tag SET next_due_at = now() - interval '70 days' "
+        "WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=tag_key,
+    )
+    (before,) = await h.rows(
+        "SELECT next_due_at FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :t", t=tag_key
+    )
+
+    assert await h.store.claim_tag(lease=LEASE) is not None
+    assert await h.store.claim_tag(lease=LEASE) is None
+
+    (after,) = await h.rows(
+        "SELECT next_due_at, next_due_at + interval '60 days' <= now() FROM graph_tag "
+        "WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=tag_key,
+    )
+    assert after == (*before, True)
+    await h.run(
+        "UPDATE graph_tag SET claimed_until = now() - interval '1 minute' "
+        "WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=tag_key,
+    )
+    assert await h.store.claim_tag(lease=LEASE) is not None
 
 
 # 4. Un turno completo ---------------------------------------------------------------------------------

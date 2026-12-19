@@ -213,16 +213,18 @@ def top_track_rows(
     return tracks, durations
 
 
-# Reclamo de una fila: se alarga su plazo (arrendamiento) y se devuelve. Si el proceso cae o la petición falla
-# sin escribir, la fila vuelve a estar pendiente cuando vence el arrendamiento.
+# Reclamo de una fila: se escribe sólo su arrendamiento (`*_claimed_until`) y se devuelve. El plazo de refresco
+# (`*_next_due_at`) decide la caducidad de lo leído y sólo lo escribe quien guarda un resultado. Si el proceso cae o
+# la petición falla sin escribir, la fila vuelve a estar pendiente cuando vence el arrendamiento.
 _CLAIM_SQL = {
     kind: text(
         "WITH picked AS ("
         "SELECT artist_key, external_id FROM graph_artist "
         "WHERE provider = 'listenbrainz' AND external_id IS NOT NULL "
         f"AND ({column}_next_due_at IS NULL OR {column}_next_due_at <= now()) "
+        f"AND ({column}_claimed_until IS NULL OR {column}_claimed_until <= now()) "
         f"ORDER BY {column}_next_due_at NULLS FIRST, artist_key LIMIT 1 FOR UPDATE SKIP LOCKED) "
-        f"UPDATE graph_artist g SET {column}_next_due_at = now() + make_interval(secs => :lease_seconds) "
+        f"UPDATE graph_artist g SET {column}_claimed_until = now() + make_interval(secs => :lease_seconds) "
         "FROM picked WHERE g.provider = 'listenbrainz' AND g.artist_key = picked.artist_key "
         "RETURNING g.artist_key, picked.external_id"
     )
@@ -238,7 +240,7 @@ _SELECT_PREVIOUS_STATUS = {
 _UPDATE_STATUS = {
     kind: text(
         f"UPDATE graph_artist SET {column}_status = :status, {column}_next_due_at = :next_due_at, "
-        "normalizer_version = :version WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+        f"{column}_claimed_until = NULL, normalizer_version = :version WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
     )
     for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
 }
@@ -277,8 +279,9 @@ _CLAIM_TAG_SQL = text(
     "WITH picked AS ("
     "SELECT tag_key, tag_name FROM graph_tag "
     "WHERE provider = 'listenbrainz' AND (next_due_at IS NULL OR next_due_at <= now()) "
+    "AND (claimed_until IS NULL OR claimed_until <= now()) "
     "ORDER BY next_due_at NULLS FIRST, tag_key LIMIT 1 FOR UPDATE SKIP LOCKED) "
-    "UPDATE graph_tag g SET next_due_at = now() + make_interval(secs => :lease_seconds) "
+    "UPDATE graph_tag g SET claimed_until = now() + make_interval(secs => :lease_seconds) "
     "FROM picked WHERE g.provider = 'listenbrainz' AND g.tag_key = picked.tag_key "
     "RETURNING g.tag_key, picked.tag_name"
 )
@@ -286,7 +289,8 @@ _SELECT_PREVIOUS_TAG_STATUS = text(
     "SELECT status FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :tag_key FOR UPDATE"
 )
 _UPDATE_TAG_STATUS = text(
-    "UPDATE graph_tag SET status = :status, next_due_at = :next_due_at, normalizer_version = :version "
+    "UPDATE graph_tag SET status = :status, next_due_at = :next_due_at, claimed_until = NULL, "
+    "normalizer_version = :version "
     "WHERE provider = 'listenbrainz' AND tag_key = :tag_key"
 )
 _DELETE_TAG_TRACKS = text("DELETE FROM graph_tag_track WHERE provider = 'listenbrainz' AND tag_key = :tag_key")

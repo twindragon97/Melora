@@ -5,6 +5,10 @@ from datetime import UTC, datetime, timedelta
 
 from melora.catalog.normalization import normalize_name, normalize_title
 from melora.listenbrainz.graph_writer import (
+    _CLAIM_SQL,
+    _CLAIM_TAG_SQL,
+    _UPDATE_STATUS,
+    _UPDATE_TAG_STATUS,
     PostgresListenBrainzGraphStore,
     replaces_rows,
     similar_rows,
@@ -177,6 +181,18 @@ async def test_un_vacio_sobre_datos_ok_no_toca_las_filas_hijas_y_usa_el_plazo_co
     update_params = next(params for sql, params in connection.statements if sql.startswith("UPDATE"))
     assert update_params["next_due_at"] == due["retry_due_at"]
     assert update_params["status"] == "empty"
+
+
+def test_el_sql_del_reclamo_solo_escribe_el_arriendo_y_el_guardado_lo_limpia() -> None:
+    claims = [str(sql) for sql in _CLAIM_SQL.values()] + [str(_CLAIM_TAG_SQL)]
+    assert len(claims) == 4
+    for sql in claims:
+        set_clause = sql.split(" SET ", 1)[1].split(" FROM ", 1)[0]
+        assert "claimed_until = now()" in set_clause
+        assert "next_due_at" not in set_clause
+        assert "claimed_until IS NULL OR" in sql
+    for sql in [str(sql) for sql in _UPDATE_STATUS.values()] + [str(_UPDATE_TAG_STATUS)]:
+        assert "claimed_until = NULL" in sql
 
 
 async def test_sin_fila_no_se_escribe_nada() -> None:
