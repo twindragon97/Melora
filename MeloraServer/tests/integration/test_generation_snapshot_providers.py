@@ -70,18 +70,28 @@ async def drop_tag_rows(e: E) -> None:
 
 
 async def put_artist(
-    e: E, provider: str, key: str, *, similar: bool = True, top_tracks: bool = True, tags: bool = True
+    e: E,
+    provider: str,
+    key: str,
+    *,
+    similar: bool = True,
+    top_tracks: bool = True,
+    tags: bool = True,
+    similar_due: datetime | None = DUE,
 ) -> None:
     e.cache_keys.append(key)
     await e.x(
         "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
-        "top_tracks_status, tags_status) VALUES (:p, :k, :n, 1, :s, :t, :g)",
+        "top_tracks_status, tags_status, similar_next_due_at, top_tracks_next_due_at, tags_next_due_at) "
+        "VALUES (:p, :k, :n, 1, :s, :t, :g, :sd, :due, :due)",
         p=provider,
         k=key,
         n=f"{key} {provider}",
         s="ok" if similar else None,
         t="ok" if top_tracks else None,
         g="ok" if tags else None,
+        sd=similar_due,
+        due=DUE,
     )
 
 
@@ -262,6 +272,58 @@ async def test_both_providers_readable_merge_the_same_neighbour_track_and_tag_tr
         assert set(snapshot.contributing[ARTIST_TAGS]) == {LASTFM, LISTENBRAINZ}
     finally:
         await drop_tag_rows(e)
+
+
+async def seed_similar_row(e: E, provider: str, similar_due: datetime | None):
+    """Una semilla con un vecino guardado por `provider`, con ese plazo de refresco en la fila de la semilla."""
+    scene = Scene(e)
+    guard = await scene.sign_in()
+    await put_artist(e, provider, scene.first, similar_due=similar_due)
+    await put_artist(e, provider, scene.neighbour)
+    await put_similar(e, provider, scene.first, scene.neighbour, 0.8)
+    return scene, guard
+
+
+async def set_similar_due(e: E, scene: Scene, due: datetime | None) -> None:
+    await e.x("UPDATE graph_artist SET similar_next_due_at = :d WHERE artist_key = :k", d=due, k=scene.first)
+
+
+async def test_listenbrainz_similar_rows_are_read_only_while_not_stale(e: E) -> None:
+    now = datetime.now(timezone.utc)
+    scene, guard = await seed_similar_row(e, LISTENBRAINZ, now + timedelta(days=1))
+
+    fresh = await snapshot_of(e, guard)
+    assert set(fresh.similar.by_provider) == {LISTENBRAINZ}
+    assert scene.first in fresh.seed_graph_known and fresh.discovery_pool
+
+    await set_similar_due(e, scene, now - timedelta(days=59))  # dentro de la gracia
+    assert set((await snapshot_of(e, guard)).similar.by_provider) == {LISTENBRAINZ}
+
+    await set_similar_due(e, scene, now - timedelta(days=61))  # pasada la gracia
+    stale = await snapshot_of(e, guard)
+    assert stale.similar.by_provider == {}
+    assert stale.discovery_pool == ()
+    assert scene.first not in stale.seed_graph_known
+
+
+async def test_listenbrainz_similar_rows_without_a_due_date_are_not_read(e: E) -> None:
+    scene, guard = await seed_similar_row(e, LISTENBRAINZ, None)
+
+    snapshot = await snapshot_of(e, guard)
+
+    assert snapshot.similar.by_provider == {}
+    assert snapshot.discovery_pool == ()
+    assert scene.first not in snapshot.seed_graph_known
+
+
+async def test_lastfm_similar_rows_are_read_even_when_long_overdue(e: E) -> None:
+    scene, guard = await seed_similar_row(e, LASTFM, datetime.now(timezone.utc) - timedelta(days=61))
+
+    snapshot = await snapshot_of(e, guard)
+
+    assert set(snapshot.similar.by_provider) == {LASTFM}
+    assert snapshot.discovery_pool
+    assert scene.first in snapshot.seed_graph_known
 
 
 async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_and_top_tracks_cannot_be_fetched(

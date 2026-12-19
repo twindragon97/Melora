@@ -110,8 +110,8 @@ async def test_artist_tags_only_come_from_the_readable_providers(e: E) -> None:
     try:
         for provider, tag_key in (("lastfm", "rock"), ("listenbrainz", "jazz")):
             await e.x(
-                "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version) "
-                "VALUES (:p, :a, 'Ana', 1)",
+                "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, tags_next_due_at) "
+                "VALUES (:p, :a, 'Ana', 1, now() + interval '7 days')",
                 p=provider, a=artist,
             )
             await e.x(
@@ -126,6 +126,10 @@ async def test_artist_tags_only_come_from_the_readable_providers(e: E) -> None:
         assert [(tag.tag_key, tag.provider) for tag in only_lastfm] == [("rock", "lastfm")]
         assert [(tag.tag_key, tag.provider) for tag in both] == [("rock", "lastfm"), ("jazz", "listenbrainz")]
         assert await store.artist_tags([artist], readable=()) == {}
+
+        await e.x("UPDATE graph_artist SET tags_next_due_at = now() - interval '61 days' WHERE artist_key = :a", a=artist)
+        stale = (await store.artist_tags([artist], readable=("listenbrainz", "lastfm")))[artist]
+        assert [(tag.tag_key, tag.provider) for tag in stale] == [("rock", "lastfm")]  # sólo la de ListenBrainz caduca
     finally:
         await e.x("DELETE FROM graph_artist WHERE artist_key = :a", a=artist)
 

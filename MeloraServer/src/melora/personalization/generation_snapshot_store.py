@@ -34,6 +34,15 @@ from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.genre_mix import select_genre_tags
 from melora.lastfm.gate_store import read_gate_state
+from melora.personalization.graph_freshness import (
+    GRACE_PARAMS,
+    SIMILAR_DUE,
+    TAG_DUE,
+    TAGS_DUE,
+    TOP_TRACKS_DUE,
+    child_row_fresh,
+    own_row_fresh,
+)
 from melora.personalization.graph_provider_access import (
     ARTIST_TAGS,
     ARTIST_TOP_TRACKS,
@@ -77,40 +86,46 @@ _SELECT_LISTENS_SINCE = text(
     "WHERE listen.user_id = :user_id AND listen.started_at >= :since GROUP BY artist.name_normalized"
 )
 _SELECT_SIMILAR = text(
-    "SELECT provider, artist_key, similar_key, match FROM graph_similar_artist "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[]))"
+    "SELECT c.provider, c.artist_key, c.similar_key, c.match FROM graph_similar_artist c "
+    "WHERE c.artist_key = ANY(CAST(:keys AS text[])) AND c.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {child_row_fresh('c', SIMILAR_DUE)}"
 )
 # El nombre con el que el proveedor listó al artista del pool: gana el primero en el orden fijo de proveedores
 # (no el de mayor `match`, que no es comparable entre proveedores) y, dentro de él, el de mayor `match`.
 _SELECT_POOL_NAMES = text(
-    "SELECT DISTINCT ON (similar_key) similar_key, similar_name FROM graph_similar_artist "
-    "WHERE similar_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
-    "ORDER BY similar_key, array_position(CAST(:order AS text[]), provider), match DESC, artist_key"
+    "SELECT DISTINCT ON (c.similar_key) c.similar_key, c.similar_name FROM graph_similar_artist c "
+    "WHERE c.similar_key = ANY(CAST(:keys AS text[])) AND c.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {child_row_fresh('c', SIMILAR_DUE)} "
+    "ORDER BY c.similar_key, array_position(CAST(:order AS text[]), c.provider), c.match DESC, c.artist_key"
 )
-# Una fila por artista: si algún proveedor legible ya respondió sobre similares y sobre pistas.
+# Una fila por artista: si algún proveedor legible ya respondió sobre similares y sobre pistas. Una fila de
+# ListenBrainz caducada no cuenta como respuesta.
 _SELECT_RADIO_GRAPH_KNOWN = text(
     "SELECT k.artist_key, "
-    "COALESCE(bool_or(g.provider = ANY(CAST(:similar_readable AS text[])) AND g.similar_status IS NOT NULL), "
-    "false) AS similar_known, "
-    "COALESCE(bool_or(g.provider = ANY(CAST(:top_tracks_readable AS text[])) AND g.top_tracks_status IS NOT NULL), "
-    "false) AS top_tracks_known "
+    "COALESCE(bool_or(g.provider = ANY(CAST(:similar_readable AS text[])) AND g.similar_status IS NOT NULL "
+    f"AND {own_row_fresh('g', SIMILAR_DUE)}), false) AS similar_known, "
+    "COALESCE(bool_or(g.provider = ANY(CAST(:top_tracks_readable AS text[])) AND g.top_tracks_status IS NOT NULL "
+    f"AND {own_row_fresh('g', TOP_TRACKS_DUE)}), false) AS top_tracks_known "
     "FROM unnest(CAST(:keys AS text[])) AS k(artist_key) "
     "LEFT JOIN graph_artist g ON g.artist_key = k.artist_key GROUP BY k.artist_key"
 )
 # Para decidir si un mix sembrado dejó de ser candidato basta el grafo de similares; las pistas no entran en la selección.
 _SELECT_SIMILAR_KNOWN = text(
-    "SELECT DISTINCT artist_key FROM graph_artist WHERE artist_key = ANY(CAST(:keys AS text[])) "
-    "AND similar_status IS NOT NULL AND provider = ANY(CAST(:readable AS text[]))"
+    "SELECT DISTINCT g.artist_key FROM graph_artist g WHERE g.artist_key = ANY(CAST(:keys AS text[])) "
+    "AND g.similar_status IS NOT NULL AND g.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {own_row_fresh('g', SIMILAR_DUE)}"
 )
 _SELECT_TOP_TRACKS = text(
-    "SELECT provider, artist_key, title_key, title, rank FROM graph_artist_top_track "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
-    "ORDER BY artist_key, rank, title_key"
+    "SELECT c.provider, c.artist_key, c.title_key, c.title, c.rank FROM graph_artist_top_track c "
+    "WHERE c.artist_key = ANY(CAST(:keys AS text[])) AND c.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {child_row_fresh('c', TOP_TRACKS_DUE)} "
+    "ORDER BY c.artist_key, c.rank, c.title_key"
 )
 _SELECT_ARTIST_NAMES = text(
-    "SELECT DISTINCT ON (artist_key) artist_key, artist_name FROM graph_artist "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
-    "ORDER BY artist_key, array_position(CAST(:order AS text[]), provider)"
+    "SELECT DISTINCT ON (g.artist_key) g.artist_key, g.artist_name FROM graph_artist g "
+    "WHERE g.artist_key = ANY(CAST(:keys AS text[])) AND g.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {own_row_fresh('g', TOP_TRACKS_DUE)} "
+    "ORDER BY g.artist_key, array_position(CAST(:order AS text[]), g.provider)"
 )
 _SELECT_SIGNAL_NAMES = text(
     "SELECT DISTINCT ON (artist_key, title_key) artist_key, title_key, artist_name, title "
@@ -119,14 +134,16 @@ _SELECT_SIGNAL_NAMES = text(
     "ORDER BY artist_key, title_key, kind, period"
 )
 _SELECT_ARTIST_TAGS = text(
-    "SELECT provider, artist_key, tag_key, tag_name, weight FROM graph_artist_tag "
-    "WHERE artist_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
-    "ORDER BY artist_key, array_position(CAST(:order AS text[]), provider), weight DESC, tag_key"
+    "SELECT c.provider, c.artist_key, c.tag_key, c.tag_name, c.weight FROM graph_artist_tag c "
+    "WHERE c.artist_key = ANY(CAST(:keys AS text[])) AND c.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {child_row_fresh('c', TAGS_DUE)} "
+    "ORDER BY c.artist_key, array_position(CAST(:order AS text[]), c.provider), c.weight DESC, c.tag_key"
 )
 _SELECT_TAG_TRACKS = text(
-    "SELECT provider, tag_key, artist_key, title_key, artist_name, title, rank FROM graph_tag_track "
-    "WHERE tag_key = ANY(CAST(:keys AS text[])) AND provider = ANY(CAST(:readable AS text[])) "
-    "ORDER BY tag_key, rank"
+    "SELECT c.provider, c.tag_key, c.artist_key, c.title_key, c.artist_name, c.title, c.rank FROM graph_tag_track c "
+    "WHERE c.tag_key = ANY(CAST(:keys AS text[])) AND c.provider = ANY(CAST(:readable AS text[])) "
+    f"AND {child_row_fresh('c', TAG_DUE, parent_table='graph_tag', key='tag_key')} "
+    "ORDER BY c.tag_key, c.rank"
 )
 _NEVER_DUE = timedelta(days=36500)
 # La radio `on_demand` no vence sola: `_read_progress` aplica `radio_regeneration_requested` a estas columnas.
@@ -330,7 +347,7 @@ class PostgresGenerationSnapshotStore:
 
 
 def _graph_params(keys: list[str], readable: tuple[str, ...]) -> dict[str, Any]:
-    return {"keys": keys, "readable": list(readable), "order": list(GRAPH_PROVIDERS)}
+    return {"keys": keys, "readable": list(readable), "order": list(GRAPH_PROVIDERS), **GRACE_PARAMS}
 
 
 async def _read_radio_graph_known(
@@ -348,6 +365,7 @@ async def _read_radio_graph_known(
             "keys": artist_keys,
             "similar_readable": list(readable[SIMILAR_ARTISTS]),
             "top_tracks_readable": list(readable[ARTIST_TOP_TRACKS]),
+            **GRACE_PARAMS,
         },
     )
     return known_radio_graph(rows.mappings(), fetchable)
@@ -358,7 +376,9 @@ async def _read_similar_known(
 ) -> frozenset[str]:
     if not artist_keys or not readable:
         return frozenset()
-    rows = await connection.execute(_SELECT_SIMILAR_KNOWN, {"keys": artist_keys, "readable": list(readable)})
+    rows = await connection.execute(
+        _SELECT_SIMILAR_KNOWN, {"keys": artist_keys, "readable": list(readable), **GRACE_PARAMS}
+    )
     return frozenset(row.artist_key for row in rows)
 
 
