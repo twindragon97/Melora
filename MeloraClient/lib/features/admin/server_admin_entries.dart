@@ -48,7 +48,10 @@ String providersEntrySubtitle(WidgetRef ref) {
   if (result is! AdminProvidersApplied) {
     return AppStrings.providersUnknown;
   }
-  final int attention = providersNeedingAttention(result.providers);
+  final int attention = providersNeedingAttention(
+    result.providers,
+    listenbrainz: result.listenbrainz,
+  );
   return attention == 0
       ? AppStrings.providersAllWorking
       : AppStrings.providersNeedAttention(attention);

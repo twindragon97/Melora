@@ -108,11 +108,20 @@ ProviderChip listenbrainzChip(ListenbrainzReport report) {
 
 /// Cuántos proveedores piden atención: los que no están en Working,
 /// Configured ni Not configured.
-int providersNeedingAttention(List<ProviderReport> reports) => reports
-    .where(
-      (ProviderReport report) => !_quietChips.contains(providerChip(report)),
-    )
-    .length;
+int providersNeedingAttention(
+  List<ProviderReport> reports, {
+  ListenbrainzReport? listenbrainz,
+}) {
+  final int listed = reports
+      .where(
+        (ProviderReport report) => !_quietChips.contains(providerChip(report)),
+      )
+      .length;
+  final bool listenbrainzNeedsAttention =
+      listenbrainz != null &&
+      !_quietChips.contains(listenbrainzChip(listenbrainz));
+  return listenbrainzNeedsAttention ? listed + 1 : listed;
+}
 
 final FutureProvider<AdminProvidersResult> adminProvidersProvider =
     FutureProvider.autoDispose<AdminProvidersResult>((Ref ref) {

@@ -72,6 +72,35 @@ void main() {
     }
   });
 
+  test('el Test de ListenBrainz espera más que el plazo general', () async {
+    final _Adapter adapter = _Adapter(200, _ok());
+    await _test(adapter, ProviderKind.listenbrainz);
+    expect(
+      adapter.calls.single.uri.toString(),
+      'http://melora.test/api/v1/admin/providers/listenbrainz/test',
+    );
+    expect(
+      adapter.calls.single.receiveTimeout,
+      kListenbrainzTestReceiveTimeout,
+    );
+    expect(
+      adapter.calls.single.receiveTimeout! >= const Duration(seconds: 190),
+      isTrue,
+    );
+  });
+
+  test('los demas Tests no cambian el plazo del cliente', () async {
+    for (final ProviderKind kind in <ProviderKind>[
+      ProviderKind.youtubeMusic,
+      ProviderKind.spotifyImport,
+      ProviderKind.lastfm,
+    ]) {
+      final _Adapter adapter = _Adapter(200, _ok());
+      await _test(adapter, kind);
+      expect(adapter.calls.single.receiveTimeout, isNull);
+    }
+  });
+
   test('200 failed con motivo', () async {
     final ProviderTestOutcome outcome = await _test(
       _Adapter(200, _ok()),

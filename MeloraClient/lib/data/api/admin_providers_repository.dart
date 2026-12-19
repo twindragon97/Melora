@@ -39,7 +39,16 @@ class ListenbrainzReport {
   final bool isTokenConfigured;
   final List<ListenbrainzCapability> capabilities;
 
+  static const Set<String> _knownCapabilityIds = <String>{
+    'similar_artists',
+    'artist_tags',
+    'artist_top_tracks',
+    'tag_tracks',
+    'track_duration',
+  };
+
   /// `null` si el bloque no tiene la forma del contrato: sin fila, sin error.
+  /// Una capacidad rota o desconocida se ignora sin tirar las demás.
   static ListenbrainzReport? fromJson(Object? json) {
     if (json is! Map<String, dynamic>) {
       return null;
@@ -52,8 +61,9 @@ class ListenbrainzReport {
     final List<ListenbrainzCapability> capabilities =
         <ListenbrainzCapability>[];
     for (final Object? item in list) {
-      if (item is! Map<String, dynamic> || item['id'] is! String) {
-        return null;
+      if (item is! Map<String, dynamic> ||
+          !_knownCapabilityIds.contains(item['id'])) {
+        continue;
       }
       capabilities.add(
         ListenbrainzCapability(
@@ -301,6 +311,10 @@ class ProviderTestForbidden extends ProviderTestOutcome {
 /// servidor prueba como mucho una vez por minuto.
 const int defaultProviderTestCooldownSeconds = 60;
 
+/// El Test de ListenBrainz hace dos peticiones de 9 a 15 s cada una y el
+/// servidor le da hasta 190 s; el plazo general de 8 s lo cortaría siempre.
+const Duration kListenbrainzTestReceiveTimeout = Duration(seconds: 200);
+
 String _providerPathId(ProviderKind kind) => switch (kind) {
   ProviderKind.youtubeMusic => 'youtube_music',
   ProviderKind.spotifyImport => 'spotify_import',
@@ -350,6 +364,9 @@ class DioAdminProvidersRepository implements AdminProvidersRepository {
     try {
       final Response<dynamic> response = await _dio.post<dynamic>(
         '${_trim(baseUrl)}/api/v1/admin/providers/${_providerPathId(kind)}/test',
+        options: kind == ProviderKind.listenbrainz
+            ? Options(receiveTimeout: kListenbrainzTestReceiveTimeout)
+            : null,
       );
       return ProviderTestDone.fromJson(response.data) ??
           const ProviderTestUnreachable();

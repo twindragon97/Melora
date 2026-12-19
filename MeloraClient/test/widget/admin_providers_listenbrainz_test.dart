@@ -199,6 +199,74 @@ void main() {
     expect(applied!.listenbrainz, isNull);
   });
 
+  test(
+    'una capacidad rota o desconocida se ignora y las demás se conservan',
+    () {
+      final AdminProvidersApplied applied = AdminProvidersApplied.fromJson(
+        _body(
+          listenbrainz: <String, dynamic>{
+            'token_configured': true,
+            'capabilities': <Object?>[
+              <String, dynamic>{'id': 'similar_artists', 'state': 'failing'},
+              <String, dynamic>{
+                'id': 'capability_from_the_future',
+                'state': 'ok',
+              },
+              <String, dynamic>{'state': 'ok'},
+              'basura',
+              <String, dynamic>{'id': 'tag_tracks', 'state': 'ok'},
+            ],
+          },
+        ),
+      )!;
+      final ListenbrainzReport report = applied.listenbrainz!;
+      expect(report.capabilities.map((c) => c.id), <String>[
+        'similar_artists',
+        'tag_tracks',
+      ]);
+      expect(listenbrainzChip(report), ProviderChip.havingProblems);
+    },
+  );
+
+  test('ListenBrainz con problemas suma al contador de atención', () {
+    final AdminProvidersApplied failing = AdminProvidersApplied.fromJson(
+      _body(
+        listenbrainz: _listenbrainz(
+          token: true,
+          states: <String, String>{'artist_tags': 'failing'},
+        ),
+      ),
+    )!;
+    final AdminProvidersApplied calm = AdminProvidersApplied.fromJson(
+      _body(listenbrainz: _listenbrainz(token: true)),
+    )!;
+    final AdminProvidersApplied noData = AdminProvidersApplied.fromJson(
+      _body(listenbrainz: _listenbrainz(token: true, fallbackState: 'unknown')),
+    )!;
+    expect(
+      providersNeedingAttention(
+        failing.providers,
+        listenbrainz: failing.listenbrainz,
+      ),
+      1,
+    );
+    expect(providersNeedingAttention(failing.providers), 0);
+    expect(
+      providersNeedingAttention(
+        calm.providers,
+        listenbrainz: calm.listenbrainz,
+      ),
+      0,
+    );
+    expect(
+      providersNeedingAttention(
+        noData.providers,
+        listenbrainz: noData.listenbrainz,
+      ),
+      0,
+    );
+  });
+
   for (final MeloraShell shell in <MeloraShell>[
     MeloraShell.mobile,
     MeloraShell.desktop,
