@@ -106,6 +106,29 @@ async def test_un_lote_de_fallos_no_pide_repetir_sin_esperar_y_aplaza_a_cada_uno
     assert sum("UPDATE personalization_readiness" in sql for sql in engine.statements) == 2
 
 
+async def test_un_cerrojo_ocupado_no_aplaza_al_usuario_ni_corta_la_pasada() -> None:
+    from melora.platform.errors import PersonalizationLockTimeoutError
+
+    busy, fine = uuid.uuid4(), uuid.uuid4()
+    seen: list[uuid.UUID] = []
+
+    class FirstIsBusy:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            seen.append(user_id)
+            if user_id == busy:
+                raise PersonalizationLockTimeoutError("busy")
+
+    engine = _FakeEngine(due=[busy, fine])
+    sweep = ReadinessSweep(engine, FirstIsBusy(), batch=2)  # type: ignore[arg-type]
+
+    batch_was_full = await sweep.run_pass()
+
+    assert seen == [busy, fine]
+    assert batch_was_full is False
+    # Sin aplazo: el «evaluar ya» de quien lo adelantó se conserva.
+    assert not any("UPDATE personalization_readiness" in sql for sql in engine.statements)
+
+
 async def test_una_pasada_rota_no_tumba_el_bucle() -> None:
     stop = asyncio.Event()
     calls = 0

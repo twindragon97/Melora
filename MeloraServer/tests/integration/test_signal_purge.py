@@ -509,6 +509,7 @@ async def test_revincular_la_misma_cuenta_conserva_mixes_y_no_avisa(p: P) -> Non
 async def test_auth_error_borra_mixes_solo_a_los_siete_dias(p: P, age: timedelta, purged: bool) -> None:
     guard = await p.user(status="auth_error")
     other = await p.user(status="auth_error")
+    await p.fill(guard)
     await p.seed_generated(guard)
     await p.seed_generated(other)
     await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - age)
@@ -539,13 +540,33 @@ async def test_unknown_user_vencido_no_borra_mixes(p: P) -> None:
     assert scopes == []
 
 
-async def test_auth_error_vencido_solo_con_mixes_tambien_se_borra(p: P) -> None:
+async def test_auth_error_vencido_solo_con_mixes_y_readiness_no_se_vuelve_a_purgar(p: P) -> None:
+    """El barrido recrea readiness y mixes con el historial propio: no son «algo de Last.fm por borrar»."""
     guard = await p.user(status="auth_error")
+    await p.fill(guard)
     await p.seed_generated(guard)
     await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - GRACE)
 
     assert await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT) == 1
     assert await p.generated_shape(guard) == GENERATED_NONE
+
+    # Lo que hace el barrido después: readiness nueva y mixes nuevos, ya sin nada de Last.fm.
+    await p.x(
+        "INSERT INTO personalization_readiness (user_id, engine_state, published_state, reason_code, "
+        "dimensions, next_eval_at) VALUES (:u, 'ready', 'ready', 'ready', CAST('{}' AS jsonb), :n)",
+        u=guard.user_id,
+        n=NOW,
+    )
+    await p.x(
+        "INSERT INTO mix (id, user_id, kind, slot, current_generation, generated_at, is_filling, next_due_at) "
+        "VALUES (:m, :u, 'discovery', 0, 1, now(), false, now())",
+        m=uuid.uuid4(),
+        u=guard.user_id,
+    )
+
+    assert await asyncio.wait_for(p.purger.purge_expired(NOW), STEP_TIMEOUT) == 0
+    assert await p.count("mix", guard) == 1
+    assert await p.count("personalization_readiness", guard) == 1
 
 
 # 4. Concurrencia -------------------------------------------------------------------------------------

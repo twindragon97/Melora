@@ -60,14 +60,13 @@ _RESET_GENERATION_STATE = text(
     "cycle_turns = 0 WHERE user_id = :user_id"
 )
 _DELETE_RECOMMENDATION_SETS = text("DELETE FROM recommendation_set WHERE user_id = :user_id")
-# Sólo los que aún tienen algo que borrar: si no, cada hora se repetiría la purga (y su aviso) en vano.
+# Sólo los que aún tienen algo de Last.fm que borrar: si no, cada hora se repetiría la purga (y su aviso) en vano.
+# La readiness y los mixes no cuentan: el barrido de readiness los recrea para todo usuario con su historial propio,
+# y contarlos haría que se perdieran los mixes nuevos cada hora.
 _EXPIRED_AUTH_ERROR_USERS = text(
     "SELECT l.user_id FROM lastfm_link l WHERE l.status = 'auth_error' AND l.status_changed_at <= :cutoff AND ("
     "EXISTS (SELECT 1 FROM personalization_signal WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM lastfm_signal_sync WHERE user_id = l.user_id) "
-    "OR EXISTS (SELECT 1 FROM personalization_readiness WHERE user_id = l.user_id) "
-    "OR EXISTS (SELECT 1 FROM mix WHERE user_id = l.user_id) "
-    "OR EXISTS (SELECT 1 FROM recommendation_set WHERE user_id = l.user_id) "
     # Quien sólo tiene loved (vació sus señales o ya se le purgaron) también entra.
     "OR EXISTS (SELECT 1 FROM lastfm_loved_item WHERE user_id = l.user_id) "
     "OR EXISTS (SELECT 1 FROM lastfm_loved_sync WHERE user_id = l.user_id))"
@@ -190,11 +189,19 @@ class PostgresSignalPurger:
             unknown_users = [row[0] for row in await connection.execute(_UNKNOWN_USER_FOR_TOO_LONG, {"cutoff": cutoff})]
         purged = 0
         for user_id in auth_error_users:
-            purged += await self._purge_if_still_expired(user_id, cutoff, status="auth_error")
+            purged += await self._purge_one_user(user_id, cutoff, status="auth_error")
         for user_id in unknown_users:
             if user_id not in auth_error_users:
-                purged += await self._purge_if_still_expired(user_id, cutoff, status="linked")
+                purged += await self._purge_one_user(user_id, cutoff, status="linked")
         return purged
+
+    async def _purge_one_user(self, user_id: UUID, cutoff: datetime, *, status: str) -> int:
+        """Un fallo (p. ej. el cerrojo del usuario ocupado) no corta la pasada de los demás: se reintenta a la hora."""
+        try:
+            return await self._purge_if_still_expired(user_id, cutoff, status=status)
+        except Exception as error:
+            logger.warning("signals.grace_purge_failed user=%s error=%s", user_id, type(error).__name__)
+            return 0
 
     async def _purge_if_still_expired(self, user_id: UUID, cutoff: datetime, *, status: str) -> int:
         """Vuelve a comprobar con el vínculo bloqueado: entre la búsqueda y aquí pudo revincularse o leerse bien."""

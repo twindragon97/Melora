@@ -42,6 +42,8 @@ STEP_TIMEOUT = 30
 WAIT_BLOCKED_SECONDS = 10.0
 KEYRING = Keyring(active_version=1, keys_by_version={1: os.urandom(32)})
 SURFACE = "quick_picks"
+USER_LOCK_CLASSID = 16
+INSTANCE_GATE_CLASSID = 17
 
 
 @pytest.fixture(autouse=True)
@@ -67,13 +69,23 @@ def sqlstates_in(error: BaseException | None) -> list[str]:
     return found
 
 
-async def wait_until_blocked(p: P, expected: int = 1) -> None:
+async def wait_until_blocked(p: P, classid: int, expected: int = 1) -> None:
+    """Espera a que haya `expected` sesiones de esta base esperando el cerrojo consultivo `classid`.
+
+    Sólo cuenta la base actual y esa clave: `pg_locks` es del clúster entero y otras bases de pruebas, o otra espera
+    del mismo test, darían por bloqueada a una sesión que todavía no ha llegado.
+    """
     deadline = asyncio.get_running_loop().time() + WAIT_BLOCKED_SECONDS
     while True:
         # `pg_locks` es visible para cualquier rol; `pg_stat_activity` oculta las sesiones de otros roles.
-        if (await p.q("SELECT count(*) AS n FROM pg_locks WHERE NOT granted"))[0]["n"] >= expected:
+        waiting = await p.q(
+            "SELECT count(*) AS n FROM pg_locks WHERE NOT granted AND locktype = 'advisory' AND classid = :classid "
+            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+            classid=classid,
+        )
+        if waiting[0]["n"] >= expected:
             return
-        assert asyncio.get_running_loop().time() < deadline, "el borrado no llegó a bloquearse"
+        assert asyncio.get_running_loop().time() < deadline, f"no llegaron a bloquearse {expected} sesión(es) en {classid}"
         await asyncio.sleep(0.02)
 
 
@@ -106,7 +118,7 @@ async def worker_then_delete(
             await acquire_personalization_user_lock(worker, user_id)
             await worker.execute(text(hold[0]), hold[1])
             deleting = asyncio.create_task(delete_account(p, settings, user_id))
-            await wait_until_blocked(p)
+            await wait_until_blocked(p, USER_LOCK_CLASSID)
             assert not deleting.done()
             for statement, params in then_write:
                 await worker.execute(text(statement), params)
@@ -268,7 +280,8 @@ async def write_as_stale_turn(p: P, stale: TurnGuard, pool: list[uuid.UUID]) -> 
     initial = await mixes.publish_initial(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)
     assert initial.published is False and initial.link_lost is True, "publish_initial con la época vieja"
     regeneration = await mixes.publish_regeneration(stale, (DISCOVERY, 0), pool, jitter_fraction=0.0)
-    assert regeneration.published is False, "publish_regeneration con la época vieja"
+    # El mix ya no existe tras la purga: sólo la guarda de época devuelve `link_lost`, un mix ausente daría `False` a secas.
+    assert regeneration.published is False and regeneration.link_lost is True, "publish_regeneration con la época vieja"
     assert await PostgresRecommendationStore(p.worker).save_quick_picks(stale, pool[:10]) is False
     await PostgresGenerationStateStore(p.worker).record_turn(
         stale,
@@ -326,6 +339,12 @@ async def test_la_gracia_de_auth_error_a_mitad_de_turno_no_resucita_nada(p: P) -
     guard = await p.user(status="auth_error", key=f"orig{p.tag}")
     pool = await tracks(p, 12)
     await publish_previous_account_data(p, guard, pool)
+    # La purga de gracia sólo actúa si queda algo leído de Last.fm.
+    await p.x(
+        "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at) VALUES (:u, 'recent', :n)",
+        u=guard.user_id,
+        n=NOW,
+    )
     turn = await claim_turn_of(p, guard)
     await p.x("UPDATE lastfm_link SET status_changed_at = :t WHERE user_id = :u", u=guard.user_id, t=NOW - GRACE)
 
@@ -352,7 +371,7 @@ async def test_la_purga_de_instancia_espera_a_la_publicacion_en_vuelo_y_la_borra
         purging = asyncio.create_task(purge_instance_lastfm_data(p.owner))
         finished, _ = await asyncio.wait({purging}, timeout=1.0)
         assert not finished, "la purga no esperó a la publicación en vuelo"
-        await wait_until_blocked(p)
+        await wait_until_blocked(p, INSTANCE_GATE_CLASSID)
         await worker.execute(
             text("INSERT INTO recommendation_set (user_id, surface, generated_at) VALUES (:u, :s, now())"),
             {"u": guard.user_id, "s": SURFACE},
@@ -368,6 +387,36 @@ async def test_la_purga_de_instancia_espera_a_la_publicacion_en_vuelo_y_la_borra
 
 
 # 7. Radio frente al borrado --------------------------------------------------------------------------
+
+
+async def test_la_radio_y_el_borrado_esperan_los_dos_al_cerrojo_del_usuario_y_salen_sin_ciclo(
+    p: P, test_db_env: Settings
+) -> None:
+    guard = await p.user()
+    artist = await p.artist(p.name("Radio"))
+
+    async def ask_radio() -> RadioStatus:
+        async with p.api.begin() as connection:
+            outcome = await request_radio(
+                connection, guard.user_id, RadioEntryKind.ARTIST, artist, datetime.now(UTC), session_id=None
+            )
+        return outcome.status
+
+    async with p.worker.connect() as holder:
+        await acquire_personalization_instance_gate(holder, exclusive=False)
+        await acquire_personalization_user_lock(holder, guard.user_id)
+        requests = asyncio.gather(ask_radio(), delete_account(p, test_db_env, guard.user_id), return_exceptions=True)
+        # Las dos partes tienen que quedar esperando la 16: si la radio no la tomara, no llegaría a bloquearse aquí.
+        await wait_until_blocked(p, USER_LOCK_CLASSID, expected=2)
+        assert not requests.done()
+        await holder.commit()
+    results = await asyncio.wait_for(requests, STEP_TIMEOUT)
+
+    assert [state for result in results for state in sqlstates_in(result) if isinstance(result, BaseException)] == []
+    assert not any(isinstance(result, BaseException) for result in results), results
+    assert not await user_exists(p, guard.user_id)
+    assert await p.count("mix", guard) == 0
+    assert results[0] in (RadioStatus.CREATED, RadioStatus.LINK_MISSING)
 
 
 @pytest.mark.parametrize("repetition", range(8))

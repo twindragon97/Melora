@@ -151,7 +151,8 @@ class UserDeletionService:
         async with self._engine.connect() as connection:
             async with connection.begin():
                 # Los cerrojos de personalización del objetivo van antes que cualquier fila de
-                # `app_user`: el worker toma la 16 y luego lee `app_user`, y el orden inverso es un ciclo.
+                # `app_user`: el worker toma la 16 y luego escribe filas que referencian `app_user` (la FK la
+                # bloquea en modo compartido), y el orden inverso es un ciclo.
                 await acquire_personalization_instance_gate(connection, exclusive=False)
                 await acquire_personalization_user_lock(connection, target_id)
                 # Filas de `app_user` en orden de `id`.

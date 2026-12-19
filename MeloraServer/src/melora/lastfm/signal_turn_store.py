@@ -92,6 +92,8 @@ class SignalTurnStore:
 
         Con `duration_demand`, tener demanda de mixes también cuenta como trabajo, salvo para `idle_users`.
         """
+        # Lote de todos los usuarios: no toma las claves 17 y 16 (no hay un usuario al que atarlas). Crea filas y
+        # reclama con `FOR UPDATE SKIP LOCKED`, así que no espera a quien las tenga y no forma ciclo con el borrado.
         params: dict[str, object] = {"now": now}
         if self._duration_demand:
             params["idle_users"] = list(idle_users)

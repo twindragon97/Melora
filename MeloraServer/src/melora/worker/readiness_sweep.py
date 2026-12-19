@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.personalization.account_gone import is_account_gone
+from melora.platform.errors import PersonalizationLockTimeoutError
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,10 @@ class ReadinessSweep:
             try:
                 await self._evaluator.evaluate_if_due(user_id, now)
                 evaluated += 1
+            except PersonalizationLockTimeoutError:
+                # Cerrojo ocupado por otra operación del usuario: no es un fallo suyo. Sin aplazo, así no se pisa el
+                # «evaluar ya» de quien lo adelantó; la pasada siguiente (60 s) lo reintenta.
+                logger.warning("readiness.sweep_lock_busy user=%s", user_id)
             except Exception as error:  # noqa: BLE001 - un usuario roto no deja sin evaluar al resto
                 logger.error("readiness.sweep_failed user=%s (%s)", user_id, type(error).__name__)
                 await self._defer_failed(user_id, now)

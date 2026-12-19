@@ -538,6 +538,13 @@ async def test_purga_por_gracia_con_vinculo_entrega_insufficient_signals(
     owner, owner_id = await _account(test_db_env, "pz-grace")
     await _seed_link(test_db_env, owner_id, status="auth_error")
     await _seed_readiness(test_db_env, owner_id, published="warming", reason="warming")
+    # La gracia sólo purga a quien aún tiene algo de Last.fm: sin esta fila no habría nada que borrar.
+    await _owner_execute(
+        test_db_env,
+        "INSERT INTO lastfm_signal_sync (user_id, signal, next_due_at, last_outcome) "
+        "VALUES (:u, 'recent', now(), 'ok')",
+        {"u": owner_id},
+    )
     app = create_app(settings=test_db_env)
     async with _running(app, test_db_env), _client(app) as client:
         call = await _open(app, client, owner)

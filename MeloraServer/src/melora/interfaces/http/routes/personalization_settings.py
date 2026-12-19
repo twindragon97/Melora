@@ -15,6 +15,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from melora.data.advisory_lock import (
+    acquire_personalization_instance_gate,
+    acquire_personalization_user_lock,
+)
 from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
@@ -66,6 +70,10 @@ def build_personalization_settings_router(engine: AsyncEngine) -> APIRouter:
         params = {"user_id": session.user_id}
         try:
             async with engine.begin() as connection:
+                # Cerrojos antes que cualquier fila: el borrado de cuenta toma la misma secuencia, y escribir antes
+                # formaría un ciclo con él. Un cerrojo ocupado sale como 503 (`DatabaseUnavailableError`).
+                await acquire_personalization_instance_gate(connection, exclusive=False)
+                await acquire_personalization_user_lock(connection, session.user_id)
                 await connection.execute(_UPSERT, {**params, "value": body.use_listening_history})
                 await connection.execute(_BRING_FORWARD, params)
         except (OSError, SQLAlchemyError, DatabaseUnavailableError):

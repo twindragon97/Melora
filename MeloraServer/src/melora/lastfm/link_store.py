@@ -382,8 +382,9 @@ class PendingTurn:
                 self._user_id,
                 *discarded,
             )
-        # La fila de disponibilidad ya existe para todo usuario: sin adelantarla, la primera evaluación
-        # con señales esperaría al siguiente barrido.
+        # La fila de disponibilidad puede no existir (el descarte por cambio de cuenta la borra y el barrido la
+        # recrea después); entonces este UPDATE no toca nada y la crea el barrido ya vencida. Si existe, sin
+        # adelantarla la primera evaluación con señales esperaría al siguiente barrido.
         await self._connection.execute(_EVALUATE_READINESS_NOW, {"user_id": self._user_id})
         await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
         await self._audit(linked_entry)

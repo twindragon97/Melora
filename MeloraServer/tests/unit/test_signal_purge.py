@@ -273,6 +273,31 @@ def test_la_deteccion_de_la_gracia_ve_a_quien_solo_tiene_loved() -> None:
     assert "FROM lastfm_loved_item WHERE user_id = l.user_id" in sql
 
 
+def test_la_deteccion_de_la_gracia_no_cuenta_lo_que_el_barrido_recrea() -> None:
+    from melora.lastfm.signal_purge import _EXPIRED_AUTH_ERROR_USERS
+
+    sql = str(_EXPIRED_AUTH_ERROR_USERS)
+    for recreated in ("personalization_readiness", "FROM mix ", "recommendation_set"):
+        assert recreated not in sql
+
+
+def test_un_fallo_con_un_usuario_no_corta_la_pasada_de_los_demas(caplog: pytest.LogCaptureFixture) -> None:
+    from melora.platform.errors import PersonalizationLockTimeoutError
+
+    other = uuid.UUID(int=8)
+
+    class _Busy(_Connection):
+        async def execute(self, statement, params=None):  # noqa: ANN001, ANN201
+            if _SHARED_GATE in str(statement):
+                raise PersonalizationLockTimeoutError("busy")
+            return await super().execute(statement, params)
+
+    purged, engine = _purge(_candidates([USER, other], []), _Busy({}), _per_user("auth_error"))
+    assert purged == 1
+    assert len(engine.used) == 3
+    assert "PersonalizationLockTimeoutError" in caplog.text
+
+
 # --- unlink -----------------------------------------------------------------------------------------------
 
 

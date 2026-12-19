@@ -16,7 +16,7 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.error_handlers import install_error_handlers
 from melora.interfaces.http.routes import personalization_settings as module
-from melora.platform.errors import DatabaseUnavailableError
+from melora.platform.errors import DatabaseUnavailableError, PersonalizationLockTimeoutError
 
 _USER_ID = uuid.uuid4()
 _SESSION = AuthenticatedSession(
@@ -32,6 +32,10 @@ class _Result:
     def scalar_one_or_none(self) -> object:
         return self._value
 
+    def scalar_one(self) -> object:
+        # `current_setting('lock_timeout')` de los cerrojos de personalización.
+        return "0"
+
 
 class _Connection:
     def __init__(self, engine: "_Engine") -> None:
@@ -40,6 +44,8 @@ class _Connection:
     async def execute(self, statement, params=None):  # type: ignore[no-untyped-def]
         if self._engine.database_down:
             raise DatabaseUnavailableError("down")
+        if self._engine.lock_busy and "pg_advisory_xact_lock(" in str(statement):
+            raise PersonalizationLockTimeoutError("busy")
         self._engine.calls.append((str(statement), params))
         return _Result(self._engine.stored)
 
@@ -49,6 +55,7 @@ class _Engine:
         self.calls: list[tuple[str, dict]] = []
         self.stored: bool | None = None
         self.database_down = False
+        self.lock_busy = False
 
     @asynccontextmanager
     async def connect(self):  # type: ignore[no-untyped-def]
@@ -92,10 +99,25 @@ async def test_put_upserts_for_the_session_user_and_brings_evaluation_forward(va
         response = await http.put(_PATH, json={"use_listening_history": value})
     assert response.status_code == 200
     assert response.json() == {"use_listening_history": value}
-    assert [sql for sql, _ in engine.calls] == [str(module._UPSERT), str(module._BRING_FORWARD)]
-    assert engine.calls[0][1] == {"user_id": _USER_ID, "value": value}
-    assert engine.calls[1][1] == {"user_id": _USER_ID}
-    assert "INSERT INTO personalization_readiness" not in engine.calls[1][0]
+    # Las claves 17 (compartida) y 16 (usuario) van antes de cualquier fila, como en el borrado de cuenta.
+    statements = [sql for sql, _ in engine.calls]
+    upsert_at = statements.index(str(module._UPSERT))
+    gate_at = next(i for i, sql in enumerate(statements) if "pg_advisory_xact_lock_shared" in sql)
+    user_lock_at = next(i for i, sql in enumerate(statements) if "pg_advisory_xact_lock(" in sql)
+    assert gate_at < user_lock_at < upsert_at
+    assert statements[upsert_at:] == [str(module._UPSERT), str(module._BRING_FORWARD)]
+    assert engine.calls[upsert_at][1] == {"user_id": _USER_ID, "value": value}
+    assert engine.calls[upsert_at + 1][1] == {"user_id": _USER_ID}
+    assert "INSERT INTO personalization_readiness" not in statements[upsert_at + 1]
+
+
+async def test_put_with_busy_user_lock_gives_503_and_writes_nothing() -> None:
+    engine = _Engine()
+    engine.lock_busy = True
+    async with _http(engine) as http:
+        response = await http.put(_PATH, json={"use_listening_history": True})
+    assert response.status_code == 503
+    assert not any("INSERT INTO personalization_settings" in sql for sql, _ in engine.calls)
 
 
 async def test_put_ignores_a_user_id_in_the_body() -> None:
