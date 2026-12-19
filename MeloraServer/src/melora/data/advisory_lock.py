@@ -34,6 +34,8 @@ esté registrada aquí sea imposible sin añadir primero una función:
 from __future__ import annotations
 
 import logging
+import uuid
+import zlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -46,6 +48,7 @@ from melora.platform.errors import (
     MeloraError,
     MigrationLockTimeoutError,
     OwnerBootstrapLockTimeoutError,
+    PersonalizationLockTimeoutError,
 )
 
 MIGRATIONS_LOCK_CLASSID = 1
@@ -80,6 +83,14 @@ RADIO_REQUEST_LOCK_CLASSID = 14
 
 BACKUP_PASS_LOCK_CLASSID = 15
 BACKUP_PASS_LOCK_OBJID = 0
+
+PERSONALIZATION_USER_LOCK_CLASSID = 16
+
+PERSONALIZATION_INSTANCE_GATE_CLASSID = 17
+PERSONALIZATION_INSTANCE_GATE_OBJID = 0
+
+# Espera máxima por las claves 16 y 17, la misma que la de las demás claves por usuario.
+PERSONALIZATION_LOCK_TIMEOUT_MS = 5000
 
 logger = logging.getLogger(__name__)
 
@@ -276,6 +287,81 @@ async def acquire_radio_request_lock(
             "No se pudo obtener el advisory lock de radios on_demand "
             f"(classid=14) dentro de {lock_timeout_ms} ms."
         ),
+    )
+
+
+def personalization_user_lock_objid(user_id: uuid.UUID) -> int:
+    """`objid` de la clave 16: CRC32 de los bytes del UUID, como `int4` con signo.
+
+    Misma derivación que la clave 5. Una colisión sólo serializa a dos usuarios sin relación.
+    """
+    unsigned = zlib.crc32(user_id.bytes)
+    return unsigned - 2**32 if unsigned >= 2**31 else unsigned
+
+
+async def _acquire_personalization_lock(
+    connection: AsyncConnection,
+    *,
+    statement: str,
+    classid: int,
+    objid: int,
+    description: str,
+) -> None:
+    """Toma un advisory lock de personalización y **restaura** el `lock_timeout` previo.
+
+    A diferencia de `_acquire_advisory_xact_lock`, no deja el plazo de espera puesto durante el resto de
+    la transacción: las sentencias siguientes (esperas de fila) conservan el que tenían. Si el lock vence,
+    la transacción queda abortada por PostgreSQL y no hay nada que restaurar.
+    """
+    previous_timeout = (
+        await connection.execute(text("SELECT current_setting('lock_timeout')"))
+    ).scalar_one()
+    await connection.execute(
+        text(f"SET LOCAL lock_timeout = '{PERSONALIZATION_LOCK_TIMEOUT_MS}ms'")
+    )
+    try:
+        await connection.execute(text(statement), {"classid": classid, "objid": objid})
+    except DBAPIError as exc:
+        if not is_lock_timeout(exc):
+            raise
+        raise PersonalizationLockTimeoutError(
+            f"No se pudo obtener el advisory lock de {description} (classid={classid}) "
+            f"dentro de {PERSONALIZATION_LOCK_TIMEOUT_MS} ms."
+        ) from exc
+    await connection.execute(
+        text("SELECT set_config('lock_timeout', :previous, true)"), {"previous": previous_timeout}
+    )
+
+
+async def acquire_personalization_user_lock(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Clave 16, por usuario: serializa lo que se escribe de personalización de ese usuario.
+
+    Debe ser la primera sentencia de la transacción que escribe en esas tablas, y en el borrado
+    va antes de bloquear `app_user`. Si vence, `PersonalizationLockTimeoutError`.
+    """
+    await _acquire_personalization_lock(
+        connection,
+        statement="SELECT pg_advisory_xact_lock(:classid, :objid)",
+        classid=PERSONALIZATION_USER_LOCK_CLASSID,
+        objid=personalization_user_lock_objid(user_id),
+        description="personalización por usuario",
+    )
+
+
+async def acquire_personalization_instance_gate(
+    connection: AsyncConnection, *, exclusive: bool
+) -> None:
+    """Clave 17, global: compartida para quien escribe de un usuario, exclusiva para la purga de instancia.
+
+    Se toma justo antes de la clave 16. Si vence, `PersonalizationLockTimeoutError`.
+    """
+    function = "pg_advisory_xact_lock" if exclusive else "pg_advisory_xact_lock_shared"
+    await _acquire_personalization_lock(
+        connection,
+        statement=f"SELECT {function}(:classid, :objid)",
+        classid=PERSONALIZATION_INSTANCE_GATE_CLASSID,
+        objid=PERSONALIZATION_INSTANCE_GATE_OBJID,
+        description="la puerta de instancia de personalización",
     )
 
 

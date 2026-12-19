@@ -48,6 +48,10 @@ class OwnerBootstrapLockTimeoutError(MeloraError):
     """No se pudo obtener el advisory lock de bootstrap del Owner (clave 2) a tiempo."""
 
 
+class PersonalizationLockTimeoutError(MeloraError):
+    """No se pudo obtener a tiempo un advisory lock de personalización (clave 16 o 17)."""
+
+
 class SchemaMismatchError(MeloraError):
     """La versión de esquema de la base de datos no coincide con la del código."""
 
