@@ -75,7 +75,7 @@ class ArtistCounts:
 @dataclass(frozen=True, slots=True)
 class ReadinessInputs:
     is_linked: bool
-    #: Al menos una fila de señal de Last.fm.
+    #: Al menos una señal de gusto: una fila de Last.fm o, con el historial permitido, una escucha propia.
     has_lastfm_signal: bool
     #: `Use my history`. Apagado sólo ignora `listen`; nada se borra.
     use_listening_history: bool

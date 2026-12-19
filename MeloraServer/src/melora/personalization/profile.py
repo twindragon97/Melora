@@ -5,8 +5,8 @@ Datos de entrada a datos de salida: sin base, sin red y sin reloj. La lectura de
 Reglas:
 - `peso(a)` es el de `artist_weight` (`max` y no suma).
 - Semillas: las `seed_count` de mayor peso; en un empate, por `artist_key`. Peso 0 no es semilla.
-- Locales: suben el peso y aportan pistas conocidas, pero un artista sólo local (sin ninguna señal de
-  Last.fm) no pide similares: la semilla lleva `can_expand = False`.
+- Locales: suben el peso y aportan pistas conocidas, y también piden similares: toda semilla lleva
+  `can_expand = True`, tenga o no señal de Last.fm (el grafo sale de ListenBrainz si Last.fm no está).
 - `use_listening_history = false`: `listen` no se lee en absoluto (ni peso, ni conocidas, ni
   familiaridad). Likes y seguidos siguen contando.
 - Conocidas: unión por `(artist_key, title_key)` de top_track, loved, recent_track, likes y, con el
@@ -83,16 +83,8 @@ def build_profile(
     weighted = [(key, artist_weight(artist, use_listening_history)) for key, artist in zip(keys, counts, strict=True)]
     ranked = sorted((item for item in weighted if item[1] > 0), key=lambda item: (-item[1], item[0]))
 
-    lastfm_signal_artists = (
-        {key for key, plays in lastfm_overall.items() if plays > 0}
-        | {key for key, plays in lastfm_month.items() if plays > 0}
-        | {key for key, plays in lastfm_recent_30d.items() if plays > 0}
-        | {artist for artist, _ in top_track_playcounts}
-        | {artist for artist, _ in loved}
-        | {artist for artist, _ in recent_track_plays}
-    )
     seeds = tuple(
-        Seed(key, artist_names.get(key, key), weight, key in lastfm_signal_artists)
+        Seed(key, artist_names.get(key, key), weight, can_expand=True)
         for key, weight in ranked[: max(seed_count, 0)]
     )
 

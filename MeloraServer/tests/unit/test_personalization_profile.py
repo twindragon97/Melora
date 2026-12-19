@@ -44,14 +44,19 @@ def test_peso_cero_no_es_semilla() -> None:
     assert [s.artist_key for s in profile.seeds] == ["b"]
 
 
-def test_artista_solo_local_es_semilla_que_no_expande() -> None:
+def test_artista_solo_local_es_semilla_que_tambien_expande() -> None:
     profile = _profile(
         local_listens={"loc": 9}, lastfm_overall={"fm": 2}, artist_names={"loc": "Local"}
     )
     by_key = {s.artist_key: s for s in profile.seeds}
-    assert by_key["loc"].can_expand is False
+    assert by_key["loc"].can_expand is True
     assert by_key["loc"].name == "Local"
     assert by_key["fm"].can_expand is True
+
+
+def test_semilla_solo_de_likes_o_seguidos_tambien_expande() -> None:
+    profile = _profile(likes={("liked", "t")}, followed={"fol"})
+    assert {s.artist_key: s.can_expand for s in profile.seeds} == {"liked": True, "fol": True}
 
 
 def test_interruptor_apagado_quita_al_artista_solo_local() -> None:

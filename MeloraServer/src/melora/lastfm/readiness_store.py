@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -23,6 +23,14 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.catalog.normalization import normalize_name
 from melora.listenbrainz.mbid_map import request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
+from melora.lastfm.gate_store import read_gate_state
+from melora.personalization.graph_provider_access import (
+    ARTIST_TAGS,
+    SIMILAR_ARTISTS,
+    graph_inputs,
+    graph_provider_access,
+)
+from melora.platform.config import load_lastfm_credentials
 from melora.lastfm.readiness_inputs import (
     SweepFacts,
     initial_sweep_done,
@@ -34,6 +42,10 @@ from melora.lastfm.readiness_policy import ReadinessConfig, ReadinessInputs, Rea
 from melora.lastfm.readiness_publish import has_published_mix, publish_state
 
 logger = logging.getLogger(__name__)
+
+
+def _lastfm_key_configured() -> bool:
+    return load_lastfm_credentials() is not None
 
 #: «≥ 5 similares» y «≥ 3 etiquetas» para que una semilla cuente.
 MIN_SIMILAR_ARTISTS = 5
@@ -90,22 +102,35 @@ _SELECT_LOCAL_LISTENS = text(
 _SELECT_LOCAL_30D = text(
     "SELECT count(*) FROM listen WHERE user_id = :user_id AND started_at >= :since"
 )
-# Las mismas semillas que lee el grafo (top por `playcount` máximo, desempate por clave), pero siempre
-# las `seed_probe_count` de las fracciones.
+# Semillas: los `top_artist` de Last.fm unidos a los artistas más escuchados en Melora (si el usuario permite
+# usar su historial), con el peso máximo de los dos (no se suman: la misma escucha puede estar en ambos) y
+# desempate por clave. Siempre las `seed_probe_count` de las fracciones. Las escuchas se cuentan bajo el artista
+# superviviente de una fusión, igual que `_SELECT_LOCAL_LISTENS`. El rol del worker no lee `artist.name`: de
+# las escuchas la semilla lleva como nombre su clave normalizada (la de Last.fm conserva el suyo con `max`).
 _SELECT_SEEDS = text(
     "SELECT seed.artist_key, seed.artist_name, EXISTS (SELECT 1 FROM graph_artist cache WHERE cache.artist_key = seed.artist_key "
     "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
-    # La cobertura cuenta el artista en cualquier proveedor (existe o no existe), sin sumar entre proveedores:
-    # se mira cada uno por separado. Filtrarla por los proveedores legibles en este momento exigiría leer la puerta
-    # de Last.fm dentro de la evaluación; por ahora cuentan ambos.
+    # La cobertura cuenta el artista por proveedor legible (sin sumar entre proveedores: se mira cada uno por
+    # separado); las filas de un proveedor que ahora no se lee no cuentan.
     # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
     "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_similar_artist sim "
-    "WHERE sim.artist_key = seed.artist_key GROUP BY sim.provider) per_provider), 0) >= :min_similar "
-    "AS has_enough_similar, "
+    "WHERE sim.artist_key = seed.artist_key AND sim.provider = ANY(:similar_providers) GROUP BY sim.provider) "
+    "per_provider), 0) >= :min_similar AS has_enough_similar, "
     "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_artist_tag tag "
-    "WHERE tag.artist_key = seed.artist_key GROUP BY tag.provider) per_provider), 0) >= :min_tags AS has_enough_tags "
-    "FROM (SELECT artist_key, max(artist_name) AS artist_name FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
-    "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed"
+    "WHERE tag.artist_key = seed.artist_key AND tag.provider = ANY(:tag_providers) GROUP BY tag.provider) "
+    "per_provider), 0) >= :min_tags AS has_enough_tags "
+    "FROM (SELECT candidate.artist_key, max(candidate.artist_name) AS artist_name FROM ("
+    "SELECT artist_key, artist_name, COALESCE(playcount, 0) AS weight FROM personalization_signal "
+    "WHERE user_id = :user_id AND kind = 'top_artist' "
+    "UNION ALL "
+    "SELECT artist.name_normalized, artist.name_normalized, count(*) FROM listen "
+    "JOIN track ON track.id = listen.track_id "
+    "JOIN track live ON live.id = COALESCE(track.merged_into_id, track.id) "
+    "JOIN artist ON artist.id = live.primary_artist_id "
+    "WHERE listen.user_id = :user_id AND CAST(:use_history AS boolean) "
+    "GROUP BY artist.name_normalized"
+    ") candidate GROUP BY candidate.artist_key ORDER BY max(candidate.weight) DESC, candidate.artist_key "
+    "LIMIT :seed_count) seed"
 )
 # Truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
 # agrupe las semillas de un usuario; además sólo escribe cuando cambia el día.
@@ -132,9 +157,16 @@ class _Seeds:
 
 
 class PostgresReadinessEvaluator:
-    def __init__(self, engine: AsyncEngine, config: ReadinessConfig = ReadinessConfig()) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        config: ReadinessConfig = ReadinessConfig(),
+        *,
+        lastfm_key_configured: Callable[[], bool] = _lastfm_key_configured,
+    ) -> None:
         self._engine = engine
         self._config = config
+        self._lastfm_key_configured = lastfm_key_configured
 
     async def evaluate_if_due(
         self, user_id: UUID, now: datetime, *, reads_made: bool = False, stalled_seeds: frozenset[str] = frozenset()
@@ -154,11 +186,9 @@ class PostgresReadinessEvaluator:
         reads_made: bool = False,
         stalled_seeds: frozenset[str] = frozenset(),
     ) -> ReadinessResult | None:
-        """Evalúa y guarda. `None`: sin vínculo `linked`, sin fila, o no vencida (y sin `force`)."""
+        """Evalúa y guarda. `None`: sin fila de readiness, o no vencida (y sin `force`). No exige vínculo con Last.fm."""
         async with self._engine.begin() as connection:
-            link_status = (await connection.execute(_LOCK_LINK, {"user_id": user_id})).scalar_one_or_none()
-            if link_status != "linked":
-                return None  # auth_error conserva lo publicado; sin vínculo no hay fila que recrear
+            await connection.execute(_LOCK_LINK, {"user_id": user_id})  # sólo el orden de cerrojos; el vínculo es opcional
             row = (await connection.execute(_LOCK_READINESS, {"user_id": user_id})).mappings().first()
             if row is None:
                 return None
@@ -193,11 +223,17 @@ class PostgresReadinessEvaluator:
         return len(seeds.keys), seeds.with_similars, seeds.with_tags
 
     async def _read_seeds(self, connection: AsyncConnection, user_id: UUID) -> _Seeds:
+        use_history = (await connection.execute(_SELECT_SETTING, {"user_id": user_id})).scalar_one_or_none()
+        gate = await read_gate_state(connection)
+        access = graph_provider_access(graph_inputs(gate, lastfm_key_configured=self._lastfm_key_configured()))
         rows = (
             await connection.execute(
                 _SELECT_SEEDS,
                 {
                     "user_id": user_id,
+                    "use_history": True if use_history is None else use_history,
+                    "similar_providers": list(access.readable[SIMILAR_ARTISTS]),
+                    "tag_providers": list(access.readable[ARTIST_TAGS]),
                     "min_similar": MIN_SIMILAR_ARTISTS,
                     "min_tags": MIN_ARTIST_TAGS,
                     "seed_count": self._config.seed_probe_count,
@@ -254,8 +290,8 @@ class PostgresReadinessEvaluator:
         recent_total = (await connection.execute(_SELECT_RECENT_TOTAL, params)).scalar_one_or_none()
         has_signal = (await connection.execute(_SELECT_HAS_SIGNAL, params)).scalar_one()
         return ReadinessInputs(
-            is_linked=True,
-            has_lastfm_signal=has_signal,
+            is_linked=True,  # el vínculo ya no condiciona el motor: lo local basta
+            has_lastfm_signal=has_signal or bool(local_listens),  # «señal» incluye el historial propio
             use_listening_history=use_history,
             artists=merge_artist_counts(
                 overall=overall,

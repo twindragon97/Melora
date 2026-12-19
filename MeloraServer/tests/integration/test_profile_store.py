@@ -59,7 +59,7 @@ async def test_listen_counts_only_with_switch_on(e: E) -> None:
     on = await store.load_profile(g.user_id)
     assert key in on.known_tracks and on.familiarity(*key) == 3
     assert [seed.artist_key for seed in on.seeds] == [key[0]]
-    assert on.seeds[0].can_expand is False
+    assert on.seeds[0].can_expand is True
 
     await e.x("UPDATE personalization_settings SET use_listening_history = false WHERE user_id = :u", u=g.user_id)
     statements: list[str] = []

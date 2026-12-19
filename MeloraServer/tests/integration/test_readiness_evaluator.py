@@ -13,7 +13,7 @@ import uuid
 from datetime import datetime, timedelta
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -51,7 +51,7 @@ class E(Harness):
     def __init__(self, owner, worker) -> None:
         super().__init__(owner, worker)
         self.tag = uuid.uuid4().hex[:8]
-        self.ev = PostgresReadinessEvaluator(worker)
+        self.ev = PostgresReadinessEvaluator(worker, lastfm_key_configured=lambda: True)
         self.artist_ids: list[uuid.UUID] = []
         self.track_ids: list[uuid.UUID] = []
         self.cache_keys: list[str] = []
@@ -454,12 +454,13 @@ async def test_con_el_interruptor_apagado_las_escuchas_no_cuentan_pero_likes_y_s
 # 5. Sin señales de Last.fm ------------------------------------------------------------------------------
 
 
-async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_escuchas(e: E) -> None:
+async def test_sin_senales_de_lastfm_los_likes_solos_no_bastan_pero_el_historial_propio_si(e: E) -> None:
     g = await e.rdy()
     artist = await e.artist(e.name("Solo"))
     tracks = [await e.track(artist, f"Cancion {i}") for i in range(20)]
     for track in tracks:
         await e.like(g, track)
+    await e.x("INSERT INTO personalization_settings (user_id, use_listening_history) VALUES (:u, false)", u=g.user_id)
     await e.listens(g, tracks[0], 30)
 
     result = await e.ev.evaluate(g.user_id, NOW)
@@ -467,9 +468,114 @@ async def test_sin_senales_de_lastfm_es_insufficient_aunque_haya_muchos_likes_y_
     assert "lastfm_signal" in (await e.dims(g))["failed_prerequisites"]
     assert await e.observed(g, "explicit_preference") == 20
 
-    await e.put_signals(g, [("recent_artist", "", e.key("Solo"), "", 1)])
+    await e.x("UPDATE personalization_settings SET use_listening_history = true WHERE user_id = :u", u=g.user_id)
     await e.ev.evaluate(g.user_id, NOW)
-    assert "lastfm_signal" not in (await e.dims(g))["failed_prerequisites"]
+    assert "lastfm_signal" not in (await e.dims(g))["failed_prerequisites"], "las escuchas propias son señal"
+
+    other = await e.rdy()
+    await e.put_signals(other, [("recent_artist", "", e.key("Solo"), "", 1)])
+    await e.ev.evaluate(other.user_id, NOW)
+    assert "lastfm_signal" not in (await e.dims(other))["failed_prerequisites"]
+
+
+# 5b. Usuario sin vínculo con Last.fm ------------------------------------------------------------------------
+
+
+async def rdy_unlinked(e: E, **kwargs) -> LinkGuard:
+    """Un usuario sin fila de `lastfm_link` y con su fila de readiness."""
+    guard = await e.rdy(with_row=False)
+    await e.x("DELETE FROM lastfm_link WHERE user_id = :u", u=guard.user_id)
+    await e.x(
+        "INSERT INTO personalization_readiness (user_id, engine_state, published_state, reason_code, dimensions, "
+        "below_threshold_evals, evaluated_at, next_eval_at) VALUES (:u, 'insufficient', 'insufficient', "
+        "'insufficient_signals', CAST('{}' AS jsonb), 0, NULL, :n)",
+        u=guard.user_id,
+        n=NOW,
+    )
+    return guard
+
+
+async def test_un_usuario_sin_vinculo_con_escuchas_se_evalua_y_crea_semillas_y_demanda(e: E) -> None:
+    g = await rdy_unlinked(e)
+    assert await e.count("lastfm_link", g) == 0
+    name = e.name("Local")
+    artist = await e.artist(name)
+    mbid = str(uuid.uuid4())
+    await e.x(
+        "INSERT INTO artist_provider_ref (artist_id, provider, external_id, confidence) "
+        "VALUES (:a, 'musicbrainz', :m, 'provider_declared')",
+        a=artist,
+        m=mbid,
+    )
+    await e.listens(g, await e.track(artist, "Uno"), 7)
+    e.cache_keys.append(normalize_name(name))
+
+    result = await e.ev.evaluate(g.user_id, NOW)
+
+    assert result is not None
+    assert result.reason_code != "not_linked", "sin vínculo ya no se publica not_linked: se usan los motivos del motor"
+    assert result.reason_code == "insufficient_signals"
+    assert "lastfm_signal" not in result.failed_prerequisites
+    assert await e.ev.seed_counts(g.user_id) == (1, 0, 0), "el artista más escuchado es semilla"
+    assert (await e.row(g))["evaluated_at"] == NOW
+    demand = await e.q(
+        "SELECT external_id FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=normalize_name(name),
+    )
+    assert [row["external_id"] for row in demand] == [mbid], "la semilla local deja su fila pendiente para el lector"
+
+
+async def test_con_el_historial_apagado_las_semillas_no_leen_listen(e: E) -> None:
+    g = await rdy_unlinked(e)
+    track = await e.track(await e.artist(e.name("Local")), "Uno")
+    await e.listens(g, track, 7)
+    await e.x("INSERT INTO personalization_settings (user_id, use_listening_history) VALUES (:u, false)", u=g.user_id)
+    statements: list[str] = []
+
+    def record(_connection, _cursor, statement, *_rest) -> None:
+        statements.append(statement)
+
+    event.listen(e.worker.sync_engine, "before_cursor_execute", record)
+    try:
+        await e.ev.evaluate(g.user_id, NOW)
+        assert await e.ev.seed_counts(g.user_id) == (0, 0, 0)
+    finally:
+        event.remove(e.worker.sync_engine, "before_cursor_execute", record)
+    assert not any("FROM listen " in statement and "CAST" not in statement for statement in statements), (
+        "ninguna consulta lee `listen` sin la guarda del interruptor"
+    )
+    await e.x("UPDATE personalization_settings SET use_listening_history = true WHERE user_id = :u", u=g.user_id)
+    assert await e.ev.seed_counts(g.user_id) == (1, 0, 0)
+
+
+async def test_la_cobertura_no_cuenta_filas_de_lastfm_cuando_esta_en_pro_required(e: E) -> None:
+    g = await rdy_unlinked(e)
+    key = e.key("Viejo")
+    await e.top(g, key, 100)
+    await e.graph(key, similars=6, tags=4)  # filas de Last.fm (proveedor por defecto)
+    assert await e.ev.seed_counts(g.user_id) == (1, 1, 1)
+
+    await e.x("UPDATE lastfm_instance_state SET pro_required_since = now(), pro_probe_due_at = now() WHERE id = 1")
+    try:
+        assert await e.ev.seed_counts(g.user_id) == (1, 0, 0), "sin Pro, las filas viejas de Last.fm no cuentan"
+        await e.x(
+            "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
+            "tags_status) VALUES ('listenbrainz', :k, :k, 1, 'ok', 'ok')",
+            k=key,
+        )
+        for index in range(5):
+            await e.x(
+                "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+                "VALUES ('listenbrainz', :k, :s, :s, 0.5)",
+                k=key,
+                s=f"{key}-lb{index}",
+            )
+        assert await e.ev.seed_counts(g.user_id) == (1, 1, 0), "ListenBrainz sí se lee"
+    finally:
+        await e.x(
+            "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1"
+        )
+        await e.x("DELETE FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key)
 
 
 # 6. `ready` sólo con un mix publicado -------------------------------------------------------------
@@ -563,7 +669,7 @@ async def test_motor_ready_sin_mix_publica_warming_initial_generation_pending_y_
 async def test_notify_llega_al_cambiar_lo_publicado_incluida_la_primera_evaluacion_y_no_si_no_cambia(e: E) -> None:
     g = await e.rdy()
     await e.full_account(g)
-    warm = PostgresReadinessEvaluator(e.worker, WARM_ONLY)
+    warm = PostgresReadinessEvaluator(e.worker, WARM_ONLY, lastfm_key_configured=lambda: True)
     async with e.listening() as received:
         await warm.evaluate(g.user_id, NOW)
         first = await e.notes(received, g)
@@ -595,7 +701,7 @@ async def test_primera_evaluacion_igual_a_la_fila_sembrada_no_avisa(e: E) -> Non
 async def test_dos_evaluaciones_simultaneas_se_serializan_y_solo_una_avisa(e: E) -> None:
     g = await e.rdy()
     await e.full_account(g)
-    warm = PostgresReadinessEvaluator(e.worker, WARM_ONLY)
+    warm = PostgresReadinessEvaluator(e.worker, WARM_ONLY, lastfm_key_configured=lambda: True)
     async with e.listening() as received:
         await asyncio.gather(warm.evaluate(g.user_id, NOW), warm.evaluate(g.user_id, NOW))
         assert len(await e.notes(received, g)) == 1
@@ -659,12 +765,11 @@ async def test_plazos_cada_turno_hasta_el_barrido_inicial_y_luego_seis_horas(e: 
 # 9. Vínculo ----------------------------------------------------------------------------------------------------
 
 
-async def test_auth_error_sin_vinculo_o_sin_fila_no_escriben_ni_recrean_la_fila(e: E) -> None:
+async def test_con_auth_error_se_evalua_y_sin_fila_no_se_escribe_ni_recrea_la_fila(e: E) -> None:
     broken = await e.rdy(status="auth_error", engine="warming", evaluated_at=NOW - timedelta(hours=1))
     await e.top(broken, e.key("X"), 9)
-    before = await e.row(broken)
-    assert await e.ev.evaluate(broken.user_id, NOW) is None
-    assert await e.row(broken) == before
+    assert await e.ev.evaluate(broken.user_id, NOW) is not None
+    assert (await e.row(broken))["evaluated_at"] == NOW
 
     unlinked = await e.rdy()
     await e.x("DELETE FROM personalization_readiness WHERE user_id = :u", u=unlinked.user_id)
