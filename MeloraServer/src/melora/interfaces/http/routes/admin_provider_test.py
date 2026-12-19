@@ -41,26 +41,50 @@ logger = logging.getLogger(__name__)
 PROVIDER_IDS = ("youtube_music", "spotify_import", "lastfm", "listenbrainz")
 TEST_WINDOW_SECONDS = 60.0
 TEST_TIMEOUT_SECONDS = 10.0
-#: Labs tarda 9-15 s por petición y el adaptador tiene su propio plazo (90 s + 40 s): el Test le deja terminar.
-PROVIDER_TIMEOUT_SECONDS = {"listenbrainz": 130.0}
+#: Labs tarda 9-15 s por petición y el adaptador tiene sus propios plazos (90 s + 40 s): el Test le deja terminar.
+LISTENBRAINZ_ADAPTER_DEADLINE_SECONDS = 130.0
+#: Margen sobre el adaptador para la espera del limitador de ritmo, que corre dentro del plazo de la ruta pero fuera
+#: del suyo. Con este margen el plazo de la ruta nunca gana al del adaptador en un uso normal.
+LISTENBRAINZ_PACER_MARGIN_SECONDS = 60.0
+PROVIDER_TIMEOUT_SECONDS = {
+    "listenbrainz": LISTENBRAINZ_ADAPTER_DEADLINE_SECONDS + LISTENBRAINZ_PACER_MARGIN_SECONDS
+}
 
 Probe = Callable[[], Awaitable[ProbeOutcome]]
 
 
 class ProviderTestLimiter:
-    """Un Test por proveedor y ventana, para toda la instancia. Sin esperas entre la comprobación y el registro."""
+    """Un Test por proveedor y ventana, para toda la instancia. Sin esperas entre la comprobación y el registro.
+
+    Un proveedor con plazo largo se marca «en curso» hasta `finish`: la ventana de 60 s no basta para impedir que
+    un segundo Test empiece mientras el primero sigue.
+    """
 
     def __init__(self, window_seconds: float = TEST_WINDOW_SECONDS) -> None:
         self._window_seconds = window_seconds
         self._started_at: dict[str, float] = {}
+        self._in_flight: set[str] = set()
 
-    def try_start(self, provider_id: str, entered_at: float) -> float | None:
-        """`None` si el Test puede empezar (y queda registrado); si no, los segundos que faltan."""
+    def try_start(self, provider_id: str, entered_at: float, max_duration: float | None = None) -> float | None:
+        """`None` si el Test puede empezar (y queda registrado); si no, los segundos que faltan.
+
+        `max_duration` se pasa sólo para proveedores con plazo largo, que quedan en curso hasta `finish`.
+        """
         previous = self._started_at.get(provider_id)
-        if previous is not None and entered_at - previous < self._window_seconds:
-            return self._window_seconds - (entered_at - previous)
+        if previous is not None:
+            elapsed = entered_at - previous
+            remaining_window = max(self._window_seconds - elapsed, 0.0)
+            remaining_run = max((max_duration or 0.0) - elapsed, 0.0) if provider_id in self._in_flight else 0.0
+            wait = max(remaining_window, remaining_run)
+            if wait > 0:
+                return wait
         self._started_at[provider_id] = entered_at
+        if max_duration is not None:
+            self._in_flight.add(provider_id)
         return None
+
+    def finish(self, provider_id: str) -> None:
+        self._in_flight.discard(provider_id)
 
 
 def _body(
@@ -105,6 +129,7 @@ def build_admin_provider_test_router(
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     monotonic: Callable[[], float] = time.monotonic,
     timeout_seconds: float = TEST_TIMEOUT_SECONDS,
+    is_listenbrainz_token_configured: Callable[[], bool] = lambda: False,
 ) -> APIRouter:
     router = APIRouter()
     window = limiter or ProviderTestLimiter()
@@ -143,7 +168,8 @@ def build_admin_provider_test_router(
                 logger.info("admin.provider_test provider=%s result=not_run reason=%s", provider_id, not_run_reason)
                 return _body(provider_id, "not_run", not_run_reason, None, now())
 
-        retry_in = window.try_start(provider_id, entered_at)
+        provider_timeout = PROVIDER_TIMEOUT_SECONDS.get(provider_id)
+        retry_in = window.try_start(provider_id, entered_at, provider_timeout)
         if retry_in is not None:
             retry_after_s = math.ceil(retry_in)
             response = problem_response(
@@ -157,15 +183,28 @@ def build_admin_provider_test_router(
             response.headers[RETRY_AFTER_HEADER] = str(retry_after_s)
             return response
 
+        # ListenBrainz tiene un contrato de motivos propio (sin `timeout` ni `unexpected_response`) y siempre dice
+        # si hay token: ante un plazo o un fallo inesperado, Labs "no responde como debe".
+        is_listenbrainz = provider_id == "listenbrainz"
         try:
             outcome = await asyncio.wait_for(
-                probes[provider_id](), timeout=PROVIDER_TIMEOUT_SECONDS.get(provider_id, timeout_seconds)
+                probes[provider_id](), timeout=provider_timeout if provider_timeout is not None else timeout_seconds
             )
         except asyncio.TimeoutError:
-            outcome = ProbeOutcome("failed", "timeout")
+            outcome = (
+                ProbeOutcome("failed", "labs_unavailable", is_listenbrainz_token_configured())
+                if is_listenbrainz
+                else ProbeOutcome("failed", "timeout")
+            )
         except Exception as error:  # noqa: BLE001 - un Test nunca es un 5xx; solo el tipo, sin mensaje
             logger.warning("admin.provider_test provider=%s fallo inesperado (%s)", provider_id, type(error).__name__)
-            outcome = ProbeOutcome("failed", "unexpected_response")
+            outcome = (
+                ProbeOutcome("failed", "labs_unavailable", is_listenbrainz_token_configured())
+                if is_listenbrainz
+                else ProbeOutcome("failed", "unexpected_response")
+            )
+        finally:
+            window.finish(provider_id)
         latency_ms = round((monotonic() - entered_at) * 1000)
         logger.info(
             "admin.provider_test provider=%s result=%s reason=%s latency_ms=%d",

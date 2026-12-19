@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,11 @@ from melora.interfaces.http.provider_probes import (
 )
 from melora.interfaces.http.provider_status_reader import LastfmGateReading, ProviderStatusReading
 from melora.interfaces.http.response_headers import ResponseHeadersMiddleware
-from melora.interfaces.http.routes.admin_provider_test import build_admin_provider_test_router
+from melora.interfaces.http.routes.admin_provider_test import (
+    PROVIDER_TIMEOUT_SECONDS,
+    ProviderTestLimiter,
+    build_admin_provider_test_router,
+)
 from melora.interfaces.http.routes.admin_providers import build_admin_providers_router
 from melora.listenbrainz.state_store import CapabilityHealth
 from melora.platform.service_pacer import ServicePacer
@@ -248,6 +253,92 @@ async def test_la_ruta_sin_token_dice_token_configured_false() -> None:
 
     body = await _post_test(probe)
     assert (body["result"], body["reason"], body["token_configured"]) == ("ok", None, False)
+
+
+def _timeout_app(probe, token_configured: bool) -> FastAPI:
+    async def read_status() -> ProviderStatusReading:
+        return _reading()
+
+    app = FastAPI()
+    app.include_router(
+        build_admin_provider_test_router(
+            read_status,
+            {"listenbrainz": probe},
+            lambda: False,
+            now=lambda: NOW,
+            is_listenbrainz_token_configured=lambda: token_configured,
+        )
+    )
+    _authorise(app)
+    return app
+
+
+@pytest.mark.parametrize("token_configured", [True, False])
+async def test_plazo_agotado_sale_como_labs_unavailable_con_token_configured(
+    monkeypatch: pytest.MonkeyPatch, token_configured: bool
+) -> None:
+    monkeypatch.setitem(PROVIDER_TIMEOUT_SECONDS, "listenbrainz", 0.01)
+
+    async def probe() -> ProbeOutcome:
+        await asyncio.sleep(5)
+        return ProbeOutcome("ok", None, True)
+
+    app = _timeout_app(probe, token_configured)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        response = await client.post("/api/v1/admin/providers/listenbrainz/test")
+    body = response.json()
+    assert response.status_code == 200
+    assert (body["result"], body["reason"], body["token_configured"]) == (
+        "failed",
+        "labs_unavailable",
+        token_configured,
+    )
+    assert TOKEN not in json.dumps(body)
+
+
+async def test_excepcion_inesperada_sale_como_labs_unavailable_con_token_configured() -> None:
+    async def probe() -> ProbeOutcome:
+        raise RuntimeError(TOKEN)
+
+    app = _timeout_app(probe, True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        response = await client.post("/api/v1/admin/providers/listenbrainz/test")
+    body = response.json()
+    assert response.status_code == 200
+    assert (body["result"], body["reason"], body["token_configured"]) == ("failed", "labs_unavailable", True)
+    assert TOKEN not in json.dumps(body)
+
+
+async def test_segundo_test_con_el_primero_en_curso_queda_limitado() -> None:
+    release = asyncio.Event()
+    started = asyncio.Event()
+
+    async def probe() -> ProbeOutcome:
+        started.set()
+        await release.wait()
+        return ProbeOutcome("ok", None, True)
+
+    app = _timeout_app(probe, True)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as client:
+        first = asyncio.create_task(client.post("/api/v1/admin/providers/listenbrainz/test"))
+        await started.wait()
+        second = await client.post("/api/v1/admin/providers/listenbrainz/test")
+        release.set()
+        first_response = await first
+    assert second.status_code == 429
+    assert second.json()["code"] == "provider_test.rate_limited"
+    assert int(second.headers["Retry-After"]) >= 1
+    assert TOKEN not in second.text
+    assert first_response.status_code == 200
+    assert first_response.json()["result"] == "ok"
+
+
+def test_limitador_libera_el_en_curso_al_terminar_pero_mantiene_la_ventana() -> None:
+    limiter = ProviderTestLimiter(window_seconds=60.0)
+    assert limiter.try_start("listenbrainz", 0.0, 190.0) is None
+    assert limiter.try_start("listenbrainz", 100.0, 190.0) == pytest.approx(90.0)
+    limiter.finish("listenbrainz")
+    assert limiter.try_start("listenbrainz", 100.0, 190.0) is None
 
 
 async def test_otros_proveedores_no_ganan_la_clave_token_configured() -> None:

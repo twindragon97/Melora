@@ -1723,6 +1723,7 @@ def create_app(
                 "listenbrainz": run_listenbrainz_probe,
             },
             lambda: load_lastfm_credentials() is not None,
+            is_listenbrainz_token_configured=lambda: load_listenbrainz_token() is not None,
         )
     )
 
