@@ -800,3 +800,119 @@ async def test_cruzar_a_ready_deja_demanda_initial_una_sola_vez(e: E) -> None:
     await e.ev.evaluate(g.user_id, NOW)  # ya era `ready`: no es un cruce
     rows = await e.q("SELECT demand FROM mix_generation_state WHERE user_id = :u", u=g.user_id)
     assert [r["demand"] for r in rows] == ["none"]
+
+
+# 13. Demanda sin usuario de ListenBrainz -------------------------------------------------------------------------
+
+
+async def _artist_with_mbid(e: E, name: str, mbid: str, disambiguation: str | None = None) -> None:
+    artist_id = uuid.uuid4()
+    await e.x(
+        "INSERT INTO artist (id, name, name_normalized, disambiguation, normalizer_version, created_at) "
+        "VALUES (:id, :n, :nn, :d, 1, now())",
+        id=artist_id,
+        n=name,
+        nn=normalize_name(name),
+        d=disambiguation,
+    )
+    e.artist_ids.append(artist_id)
+    await e.x(
+        "INSERT INTO artist_provider_ref (artist_id, provider, external_id, confidence) "
+        "VALUES (:a, 'musicbrainz', :m, 'provider_declared')",
+        a=artist_id,
+        m=mbid,
+    )
+
+
+async def test_las_semillas_con_mbid_dejan_filas_pendientes_que_no_cuentan_como_grafo_conocido(e: E) -> None:
+    from melora.personalization.generation_snapshot_store import _read_similar, _read_similar_known
+
+    g = await e.rdy()
+    with_graph = e.name("ConGrafo")
+    without_graph = e.name("SinGrafo")
+    homonym = e.name("Homonimo")
+    unknown = e.name("SinMbid")
+    keys = {n: normalize_name(n) for n in (with_graph, without_graph, homonym, unknown)}
+    for playcount, name in zip((100, 90, 80, 70), keys):
+        await e.top(g, keys[name], playcount)
+    mbids = {name: str(uuid.uuid4()) for name in (with_graph, without_graph)}
+    await _artist_with_mbid(e, with_graph, mbids[with_graph])
+    await _artist_with_mbid(e, without_graph, mbids[without_graph])
+    await _artist_with_mbid(e, homonym, str(uuid.uuid4()), "uno")
+    await _artist_with_mbid(e, homonym, str(uuid.uuid4()), "otro")
+    await e.graph(keys[with_graph], similars=6, tags=4)  # el único respondido (Last.fm)
+    e.cache_keys.extend(keys.values())
+    before = await e.ev.seed_counts(g.user_id)
+
+    await e.ev.evaluate(g.user_id, NOW)
+
+    rows = {
+        r["artist_key"]: r
+        for r in await e.q(
+            "SELECT artist_key, artist_name, external_id, similar_status, tags_status, top_tracks_status, "
+            "similar_next_due_at FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = ANY(:ks)",
+            ks=list(keys.values()),
+        )
+    }
+    assert set(rows) == {keys[with_graph], keys[without_graph]}, "sólo las semillas con un MBID sin ambigüedad"
+    pending = rows[keys[without_graph]]
+    assert pending["external_id"] == mbids[without_graph] and pending["artist_name"] == keys[without_graph]
+    assert pending["similar_status"] is None and pending["tags_status"] is None
+    assert pending["top_tracks_status"] is None and pending["similar_next_due_at"] is None
+    assert await e.ev.seed_counts(g.user_id) == before == (4, 1, 1), "una fila pendiente no suma cobertura"
+    async with e.owner.connect() as connection:
+        both = ("lastfm", "listenbrainz")
+        similar, contributing = await _read_similar(connection, list(keys.values()), both)
+        assert contributing == ("lastfm",), "una fila pendiente sin hijas no aporta"
+        known = await _read_similar_known(connection, list(keys.values()), both)
+    assert known == {keys[with_graph]}
+
+    await e.ev.evaluate(g.user_id, NOW)  # idempotente
+    assert len(await e.q("SELECT 1 FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = ANY(:ks)",
+                         ks=list(keys.values()))) == 2
+
+
+async def test_la_demanda_no_pisa_una_fila_de_listenbrainz_ya_respondida_ni_su_mbid_aprendido(e: E) -> None:
+    g = await e.rdy()
+    name = e.name("Aprendido")
+    key = normalize_name(name)
+    await e.top(g, key, 100)
+    await _artist_with_mbid(e, name, str(uuid.uuid4()))  # el catálogo dice otro MBID
+    learned = str(uuid.uuid4())
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, "
+        "similar_status) VALUES ('listenbrainz', :k, :k, 1, :m, 'ok')",
+        k=key,
+        m=learned,
+    )
+
+    await e.ev.evaluate(g.user_id, NOW)
+
+    row = (await e.q("SELECT external_id, similar_status FROM graph_artist WHERE provider = 'listenbrainz' "
+                     "AND artist_key = :k", k=key))[0]
+    assert (row["external_id"], row["similar_status"]) == (learned, "ok")
+
+
+async def test_el_mapa_prefiere_lo_aprendido_y_no_elige_entre_homonimos(e: E) -> None:
+    from melora.listenbrainz.mbid_map import resolve_mbids
+
+    learned_name, plain_name, homonym_name = e.name("Aprendido2"), e.name("Plano"), e.name("Homonimo2")
+    learned_key, plain_key, homonym_key = (normalize_name(n) for n in (learned_name, plain_name, homonym_name))
+    catalog_mbid, learned_mbid, plain_mbid = (str(uuid.uuid4()) for _ in range(3))
+    await _artist_with_mbid(e, learned_name, catalog_mbid)
+    await _artist_with_mbid(e, plain_name, plain_mbid)
+    await _artist_with_mbid(e, homonym_name, str(uuid.uuid4()), "uno")
+    await _artist_with_mbid(e, homonym_name, str(uuid.uuid4()), "otro")
+    e.cache_keys.append(learned_key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id) "
+        "VALUES ('listenbrainz', :k, :k, 1, :m)",
+        k=learned_key,
+        m=learned_mbid,
+    )
+
+    async with e.worker.connect() as connection:
+        resolved = await resolve_mbids(connection, [learned_key, plain_key, homonym_key, e.key("Nadie")])
+
+    assert resolved == {learned_key: learned_mbid, plain_key: plain_mbid}

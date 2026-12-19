@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
+from melora.listenbrainz.mbid_map import request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
 from melora.lastfm.readiness_inputs import (
     SweepFacts,
@@ -92,7 +93,7 @@ _SELECT_LOCAL_30D = text(
 # Las mismas semillas que lee el grafo (top por `playcount` máximo, desempate por clave), pero siempre
 # las `seed_probe_count` de las fracciones.
 _SELECT_SEEDS = text(
-    "SELECT seed.artist_key, EXISTS (SELECT 1 FROM graph_artist cache WHERE cache.artist_key = seed.artist_key "
+    "SELECT seed.artist_key, seed.artist_name, EXISTS (SELECT 1 FROM graph_artist cache WHERE cache.artist_key = seed.artist_key "
     "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
     # La cobertura cuenta el artista en cualquier proveedor (existe o no existe), sin sumar entre proveedores:
     # se mira cada uno por separado. Filtrarla por los proveedores legibles en este momento exigiría leer la puerta
@@ -103,7 +104,7 @@ _SELECT_SEEDS = text(
     "AS has_enough_similar, "
     "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_artist_tag tag "
     "WHERE tag.artist_key = seed.artist_key GROUP BY tag.provider) per_provider), 0) >= :min_tags AS has_enough_tags "
-    "FROM (SELECT artist_key FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
+    "FROM (SELECT artist_key, max(artist_name) AS artist_name FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
     "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed"
 )
 # Truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
@@ -124,6 +125,7 @@ _WRITE_READINESS = text(
 @dataclass(frozen=True, slots=True)
 class _Seeds:
     keys: list[str]
+    names: dict[str, str]
     probed: int
     with_similars: int
     with_tags: int
@@ -204,6 +206,7 @@ class PostgresReadinessEvaluator:
         ).mappings().all()
         return _Seeds(
             [row["artist_key"] for row in rows],
+            {row["artist_key"]: row["artist_name"] for row in rows},
             sum(1 for row in rows if row["is_probed"]),
             sum(1 for row in rows if row["has_enough_similar"]),
             sum(1 for row in rows if row["has_enough_tags"]),
@@ -304,3 +307,6 @@ class PostgresReadinessEvaluator:
         )
         if seeds.keys:
             await connection.execute(_TOUCH_SEEDS, {"now": now, "keys": seeds.keys})
+            # El grafo de ListenBrainz no depende de ningún usuario: las semillas con MBID quedan pendientes
+            # para el lector. Las filas pendientes (estados NULL, sin hijas) no cuentan en ninguna cobertura.
+            await request_artist_rows(connection, seeds.names)
