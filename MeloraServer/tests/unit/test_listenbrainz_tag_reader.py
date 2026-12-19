@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from melora.listenbrainz.graph_writer import ClaimedTag
 from melora.personalization.graph_provider_access import (
     TAG_TRACKS,
@@ -70,13 +72,18 @@ class _Provider:
 class _Store:
     def __init__(self, pending: int = 1) -> None:
         self.pending = pending
+        self.tag_name = "Rock"
         self.records: list[tuple[str, str, list[RecordingMetadata], list[dict], dict[str, datetime]]] = []
+        self.deferred: list[tuple[str, timedelta]] = []
 
     async def claim_tag(self, *, lease: timedelta) -> ClaimedTag | None:
         if self.pending <= 0:
             return None
         self.pending -= 1
-        return ClaimedTag("rock", "Rock")
+        return ClaimedTag("rock", self.tag_name)
+
+    async def defer_tag(self, tag_key: str, *, lease: timedelta) -> None:
+        self.deferred.append((tag_key, lease))
 
     async def record_tag_tracks(self, tag_key, status, recordings, extra_durations, **due) -> bool:
         self.records.append((tag_key, status, list(recordings), list(extra_durations), due))
@@ -220,12 +227,61 @@ async def test_lote_de_etiqueta_vacio_deja_la_fila_empty_y_anota_exito() -> None
 
 async def test_un_nombre_invalido_deja_la_fila_empty_sin_abortar() -> None:
     provider, store, health = _Provider(), _Store(pending=2), _Health()
-    provider.raise_value_error = True
+    store.tag_name = "  "
 
     turn = await _reader(provider, store, health).run_turn(_access())
 
     assert [record[1] for record in store.records] == ["empty", "empty"]
     assert turn.rows_written == 2
+    assert provider.calls == []
+
+
+async def test_un_value_error_del_analisis_aparta_la_etiqueta_y_el_turno_sigue() -> None:
+    provider, store, health = _Provider(), _Store(pending=2), _Health()
+    provider.raise_value_error = True
+
+    turn = await _reader(provider, store, health).run_turn(_access())
+
+    assert store.records == []
+    assert store.deferred == [("rock", CONSERVED_RETRY)] * 2
+    assert ("failure", TAG_TRACKS, "malformed") in health.events
+    assert turn.rows_written == 0
+
+
+async def test_un_malformado_de_los_metadatos_aparta_la_etiqueta_y_sigue_con_la_siguiente() -> None:
+    provider, store, health = _Provider(), _Store(pending=3), _Health()
+    provider.described = RecordingMetadataResult(ListenBrainzStatus.TOO_LARGE)
+
+    await _reader(provider, store, health).run_turn(_access())
+
+    assert store.records == []
+    assert store.deferred == [("rock", CONSERVED_RETRY)] * 3
+    assert store.pending == 0
+
+
+class _FailingWriteStore(_Store):
+    async def record_tag_tracks(self, tag_key, status, recordings, extra_durations, **due) -> bool:
+        raise RuntimeError("la escritura falla")
+
+
+async def test_si_la_escritura_falla_no_se_anota_exito_ni_de_la_etiqueta_ni_de_la_duracion() -> None:
+    provider, store, health = _Provider(recordings=2), _FailingWriteStore(), _Health()
+
+    with pytest.raises(RuntimeError, match="la escritura falla"):
+        await _reader(provider, store, health).run_turn(_access())
+
+    assert "recording_length" in provider.names()
+    assert not any(event == "success" for event, _, _ in health.events)
+
+
+async def test_si_la_escritura_de_una_etiqueta_vacia_falla_no_se_anota_exito() -> None:
+    provider, store, health = _Provider(), _FailingWriteStore(), _Health()
+    provider.listed = TagRecordingsResult(ListenBrainzStatus.NOT_FOUND)
+
+    with pytest.raises(RuntimeError, match="la escritura falla"):
+        await _reader(provider, store, health).run_turn(_access())
+
+    assert health.events == []
 
 
 async def test_un_limite_en_las_grabaciones_corta_el_turno_sin_escribir() -> None:

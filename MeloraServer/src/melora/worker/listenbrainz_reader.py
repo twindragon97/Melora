@@ -10,6 +10,7 @@ El token de instancia llega como parámetro de cada turno; no se guarda ni se es
 from __future__ import annotations
 
 import random
+import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -80,10 +81,23 @@ _FAILURE_STATUSES = frozenset(
 )
 
 
+#: Fallos que dependen de la fila y no del servicio: el resto de filas puede leerse con normalidad.
+_ROW_FAILURE_STATUSES = frozenset({ListenBrainzStatus.MALFORMED, ListenBrainzStatus.TOO_LARGE})
+
+
 class _Outcome(Enum):
     WRITTEN = "written"
     RATE_LIMITED = "rate_limited"
     FAILED = "failed"
+    ROW_FAILED = "row_failed"
+
+
+def _is_mbid(raw: str) -> bool:
+    try:
+        uuid.UUID(raw.strip())
+    except ValueError:
+        return False
+    return True
 
 
 class ListenBrainzReaderProvider(Protocol):
@@ -98,6 +112,8 @@ class ListenBrainzReaderProvider(Protocol):
 
 class ListenBrainzReaderStore(Protocol):
     async def claim(self, kind: str, *, lease: timedelta) -> ClaimedArtist | None: ...
+
+    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None: ...
 
     async def record_similar(
         self,
@@ -176,10 +192,11 @@ class ListenBrainzArtistReader:
         has_token = bool(token and token.strip())
         capabilities = list(requested_capabilities(access, has_token=has_token))
         written = 0
-        while capabilities and written < max_rows:
+        attempts = 0
+        while capabilities and attempts < max_rows:
             progressed = False
             for capability, kind in list(capabilities):
-                if written >= max_rows:
+                if attempts >= max_rows:
                     break
                 claim = await self._store.claim(kind, lease=CLAIM_LEASE)
                 if claim is None:
@@ -189,9 +206,10 @@ class ListenBrainzArtistReader:
                 if outcome is _Outcome.RATE_LIMITED:
                     return ReaderTurn(written, capability)
                 if outcome is _Outcome.FAILED:
-                    # Una capacidad que falla no se vuelve a pedir en este turno.
+                    # Una capacidad que falla por el servicio no se vuelve a pedir en este turno.
                     capabilities.remove((capability, kind))
                     continue
+                attempts += 1
                 if outcome is _Outcome.WRITTEN:
                     written += 1
                 progressed = True
@@ -200,6 +218,10 @@ class ListenBrainzArtistReader:
         return ReaderTurn(written)
 
     async def _read(self, capability: str, claim: ClaimedArtist, token: str | None) -> _Outcome:
+        if not _is_mbid(claim.mbid):
+            # Un MBID que no es un UUID no tiene lectura posible: la fila queda vacía, sin abortar el turno.
+            await self._write(capability, claim, STATUS_EMPTY, ())
+            return _Outcome.WRITTEN
         try:
             if capability == SIMILAR_ARTISTS:
                 similar = await self._provider.similar_artists(claim.mbid)
@@ -211,9 +233,8 @@ class ListenBrainzArtistReader:
                 top = await self._provider.top_recordings(claim.mbid, token=token, limit=TOP_TRACKS_LIMIT)
                 status, rows = top.status, top.recordings
         except ValueError:
-            # Un MBID que no es un UUID no tiene lectura posible: la fila queda vacía, sin abortar el turno.
-            await self._write(capability, claim, STATUS_EMPTY, ())
-            return _Outcome.WRITTEN
+            # Con el MBID ya validado, un ValueError viene del análisis de la respuesta: es una respuesta malformada.
+            status, rows = ListenBrainzStatus.MALFORMED, ()
         return await self._finish(capability, claim, status, rows)
 
     async def _finish(
@@ -227,6 +248,12 @@ class ListenBrainzArtistReader:
         if status is ListenBrainzStatus.RATE_LIMITED:
             await self._health.record_failure(capability, ListenBrainzStatus.RATE_LIMITED.value)
             return _Outcome.RATE_LIMITED
+        if status in _ROW_FAILURE_STATUSES:
+            # El fallo es de esta fila, no del servicio: se aparta un día para que el turno siguiente no la
+            # reclame primero y tape a las demás.
+            await self._health.record_failure(capability, status.value)
+            await self._store.defer(dict(_KIND_BY_CAPABILITY)[capability], claim.artist_key, lease=CONSERVED_RETRY)
+            return _Outcome.ROW_FAILED
         if status in _FAILURE_STATUSES:
             await self._health.record_failure(capability, status.value)
             return _Outcome.FAILED
@@ -258,6 +285,8 @@ class ListenBrainzTagProvider(Protocol):
 
 class ListenBrainzTagStore(Protocol):
     async def claim_tag(self, *, lease: timedelta) -> ClaimedTag | None: ...
+
+    async def defer_tag(self, tag_key: str, *, lease: timedelta) -> None: ...
 
     async def record_tag_tracks(
         self,
@@ -295,7 +324,8 @@ class ListenBrainzTagReader:
         can_look_up_length = LISTENBRAINZ in access.fetchable.get(TRACK_DURATION, ())
         lookups_left = MAX_LENGTH_LOOKUPS_PER_TURN if can_look_up_length else 0
         written = 0
-        while written < max_rows:
+        attempts = 0
+        while attempts < max_rows:
             claim = await self._store.claim_tag(lease=CLAIM_LEASE)
             if claim is None:
                 break
@@ -306,27 +336,31 @@ class ListenBrainzTagReader:
                 return ReaderTurn(written, limited)
             if outcome is _Outcome.FAILED:
                 break
+            attempts += 1
         return ReaderTurn(written)
 
     async def _read(self, claim: ClaimedTag, lookups_left: int) -> tuple[_Outcome, int, str | None]:
         """Resultado, búsquedas de duración que quedan y la capacidad limitada, si alguna."""
-        try:
-            listed = await self._provider.tag_recordings(claim.tag_name, count=TAG_RECORDINGS_COUNT)
-        except ValueError:
+        if not claim.tag_name.strip():
             # Un nombre vacío no tiene lectura posible: la fila queda vacía, sin abortar el turno.
             await self._write(claim, STATUS_EMPTY, (), ())
             return _Outcome.WRITTEN, lookups_left, None
+        try:
+            listed = await self._provider.tag_recordings(claim.tag_name, count=TAG_RECORDINGS_COUNT)
+        except ValueError:
+            # Con el nombre ya validado, un ValueError viene del análisis de la respuesta: es una respuesta malformada.
+            return await self._fail(claim, TAG_TRACKS, ListenBrainzStatus.MALFORMED, lookups_left)
         if listed.status is ListenBrainzStatus.NOT_FOUND:
             await self._write(claim, STATUS_EMPTY, (), ())
             await self._health.record_success(TAG_TRACKS)
             return _Outcome.WRITTEN, lookups_left, None
         if listed.status is not ListenBrainzStatus.OK:
-            return await self._fail(TAG_TRACKS, listed.status, lookups_left)
+            return await self._fail(claim, TAG_TRACKS, listed.status, lookups_left)
 
         mbids = [recording.recording_mbid for recording in listed.recordings]
         described = await self._provider.recording_metadata(mbids)
         if described.status is not ListenBrainzStatus.OK and described.status is not ListenBrainzStatus.NOT_FOUND:
-            return await self._fail(TAG_TRACKS, described.status, lookups_left)
+            return await self._fail(claim, TAG_TRACKS, described.status, lookups_left)
         position = {mbid: index for index, mbid in enumerate(mbids)}
         ordered = sorted(described.recordings, key=lambda item: position.get(item.recording_mbid, len(position)))
         tracks, durations = tag_track_rows(ordered)
@@ -337,22 +371,27 @@ class ListenBrainzTagReader:
 
         known = {(row["artist_key"], row["title_key"]) for row in durations}
         missing = [track for track in tracks if (track["artist_key"], track["title_key"]) not in known]
-        extra, lookups_left, limited = await self._look_up_lengths(missing, lookups_left)
+        extra, lookups_left, limited, lengths_read = await self._look_up_lengths(missing, lookups_left)
         await self._write(claim, STATUS_OK, ordered, extra)
+        # La salud se anota sólo cuando lo leído ya está escrito.
         await self._health.record_success(TAG_TRACKS)
+        if lengths_read:
+            await self._health.record_success(TRACK_DURATION)
         return _Outcome.WRITTEN, lookups_left, limited
 
     async def _look_up_lengths(
         self, missing: Sequence[dict[str, object]], lookups_left: int
-    ) -> tuple[list[dict[str, object]], int, str | None]:
+    ) -> tuple[list[dict[str, object]], int, str | None, bool]:
+        """Duraciones halladas, búsquedas que quedan, capacidad limitada y si alguna búsqueda tuvo éxito."""
         extra: list[dict[str, object]] = []
+        lengths_read = False
         for track in missing:
             if lookups_left <= 0:
                 break
             lookups_left -= 1
             result = await self._provider.recording_length(str(track["external_id"]))
             if result.status is ListenBrainzStatus.OK or result.status is ListenBrainzStatus.NOT_FOUND:
-                await self._health.record_success(TRACK_DURATION)
+                lengths_read = True
                 if result.length_ms is not None:
                     extra.append(
                         duration_row(
@@ -365,15 +404,19 @@ class ListenBrainzTagReader:
                 continue
             await self._record_failure(TRACK_DURATION, result.status)
             limited = TRACK_DURATION if result.status is ListenBrainzStatus.RATE_LIMITED else None
-            return extra, lookups_left, limited
-        return extra, lookups_left, None
+            return extra, lookups_left, limited, lengths_read
+        return extra, lookups_left, None, lengths_read
 
     async def _fail(
-        self, capability: str, status: ListenBrainzStatus, lookups_left: int
+        self, claim: ClaimedTag, capability: str, status: ListenBrainzStatus, lookups_left: int
     ) -> tuple[_Outcome, int, str | None]:
         await self._record_failure(capability, status)
         if status is ListenBrainzStatus.RATE_LIMITED:
             return _Outcome.RATE_LIMITED, lookups_left, capability
+        if status in _ROW_FAILURE_STATUSES:
+            # El fallo es de esta etiqueta, no del servicio: se aparta un día y el turno sigue con las demás.
+            await self._store.defer_tag(claim.tag_key, lease=CONSERVED_RETRY)
+            return _Outcome.ROW_FAILED, lookups_left, None
         return _Outcome.FAILED, lookups_left, None
 
     async def _record_failure(self, capability: str, status: ListenBrainzStatus) -> None:

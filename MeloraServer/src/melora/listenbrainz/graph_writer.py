@@ -238,6 +238,17 @@ _CLAIM_SQL = {
     )
     for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
 }
+_DEFER_SQL = {
+    kind: text(
+        f"UPDATE graph_artist SET {column}_claimed_until = now() + make_interval(secs => :lease_seconds) "
+        "WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+    )
+    for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
+}
+_DEFER_TAG_SQL = text(
+    "UPDATE graph_tag SET claimed_until = now() + make_interval(secs => :lease_seconds) "
+    "WHERE provider = 'listenbrainz' AND tag_key = :tag_key"
+)
 _SELECT_PREVIOUS_STATUS = {
     kind: text(
         f"SELECT {column}_status FROM graph_artist WHERE provider = 'listenbrainz' "
@@ -326,6 +337,15 @@ class PostgresListenBrainzGraphStore:
                 )
             ).first()
         return None if row is None else ClaimedArtist(row[0], row[1])
+
+    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None:
+        """Alarga el arrendamiento de una fila reclamada sin tocar su plazo ni su estado."""
+        async with self._engine.begin() as connection:
+            await connection.execute(_DEFER_SQL[kind], {"artist_key": artist_key, "lease_seconds": lease.total_seconds()})
+
+    async def defer_tag(self, tag_key: str, *, lease: timedelta) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(_DEFER_TAG_SQL, {"tag_key": tag_key, "lease_seconds": lease.total_seconds()})
 
     async def record_similar(
         self,

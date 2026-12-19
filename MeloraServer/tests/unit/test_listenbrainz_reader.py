@@ -61,13 +61,18 @@ class _Store:
         self.pending = dict(pending)
         self.claims: list[str] = []
         self.records: list[tuple[str, str, str, dict[str, datetime]]] = []
+        self.deferred: list[tuple[str, str, timedelta]] = []
+        self.mbid = MBID
 
     async def claim(self, kind: str, *, lease: timedelta) -> ClaimedArtist | None:
         self.claims.append(kind)
         if self.pending.get(kind, 0) <= 0:
             return None
         self.pending[kind] -= 1
-        return ClaimedArtist(f"artista-{kind}", MBID)
+        return ClaimedArtist(f"artista-{kind}", self.mbid)
+
+    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None:
+        self.deferred.append((kind, artist_key, lease))
 
     async def record_similar(self, artist_key, status, artists, **due) -> bool:
         self.records.append(("similar", artist_key, status, due))
@@ -192,12 +197,10 @@ async def test_rate_limited_anota_el_fallo_corta_el_turno_y_no_escribe() -> None
     assert provider.calls == [("similar_artists", MBID)]
 
 
-async def test_cada_fallo_anota_su_motivo_y_la_capacidad_no_se_repite_en_el_turno() -> None:
+async def test_cada_fallo_del_servicio_anota_su_motivo_y_la_capacidad_no_se_repite_en_el_turno() -> None:
     cases = {
         ListenBrainzStatus.UNAVAILABLE: "unavailable",
         ListenBrainzStatus.TOKEN_REJECTED: "token_rejected",
-        ListenBrainzStatus.MALFORMED: "malformed",
-        ListenBrainzStatus.TOO_LARGE: "too_large",
     }
     for status, reason in cases.items():
         provider, store, health = _Provider(), _Store({"similar": 3, "tags": 1}), _Health()
@@ -210,18 +213,58 @@ async def test_cada_fallo_anota_su_motivo_y_la_capacidad_no_se_repite_en_el_turn
         # Las demás capacidades siguen.
         assert [kind for kind, *_ in store.records] == ["tags"]
         assert turn.rate_limited_capability is None
+        assert store.deferred == []
+
+
+async def test_un_fallo_de_la_fila_la_aparta_un_dia_y_el_turno_sigue_con_las_demas_filas() -> None:
+    cases = {ListenBrainzStatus.MALFORMED: "malformed", ListenBrainzStatus.TOO_LARGE: "too_large"}
+    for status, reason in cases.items():
+        provider, store, health = _Provider(), _Store({"similar": 3}), _Health()
+        provider.similar = SimilarArtistsResult(status)
+
+        turn = await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+
+        assert [call for call, _ in provider.calls].count("similar_artists") == 3
+        assert store.deferred == [("similar", "artista-similar", CONSERVED_RETRY)] * 3
+        assert ("failure", "similar_artists", reason) in health.events
+        assert store.records == []
+        assert turn.rows_written == 0
+
+
+async def test_las_filas_con_fallo_propio_cuentan_para_el_maximo_del_turno() -> None:
+    provider, store, health = _Provider(), _Store({"similar": 50}), _Health()
+    provider.similar = SimilarArtistsResult(ListenBrainzStatus.MALFORMED)
+
+    await _reader(provider, store, health).run_turn(_access(token=False), token=None, max_rows=4)
+
+    assert len(provider.calls) == 4
 
 
 async def test_un_mbid_invalido_deja_la_fila_vacia_y_el_turno_sigue() -> None:
     provider, store, health = _Provider(), _Store({"similar": 1, "tags": 1}), _Health()
+    store.mbid = "no-es-un-uuid"
+
+    turn = await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+
+    assert [(k, a, s) for k, a, s, _ in store.records] == [
+        ("similar", "artista-similar", "empty"),
+        ("tags", "artista-tags", "empty"),
+    ]
+    assert turn.rows_written == 2
+    assert provider.calls == []
+    assert not any(event == "failure" for event, _, _ in health.events)
+
+
+async def test_un_value_error_del_analisis_cuenta_como_malformado_y_no_como_vacio() -> None:
+    provider, store, health = _Provider(), _Store({"similar": 1}), _Health()
     provider.raise_value_error = True
 
     turn = await _reader(provider, store, health).run_turn(_access(token=False), token=None)
 
-    assert ("similar", "artista-similar", "empty") in [(k, a, s) for k, a, s, _ in store.records]
-    assert ("tags", "artista-tags", "ok") in [(k, a, s) for k, a, s, _ in store.records]
-    assert turn.rows_written == 2
-    assert not any(event == "failure" for event, _, _ in health.events)
+    assert store.records == []
+    assert store.deferred == [("similar", "artista-similar", CONSERVED_RETRY)]
+    assert ("failure", "similar_artists", "malformed") in health.events
+    assert turn.rows_written == 0
 
 
 async def test_sin_token_el_adaptador_ni_se_llama_para_las_grabaciones() -> None:

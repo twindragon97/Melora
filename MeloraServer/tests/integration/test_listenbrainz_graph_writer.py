@@ -547,3 +547,82 @@ async def test_un_turno_escribe_la_fila_y_anota_la_salud_por_capacidad(h: Harnes
     for capability_health in health.values():
         assert capability_health.consecutive_failures == 0
         assert capability_health.last_success_at is not None
+
+
+async def test_apartar_una_etiqueta_alarga_su_arrendamiento_sin_tocar_su_estado(h: Harness) -> None:
+    tag_key = normalize_name(f"rock {h.tag}")
+    await h.run(
+        "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version) "
+        "VALUES ('listenbrainz', :t, :t, 1)",
+        t=tag_key,
+    )
+    claimed = await h.store.claim_tag(lease=LEASE)
+    assert claimed is not None
+
+    await h.store.defer_tag(claimed.tag_key, lease=timedelta(hours=24))
+
+    ((remaining, status, next_due),) = await h.rows(
+        "SELECT claimed_until - now(), status, next_due_at FROM graph_tag "
+        "WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=tag_key,
+    )
+    assert remaining > timedelta(hours=23)
+    assert (status, next_due) == (None, None)
+    assert await h.store.claim_tag(lease=LEASE) is None
+
+
+class _MalformedForOneProvider:
+    def __init__(self, malformed_mbid: str) -> None:
+        self.malformed_mbid = malformed_mbid
+        self.asked: list[str] = []
+
+    async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
+        self.asked.append(artist_mbid)
+        if artist_mbid == self.malformed_mbid:
+            return SimilarArtistsResult(ListenBrainzStatus.MALFORMED)
+        return SimilarArtistsResult(ListenBrainzStatus.OK, (SimilarArtist(new_mbid(), f"zzz Vecino {artist_mbid}", 1.0),))
+
+    async def top_recordings(self, artist_mbid: str, *, token: str | None, limit: int) -> TopRecordingsResult:
+        raise AssertionError("no se piden grabaciones")
+
+    async def artist_tags(self, artist_mbid: str) -> ArtistTagsResult:
+        raise AssertionError("no se piden etiquetas")
+
+
+async def test_una_fila_malformada_se_aparta_un_dia_y_otra_pendiente_se_lee_en_el_turno_siguiente(
+    h: Harness,
+) -> None:
+    bad_key, bad_mbid = await h.seed_artist("aaa malformada")
+    good_key, good_mbid = await h.seed_artist("bbb buena")
+    # La malformada se reclama primero: es la más recientemente pedida.
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() WHERE provider = 'listenbrainz' AND artist_key = :k", k=bad_key
+    )
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() - interval '1 hour' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=good_key,
+    )
+    provider = _MalformedForOneProvider(str(bad_mbid))
+    reader = ListenBrainzArtistReader(
+        provider=provider, store=h.store, health=PostgresListenBrainzStateStore(h.worker)
+    )
+    access = GraphProviderAccess(
+        fetchable={SIMILAR_ARTISTS: (LISTENBRAINZ,)}, readable={}, has_readable_rows={}
+    )
+
+    first = await reader.run_turn(access, token=None, max_rows=1)
+    second = await reader.run_turn(access, token=None, max_rows=1)
+
+    assert (first.rows_written, second.rows_written) == (0, 1)
+    assert provider.asked == [bad_mbid, good_mbid]
+    (bad_lease,) = await h.rows(
+        "SELECT similar_claimed_until - now(), similar_status, similar_next_due_at FROM graph_artist "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=bad_key,
+    )
+    assert bad_lease[0] > timedelta(hours=23)
+    assert (bad_lease[1], bad_lease[2]) == (None, None)
+    assert (await h.artist_row(good_key))[0] == "ok"
+    health = await PostgresListenBrainzStateStore(h.worker).read()
+    assert health[SIMILAR_ARTISTS].last_success_at is not None
