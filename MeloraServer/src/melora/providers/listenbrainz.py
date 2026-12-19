@@ -67,8 +67,9 @@ _MUSICBRAINZ_RATE_LIMITED = frozenset({429, 503})
 #: Control (Cc, con NUL) y sustitutos (Cs, que no se codifican en UTF-8).
 _DROPPED_CATEGORIES = frozenset({"Cc", "Cs"})
 #: Controles bidi de incrustacion, anulacion y aislamiento (U+202A-U+202E, U+2066-U+2069): pueden invertir el
-#: texto que ven todos los usuarios. Es la unica divergencia con la normalizacion del catalogo, que conserva el
-#: resto de caracteres de formato (ZWNJ, ZWJ, LRM/RLM, guion blando, etiquetas de bandera...) en su clave.
+#: texto que ven todos los usuarios. Ellos y los Cc que no son espacio (el NUL lo rechaza PostgreSQL) son lo que
+#: separa la clave de la del catalogo, que conserva el resto de caracteres de formato (ZWNJ, ZWJ, LRM/RLM, guion
+#: blando, etiquetas de bandera...); el NFC previo aun separa algun signo aislado (U+1FFD), que no se da en nombres.
 _BIDI_OVERRIDE_CONTROLS = frozenset(chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
 
 
