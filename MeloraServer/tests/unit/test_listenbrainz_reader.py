@@ -63,6 +63,8 @@ class _Store:
         self.records: list[tuple[str, str, str, dict[str, datetime]]] = []
         self.deferred: list[tuple[str, str, timedelta]] = []
         self.mbid = MBID
+        #: Simula una fila que cambió de MBID mientras se leía: el almacén no escribe y devuelve `False`.
+        self.discard = False
 
     async def claim(self, kind: str, *, lease: timedelta) -> ClaimedArtist | None:
         self.claims.append(kind)
@@ -71,20 +73,20 @@ class _Store:
         self.pending[kind] -= 1
         return ClaimedArtist(f"artista-{kind}", self.mbid)
 
-    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None:
+    async def defer(self, kind: str, artist_key: str, *, mbid: str, lease: timedelta) -> None:
         self.deferred.append((kind, artist_key, lease))
 
     async def record_similar(self, artist_key, status, artists, **due) -> bool:
         self.records.append(("similar", artist_key, status, due))
-        return True
+        return not self.discard
 
     async def record_tags(self, artist_key, status, tags, **due) -> bool:
         self.records.append(("tags", artist_key, status, due))
-        return True
+        return not self.discard
 
     async def record_top_tracks(self, artist_key, status, recordings, **due) -> bool:
         self.records.append(("top_tracks", artist_key, status, due))
-        return True
+        return not self.discard
 
 
 class _Health:
@@ -130,6 +132,24 @@ async def test_la_salud_no_consta_como_sana_si_la_escritura_falla() -> None:
 
     assert ("success", "similar_artists", None) not in health.events
     assert health.events == []
+
+
+async def test_una_fila_descartada_no_cuenta_ni_anota_salud() -> None:
+    provider, store, health = _Provider(), _Store({"similar": 1}), _Health()
+    store.discard = True
+
+    turn = await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+
+    assert turn.rows_written == 0
+    assert health.events == []
+
+
+async def test_el_guardado_lleva_el_mbid_reclamado() -> None:
+    provider, store, health = _Provider(), _Store({"similar": 1}), _Health()
+
+    await _reader(provider, store, health).run_turn(_access(token=False), token=None)
+
+    assert store.records[0][3]["mbid"] == MBID
 
 
 def test_solo_se_piden_las_capacidades_fetchable() -> None:

@@ -90,6 +90,8 @@ class _Outcome(Enum):
     RATE_LIMITED = "rate_limited"
     FAILED = "failed"
     ROW_FAILED = "row_failed"
+    #: La fila cambió de MBID (o desapareció) mientras se leía: el resultado no es suyo y no se guarda.
+    DISCARDED = "discarded"
 
 
 def _is_mbid(raw: str) -> bool:
@@ -113,7 +115,7 @@ class ListenBrainzReaderProvider(Protocol):
 class ListenBrainzReaderStore(Protocol):
     async def claim(self, kind: str, *, lease: timedelta) -> ClaimedArtist | None: ...
 
-    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None: ...
+    async def defer(self, kind: str, artist_key: str, *, mbid: str, lease: timedelta) -> None: ...
 
     async def record_similar(
         self,
@@ -121,6 +123,7 @@ class ListenBrainzReaderStore(Protocol):
         status: str,
         artists: Sequence[SimilarArtist],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool: ...
@@ -131,6 +134,7 @@ class ListenBrainzReaderStore(Protocol):
         status: str,
         tags: Sequence[ArtistTag],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool: ...
@@ -141,6 +145,7 @@ class ListenBrainzReaderStore(Protocol):
         status: str,
         recordings: Sequence[TopRecording],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool: ...
@@ -220,7 +225,8 @@ class ListenBrainzArtistReader:
     async def _read(self, capability: str, claim: ClaimedArtist, token: str | None) -> _Outcome:
         if not _is_mbid(claim.mbid):
             # Un MBID que no es un UUID no tiene lectura posible: la fila queda vacía, sin abortar el turno.
-            await self._write(capability, claim, STATUS_EMPTY, ())
+            if not await self._write(capability, claim, STATUS_EMPTY, ()):
+                return _Outcome.DISCARDED
             return _Outcome.WRITTEN
         try:
             if capability == SIMILAR_ARTISTS:
@@ -242,7 +248,9 @@ class ListenBrainzArtistReader:
     ) -> _Outcome:
         if status is ListenBrainzStatus.OK or status is ListenBrainzStatus.NOT_FOUND:
             graph_status = STATUS_OK if status is ListenBrainzStatus.OK else STATUS_EMPTY
-            await self._write(capability, claim, graph_status, rows)
+            if not await self._write(capability, claim, graph_status, rows):
+                # Sin éxito ni fallo de salud: lo leído pertenecía a otro MBID y no se guardó.
+                return _Outcome.DISCARDED
             await self._health.record_success(capability)
             return _Outcome.WRITTEN
         if status is ListenBrainzStatus.RATE_LIMITED:
@@ -252,7 +260,9 @@ class ListenBrainzArtistReader:
             # El fallo es de esta fila, no del servicio: se aparta un día para que el turno siguiente no la
             # reclame primero y tape a las demás.
             await self._health.record_failure(capability, status.value)
-            await self._store.defer(dict(_KIND_BY_CAPABILITY)[capability], claim.artist_key, lease=CONSERVED_RETRY)
+            await self._store.defer(
+                dict(_KIND_BY_CAPABILITY)[capability], claim.artist_key, mbid=claim.mbid, lease=CONSERVED_RETRY
+            )
             return _Outcome.ROW_FAILED
         if status in _FAILURE_STATUSES:
             await self._health.record_failure(capability, status.value)
@@ -260,19 +270,22 @@ class ListenBrainzArtistReader:
         # `NO_TOKEN` no es un fallo del servicio: no se anota ni se escribe nada.
         return _Outcome.FAILED
 
-    async def _write(self, capability: str, claim: ClaimedArtist, status: str, rows: Sequence[object]) -> None:
+    async def _write(
+        self, capability: str, claim: ClaimedArtist, status: str, rows: Sequence[object]
+    ) -> bool:
+        """`False`: el almacén no escribió porque la fila ya no tiene el MBID reclamado."""
         now = self._clock()
         refresh = LISTENBRAINZ_REFRESH if status == STATUS_OK else LISTENBRAINZ_EMPTY_REFRESH
         due = {
+            "mbid": claim.mbid,
             "next_due_at": now + refresh * (1 + min(max(self._jitter(), 0.0), MAX_DUE_JITTER_FRACTION)),
             "retry_due_at": now + CONSERVED_RETRY,
         }
         if capability == SIMILAR_ARTISTS:
-            await self._store.record_similar(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
-        elif capability == ARTIST_TAGS:
-            await self._store.record_tags(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
-        else:
-            await self._store.record_top_tracks(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
+            return await self._store.record_similar(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
+        if capability == ARTIST_TAGS:
+            return await self._store.record_tags(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
+        return await self._store.record_top_tracks(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
 
 
 class ListenBrainzTagProvider(Protocol):

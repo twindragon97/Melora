@@ -153,7 +153,7 @@ def test_un_vacio_sobre_datos_conserva_y_el_segundo_vacio_borra() -> None:
 async def test_similares_ok_borran_inserten_y_no_dejan_pendientes_a_los_vecinos() -> None:
     store, connection = _store(None)
 
-    written = await store.record_similar("queen", "ok", [SimilarArtist(MBID_A, "Genesis", 1.0)], **_due())
+    written = await store.record_similar("queen", "ok", [SimilarArtist(MBID_A, "Genesis", 1.0)], mbid=MBID_A, **_due())
 
     assert written is True
     writes = _writes(connection)
@@ -164,7 +164,7 @@ async def test_similares_ok_borran_inserten_y_no_dejan_pendientes_a_los_vecinos(
 
 async def test_todo_lo_que_se_escribe_es_del_proveedor_listenbrainz() -> None:
     store, connection = _store(None)
-    due = _due()
+    due = {"mbid": MBID_A, **_due()}
 
     await store.record_similar("queen", "ok", [SimilarArtist(MBID_A, "Genesis", 1.0)], **due)
     await store.record_tags("queen", "ok", [ArtistTag("rock", 5)], **due)
@@ -180,7 +180,7 @@ async def test_un_vacio_sobre_datos_ok_no_toca_las_filas_hijas_y_usa_el_plazo_co
     store, connection = _store("ok")
     due = _due()
 
-    await store.record_tags("queen", "empty", [], **due)
+    await store.record_tags("queen", "empty", [], mbid=MBID_A, **due)
 
     assert not any(sql.startswith(("DELETE", "INSERT")) for sql in _writes(connection))
     update_params = next(params for sql, params in connection.statements if sql.startswith("UPDATE"))
@@ -203,7 +203,9 @@ def test_el_sql_del_reclamo_solo_escribe_el_arriendo_y_el_guardado_lo_limpia() -
 async def test_sin_fila_no_se_escribe_nada() -> None:
     store, connection = _store(None, has_row=False)
 
-    written = await store.record_top_tracks("queen", "ok", [TopRecording(MBID_A, "Song", None, 1)], **_due())
+    written = await store.record_top_tracks(
+        "queen", "ok", [TopRecording(MBID_A, "Song", None, 1)], mbid=MBID_A, **_due()
+    )
 
     assert written is False
     assert _writes(connection) == []

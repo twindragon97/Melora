@@ -214,7 +214,7 @@ async def test_reclamar_una_fila_caducada_no_la_vuelve_legible(h: Harness) -> No
 async def test_una_fila_reclamada_no_se_reclama_hasta_vencer_el_arrendamiento_y_guardar_lo_limpia(
     h: Harness,
 ) -> None:
-    key, _ = await h.seed_artist("arriendo")
+    key, mbid = await h.seed_artist("arriendo")
     assert await h.store.claim(SIMILAR, lease=LEASE) is not None
     assert await h.store.claim(SIMILAR, lease=LEASE) is None
 
@@ -226,7 +226,7 @@ async def test_una_fila_reclamada_no_se_reclama_hasta_vencer_el_arrendamiento_y_
     again = await h.store.claim(SIMILAR, lease=LEASE)
     assert again is not None and again.artist_key == key
 
-    assert await h.store.record_similar(key, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert await h.store.record_similar(key, "ok", [], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     assert (await h.artist_leases(key))[0] is None
     assert (await h.artist_row(key))[1] == h.next_due
 
@@ -304,11 +304,11 @@ async def test_un_reclamo_no_espera_ni_repite_la_fila_que_otro_tiene_bloqueada(h
 
 
 async def test_record_similar_escribe_hijas_sin_filas_de_vecinos_y_el_segundo_las_sustituye(h: Harness) -> None:
-    key, _ = await h.seed_artist("origen")
+    key, mbid = await h.seed_artist("origen")
     first = [SimilarArtist(new_mbid(), f"Vecino uno {h.tag}", 1.0), SimilarArtist(new_mbid(), f"Vecino dos {h.tag}", 0.5)]
     neighbour_mbid = first[0].mbid
 
-    assert await h.store.record_similar(key, "ok", first, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert await h.store.record_similar(key, "ok", first, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
 
     children = await h.rows(
         "SELECT similar_key, similar_external_id FROM graph_similar_artist "
@@ -323,7 +323,7 @@ async def test_record_similar_escribe_hijas_sin_filas_de_vecinos_y_el_segundo_la
     assert row[1] == h.next_due
 
     second = [SimilarArtist(new_mbid(), f"Vecino tres {h.tag}", 1.0)]
-    assert await h.store.record_similar(key, "ok", second, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert await h.store.record_similar(key, "ok", second, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     after = await h.rows(
         "SELECT similar_key FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
     )
@@ -331,37 +331,102 @@ async def test_record_similar_escribe_hijas_sin_filas_de_vecinos_y_el_segundo_la
 
 
 async def test_un_vacio_tras_ok_conserva_las_hijas_y_el_segundo_vacio_las_borra(h: Harness) -> None:
-    key, _ = await h.seed_artist("origen")
+    key, mbid = await h.seed_artist("origen")
     artists = [SimilarArtist(new_mbid(), f"Vecino {h.tag}", 1.0)]
-    await h.store.record_similar(key, "ok", artists, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    await h.store.record_similar(key, "ok", artists, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     count_sql = "SELECT count(*) FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :k"
 
-    await h.store.record_similar(key, "empty", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    await h.store.record_similar(key, "empty", [], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     assert (await h.rows(count_sql, k=key)) == [(1,)]
     conserved = await h.artist_row(key)
     assert conserved[0] == "empty"
     assert conserved[1] == h.retry_due
 
-    await h.store.record_similar(key, "empty", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    await h.store.record_similar(key, "empty", [], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     assert (await h.rows(count_sql, k=key)) == [(0,)]
     assert (await h.artist_row(key))[1] == h.next_due
 
 
 async def test_record_sobre_una_fila_inexistente_devuelve_false(h: Harness) -> None:
     missing = h.key("no existe")
-    assert not await h.store.record_similar(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
-    assert not await h.store.record_tags(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
-    assert not await h.store.record_top_tracks(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    due = {"mbid": new_mbid(), "next_due_at": h.next_due, "retry_due_at": h.retry_due}
+    assert not await h.store.record_similar(missing, "ok", [], **due)
+    assert not await h.store.record_tags(missing, "ok", [], **due)
+    assert not await h.store.record_top_tracks(missing, "ok", [], **due)
+
+
+async def _pending_reset_row(h: Harness, label: str) -> tuple[str, str]:
+    """Una fila reclamada para los tres tipos cuyo MBID cambia después, como haría la resolución de MBID."""
+    key, old_mbid = await h.seed_artist(label)
+    for kind in (SIMILAR, TAGS, TOP_TRACKS):
+        assert await h.store.claim(kind, lease=LEASE) is not None
+    await h.store.record_similar(
+        key, "ok", [SimilarArtist(new_mbid(), f"Vecino {h.tag}", 1.0)],
+        mbid=old_mbid, next_due_at=h.next_due, retry_due_at=h.retry_due,
+    )
+    await h.run(
+        "UPDATE graph_artist SET external_id = :e, similar_status = NULL, similar_next_due_at = NULL, "
+        "similar_claimed_until = NULL, tags_claimed_until = now() + interval '1 hour', "
+        "top_tracks_claimed_until = now() + interval '1 hour' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        e=new_mbid(),
+        k=key,
+    )
+    return key, old_mbid
+
+
+async def test_record_con_el_mbid_viejo_tras_un_reinicio_no_escribe_nada(h: Harness) -> None:
+    key, old_mbid = await _pending_reset_row(h, "reiniciada")
+    before_leases = await h.artist_leases(key)
+    before_row = await h.artist_row(key)
+    due = {"mbid": old_mbid, "next_due_at": h.next_due, "retry_due_at": h.retry_due}
+    children = (
+        "SELECT (SELECT count(*) FROM graph_similar_artist WHERE artist_key = :k), "
+        "(SELECT count(*) FROM graph_artist_tag WHERE artist_key = :k), "
+        "(SELECT count(*) FROM graph_artist_top_track WHERE artist_key = :k)"
+    )
+    children_before = await h.rows(children, k=key)
+
+    assert not await h.store.record_similar(
+        key, "ok", [SimilarArtist(new_mbid(), f"Intruso {h.tag}", 1.0)], **due
+    )
+    assert not await h.store.record_tags(key, "ok", [ArtistTag(f"intruso {h.tag}", 9)], **due)
+    assert not await h.store.record_top_tracks(
+        key, "ok", [TopRecording(new_mbid(), f"Intruso {h.tag}", 1000, 1)], **due
+    )
+    await h.store.defer(TAGS, key, mbid=old_mbid, lease=timedelta(days=3))
+
+    assert await h.artist_row(key) == before_row
+    assert await h.artist_leases(key) == before_leases
+    assert await h.rows(children, k=key) == children_before
+    assert await h.rows("SELECT count(*) FROM graph_tag WHERE provider = 'listenbrainz'") == [(0,)]
+    assert await h.rows("SELECT count(*) FROM graph_track_duration WHERE provider = 'listenbrainz'") == [(0,)]
+
+
+async def test_record_con_el_mbid_vigente_escribe_y_con_fila_sin_mbid_no(h: Harness) -> None:
+    key, mbid = await h.seed_artist("vigente")
+    assert await h.store.record_tags(
+        key, "ok", [ArtistTag(f"etiqueta {h.tag}", 3)], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due
+    )
+    assert (await h.artist_row(key))[2] == "ok"
+
+    await h.run(
+        "UPDATE graph_artist SET external_id = NULL WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    )
+    assert not await h.store.record_tags(
+        key, "empty", [], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due
+    )
+    assert (await h.artist_row(key))[2] == "ok"
 
 
 async def test_record_top_tracks_guarda_la_duracion_con_su_origen(h: Harness) -> None:
-    key, _ = await h.seed_artist("origen")
+    key, mbid = await h.seed_artist("origen")
     recordings = [
         TopRecording(new_mbid(), f"Con duracion {h.tag}", 215_000, 1),
         TopRecording(new_mbid(), f"Sin duracion {h.tag}", None, 2),
     ]
 
-    assert await h.store.record_top_tracks(key, "ok", recordings, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert await h.store.record_top_tracks(key, "ok", recordings, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
 
     tracks = await h.rows(
         "SELECT title_key, rank, external_id FROM graph_artist_top_track "
@@ -384,10 +449,10 @@ async def test_record_top_tracks_guarda_la_duracion_con_su_origen(h: Harness) ->
 
 
 async def test_record_tags_guarda_las_etiquetas_y_deja_cinco_pendientes(h: Harness) -> None:
-    key, _ = await h.seed_artist("origen")
+    key, mbid = await h.seed_artist("origen")
     tags = [ArtistTag(f"etiqueta {letter} {h.tag}", count) for letter, count in zip("abcdefg", (10, 70, 30, 60, 20, 50, 40))]
 
-    assert await h.store.record_tags(key, "ok", tags, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert await h.store.record_tags(key, "ok", tags, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
 
     stored = await h.rows(
         "SELECT tag_key, weight FROM graph_artist_tag WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
@@ -403,9 +468,9 @@ async def test_record_tags_guarda_las_etiquetas_y_deja_cinco_pendientes(h: Harne
 
 
 async def test_claim_tag_y_record_tag_tracks_guardan_pistas_y_duraciones(h: Harness) -> None:
-    key, _ = await h.seed_artist("origen")
+    key, mbid = await h.seed_artist("origen")
     tags = [ArtistTag(f"etiqueta {letter} {h.tag}", 10) for letter in "ab"]
-    await h.store.record_tags(key, "ok", tags, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    await h.store.record_tags(key, "ok", tags, mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
 
     claim = await h.store.claim_tag(lease=LEASE)
     assert claim is not None
@@ -464,9 +529,9 @@ async def test_claim_tag_y_record_tag_tracks_guardan_pistas_y_duraciones(h: Harn
 async def test_claim_tag_de_una_etiqueta_caducada_no_la_vuelve_legible_ni_se_repite_hasta_vencer(
     h: Harness,
 ) -> None:
-    key, _ = await h.seed_artist("origen caducada")
+    key, mbid = await h.seed_artist("origen caducada")
     tag = ArtistTag(f"etiqueta vieja {h.tag}", 10)
-    await h.store.record_tags(key, "ok", [tag], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    await h.store.record_tags(key, "ok", [tag], mbid=mbid, next_due_at=h.next_due, retry_due_at=h.retry_due)
     tag_key = normalize_name(tag.name)
     await h.run(
         "UPDATE graph_tag SET next_due_at = now() - interval '70 days' "

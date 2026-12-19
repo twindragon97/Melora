@@ -241,7 +241,7 @@ _CLAIM_SQL = {
 _DEFER_SQL = {
     kind: text(
         f"UPDATE graph_artist SET {column}_claimed_until = now() + make_interval(secs => :lease_seconds) "
-        "WHERE provider = 'listenbrainz' AND artist_key = :artist_key"
+        "WHERE provider = 'listenbrainz' AND artist_key = :artist_key AND external_id = :mbid"
     )
     for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
 }
@@ -252,7 +252,7 @@ _DEFER_TAG_SQL = text(
 _SELECT_PREVIOUS_STATUS = {
     kind: text(
         f"SELECT {column}_status FROM graph_artist WHERE provider = 'listenbrainz' "
-        "AND artist_key = :artist_key FOR UPDATE"
+        "AND artist_key = :artist_key AND external_id = :mbid FOR UPDATE"
     )
     for kind, column in ((SIMILAR, "similar"), (TAGS, "tags"), (TOP_TRACKS, "top_tracks"))
 }
@@ -338,10 +338,15 @@ class PostgresListenBrainzGraphStore:
             ).first()
         return None if row is None else ClaimedArtist(row[0], row[1])
 
-    async def defer(self, kind: str, artist_key: str, *, lease: timedelta) -> None:
-        """Alarga el arrendamiento de una fila reclamada sin tocar su plazo ni su estado."""
+    async def defer(self, kind: str, artist_key: str, *, mbid: str, lease: timedelta) -> None:
+        """Alarga el arrendamiento de una fila reclamada sin tocar su plazo ni su estado.
+
+        Si el MBID de la fila ya no es el reclamado, no toca nada: la fila se reinició y ya no es la misma lectura.
+        """
         async with self._engine.begin() as connection:
-            await connection.execute(_DEFER_SQL[kind], {"artist_key": artist_key, "lease_seconds": lease.total_seconds()})
+            await connection.execute(
+                _DEFER_SQL[kind], {"artist_key": artist_key, "mbid": mbid, "lease_seconds": lease.total_seconds()}
+            )
 
     async def defer_tag(self, tag_key: str, *, lease: timedelta) -> None:
         async with self._engine.begin() as connection:
@@ -353,13 +358,19 @@ class PostgresListenBrainzGraphStore:
         status: str,
         artists: Sequence[SimilarArtist],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool:
-        """Guarda los similares del artista, sin crear filas para sus vecinos. `False`: la fila ya no existe."""
+        """Guarda los similares del artista, sin crear filas para sus vecinos.
+
+        `False`: la fila ya no existe o su MBID ya no es el leído (se reinició mientras se leía); no se escribe nada.
+        """
         similar = similar_rows(artist_key, artists)
         async with self._engine.begin() as connection:
-            replaces = await self._update_status(connection, SIMILAR, artist_key, status, next_due_at, retry_due_at)
+            replaces = await self._update_status(
+                connection, SIMILAR, artist_key, mbid, status, next_due_at, retry_due_at
+            )
             if replaces is None:
                 return False
             if replaces:
@@ -374,12 +385,15 @@ class PostgresListenBrainzGraphStore:
         status: str,
         tags: Sequence[ArtistTag],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool:
         rows = tag_rows(artist_key, tags)
         async with self._engine.begin() as connection:
-            replaces = await self._update_status(connection, TAGS, artist_key, status, next_due_at, retry_due_at)
+            replaces = await self._update_status(
+                connection, TAGS, artist_key, mbid, status, next_due_at, retry_due_at
+            )
             if replaces is None:
                 return False
             if replaces:
@@ -444,13 +458,14 @@ class PostgresListenBrainzGraphStore:
         status: str,
         recordings: Sequence[TopRecording],
         *,
+        mbid: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool:
         tracks, durations = top_track_rows(artist_key, recordings)
         async with self._engine.begin() as connection:
             replaces = await self._update_status(
-                connection, TOP_TRACKS, artist_key, status, next_due_at, retry_due_at
+                connection, TOP_TRACKS, artist_key, mbid, status, next_due_at, retry_due_at
             )
             if replaces is None:
                 return False
@@ -467,12 +482,18 @@ class PostgresListenBrainzGraphStore:
         connection: AsyncConnection,
         kind: str,
         artist_key: str,
+        mbid: str,
         status: str,
         next_due_at: datetime,
         retry_due_at: datetime,
     ) -> bool | None:
-        """Fija estado y plazo con la fila bloqueada. `None`: no hay fila; si no, si debe sustituir las hijas."""
-        found = (await connection.execute(_SELECT_PREVIOUS_STATUS[kind], {"artist_key": artist_key})).first()
+        """Fija estado y plazo con la fila bloqueada.
+
+        `None`: no hay fila o su MBID ya no es el leído; si no, si debe sustituir las hijas.
+        """
+        found = (
+            await connection.execute(_SELECT_PREVIOUS_STATUS[kind], {"artist_key": artist_key, "mbid": mbid})
+        ).first()
         if found is None:
             return None
         replaces = replaces_rows(status, found[0])

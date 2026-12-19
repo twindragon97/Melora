@@ -92,7 +92,7 @@ def test_una_grabacion_sin_artista_no_se_guarda() -> None:
 async def test_al_leer_artista_con_etiquetas_ok_quedan_pendientes_las_de_mas_peso() -> None:
     store, connection = _store(None)
 
-    await store.record_tags("queen", "ok", [ArtistTag("rock", 5)], **_due())
+    await store.record_tags("queen", "ok", [ArtistTag("rock", 5)], mbid=MBID_A, **_due())
 
     pending = [(sql, params) for sql, params in connection.statements if sql.startswith("INSERT INTO graph_tag ")]
     assert len(pending) == 1
@@ -104,7 +104,7 @@ async def test_al_leer_artista_con_etiquetas_ok_quedan_pendientes_las_de_mas_pes
 async def test_un_vacio_de_etiquetas_no_deja_demanda() -> None:
     store, connection = _store("ok")
 
-    await store.record_tags("queen", "empty", [], **_due())
+    await store.record_tags("queen", "empty", [], mbid=MBID_A, **_due())
 
     assert not any(sql.startswith("INSERT INTO graph_tag ") for sql, _ in connection.statements)
 
