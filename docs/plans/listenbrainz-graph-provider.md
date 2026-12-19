@@ -401,3 +401,20 @@ Sin preguntas nuevas.
   que sale de `listen` es su clave normalizada (llega a `graph_artist.artist_name` de la fila LB). Comprobar en S3i/C3
   si ese nombre se muestra en algún sitio («Because you like …»); si sí, conceder `SELECT (name)` al worker en una
   migración o resolverlo en la API.
+- **Hecho después (2026-12-19):** S3b `c8796897`, S3i `2f90d38d`, S3c `03d19a49`; cliente C-fixB `e13bbe87`, C-fixC
+  `139d7fbb`, C-fixD `16635779` (re-revisión cliente PASS, auditoría cliente PASS). En curso: LB-fix4 (demanda del
+  pool), S3d (al vincular, `next_eval_at = now()`).
+- **Re-revisión mitad A (grafo LB, `4cbddc2b`..`739db622`): FAIL**; 8 de 9 defectos cerrados. Abierto, bloquea el
+  interruptor:
+  - **N1 (media):** `mbid_map.choose_mbid` da prioridad para siempre al `graph_artist.external_id` guardado, que es
+    copia de la primera resolución: si un vecino aportó A antes de que el catálogo aprendiera B, A gana siempre.
+    Arreglo: el guardado es una fuente más del conjunto de distintos (o se revalida), y si cambia o queda `None` se
+    retira la fila y sus hijas. Prueba «vecino primero, catálogo después».
+  - **N2 (media):** se perdió la espera posterior de MusicBrainz con el cerrojo consultivo (clave 8): con dos réplicas
+    del worker se supera 1 req/s. Reponerla, o decidir y documentar una sola réplica.
+  - **N3-N5** (lector: salud tras escribir en etiquetas y duraciones; fila que siempre falla reclamada cada hora;
+    `except ValueError` amplio): pieza LB-fix8.
+  - **N6 (baja):** `ServicePacer.wait_turn` no recalcula tras dormir.
+  - **N7 (baja):** `claim_tag` sin ventana de demanda: anotado como decisión (coste acotado por el vocabulario) →
+    `improvements.md`.
+  - Heredado: alinear `loved_duration_demand` con `fetchable[track_duration]`, en la pieza del interruptor.
