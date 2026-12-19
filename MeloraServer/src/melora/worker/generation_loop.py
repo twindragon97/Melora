@@ -20,6 +20,7 @@ from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.media.artwork_store import ArtworkStore
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.candidate_resolver import resolve_candidate
+from melora.personalization.graph_demand_store import PostgresGraphDemandStore
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
 from melora.personalization.generation_state_store import PostgresGenerationStateStore
 from melora.personalization.generation_turn import GenerationTurnRunner
@@ -69,6 +70,7 @@ def build_generation_loop_parts(
         jitter=random.random,
         tag_store=PostgresTagCacheStore(engine),
         recommendation_store=PostgresRecommendationStore(engine),
+        graph_demand_store=PostgresGraphDemandStore(engine),
     )
     return runner, state_store
 

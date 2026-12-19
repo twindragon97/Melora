@@ -768,3 +768,29 @@ async def test_settle_plan_plans_once_when_there_are_no_dead_keys(monkeypatch) -
     await generation_turn.settle_plan(None, _duration_snapshot(),_RoundsMemory(set(), set()))
 
     assert calls == [set()]
+
+
+class _DemandStore:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.pools: list[object] = []
+
+    async def request_neighbours(self, pool):
+        self.pools.append(pool)
+        if self.error is not None:
+            raise self.error
+        return 0
+
+
+async def test_pool_graph_demand_receives_the_snapshot_pool_and_a_failure_does_not_stop_the_turn() -> None:
+    snapshot = GenerationSnapshot.__new__(GenerationSnapshot)
+    object.__setattr__(snapshot, "discovery_pool", (("a", "A"), ("b", "B")))
+    for store in (_DemandStore(), _DemandStore(RuntimeError("down"))):
+        runner = GenerationTurnRunner(
+            state_store=None, profile_store=None, snapshot_store=None, memory_store=None,
+            publisher=None, resolve=None, jitter=lambda: 0.0, graph_demand_store=store,
+        )
+
+        await runner._request_pool_graph(snapshot)
+
+        assert store.pools == [snapshot.discovery_pool]

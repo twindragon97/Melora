@@ -293,10 +293,12 @@ class GenerationTurnRunner:
         jitter: Callable[[], float],
         tag_store=None,
         recommendation_store=None,
+        graph_demand_store=None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         self._sleep = sleep
+        self._graph_demand_store = graph_demand_store
         self._tag_store = tag_store
         self._recommendation_store = recommendation_store
         self._state_store = state_store
@@ -362,6 +364,7 @@ class GenerationTurnRunner:
         memory, catalog, durations = inputs.memory, inputs.catalog, inputs.durations
         decided, unnamed = inputs.decided, inputs.unnamed
         demand = inputs.demand
+        await self._request_pool_graph(snapshot)
 
         # La radio `on_demand` publica antes de resolver nada, con lo ya materializado («arranque inmediato»).
         early_refs, early_link_held, early_published = await self._publish_materialized_radios(guard, inputs)
@@ -443,6 +446,15 @@ class GenerationTurnRunner:
             user_id, len(planned), len(keys), len(unnamed), len(resolved), end.outcome,
         )
         return end
+
+    async def _request_pool_graph(self, snapshot: GenerationSnapshot) -> None:
+        """Pide a ListenBrainz el grafo de los vecinos del pool; un fallo aquí no tumba el turno."""
+        if self._graph_demand_store is None:
+            return
+        try:
+            await self._graph_demand_store.request_neighbours(snapshot.discovery_pool)
+        except Exception as error:  # noqa: BLE001 - paso opcional: el turno sigue sin la demanda
+            logger.warning("generation.pool_graph_demand_failed (%s)", type(error).__name__)
 
     async def _publish_materialized_radios(
         self, guard: LinkGuard, inputs: TurnInputs
