@@ -32,7 +32,7 @@ async def wait_until_blocked(e: E, expected: int) -> None:
         await asyncio.sleep(0.02)
 
 
-async def test_un_unlink_concurrente_descarta_toda_la_publicacion(e: E) -> None:
+async def test_un_unlink_concurrente_no_descarta_la_publicacion(e: E) -> None:
     g = await e.user()
     store = PostgresMixPublisherStore(e.worker)
     pool = await tracks(e, 25)
@@ -42,19 +42,16 @@ async def test_un_unlink_concurrente_descarta_toda_la_publicacion(e: E) -> None:
         await unlinker.execute(
             text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": g.user_id}
         )
-        publishing = asyncio.create_task(store.publish_initial(g, (DISCOVERY, 0), pool, jitter_fraction=0.0))
-        await wait_until_blocked(e, 1)
-        assert not publishing.done()
+        # El publicador ya no toma el vínculo: termina aunque el unlink siga abierto.
+        result = await asyncio.wait_for(
+            store.publish_initial(g, (DISCOVERY, 0), pool, jitter_fraction=0.0), WAIT_SECONDS
+        )
         await unlinker.execute(text("DELETE FROM lastfm_link WHERE user_id = :u"), {"u": g.user_id})
         await unlinker.commit()
 
-    result = await asyncio.wait_for(publishing, WAIT_SECONDS)
-
-    assert result.published is False and result.mix_id is None
-    assert await e.count("mix", g) == 0
-    assert await e.q(
-        "SELECT 1 FROM mix_item mi JOIN mix m ON m.id = mi.mix_id WHERE m.user_id = :u", u=g.user_id
-    ) == []
+    assert result.published is True and result.mix_id is not None
+    assert await e.count("mix", g) == 1
+    assert len(await items(e, result.mix_id, 1)) == 25
 
 
 async def test_dos_append_simultaneos_dejan_posiciones_consecutivas_y_como_mucho_25(e: E) -> None:
@@ -84,8 +81,9 @@ async def test_dos_publish_initial_simultaneos_crean_un_solo_mix(e: E) -> None:
     pool = await tracks(e, 25)
 
     async with e.owner.connect() as holder:
-        # Los dos se bloquean en el `FOR SHARE` del vínculo y arrancan a la vez al soltarlo.
-        await holder.execute(text("SELECT 1 FROM lastfm_link WHERE user_id = :u FOR UPDATE"), {"u": g.user_id})
+        # Los dos se bloquean en la lectura de la cuenta y arrancan a la vez al soltarla; desde ahí sólo el índice
+        # único parcial de `mix` y su `ON CONFLICT DO NOTHING` decide quién crea la fila.
+        await holder.execute(text("LOCK TABLE app_user IN ACCESS EXCLUSIVE MODE"))
         one = asyncio.create_task(store.publish_initial(g, (DISCOVERY, 0), pool[:12], jitter_fraction=0.0))
         two = asyncio.create_task(store.publish_initial(g, (DISCOVERY, 0), pool[:13], jitter_fraction=0.0))
         await wait_until_blocked(e, 2)

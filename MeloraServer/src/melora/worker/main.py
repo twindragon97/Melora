@@ -91,6 +91,7 @@ from melora.worker.generation_loop import build_generation_loop_parts, run_gener
 from melora.worker.cache_usage import run_cache_usage_loop
 from melora.worker.lastfm_link_poll import LinkPoller, run_link_poll_loop
 from melora.worker.invitation_purge import purge_old_terminal_invitations, run_invitation_purge_loop
+from melora.worker.readiness_sweep import ReadinessSweep, run_readiness_sweep_loop
 from melora.worker.restore_gate_wait import wait_for_open_restore_gate
 from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
@@ -444,6 +445,9 @@ async def run(settings: Settings) -> None:
                 ),
             ),
             run_listenbrainz_loop(stop_event, run_turn=listenbrainz_turn.run),
+            run_readiness_sweep_loop(
+                stop_event, run_pass=ReadinessSweep(engine, PostgresReadinessEvaluator(engine)).run_pass
+            ),
         )
     finally:
         for shutdown_hook in lastfm_shutdown_hooks:

@@ -60,6 +60,7 @@ MIN_ARTIST_TAGS = 3
 LOCAL_WINDOW = timedelta(days=30)
 
 _LOCK_LINK = text("SELECT status FROM lastfm_link WHERE user_id = :user_id FOR SHARE")
+_SELECT_HAS_LINK = text("SELECT EXISTS (SELECT 1 FROM lastfm_link WHERE user_id = :user_id)")
 _LOCK_READINESS = text(
     "SELECT engine_state, published_state, reason_code, below_threshold_evals, initial_sweep_done_at, "
     "evaluated_at, next_eval_at FROM personalization_readiness WHERE user_id = :user_id FOR UPDATE"
@@ -265,11 +266,18 @@ class PostgresReadinessEvaluator:
     async def _sweep_facts(
         self, connection: AsyncConnection, user_id: UUID, seeds: _Seeds, stalled_seeds: frozenset[str]
     ) -> SweepFacts:
-        top_artist_signals_read = (await connection.execute(_SELECT_TOP_ARTISTS_READ, {"user_id": user_id})).scalar_one()
+        has_link = (await connection.execute(_SELECT_HAS_LINK, {"user_id": user_id})).scalar_one()
+        # Sin vínculo no hay nada que esperar de Last.fm.
+        top_artists_read = True
+        if has_link:
+            top_artist_signals_read = (
+                await connection.execute(_SELECT_TOP_ARTISTS_READ, {"user_id": user_id})
+            ).scalar_one()
+            top_artists_read = top_artist_signals_read >= 2
         # Una semilla estancada cuenta como sondeada. Puede contar de más si ya estaba sondeada (fallo sólo en
         # uno de sus dos tipos); entonces el barrido se da por hecho algo antes, nunca se queda sin cerrar.
         probed = min(len(seeds.keys), seeds.probed + len(stalled_seeds.intersection(seeds.keys)))
-        return SweepFacts(top_artist_signals_read >= 2, len(seeds.keys), probed)
+        return SweepFacts(top_artists_read, len(seeds.keys), probed)
 
     async def _read_inputs(
         self, connection: AsyncConnection, user_id: UUID, now: datetime, seeds: _Seeds, readiness_row: Mapping[str, Any]

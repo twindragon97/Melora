@@ -1,7 +1,8 @@
 """Borrado de lo derivado de Last.fm de un usuario.
 
 `purge_user_signals` borra `personalization_readiness`, `personalization_signal` y `lastfm_signal_sync` del
-usuario; `delete_generated_data`, sus mixes y recomendaciones; `purge_loved_data`, lo importado de sus loved
+usuario; `purge_lastfm_signals` (desvincular) sólo las dos últimas, y conserva readiness y mixes;
+`delete_generated_data`, sus mixes y recomendaciones; `purge_loved_data`, lo importado de sus loved
 (`lastfm_loved_item`, `lastfm_loved_sync` y los expedientes `loved_sync` abiertos, vía `lastfm_loved_purge_user`).
 Las llama quien ya tiene `lastfm_link` bloqueado (`unlink` y el cambio de
 cuenta lo tienen `FOR UPDATE`; la purga por gracia, `FOR SHARE`): el orden es siempre vínculo y después
@@ -45,6 +46,7 @@ _DELETE_READINESS = text(
     "DELETE FROM personalization_readiness WHERE user_id = :user_id RETURNING published_state, reason_code"
 )
 _DELETE_SIGNALS = text("DELETE FROM personalization_signal WHERE user_id = :user_id")
+_EVALUATE_NOW = text("UPDATE personalization_readiness SET next_eval_at = now() WHERE user_id = :user_id")
 _DELETE_SYNC = text("DELETE FROM lastfm_signal_sync WHERE user_id = :user_id")
 _DELETE_MIXES = text("DELETE FROM mix WHERE user_id = :user_id")
 _DELETE_GENERATION_STATE = text("DELETE FROM mix_generation_state WHERE user_id = :user_id")
@@ -98,6 +100,19 @@ async def purge_user_signals(connection: AsyncConnection, user_id: UUID) -> Purg
     signals = await connection.execute(_DELETE_SIGNALS, params)
     previous = None if readiness is None else (readiness.published_state, readiness.reason_code)
     return PurgeCounts(signals.rowcount, syncs.rowcount, previous)
+
+
+async def purge_lastfm_signals(connection: AsyncConnection, user_id: UUID) -> PurgeCounts:
+    """Borra las señales y sincronizaciones de Last.fm conservando la readiness y lo generado.
+
+    Es lo de desvincular: el usuario puede seguir teniendo recomendaciones con su historial propio. La fila de
+    readiness queda, pero sus entradas cambiaron, así que se adelanta su próxima evaluación a ahora.
+    """
+    params = {"user_id": user_id}
+    syncs = await connection.execute(_DELETE_SYNC, params)
+    signals = await connection.execute(_DELETE_SIGNALS, params)
+    await connection.execute(_EVALUATE_NOW, params)
+    return PurgeCounts(signals.rowcount, syncs.rowcount, None)
 
 
 async def purge_and_publish(

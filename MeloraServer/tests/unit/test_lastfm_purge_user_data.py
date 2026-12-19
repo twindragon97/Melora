@@ -16,7 +16,6 @@ import pytest
 
 from melora.lastfm import link_store
 from melora.lastfm.link_store import purge_lastfm_user_data
-from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 
 USER_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 
@@ -24,8 +23,7 @@ EXPECTED_ORDER = [
     "scrobble_outbox",
     "lastfm_love_queue",
     "lastfm_love_sent",
-    "purge_and_publish",
-    "generated_data",
+    "purge_lastfm_signals",
     "loved_data",
     "lastfm_link",
     "lastfm_link_pending",
@@ -46,7 +44,6 @@ class RecordingConnection:
 
     def __init__(self, *, has_link: bool = True) -> None:
         self.steps: list[str] = []
-        self.purge_args: list[tuple[tuple[str, str], bool]] = []
         self._has_link = has_link
 
     async def execute(self, statement, params=None) -> _Result:
@@ -58,18 +55,17 @@ class RecordingConnection:
 
 
 def install_recording_purges(monkeypatch: pytest.MonkeyPatch, connection: RecordingConnection) -> None:
-    async def purge_and_publish(conn, user_id, published_after, *, always_notify):
-        conn.steps.append("purge_and_publish")
-        conn.purge_args.append((published_after, always_notify))
+    async def purge_lastfm_signals(conn, user_id):
+        conn.steps.append("purge_lastfm_signals")
         return SimpleNamespace(signals=3, syncs=2)
-
-    async def generated(conn, user_id) -> None:
-        conn.steps.append("generated_data")
 
     async def loved(conn, user_id) -> None:
         conn.steps.append("loved_data")
 
-    monkeypatch.setattr(link_store, "purge_and_publish", purge_and_publish)
+    async def generated(conn, user_id) -> None:
+        conn.steps.append("generated_data")  # desvincular ya no borra mixes: si se llama, el orden esperado falla
+
+    monkeypatch.setattr(link_store, "purge_lastfm_signals", purge_lastfm_signals)
     monkeypatch.setattr(link_store, "delete_generated_data", generated)
     monkeypatch.setattr(link_store, "purge_loved_data", loved)
 
@@ -79,7 +75,6 @@ def test_the_sequence_is_defined_here_in_this_order(monkeypatch: pytest.MonkeyPa
     install_recording_purges(monkeypatch, connection)
     result = asyncio.run(purge_lastfm_user_data(connection, USER_ID, purge_user_data=True))
     assert connection.steps == EXPECTED_ORDER
-    assert connection.purge_args == [(PUBLISHED_AFTER_UNLINK, True)]
     assert (result.outbox, result.loves_queued, result.loves_sent, result.signals, result.syncs) == (1, 1, 1, 3, 2)
     assert result.link_deleted is True
     assert result.pending_deleted is True

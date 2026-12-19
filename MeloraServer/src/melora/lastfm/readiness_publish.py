@@ -38,12 +38,13 @@ async def has_published_mix(connection: AsyncConnection, user_id: UUID) -> bool:
 
 
 async def publish_state(connection: AsyncConnection, user_id: UUID) -> tuple[str, str] | None:
-    """Devuelve el par nuevo si cambió; `None` si no cambió, sin fila o sin vínculo `linked`.
+    """Devuelve el par nuevo si cambió; `None` si no cambió, sin fila o con un vínculo que no es `linked`.
 
-    Sin vínculo `linked` conserva lo publicado (`auth_error`; el borrado se lleva la fila).
+    Con el vínculo en `auth_error` conserva lo publicado. Sin vínculo (nunca lo hubo o se desvinculó) se publica
+    igual: la personalización no depende de Last.fm.
     """
     params = {"user_id": user_id}
-    if (await connection.execute(_SELECT_LINK_STATUS, params)).scalar_one_or_none() != "linked":
+    if (await connection.execute(_SELECT_LINK_STATUS, params)).scalar_one_or_none() not in (None, "linked"):
         return None
     row = (await connection.execute(_LOCK_PUBLISHED, params)).mappings().first()
     if row is None:

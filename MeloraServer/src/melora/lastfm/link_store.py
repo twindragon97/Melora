@@ -35,9 +35,9 @@ from melora.lastfm.loved_sync_status import (
 from melora.lastfm.loved_sync_status_reader import read_loved_sync_status
 from melora.lastfm.signal_purge import (
     PUBLISHED_AFTER_PURGE_LINKED,
-    PUBLISHED_AFTER_UNLINK,
     delete_generated_data,
     purge_and_publish,
+    purge_lastfm_signals,
     purge_loved_data,
 )
 from melora.platform.config import (
@@ -454,7 +454,7 @@ async def purge_lastfm_user_data(
       aunque la copia no traiga fila de vinculo, porque lo que cuenta es el estado final. Con `False` solo se borran
       el vinculo y el pendiente, que es lo que hacia `unlink` sin vinculo.
 
-    `always_notify=True`: `pg_notify` entrega al confirmar la transaccion de quien llama y se descarta si se revierte.
+    Desvincular no avisa de un estado publicado nuevo: la readiness y los mixes se conservan.
     """
     params = {"user_id": user_id}
     outbox = loves_queued = loves_sent = None
@@ -464,9 +464,9 @@ async def purge_lastfm_user_data(
         loves_queued = await connection.execute(_DELETE_LOVE_QUEUE, params)
         loves_sent = await connection.execute(_DELETE_LOVE_SENT, params)
         # Con el vínculo ya bloqueado (en el vivo), y sin pasar por `settings` ni la caché compartida.
-        purged = await purge_and_publish(connection, user_id, PUBLISHED_AFTER_UNLINK, always_notify=True)
+        # Se conservan la readiness y los mixes: con historial propio el usuario sigue teniendo recomendaciones.
+        purged = await purge_lastfm_signals(connection, user_id)
         signals, syncs = purged.signals, purged.syncs
-        await delete_generated_data(connection, user_id)
         await purge_loved_data(connection, user_id)
     link = (await connection.execute(_DELETE_LINK, params)).first()
     pending = await connection.execute(_DELETE_PENDING, params)

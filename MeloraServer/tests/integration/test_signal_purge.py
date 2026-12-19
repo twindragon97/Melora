@@ -45,7 +45,6 @@ SIGNAL_ROWS = [
 #: Tablas con `user_id` que se borran; `mix_item` y `recommendation_item` caen por `CASCADE`.
 GENERATED_ROOT_TABLES = ("mix", "mix_generation_state", "recommendation_set")
 INVALIDATED_ALL = {"scope": "all"}
-UNLINK_NOTE = {"state": "insufficient", "reason_code": "not_linked"}
 PURGE_NOTE = {"state": "insufficient", "reason_code": "insufficient_signals"}
 STEP_TIMEOUT = 30
 
@@ -243,7 +242,7 @@ async def _remove_users(harness: P) -> None:
 # 1. unlink con el rol api ----------------------------------------------------------------------------
 
 
-async def test_unlink_borra_las_tres_conserva_ajustes_y_cache_avisa_y_no_reaparece_y_no_toca_a_otro(p: P) -> None:
+async def test_unlink_borra_senales_y_syncs_conserva_readiness_ajustes_y_cache_y_no_toca_a_otro(p: P) -> None:
     guard = await p.user()
     other = await p.user()
     await p.fill(guard)
@@ -258,27 +257,29 @@ async def test_unlink_borra_las_tres_conserva_ajustes_y_cache_avisa_y_no_reapare
         notes = await p.notes(received, guard)
         other_notes = await p.notes(received, other)
 
-    assert await p.shape(guard) == (0, 0, 0, 1)
+    # La readiness se queda: con historial propio el usuario sigue teniendo recomendaciones.
+    assert await p.shape(guard) == (0, 0, 1, 1)
     assert (await p.snapshot(guard))["settings"] == [{"use_listening_history": False}]
     assert await p.link_row(guard) is None
     assert await p.cache_intact(key)
-    assert [{k: v for k, v in n.items() if k != "user_id"} for n in notes] == [UNLINK_NOTE]
+    assert notes == []
     assert other_notes == []
     # Lo del otro usuario, intacto.
     assert await p.snapshot(other) == other_before
     assert await p.shape(other) == (3, 2, 1, 1)
 
-    # Nada reaparece: sin vínculo, ni siquiera el arranque del turno crea filas.
+    # Nada reaparece: sin vínculo, ni siquiera el arranque del turno crea filas de Last.fm.
     assert guard.user_id not in await p.claimed_users()
-    assert await p.shape(guard) == (0, 0, 0, 1)
+    assert await p.shape(guard) == (0, 0, 1, 1)
 
 
-async def test_unlink_sin_readiness_previo_avisa_igualmente(p: P) -> None:
+async def test_unlink_sin_readiness_previo_no_crea_ni_avisa(p: P) -> None:
     guard = await p.user()
     async with p.listening() as received:
         assert await p.links.unlink(guard.user_id, None) is True
         notes = await p.notes(received, guard)
-    assert [{k: v for k, v in n.items() if k != "user_id"} for n in notes] == [UNLINK_NOTE]
+    assert notes == []
+    assert await p.count("personalization_readiness", guard) == 0
 
 
 # 2. Revincular desde auth_error ----------------------------------------------------------------------
@@ -436,7 +437,7 @@ async def _scopes(p: P, received: list[dict], guard: LinkGuard) -> list[dict]:
     return [{k: v for k, v in n.items() if k != "user_id"} for n in received if n["user_id"] == str(guard.user_id)]
 
 
-async def test_unlink_borra_mixes_y_recomendaciones_conserva_lo_compartido_y_avisa(p: P) -> None:
+async def test_unlink_conserva_mixes_y_recomendaciones_y_no_avisa(p: P) -> None:
     guard = await p.user()
     other = await p.user()
     await p.seed_generated(guard)
@@ -450,10 +451,10 @@ async def test_unlink_borra_mixes_y_recomendaciones_conserva_lo_compartido_y_avi
         scopes = await _scopes(p, received, guard)
         other_scopes = await _scopes(p, received, other)
 
-    assert await p.generated_shape(guard) == GENERATED_NONE
+    assert await p.generated_shape(guard) == GENERATED_FULL
     assert await p.generated_shape(other) == GENERATED_FULL
     assert await p.shared_intact(key)
-    assert scopes == [INVALIDATED_ALL]
+    assert scopes == []
     assert other_scopes == []
 
 
@@ -558,7 +559,8 @@ async def test_unlink_a_la_vez_que_evaluador_y_replace_signal_no_deja_residuos_n
         signals.replace_signal(guard, "top_artists_overall", _top_rows(), now=NOW, next_due_at=NOW + timedelta(days=1)),
     )
 
-    assert await p.shape(guard) == (0, 0, 0, 1)
+    # La readiness sobrevive a desvincular, gane quien gane la carrera.
+    assert await p.shape(guard) == (0, 0, 1, 1)
     assert await p.link_row(guard) is None
 
 
@@ -597,7 +599,10 @@ async def test_unlink_y_purga_a_la_vez_no_se_cruzan(p: P, repetition: int) -> No
 
     await _gather_or_fail(p.links.unlink(guard.user_id, None), p.purger.purge_expired(NOW))
 
-    assert await p.shape(guard) == (0, 0, 0, 1)
+    # La purga por gracia borra la readiness; si desvincular gana, la purga ya no encuentra vínculo y la deja.
+    signals, syncs, readiness, settings = await p.shape(guard)
+    assert (signals, syncs, settings) == (0, 0, 1)
+    assert readiness in (0, 1)
 
 
 # 5. Eliminar usuario ---------------------------------------------------------------------------------

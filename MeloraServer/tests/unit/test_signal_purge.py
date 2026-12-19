@@ -285,18 +285,23 @@ def test_unlink_borra_las_senales_con_el_vinculo_bloqueado_y_antes_de_borrarlo(_
     connection = _unlink_connection(has_link=True)
     assert _unlink(connection) is True
     lock = connection.index_of("FOR UPDATE")
-    assert lock < connection.index_of("DELETE FROM personalization_readiness")
     assert lock < connection.index_of("DELETE FROM personalization_signal")
     assert lock < connection.index_of("DELETE FROM lastfm_signal_sync")
     assert connection.index_of("DELETE FROM personalization_signal") < connection.index_of("DELETE FROM lastfm_link ")
-    assert connection.notifications()[0]["state"] == "insufficient"
-    assert connection.notifications()[0]["reason_code"] == "not_linked"
+    # La readiness se conserva y sólo se adelanta su evaluación; nada se publica como `not_linked`.
+    assert "DELETE FROM personalization_readiness" not in " ".join(connection.statements())
+    assert connection.index_of("UPDATE personalization_readiness SET next_eval_at") < connection.index_of(
+        "DELETE FROM lastfm_link "
+    )
+    assert connection.notifications() == []
 
 
-def test_unlink_purga_loved_despues_de_los_mixes_y_antes_de_borrar_el_vinculo(_no_audit: None) -> None:
+def test_unlink_conserva_mixes_y_recomendaciones_y_purga_loved_antes_de_borrar_el_vinculo(_no_audit: None) -> None:
     connection = _unlink_connection(has_link=True)
     _unlink(connection)
-    assert connection.index_of("DELETE FROM recommendation_set") < connection.index_of("lastfm_loved_purge_user")
+    statements = " ".join(connection.statements())
+    for kept in ("DELETE FROM mix ", "DELETE FROM mix_generation_state", "DELETE FROM recommendation_set"):
+        assert kept not in statements
     assert connection.index_of("lastfm_loved_purge_user") < connection.index_of("DELETE FROM lastfm_link ")
     assert connection.loved_notifications()
 

@@ -15,7 +15,6 @@ import pytest
 from melora.backup import reconciliation_reapply
 from melora.backup.reconciliation_reapply import reapply_security_state
 from melora.lastfm import link_store
-from melora.lastfm.signal_purge import PUBLISHED_AFTER_UNLINK
 
 ALICE_ID = uuid.UUID("11111111-1111-1111-1111-111111111111")
 BOB_ID = uuid.UUID("22222222-2222-2222-2222-222222222222")
@@ -25,14 +24,13 @@ def _digest(user_id: uuid.UUID) -> bytes:
     return hashlib.sha256(user_id.bytes).digest()
 
 
-async def _fake_purge_and_publish(connection, user_id, published_after, *, always_notify):
-    connection.deleted.append(("purge_and_publish", user_id))
-    connection.purge_args.append((published_after, always_notify))
+async def _fake_purge_lastfm_signals(connection, user_id):
+    connection.deleted.append(("purge_lastfm_signals", user_id))
     return SimpleNamespace(signals=0, syncs=0)
 
 
 async def _fake_delete_generated_data(connection, user_id) -> None:
-    connection.deleted.append(("generated_data", user_id))
+    connection.deleted.append(("generated_data", user_id))  # desvincular ya no borra mixes
 
 
 async def _fake_purge_loved_data(connection, user_id) -> None:
@@ -59,7 +57,6 @@ class _FakeConnection:
     def __init__(self, user_ids: list[uuid.UUID]) -> None:
         self._user_ids = user_ids
         self.deleted: list[tuple[str, uuid.UUID]] = []
-        self.purge_args: list[tuple[tuple[str, str], bool]] = []
 
     async def execute(self, statement, params=None) -> _Result:
         sql = str(statement)
@@ -81,7 +78,7 @@ def _stub_keyring_and_counter(monkeypatch: pytest.MonkeyPatch) -> None:
         return 0
 
     monkeypatch.setattr(reconciliation_reapply, "read_journal_generation", journal_generation)
-    monkeypatch.setattr(link_store, "purge_and_publish", _fake_purge_and_publish)
+    monkeypatch.setattr(link_store, "purge_lastfm_signals", _fake_purge_lastfm_signals)
     monkeypatch.setattr(link_store, "delete_generated_data", _fake_delete_generated_data)
     monkeypatch.setattr(link_store, "purge_loved_data", _fake_purge_loved_data)
     monkeypatch.setattr(
@@ -116,7 +113,7 @@ def test_reapplying_runs_the_shared_sequence_for_the_subject_only() -> None:
     connection = _FakeConnection([ALICE_ID, BOB_ID])
     result = _run(connection, [_unlink_line(ALICE_ID, {"provider": "lastfm"})])
     assert connection.deleted == expected.deleted
-    assert connection.purge_args == expected.purge_args == [(PUBLISHED_AFTER_UNLINK, True)]
+    assert ("generated_data", ALICE_ID) not in connection.deleted
     assert {user_id for _, user_id in connection.deleted} == {ALICE_ID}
     assert result.external_accounts_unlinked == 1
     assert result.skipped_unknown_subject == 0
