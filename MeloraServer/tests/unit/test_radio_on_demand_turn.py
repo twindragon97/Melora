@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.generation_state_store import TurnGuard
 from melora.personalization.batch_plan import DAILY, PlannedMix, seeded_ref
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.personalization.profile import Profile, Seed
@@ -225,7 +225,7 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> tuple[PostgresMixPublisherStore, 
 
     store = PostgresMixPublisherStore(_Engine())  # type: ignore[arg-type]
     for name, replacement in (
-        ("_announce", announce), ("_link_holds", holds), ("_lock_mix", lock), ("_artists_of", artists),
+        ("_announce", announce), ("_guard_holds", holds), ("_lock_mix", lock), ("_artists_of", artists),
         ("_insert_items", insert), ("_count", count),
     ):
         monkeypatch.setattr(PostgresMixPublisherStore, name, staticmethod(replacement))
@@ -236,7 +236,7 @@ def _store(monkeypatch: pytest.MonkeyPatch) -> tuple[PostgresMixPublisherStore, 
 async def test_la_radio_on_demand_avisa_al_publicar_llenar_cerrar_y_borrar(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sin `personalization.invalidated` la pantalla se queda en «Building…». Cada escritura avisa."""
     store, announced = _store(monkeypatch)
-    guard = LinkGuard(uuid.uuid4(), "user")
+    guard = TurnGuard(uuid.uuid4(), 0)
     tracks = list(_ids(8))
     assert (await store.append(guard, RADIO, tracks)).published
     assert len(announced) == 1
@@ -250,4 +250,4 @@ async def test_la_radio_on_demand_avisa_al_publicar_llenar_cerrar_y_borrar(monke
 async def test_cerrar_exige_una_radio_on_demand(monkeypatch: pytest.MonkeyPatch) -> None:
     store, _ = _store(monkeypatch)
     with pytest.raises(ValueError):
-        await store.close_unbuilt_radio(LinkGuard(uuid.uuid4(), "user"), (DAILY, 1))
+        await store.close_unbuilt_radio(TurnGuard(uuid.uuid4(), 0), (DAILY, 1))

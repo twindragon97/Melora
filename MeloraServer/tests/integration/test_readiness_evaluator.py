@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import json
 import uuid
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import pytest
@@ -47,9 +48,27 @@ def parsed_artist_key(name: str, playcount: int = 1) -> str:
     return parse_top_artists(body).rows[0].artist_key
 
 
+@dataclass(frozen=True, slots=True)
+class EGuard(LinkGuard):
+    """La guarda de señales y, a la vez, la del turno de generación (`purge_epoch` es lo que pide `TurnGuard`)."""
+
+    purge_epoch: int = 0
+
+
 class E(Harness):
+    async def user(self, *, status: str = "linked", key: str | None = None) -> EGuard:
+        """Con `with_turn_state`, también su fila de estado de generación: sin ella, un turno no publica nada."""
+        guard = await super().user(status=status, key=key)
+        if self.with_turn_state:
+            await self.x(
+                "INSERT INTO mix_generation_state (user_id, demand) VALUES (:u, 'none')",
+                u=guard.user_id,
+            )
+        return EGuard(guard.user_id, guard.username_key)
+
     def __init__(self, owner, worker) -> None:
         super().__init__(owner, worker)
+        self.with_turn_state = False
         self.tag = uuid.uuid4().hex[:8]
         self.ev = PostgresReadinessEvaluator(worker, lastfm_key_configured=lambda: True)
         self.artist_ids: list[uuid.UUID] = []

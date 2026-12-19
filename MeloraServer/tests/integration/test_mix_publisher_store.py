@@ -7,11 +7,12 @@ import uuid
 import pytest
 from sqlalchemy import text
 
-from melora.lastfm.signal_store import LinkGuard
 from melora.personalization import mix_publisher_store
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY
+from melora.personalization.generation_state_store import TurnGuard
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 
 
 async def tracks(e: E, count: int) -> list[uuid.UUID]:
@@ -174,8 +175,8 @@ async def test_la_clave_de_lastfm_de_la_guarda_ya_no_condiciona_la_escritura_sin
     store = PostgresMixPublisherStore(e.worker)
     pool = await tracks(e, 25)
     first = await store.publish_initial(g, (DAILY, 1), pool[:12], jitter_fraction=0.0)
-    other_key = LinkGuard(g.user_id, "otra-cuenta")
-    no_key = LinkGuard(g.user_id, None)
+    other_key = TurnGuard(g.user_id, g.purge_epoch)
+    no_key = TurnGuard(g.user_id, g.purge_epoch)
 
     assert (await store.publish_initial(other_key, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is True
     assert (await store.publish_regeneration(no_key, (DAILY, 1), pool, jitter_fraction=0.0)).published is True
@@ -186,7 +187,7 @@ async def test_la_clave_de_lastfm_de_la_guarda_ya_no_condiciona_la_escritura_sin
 
 
 async def test_sin_cuenta_no_se_publica_nada_y_no_se_lanza(e: E) -> None:
-    gone = LinkGuard(uuid.uuid4(), None)
+    gone = TurnGuard(uuid.uuid4(), 0)
     store = PostgresMixPublisherStore(e.worker)
     pool = await tracks(e, 12)
 
@@ -200,11 +201,14 @@ async def test_sin_cuenta_no_se_publica_nada_y_no_se_lanza(e: E) -> None:
 async def test_la_cuenta_borrada_tras_la_lectura_cae_en_la_clave_foranea_y_no_se_publica(
     e: E, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    gone = LinkGuard(uuid.uuid4(), None)
+    gone = TurnGuard(uuid.uuid4(), 0)
     store = PostgresMixPublisherStore(e.worker)
     pool = await tracks(e, 12)
-    # La lectura dice que la cuenta existe y el `INSERT` descubre que ya no: el borrado llegó en medio.
-    monkeypatch.setattr(mix_publisher_store, "_READ_USER", text("SELECT 1"))
+
+    async def guard_holds(_connection, _guard) -> bool:
+        return True  # la guarda dice que sigue vigente y el `INSERT` descubre que la cuenta ya no está
+
+    monkeypatch.setattr(mix_publisher_store, "hold_turn_guard", guard_holds)
 
     result = await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)
 

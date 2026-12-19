@@ -10,7 +10,6 @@ import pytest
 
 from sqlalchemy.exc import IntegrityError
 
-from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.account_gone import is_account_gone, when_account_gone
 from melora.personalization import (
     generation_report,
@@ -19,7 +18,7 @@ from melora.personalization import (
     radio_request,
     recommendation_store,
 )
-from melora.personalization.generation_state_store import ClaimedTurn, PostgresGenerationStateStore
+from melora.personalization.generation_state_store import ClaimedTurn, PostgresGenerationStateStore, TurnGuard
 
 
 def _sql(statement: Any) -> str:
@@ -36,9 +35,12 @@ def test_el_reclamo_une_lastfm_link_solo_de_forma_opcional() -> None:
     assert "LEFT JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'" in sql
 
 
-@pytest.mark.parametrize("statement", [mix_publisher_store._READ_USER, recommendation_store._READ_USER])
-def test_la_guarda_del_worker_lee_la_cuenta_sin_cerrojo(statement: Any) -> None:
-    assert _sql(statement) == "SELECT 1 FROM app_user WHERE id = :user_id"
+def test_la_guarda_del_worker_compara_la_epoca_sin_leer_app_user() -> None:
+    assert _sql(generation_state_store._EPOCH_HOLDS) == (
+        "SELECT 1 FROM mix_generation_state WHERE user_id = :user_id AND purge_epoch = :epoch"
+    )
+    assert not hasattr(mix_publisher_store, "_READ_USER")
+    assert not hasattr(recommendation_store, "_READ_USER")
 
 
 def _integrity_error(sqlstate: str, constraint_name: str) -> IntegrityError:
@@ -99,11 +101,8 @@ class _EngineFalso:
 @pytest.mark.asyncio
 async def test_un_turno_sin_vinculo_se_reclama_con_clave_none() -> None:
     user_id = uuid.uuid4()
-    row = SimpleNamespace(user_id=user_id, lastfm_username_key=None)
+    row = SimpleNamespace(user_id=user_id, lastfm_username_key=None, purge_epoch=3)
     store = PostgresGenerationStateStore(_EngineFalso(row))  # type: ignore[arg-type]
-    assert await store.claim_next() == ClaimedTurn(user_id=user_id, username_key=None)
-
-
-def test_la_guarda_del_turno_admite_clave_none() -> None:
-    guard = LinkGuard(uuid.uuid4(), None)
-    assert guard.username_key is None
+    claimed = await store.claim_next()
+    assert claimed == ClaimedTurn(user_id=user_id, username_key=None, purge_epoch=3)
+    assert claimed.guard == TurnGuard(user_id, 3)

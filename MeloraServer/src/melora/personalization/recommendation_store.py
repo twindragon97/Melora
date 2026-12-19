@@ -1,8 +1,8 @@
 """SQL de las superficies de recomendación. Por ahora, las Quick picks.
 
 Se escribe en `recommendation_set` y `recommendation_item` con la misma guarda de la cuenta que el publicador de
-mixes: lee sin cerrojo que la cuenta existe y, si se borra después, falla la clave foránea del `INSERT`. En los dos
-casos no se escribe nada.
+mixes: toma las claves de personalización del usuario y comprueba la época de purga del turno; si la época cambió
+o una clave vence no se escribe nada, y si la cuenta se borra igualmente falla la clave foránea del `INSERT`.
 Sin registros: nada de aquí debe salir a un log.
 """
 
@@ -16,18 +16,15 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_invalidated
-from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.account_gone import when_account_gone
 from melora.personalization.because import BECAUSE_ALBUMS, CatalogAlbum
+from melora.personalization.generation_state_store import TurnGuard, hold_turn_guard
 from melora.personalization.profile_store import read_artist_signals
 from melora.personalization.quick_picks import QUICK_PICKS_MIN, QUICK_PICKS_SIZE
 
 SURFACE_QUICK_PICKS = "quick_picks"
 SURFACE_BECAUSE = "because_you_played"
 
-# Lectura sin cerrojo: el worker no puede bloquear `app_user`. La carrera con el borrado de la cuenta la resuelve
-# la clave foránea del `INSERT` (ver `account_gone`).
-_READ_USER = text("SELECT 1 FROM app_user WHERE id = :user_id")
 _DELETE_SET = text("DELETE FROM recommendation_set WHERE user_id = :user_id AND surface = :surface")
 _INSERT_SET = text(
     "INSERT INTO recommendation_set (user_id, surface, generated_at) VALUES (:user_id, :surface, now())"
@@ -73,13 +70,12 @@ class PostgresRecommendationStore:
         self._engine = engine
 
     @when_account_gone(False)
-    async def save_quick_picks(self, guard: LinkGuard, track_ids: Sequence[uuid.UUID]) -> bool:
+    async def save_quick_picks(self, guard: TurnGuard, track_ids: Sequence[uuid.UUID]) -> bool:
         """Reemplaza el conjunto anterior; con menos de `QUICK_PICKS_MIN` lo borra. `False` si la guarda cambió."""
         tracks = list(dict.fromkeys(track_ids))[:QUICK_PICKS_SIZE]
         params = {"user_id": guard.user_id, "surface": SURFACE_QUICK_PICKS}
         async with self._engine.begin() as connection:
-            row = await connection.execute(_READ_USER, {"user_id": guard.user_id})
-            if row.first() is None:
+            if not await hold_turn_guard(connection, guard):
                 return False
             await connection.execute(_DELETE_SET, params)
             if len(tracks) >= QUICK_PICKS_MIN:
@@ -96,7 +92,7 @@ class PostgresRecommendationStore:
     @when_account_gone(False)
     async def save_because(
         self,
-        guard: LinkGuard,
+        guard: TurnGuard,
         seed_artist_key: str,
         seed_artist_name: str,
         album_ids: Sequence[uuid.UUID],
@@ -108,8 +104,7 @@ class PostgresRecommendationStore:
         albums = list(dict.fromkeys(album_ids))[:BECAUSE_ALBUMS]
         params = {"user_id": guard.user_id, "surface": SURFACE_BECAUSE}
         async with self._engine.begin() as connection:
-            row = await connection.execute(_READ_USER, {"user_id": guard.user_id})
-            if row.first() is None:
+            if not await hold_turn_guard(connection, guard):
                 return False
             previous = (await connection.execute(_PREVIOUS_SEED, params)).first()
             await connection.execute(_DELETE_SET, params)

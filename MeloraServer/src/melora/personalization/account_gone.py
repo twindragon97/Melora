@@ -13,6 +13,8 @@ from typing import Any, TypeVar
 
 from sqlalchemy.exc import IntegrityError
 
+from melora.platform.errors import PersonalizationLockTimeoutError
+
 FOREIGN_KEY_VIOLATION_SQLSTATE = "23503"
 # Nombre por defecto de Postgres para la clave foránea `user_id -> app_user`; otra clave foránea (una pista que
 # no existe) no es una cuenta borrada y debe seguir subiendo.
@@ -34,7 +36,8 @@ def is_account_gone(exc: IntegrityError) -> bool:
 def when_account_gone(
     result: _Result,
 ) -> Callable[[Callable[..., Awaitable[_Result]]], Callable[..., Awaitable[_Result]]]:
-    """Decora un método asíncrono: si la cuenta desapareció durante su escritura, devuelve `result`."""
+    """Decora un método asíncrono: si la cuenta desapareció durante su escritura o venció un cerrojo del usuario,
+    devuelve `result` («no publicado»)."""
 
     def decorate(method: Callable[..., Awaitable[_Result]]) -> Callable[..., Awaitable[_Result]]:
         @functools.wraps(method)
@@ -44,6 +47,9 @@ def when_account_gone(
             except IntegrityError as exc:
                 if not is_account_gone(exc):
                     raise
+                return result
+            except PersonalizationLockTimeoutError:
+                # Una purga o un borrado tiene el cerrojo del usuario: no se publica y el turno siguiente lo reintenta.
                 return result
 
         return wrapper

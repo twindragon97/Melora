@@ -11,6 +11,7 @@ el worker no tiene permiso sobre `session` y leer `listen` contradiría el inter
 
 from __future__ import annotations
 
+import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -18,7 +19,11 @@ from datetime import datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.data.advisory_lock import acquire_personalization_instance_gate, acquire_personalization_user_lock
 from melora.personalization.radio_on_demand import RADIO_ON_DEMAND_TARGET
+from melora.platform.errors import PersonalizationLockTimeoutError
+
+logger = logging.getLogger(__name__)
 
 #: Separación entre turnos de un mismo usuario; también el arrendamiento que deja `claim_next`.
 MIX_TURN_INTERVAL = timedelta(minutes=5)
@@ -60,7 +65,7 @@ _CLAIM_NEXT = text(
     " EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
     " LIMIT 1 FOR UPDATE OF s SKIP LOCKED) "
     "UPDATE mix_generation_state s SET not_before = now() + make_interval(secs => CAST(:lease_seconds AS double precision)) "
-    "FROM candidate c WHERE s.user_id = c.user_id RETURNING c.user_id, c.lastfm_username_key"
+    "FROM candidate c WHERE s.user_id = c.user_id RETURNING c.user_id, c.lastfm_username_key, s.purge_epoch"
 )
 _READ_STATE = text(
     "SELECT demand, cycle_turns, needs_tag_fill FROM mix_generation_state WHERE user_id = :user_id"
@@ -88,8 +93,11 @@ _RECORD_TURN = text(
     "cycle_turns = CASE WHEN :demand_after = 'none' OR :reset_cycle THEN 0 "
     "WHEN :counts_toward_cycle THEN cycle_turns + 1 ELSE cycle_turns END, "
     "not_before = :next_not_before, demand = :demand_after, needs_tag_fill = :needs_tag_fill "
-    "WHERE user_id = :user_id"
+    "WHERE user_id = :user_id AND purge_epoch = :epoch"
 )
+# La época con la que se reclamó el turno sigue vigente: una purga la incrementa, y entonces todo lo que el turno
+# lleve a medias se descarta.
+_EPOCH_HOLDS = text("SELECT 1 FROM mix_generation_state WHERE user_id = :user_id AND purge_epoch = :epoch")
 _PROMOTE_DUE = text(
     "UPDATE mix_generation_state SET demand = 'regeneration', not_before = now() WHERE user_id IN ("
     " SELECT s.user_id FROM mix_generation_state s WHERE s.demand = 'none'"
@@ -99,12 +107,37 @@ _PROMOTE_DUE = text(
 
 
 @dataclass(frozen=True, slots=True)
+class TurnGuard:
+    """El usuario y la época de purga con las que se reclamó el turno de generación."""
+
+    user_id: uuid.UUID
+    purge_epoch: int
+
+
+@dataclass(frozen=True, slots=True)
 class ClaimedTurn:
-    """A quién le toca: lo justo para construir el `LinkGuard` del turno."""
+    """A quién le toca: lo justo para construir la `TurnGuard` del turno."""
 
     user_id: uuid.UUID
     #: `None` si el usuario no tiene Last.fm vinculado.
     username_key: str | None
+    purge_epoch: int
+
+    @property
+    def guard(self) -> TurnGuard:
+        return TurnGuard(self.user_id, self.purge_epoch)
+
+
+async def hold_turn_guard(connection: AsyncConnection, guard: TurnGuard) -> bool:
+    """Toma las claves de personalización y comprueba la época; debe ser lo primero que hace la transacción.
+
+    `False` si la fila de estado ya no existe o su época cambió: el turno es de antes de una purga y no escribe.
+    Si una clave vence, `PersonalizationLockTimeoutError` (ver `when_account_gone`).
+    """
+    await acquire_personalization_instance_gate(connection, exclusive=False)
+    await acquire_personalization_user_lock(connection, guard.user_id)
+    row = await connection.execute(_EPOCH_HOLDS, {"user_id": guard.user_id, "epoch": guard.purge_epoch})
+    return row.first() is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,7 +169,9 @@ class PostgresGenerationStateStore:
                     {"lease_seconds": MIX_TURN_INTERVAL.total_seconds(), "radio_target": RADIO_ON_DEMAND_TARGET},
                 )
             ).first()
-        return None if row is None else ClaimedTurn(user_id=row.user_id, username_key=row.lastfm_username_key)
+        if row is None:
+            return None
+        return ClaimedTurn(user_id=row.user_id, username_key=row.lastfm_username_key, purge_epoch=row.purge_epoch)
 
     async def read_state(self, user_id: uuid.UUID) -> GenerationState:
         """Demanda, turnos del ciclo y relleno pedido; sin fila, el estado vacío (`none`)."""
@@ -164,7 +199,7 @@ class PostgresGenerationStateStore:
 
     async def record_turn(
         self,
-        user_id: uuid.UUID,
+        guard: TurnGuard,
         outcome: str,
         *,
         counts_toward_cycle: bool,
@@ -176,21 +211,28 @@ class PostgresGenerationStateStore:
         """Anota el fin de un turno (`awaiting_duration` no cuenta para el ciclo).
 
         Demanda `none` reinicia el ciclo; `reset_cycle` lo reinicia con la demanda viva (el reintento tras
-        `MIX_RETRY_AFTER` empieza un ciclo nuevo, con sus seis turnos de relleno).
+        `MIX_RETRY_AFTER` empieza un ciclo nuevo, con sus seis turnos de relleno). Si la época cambió (una purga
+        a mitad del turno) no escribe nada; si una clave vence, tampoco: el arrendamiento del reclamo reintenta.
         """
-        async with self._engine.begin() as connection:
-            await connection.execute(
-                _RECORD_TURN,
-                {
-                    "user_id": user_id,
-                    "outcome": outcome,
-                    "counts_toward_cycle": counts_toward_cycle,
-                    "next_not_before": next_not_before,
-                    "demand_after": demand_after,
-                    "needs_tag_fill": needs_tag_fill,
-                    "reset_cycle": reset_cycle,
-                },
-            )
+        try:
+            async with self._engine.begin() as connection:
+                await acquire_personalization_instance_gate(connection, exclusive=False)
+                await acquire_personalization_user_lock(connection, guard.user_id)
+                await connection.execute(
+                    _RECORD_TURN,
+                    {
+                        "user_id": guard.user_id,
+                        "epoch": guard.purge_epoch,
+                        "outcome": outcome,
+                        "counts_toward_cycle": counts_toward_cycle,
+                        "next_not_before": next_not_before,
+                        "demand_after": demand_after,
+                        "needs_tag_fill": needs_tag_fill,
+                        "reset_cycle": reset_cycle,
+                    },
+                )
+        except PersonalizationLockTimeoutError:
+            logger.warning("generation turn not recorded, lock timeout user=%s", guard.user_id)
 
     async def promote_due_regenerations(self) -> int:
         """Pasa a `regeneration` a quien no tiene demanda y tiene un mix vencido; devuelve cuántos."""

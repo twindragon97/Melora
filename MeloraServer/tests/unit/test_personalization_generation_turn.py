@@ -45,8 +45,8 @@ class FakeState:
     async def read_state(self, user_id):
         return self.state
 
-    async def record_turn(self, user_id, outcome, **kwargs):
-        self.recorded.append((user_id, outcome, kwargs))
+    async def record_turn(self, guard, outcome, **kwargs):
+        self.recorded.append((guard.user_id, outcome, kwargs))
 
 
 class FakeProfile:
@@ -161,7 +161,7 @@ def build(
     catalog = {key: uuid.uuid4() for key in keys[:in_catalog]}
     duration_map = {key: Seconds(200) for key in keys} if durations else {}
     state = FakeState(
-        ClaimedTurn(USER, "user-key") if claimed else None, GenerationState(DEMAND_INITIAL, 0, False)
+        ClaimedTurn(USER, "user-key", 0) if claimed else None, GenerationState(DEMAND_INITIAL, 0, False)
     )
     publisher = FakePublisher(publish_result)
     seen: list[generation_turn.MixCandidate] = []

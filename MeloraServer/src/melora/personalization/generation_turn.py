@@ -31,7 +31,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.because import BECAUSE_WINDOW_DAYS, candidate_artist_keys, choose_seed, select_albums
 from melora.personalization.batch_plan import DAILY, MixRef, PlannedMix, plan_batch, seeded_candidates, seed_of, unverifiable_seeded
 from melora.personalization.candidate_memory import (
@@ -48,6 +47,7 @@ from melora.personalization.generation_state_store import (
     DEMAND_REGENERATION,
     MIX_TURN_INTERVAL,
     GenerationState,
+    TurnGuard,
 )
 from melora.personalization.graph_provider_access import SIMILAR_ARTISTS, TRACK_DURATION
 from melora.personalization.profile import Profile, Seed, TrackKey
@@ -316,19 +316,19 @@ class GenerationTurnRunner:
         if claimed is None:
             return False
         state = await self._state_store.read_state(claimed.user_id)
-        guard = LinkGuard(claimed.user_id, claimed.username_key)
+        guard = claimed.guard
         end: TurnEnd | None = None
         try:
             end = await self._play_turn(guard, state)
         finally:
-            await self._record(claimed.user_id, state, end)
+            await self._record(guard, state, end)
         return True
 
-    async def _record(self, user_id: uuid.UUID, state: GenerationState, end: TurnEnd | None) -> None:
+    async def _record(self, guard: TurnGuard, state: GenerationState, end: TurnEnd | None) -> None:
         if end is None:
-            logger.error("generation turn failed user=%s", user_id)
+            logger.error("generation turn failed user=%s", guard.user_id)
             await self._state_store.record_turn(
-                user_id,
+                guard,
                 OUTCOME_PROVIDER_DOWN,
                 counts_toward_cycle=False,
                 next_not_before=self._clock() + MIX_TURN_INTERVAL,
@@ -339,7 +339,7 @@ class GenerationTurnRunner:
         # Con demanda `none` el plazo no se usa: `promote_due_regenerations` pone `not_before = now()` al reactivar.
         next_not_before = self._clock() + (end.retry_after or MIX_TURN_INTERVAL)
         await self._state_store.record_turn(
-            user_id,
+            guard,
             end.outcome,
             counts_toward_cycle=end.counts_toward_cycle,
             next_not_before=next_not_before,
@@ -348,7 +348,7 @@ class GenerationTurnRunner:
             reset_cycle=end.retry_after is not None,
         )
 
-    async def _play_turn(self, guard: LinkGuard, state: GenerationState) -> TurnEnd:
+    async def _play_turn(self, guard: TurnGuard, state: GenerationState) -> TurnEnd:
         user_id = guard.user_id
         inputs = await prepare_turn(
             user_id,
@@ -457,7 +457,7 @@ class GenerationTurnRunner:
             logger.warning("generation.pool_graph_demand_failed (%s)", type(error).__name__)
 
     async def _publish_materialized_radios(
-        self, guard: LinkGuard, inputs: TurnInputs
+        self, guard: TurnGuard, inputs: TurnInputs
     ) -> tuple[frozenset[MixRef], bool, bool]:
         """Publica las radios `on_demand` con lo que ya hay, sin red ni reserva: `(refs, guarda_vigente, publicó)`.
 
@@ -527,7 +527,7 @@ class GenerationTurnRunner:
 
     async def _renew_recommendations(
         self,
-        guard: LinkGuard,
+        guard: TurnGuard,
         inputs: TurnInputs,
         resolved: Mapping[TrackKey, uuid.UUID],
         actions: tuple[PublishAction, ...],
@@ -547,7 +547,7 @@ class GenerationTurnRunner:
 
     async def _renew_quick_picks(
         self,
-        guard: LinkGuard,
+        guard: TurnGuard,
         inputs: TurnInputs,
         resolved: Mapping[TrackKey, uuid.UUID],
         actions: tuple[PublishAction, ...],
@@ -577,7 +577,7 @@ class GenerationTurnRunner:
         )
         await store.save_quick_picks(guard, picks)
 
-    async def _renew_because(self, guard: LinkGuard, inputs: TurnInputs) -> None:
+    async def _renew_because(self, guard: TurnGuard, inputs: TurnInputs) -> None:
         """Recalcula «Because you played X» junto a las Quick picks. Sin búsquedas: sólo álbumes del catálogo."""
         if self._recommendation_store is None:
             return
@@ -595,7 +595,7 @@ class GenerationTurnRunner:
         await store.save_because(guard, seed.artist_key, seed.name, select_albums(seed.artist_key, similar, albums))
 
     async def _publish(
-        self, guard: LinkGuard, actions: tuple[PublishAction, ...]
+        self, guard: TurnGuard, actions: tuple[PublishAction, ...]
     ) -> tuple[bool, bool, bool]:
         """Publica en orden. Devuelve `(guarda_vigente, publicó_algún_daily, publicó_algo)`.
 

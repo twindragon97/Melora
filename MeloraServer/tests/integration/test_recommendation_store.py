@@ -16,9 +16,11 @@ from melora.catalog.normalization import normalize_name
 from melora.lastfm.personalization_notify import PERSONALIZATION_MIXES_CHANNEL
 from melora.lastfm.signal_store import LinkGuard
 from melora.personalization import recommendation_store
+from melora.personalization.generation_state_store import TurnGuard
 from melora.personalization.recommendation_store import PostgresRecommendationStore
 from tests.integration.seed_playback import enlazar, insertar_asset
 from tests.integration.test_readiness_evaluator import NOW, E, e  # noqa: F401  (fixture `e`)
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 
 
 async def _tracks(e: E, count: int) -> list[uuid.UUID]:  # noqa: F811
@@ -61,7 +63,7 @@ async def test_guarda_y_reemplaza_el_conjunto_anterior(e: E) -> None:  # noqa: F
 
 
 async def test_sin_cuenta_no_se_guarda_nada_y_no_se_lanza(e: E) -> None:  # noqa: F811
-    gone = LinkGuard(uuid.uuid4(), None)
+    gone = TurnGuard(uuid.uuid4(), 0)
     store = PostgresRecommendationStore(e.worker)
     tracks = await _tracks(e, 6)
 
@@ -73,10 +75,14 @@ async def test_sin_cuenta_no_se_guarda_nada_y_no_se_lanza(e: E) -> None:  # noqa
 async def test_la_cuenta_borrada_tras_la_lectura_cae_en_la_clave_foranea_y_no_se_guarda(  # noqa: F811
     e: E, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    gone = LinkGuard(uuid.uuid4(), None)
+    gone = TurnGuard(uuid.uuid4(), 0)
     store = PostgresRecommendationStore(e.worker)
     tracks = await _tracks(e, 6)
-    monkeypatch.setattr(recommendation_store, "_READ_USER", text("SELECT 1"))
+
+    async def guard_holds(_connection, _guard) -> bool:
+        return True
+
+    monkeypatch.setattr(recommendation_store, "hold_turn_guard", guard_holds)
 
     assert await store.save_quick_picks(gone, tracks) is False
     assert await e.q("SELECT 1 FROM recommendation_set WHERE user_id = :u", u=gone.user_id) == []
@@ -101,10 +107,10 @@ async def test_sin_cuenta_no_escribe_y_con_otra_clave_de_lastfm_si(e: E) -> None
     tracks = await _tracks(e, 6)
     await store.save_quick_picks(guard, tracks[:5])
 
-    assert await store.save_quick_picks(LinkGuard(uuid.uuid4(), None), tracks) is False
+    assert await store.save_quick_picks(TurnGuard(uuid.uuid4(), 0), tracks) is False
     assert await _saved(e, guard) == tracks[:5]
 
-    other_key = LinkGuard(guard.user_id, "otro-" + guard.username_key)
+    other_key = TurnGuard(guard.user_id, guard.purge_epoch)
     assert await store.save_quick_picks(other_key, tracks) is True
     assert await _saved(e, guard) == tracks
 
@@ -217,10 +223,10 @@ async def test_because_sin_cuenta_no_escribe_y_con_otra_clave_de_lastfm_si(e: E)
     guard = await e.rdy()
     store = PostgresRecommendationStore(e.worker)
     async with _catalog_albums(e, 3) as ((albums,)):
-        assert await store.save_because(LinkGuard(uuid.uuid4(), None), "x", "X", albums) is False
+        assert await store.save_because(TurnGuard(uuid.uuid4(), 0), "x", "X", albums) is False
         assert await _because(e, guard) is None
 
-        other_key = LinkGuard(guard.user_id, "otro-" + guard.username_key)
+        other_key = TurnGuard(guard.user_id, guard.purge_epoch)
         assert await store.save_because(other_key, "x", "X", albums) is True
         assert await _because(e, guard) is not None
 

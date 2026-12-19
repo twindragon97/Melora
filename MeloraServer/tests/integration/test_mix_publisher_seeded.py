@@ -12,6 +12,7 @@ from melora.personalization.mix_publisher_store import MixPresentation, Postgres
 from tests.integration.test_mix_publisher_races import WAIT_SECONDS, wait_until_blocked
 from tests.integration.test_mix_publisher_store import items, mix_row, tracks
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 
 PAST = "UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE id = :m"
 

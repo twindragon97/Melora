@@ -21,6 +21,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
+from melora.data.advisory_lock import acquire_personalization_instance_gate, acquire_personalization_user_lock
 from melora.listenbrainz.mbid_map import request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
 from melora.lastfm.gate_store import read_gate_state
@@ -202,6 +203,9 @@ class PostgresReadinessEvaluator:
     ) -> ReadinessResult | None:
         """Evalúa y guarda. `None`: sin fila de readiness, o no vencida (y sin `force`). No exige vínculo con Last.fm."""
         async with self._engine.begin() as connection:
+            # Las claves de personalización van primero: la evaluación escribe readiness y puede pedir la demanda inicial.
+            await acquire_personalization_instance_gate(connection, exclusive=False)
+            await acquire_personalization_user_lock(connection, user_id)
             await connection.execute(_LOCK_LINK, {"user_id": user_id})  # sólo el orden de cerrojos; el vínculo es opcional
             row = (await connection.execute(_LOCK_READINESS, {"user_id": user_id})).mappings().first()
             if row is None:

@@ -23,6 +23,7 @@ from melora.lastfm.personalization_notify import (
     notify_mixes_invalidated,
 )
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.generation_state_store import TurnGuard
 from melora.personalization.batch_plan import DAILY, DISCOVERY
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.platform.config import Settings
@@ -38,6 +39,7 @@ from tests.integration.test_personalization_api import (  # noqa: F401  (fixture
 )
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
 from tests.integration.test_realtime_end_to_end import _notify, _running
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 
 pytestmark = pytest.mark.asyncio
 
@@ -95,7 +97,7 @@ async def test_sin_cuenta_no_llega_ningun_aviso_ni_cambia_el_estado_de_otro_usua
     guard = await e.rdy(engine="ready")
     store = PostgresMixPublisherStore(e.worker)
     pool = await _tracks(e, 12)
-    gone = LinkGuard(uuid.uuid4(), None)
+    gone = TurnGuard(uuid.uuid4(), 0)
     async with _listening(e) as received:
         result = await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)
         assert result.published is False

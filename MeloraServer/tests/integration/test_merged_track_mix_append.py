@@ -13,6 +13,7 @@ from sqlalchemy import text
 from melora.personalization.batch_plan import DISCOVERY
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from tests.integration.test_mix_publisher_store import items, tracks
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
 
 

@@ -16,6 +16,7 @@ from melora.personalization.batch_plan import DAILY, DISCOVERY
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from tests.integration.test_mix_publisher_store import items, mix_row, tracks
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
+from tests.integration.turn_state_fixture import with_turn_state  # noqa: F401  (fixture autouse)
 
 WAIT_SECONDS = 10.0
 

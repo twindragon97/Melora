@@ -9,8 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from melora.lastfm.signal_store import LinkGuard
-from melora.personalization.generation_state_store import PostgresGenerationStateStore
+from melora.personalization.generation_state_store import PostgresGenerationStateStore, TurnGuard
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from melora.personalization.turn_logic import MIX_RETRY_AFTER
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
@@ -219,7 +218,7 @@ async def test_awaiting_duration_no_suma_al_ciclo_y_los_demas_resultados_si(e: E
     later = datetime.now(timezone.utc) + timedelta(minutes=5)
 
     await store.record_turn(
-        user_id, "awaiting_duration", counts_toward_cycle=False, next_not_before=later,
+        TurnGuard(user_id, 0), "awaiting_duration", counts_toward_cycle=False, next_not_before=later,
         demand_after="initial", needs_tag_fill=True,
     )
     row = await state(e, user_id)
@@ -229,7 +228,7 @@ async def test_awaiting_duration_no_suma_al_ciclo_y_los_demas_resultados_si(e: E
     assert row["not_before"] == later and row["last_turn_at"] is not None
 
     await store.record_turn(
-        user_id, "no_candidates", counts_toward_cycle=True, next_not_before=later,
+        TurnGuard(user_id, 0), "no_candidates", counts_toward_cycle=True, next_not_before=later,
         demand_after="filling", needs_tag_fill=False,
     )
     row = await state(e, user_id)
@@ -242,13 +241,13 @@ async def test_demanda_none_pone_el_contador_a_cero(e: E) -> None:
     user_id = await candidate(e)
     for _ in range(3):
         await store.record_turn(
-            user_id, "budget_exhausted", counts_toward_cycle=True, next_not_before=None,
+            TurnGuard(user_id, 0), "budget_exhausted", counts_toward_cycle=True, next_not_before=None,
             demand_after="filling", needs_tag_fill=False,
         )
     assert (await state(e, user_id))["cycle_turns"] == 3
 
     await store.record_turn(
-        user_id, "published", counts_toward_cycle=True, next_not_before=None,
+        TurnGuard(user_id, 0), "published", counts_toward_cycle=True, next_not_before=None,
         demand_after="none", needs_tag_fill=False,
     )
 
@@ -322,13 +321,13 @@ async def test_reset_cycle_reinicia_el_contador_con_la_demanda_viva(e: E) -> Non
     user_id = await candidate(e, demand="regeneration")
     for _ in range(6):
         await store.record_turn(
-            user_id, "no_candidates", counts_toward_cycle=True, next_not_before=None,
+            TurnGuard(user_id, 0), "no_candidates", counts_toward_cycle=True, next_not_before=None,
             demand_after="regeneration", needs_tag_fill=True,
         )
     assert (await state(e, user_id))["cycle_turns"] == 6
 
     await store.record_turn(
-        user_id, "no_candidates", counts_toward_cycle=True, next_not_before=None,
+        TurnGuard(user_id, 0), "no_candidates", counts_toward_cycle=True, next_not_before=None,
         demand_after="regeneration", needs_tag_fill=False, reset_cycle=True,
     )
 
@@ -361,7 +360,7 @@ async def test_regeneracion_agotada_aplazada_no_se_vuelve_a_promover(e: E) -> No
     due = await e.q("SELECT slot, next_due_at - now() AS left FROM mix WHERE user_id = :u ORDER BY slot", u=guard.user_id)
     assert timedelta(hours=23) < due[0]["left"] <= MIX_RETRY_AFTER  # el vencido
     assert timedelta(hours=4) < due[1]["left"] < timedelta(hours=6)  # el que no lo estaba, intacto
-    stale = LinkGuard(guard.user_id, "otra-cuenta")
+    stale = TurnGuard(guard.user_id, guard.purge_epoch + 1)
     assert await publisher.defer_overdue_regenerations(stale, timedelta(days=9)) == 0
 
 

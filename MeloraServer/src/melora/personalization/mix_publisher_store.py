@@ -1,8 +1,9 @@
 """SQL del publicador de mixes.
 
-Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes. Toda publicación
-abre su transacción comprobando, sin cerrojo, que la cuenta existe: si ya no está, se descarta todo y se devuelve
-«no publicado». Si la cuenta se borra después de esa lectura, falla la clave foránea del `INSERT` y se trata igual.
+Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes. Toda escritura
+abre su transacción tomando las claves de personalización del usuario y comprobando que la época de purga del turno
+sigue vigente: si no, se descarta todo y se devuelve «no publicado». Lo mismo si una clave vence. Si la cuenta se
+borra a pesar de ello, falla la clave foránea del `INSERT` y se trata igual.
 Las pistas llegan ya seleccionadas y con el tope por artista aplicado; aquí sólo se comprueban el mínimo y el
 máximo. Sin registros: nada de aquí debe salir a un log.
 """
@@ -20,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_invalidated
 from melora.lastfm.readiness_publish import publish_state
-from melora.lastfm.signal_store import LinkGuard
 from melora.personalization.account_gone import when_account_gone
 from melora.personalization.assembly import (
     ARTIST_SEED_MAX_TRACKS,
@@ -31,6 +31,7 @@ from melora.personalization.assembly import (
     RADIO_SEED_MAX_TRACKS,
 )
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY, MixRef, seed_of
+from melora.personalization.generation_state_store import TurnGuard, hold_turn_guard
 from melora.personalization.mix_models import MixKind, MixOrigin, MixPresentation
 from melora.personalization.turn_queue import MIX_MIN_ITEMS, MIX_TARGET_ITEMS, min_items, target_items
 
@@ -67,9 +68,6 @@ _MAX_TRACKS_PER_ARTIST = {
 GENERATIONS_KEPT_BEHIND = 2
 FIRST_GENERATION = 1
 
-# Lectura sin cerrojo: el worker no puede bloquear `app_user`. La carrera con el borrado de la cuenta la resuelve
-# la clave foránea del `INSERT` (ver `account_gone`).
-_READ_USER = text("SELECT 1 FROM app_user WHERE id = :user_id")
 # Dos identidades (0051): los tres antiguos por `(kind, slot)` y los de semilla por `(kind, origin, seed_key)`.
 # Con mixes sembrados (slot = 0) el filtro por `slot` solo devolvería varias filas, y bloquearía las que no toca.
 _LOCK_MIX_UNSEEDED = text(
@@ -239,7 +237,7 @@ class PostgresMixPublisherStore:
     @when_account_gone(_LINK_LOST)
     async def publish_initial(
         self,
-        guard: LinkGuard,
+        guard: TurnGuard,
         ref: MixRef,
         track_ids: Sequence[uuid.UUID],
         *,
@@ -259,7 +257,7 @@ class PostgresMixPublisherStore:
         if len(tracks) < MIX_MIN_ITEMS:
             return _NOT_PUBLISHED
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is not None:
@@ -292,10 +290,10 @@ class PostgresMixPublisherStore:
             return PublishResult(True, mix_id, len(tracks))
 
     @when_account_gone(_LINK_LOST)
-    async def append(self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID]) -> PublishResult:
+    async def append(self, guard: TurnGuard, ref: MixRef, track_ids: Sequence[uuid.UUID]) -> PublishResult:
         """Llenado: añade al final de la vigente lo que falte hasta 25. No toca `generated_at`."""
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
@@ -337,7 +335,7 @@ class PostgresMixPublisherStore:
     @when_account_gone(_LINK_LOST)
     async def publish_regeneration(
         self,
-        guard: LinkGuard,
+        guard: TurnGuard,
         ref: MixRef,
         track_ids: Sequence[uuid.UUID],
         *,
@@ -352,7 +350,7 @@ class PostgresMixPublisherStore:
         target = target_items(ref)
         tracks = _distinct_in_order(track_ids)[:target]
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return _LINK_LOST
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
@@ -381,10 +379,11 @@ class PostgresMixPublisherStore:
             await self._announce(connection, guard)
             return PublishResult(True, mix_id, len(tracks))
 
-    async def remove_surplus_daily(self, guard: LinkGuard, keep_slots: Iterable[int]) -> tuple[uuid.UUID, ...]:
+    @when_account_gone(())
+    async def remove_surplus_daily(self, guard: TurnGuard, keep_slots: Iterable[int]) -> tuple[uuid.UUID, ...]:
         """Borra los Daily de otros slots (y con ellos sus items, por cascada). Devuelve sus ids."""
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return ()
             rows = await connection.execute(
                 _DELETE_SURPLUS_DAILY, {"user_id": guard.user_id, "keep": sorted(set(keep_slots))}
@@ -394,8 +393,9 @@ class PostgresMixPublisherStore:
                 await self._announce(connection, guard)
             return removed
 
+    @when_account_gone(())
     async def remove_departed_seeded(
-        self, guard: LinkGuard, keep: Iterable[tuple[str, str]]
+        self, guard: TurnGuard, keep: Iterable[tuple[str, str]]
     ) -> tuple[uuid.UUID, ...]:
         """Borra los mixes `system` con semilla que ya vencieron y cuya semilla salió. `keep`: `(kind, seed_key)`.
 
@@ -403,7 +403,7 @@ class PostgresMixPublisherStore:
         """
         pairs = sorted(set(keep))
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return ()
             rows = await connection.execute(
                 _DELETE_DEPARTED_SEEDED,
@@ -418,13 +418,14 @@ class PostgresMixPublisherStore:
                 await self._announce(connection, guard)
             return removed
 
-    async def close_unbuilt_radio(self, guard: LinkGuard, ref: MixRef) -> bool:
+    @when_account_gone(False)
+    async def close_unbuilt_radio(self, guard: TurnGuard, ref: MixRef) -> bool:
         """Deja la radio `on_demand` sin pistas con `is_filling = false` («Not enough music») y avisa al cliente."""
         seed = seed_of(ref)
         if seed is None or seed[0] != MixOrigin.ON_DEMAND.value:
             raise ValueError("sólo se cierra una radio on_demand")
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return False
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
@@ -437,13 +438,14 @@ class PostgresMixPublisherStore:
             await self._announce(connection, guard)
             return True
 
-    async def close_done_radio(self, guard: LinkGuard, ref: MixRef) -> bool:
+    @when_account_gone(False)
+    async def close_done_radio(self, guard: TurnGuard, ref: MixRef) -> bool:
         """Deja la radio `on_demand` con alguna pista, hecha pero por debajo del objetivo, con `is_filling = false` y avisa."""
         seed = seed_of(ref)
         if seed is None or seed[0] != MixOrigin.ON_DEMAND.value:
             raise ValueError("sólo se cierra una radio on_demand")
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return False
             existing = await self._lock_mix(connection, guard, ref)
             if existing is None:
@@ -454,10 +456,11 @@ class PostgresMixPublisherStore:
             await self._announce(connection, guard)
             return True
 
-    async def remove_idle_radios(self, guard: LinkGuard, idle_ttl: timedelta) -> tuple[uuid.UUID, ...]:
+    @when_account_gone(())
+    async def remove_idle_radios(self, guard: TurnGuard, idle_ttl: timedelta) -> tuple[uuid.UUID, ...]:
         """Borra las radios `on_demand` sin pedirse desde hace `idle_ttl`."""
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return ()
             rows = await connection.execute(
                 _DELETE_IDLE_RADIOS, {"user_id": guard.user_id, "ttl_seconds": idle_ttl.total_seconds()}
@@ -467,14 +470,15 @@ class PostgresMixPublisherStore:
                 await self._announce(connection, guard)
             return removed
 
-    async def defer_overdue_regenerations(self, guard: LinkGuard, delay: timedelta) -> int:
+    @when_account_gone(0)
+    async def defer_overdue_regenerations(self, guard: TurnGuard, delay: timedelta) -> int:
         """Aplaza `delay` los mixes que siguen vencidos tras agotar una regeneración sin publicarlos.
 
         Sin esto `promote_due_regenerations` los vuelve a promover enseguida y el presupuesto se gasta sin fin.
         Un mix que sí se regeneró ya tiene un plazo futuro y no se toca. No cambia nada visible: sin aviso.
         """
         async with self._engine.begin() as connection:
-            if not await self._link_holds(connection, guard):
+            if not await self._guard_holds(connection, guard):
                 return 0
             result = await connection.execute(
                 _DEFER_OVERDUE, {"user_id": guard.user_id, "delay_seconds": delay.total_seconds()}
@@ -482,7 +486,7 @@ class PostgresMixPublisherStore:
             return result.rowcount
 
     @staticmethod
-    async def _announce(connection: AsyncConnection, guard: LinkGuard) -> None:
+    async def _announce(connection: AsyncConnection, guard: TurnGuard) -> None:
         """Con la escritura ya hecha y en su misma transacción: el estado publicado y el aviso a los clientes.
 
         Ambos se entregan al confirmar, y si la transacción se deshace no sale ninguno.
@@ -491,13 +495,12 @@ class PostgresMixPublisherStore:
         await notify_mixes_invalidated(connection, guard.user_id, SCOPE_MIXES)
 
     @staticmethod
-    async def _link_holds(connection: AsyncConnection, guard: LinkGuard) -> bool:
-        row = await connection.execute(_READ_USER, {"user_id": guard.user_id})
-        return row.first() is not None
+    async def _guard_holds(connection: AsyncConnection, guard: TurnGuard) -> bool:
+        return await hold_turn_guard(connection, guard)
 
     @staticmethod
     async def _lock_mix(
-        connection: AsyncConnection, guard: LinkGuard, ref: MixRef
+        connection: AsyncConnection, guard: TurnGuard, ref: MixRef
     ) -> tuple[uuid.UUID, int] | None:
         seed = seed_of(ref)
         if seed is None:
