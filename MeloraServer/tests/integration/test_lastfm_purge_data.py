@@ -277,6 +277,78 @@ async def test_con_yes_borra_todo_de_todos_vinculos_incluidos_y_conserva_ajustes
     assert {e["state"] for e in link_events} == {"unlinked"}
 
 
+GRAPH_TABLES = (
+    "graph_similar_artist",
+    "graph_artist_tag",
+    "graph_artist_top_track",
+    "graph_artist",
+    "graph_tag_track",
+    "graph_tag",
+    "graph_track_duration",
+)
+
+
+async def _seed_listenbrainz(p: P, key: str) -> None:
+    """Una fila de ListenBrainz en cada una de las siete tablas del grafo."""
+    tag_key = f"lbtag-{key}"
+    await p.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version) "
+        "VALUES ('listenbrainz', :k, :k, 1)",
+        k=key,
+    )
+    await p.x(
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "VALUES ('listenbrainz', :k, 'otro', 'otro', 0.5)",
+        k=key,
+    )
+    await p.x(
+        "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+        "VALUES ('listenbrainz', :k, :t, :t, 10)",
+        k=key,
+        t=tag_key,
+    )
+    await p.x(
+        "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank) "
+        "VALUES ('listenbrainz', :k, 'titulo', 'Titulo', 1)",
+        k=key,
+    )
+    await p.x(
+        "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version) VALUES ('listenbrainz', :t, 'Rock', 1)",
+        t=tag_key,
+    )
+    await p.x(
+        "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank) "
+        "VALUES ('listenbrainz', :t, :k, 'titulo', 'Artista', 'Titulo', 1)",
+        t=tag_key,
+        k=key,
+    )
+    await p.x(
+        "INSERT INTO graph_track_duration (provider, artist_key, title_key, normalizer_version, duration_s, source, "
+        "checked_at, expires_at) VALUES ('listenbrainz', :k, 'titulo', 1, 200, 'track_get_info', now(), "
+        "now() + interval '30 days')",
+        k=key,
+    )
+
+
+async def test_la_purga_conserva_las_filas_de_listenbrainz_y_borra_las_de_lastfm(p: P) -> None:
+    await purge_instance_lastfm_data(p.owner)
+    _, _, lastfm_key = await _seed_instance(p)
+    listenbrainz_key = p.key("PurgeLb")
+    try:
+        await _seed_listenbrainz(p, listenbrainz_key)
+
+        await purge_instance_lastfm_data(p.owner)
+
+        for table in GRAPH_TABLES:
+            surviving = await p.q(f"SELECT provider FROM {table}")
+            assert surviving and {row["provider"] for row in surviving} == {"listenbrainz"}, table
+        assert await _total(p, ("mix_candidate_resolution", "lastfm_cache_usage")) == 0
+        assert not await p.cache_intact(lastfm_key)
+    finally:
+        for table in GRAPH_TABLES:
+            await p.x(f"DELETE FROM {table} WHERE provider = 'listenbrainz'")
+
+
 async def test_el_usuario_sin_vinculo_queda_not_linked(p: P) -> None:
     await purge_instance_lastfm_data(p.owner)
     guard = await p.user()

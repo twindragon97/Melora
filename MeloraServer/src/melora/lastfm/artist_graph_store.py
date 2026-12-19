@@ -55,7 +55,7 @@ def _seeds_sql(user_ref: str) -> str:
 #: `pick_graph_work`, o el turno se reclamaría sin trabajo que hacer.
 GRAPH_WORK_PENDING_SQL = (
     f"EXISTS (SELECT 1 FROM ({_seeds_sql('link.user_id')}) seed "
-    "LEFT JOIN graph_artist graph_cache ON graph_cache.artist_key = seed.artist_key "
+    "LEFT JOIN graph_artist graph_cache ON graph_cache.provider = 'lastfm' AND graph_cache.artist_key = seed.artist_key "
     "WHERE graph_cache.artist_key IS NULL "
     "OR graph_cache.similar_next_due_at IS NULL OR graph_cache.similar_next_due_at <= :now "
     "OR graph_cache.tags_next_due_at IS NULL OR graph_cache.tags_next_due_at <= :now "
@@ -67,7 +67,7 @@ _SELECT_CACHED = text(
     "SELECT artist_key, similar_next_due_at, tags_next_due_at, artist_name, similar_status, tags_status, "
     "top_tracks_next_due_at, top_tracks_status "
     "FROM graph_artist "
-    "WHERE artist_key = ANY(:keys)"
+    "WHERE provider = 'lastfm' AND artist_key = ANY(:keys)"
 )
 _LOCK_LINK = text(
     "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "

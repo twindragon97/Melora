@@ -35,7 +35,7 @@ _SELECT_TAG_TOP_TRACKS = text(
 )
 _SELECT_CACHE_STATE = text(
     "SELECT tag_key, normalizer_version, next_due_at FROM graph_tag "
-    "WHERE tag_key = ANY(:keys) AND next_due_at IS NOT NULL"
+    "WHERE provider = 'lastfm' AND tag_key = ANY(:keys) AND next_due_at IS NOT NULL"
 )
 _SELECT_PREVIOUS_STATUS = text(
     "SELECT status FROM graph_tag WHERE provider = 'lastfm' AND tag_key = :tag_key FOR UPDATE"

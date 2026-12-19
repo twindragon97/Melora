@@ -51,6 +51,7 @@ async def wanted_tags_for(
         and mix.ref[0] in (DAILY, DISCOVERY)
         and snapshot.progress.get(mix.ref, _NEVER_PUBLISHED).filled < TAG_FILL_UP_TO
     }
+    # Sólo Last.fm: la demanda es qué etiquetas pedirle a Last.fm, no qué material hay ya de otro proveedor.
     artist_tags = await tag_store.artist_tags([seed.artist_key for seed in profile.seeds], readable=(LASTFM,))
     # Candidatos al tope de Genre aunque aún no estén planificados (les falta material, que llega al pedir su etiqueta).
     genre_candidates = select_genre_tags(profile, artist_tags)[:GENRE_MIX_MAX]

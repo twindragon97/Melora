@@ -50,7 +50,8 @@ logger = logging.getLogger(__name__)
 
 def _children(parent_alias: str, key: str, tables: tuple[str, ...]) -> str:
     return "".join(
-        f" + COALESCE((SELECT SUM(pg_column_size(h)) FROM {table} h WHERE h.{key} = {parent_alias}.{key}), 0)"
+        f" + COALESCE((SELECT SUM(pg_column_size(h)) FROM {table} h "
+        f"WHERE h.provider = {parent_alias}.provider AND h.{key} = {parent_alias}.{key}), 0)"
         for table in tables
     )
 
@@ -73,12 +74,14 @@ _SOURCES: dict[str, _Source] = {
     SOURCE_TAG_CACHE: _Source(
         "graph_tag",
         "pg_column_size(c)" + _children("c", "tag_key", ("graph_tag_track",)),
+        where="c.provider = 'lastfm'",
         age_column="last_used_at",
     ),
     SOURCE_ARTIST_CACHE: _Source(
         "graph_artist",
         "pg_column_size(c)"
         + _children("c", "artist_key", ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track")),
+        where="c.provider = 'lastfm'",
         age_column="last_used_at",
     ),
     SOURCE_TRACK_DURATION: _Source("graph_track_duration", "pg_column_size(c)", age_column="checked_at"),
@@ -96,7 +99,7 @@ def _evict_sql(source: _Source) -> str:
     # `cumulative - bytes < :needed`: la fila que cruza el umbral también se borra, así que se libera lo pedido.
     return (
         f"WITH sized AS (SELECT c.ctid AS row_id, c.{source.age_column} AS age, {source.row_size} AS bytes "
-        f"FROM {source.table} c), "
+        f"FROM {source.table} c WHERE {source.where}), "
         "running AS (SELECT row_id, bytes, SUM(bytes) OVER (ORDER BY age, row_id) AS cumulative FROM sized), "
         "victims AS (SELECT row_id, bytes FROM running WHERE cumulative - bytes < :needed), "
         f"deleted AS (DELETE FROM {source.table} WHERE ctid IN (SELECT row_id FROM victims) RETURNING ctid) "

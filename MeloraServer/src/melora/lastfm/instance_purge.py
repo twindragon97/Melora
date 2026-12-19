@@ -3,8 +3,8 @@
 Es la copia de datos de la que habla la ToS 9.3 de Last.fm, así que alcanza a
 **todos** los usuarios. Rol propietario.
 
-Borra: señales, sincronías y readiness; las cachés `graph` y `charts` (artista con sus hijas, duraciones, memoria
-de candidatos, etiquetas con sus hijas); `lastfm_cache_usage`; y lo que se generó con ellas (mixes y
+Borra: señales, sincronías y readiness; las filas de Last.fm del grafo (artista con sus hijas, duraciones, etiquetas
+con sus hijas; las de otros proveedores se conservan), la memoria de candidatos; `lastfm_cache_usage`; y lo que se generó con ellas (mixes y
 recomendaciones, con sus items por `CASCADE`).
 
 También borra, como `unlink`: `lastfm_link` (con su `sk`), `lastfm_link_pending`, la cola de
@@ -53,7 +53,8 @@ from melora.platform.security_journal.writer import (
 logger = logging.getLogger(__name__)
 
 # Hijas antes que padres: no se depende de que la FK sea `CASCADE` (la de top tracks ni existe).
-_SHARED_CACHE_TABLES = (
+# Sólo las filas de Last.fm: lo leído de otro proveedor no está sujeto a esta purga.
+_LASTFM_GRAPH_TABLES = (
     "graph_similar_artist",
     "graph_artist_tag",
     "graph_artist_top_track",
@@ -61,10 +62,13 @@ _SHARED_CACHE_TABLES = (
     "graph_tag_track",
     "graph_tag",
     "graph_track_duration",
-    "mix_candidate_resolution",
 )
 # Constantes de este módulo: nada viene de fuera.
-_DELETE_CACHE_TABLES = tuple(text(f"DELETE FROM {table}") for table in _SHARED_CACHE_TABLES)
+_DELETE_CACHE_TABLES = (
+    *(text(f"DELETE FROM {table} WHERE provider = 'lastfm'") for table in _LASTFM_GRAPH_TABLES),
+    # La resolución de Melora en YouTube Music no es de ningún proveedor del grafo: se borra entera.
+    text("DELETE FROM mix_candidate_resolution"),
+)
 _DELETE_CACHE_USAGE = text("DELETE FROM lastfm_cache_usage")
 
 # Mismo orden que `unlink`: primero los vínculos, después readiness. Sin esto el worker podría escribir señales a medias.
@@ -102,8 +106,8 @@ _DELETE_LINK = text("DELETE FROM lastfm_link RETURNING user_id")
 PURGE_EXPLANATION = (
     "Borraría de TODA la instancia, para todos los usuarios: las señales de Last.fm, su sincronía y la readiness; "
     "los vínculos con Last.fm (con su sesión), los pendientes, la cola de loved, lo importado de los loved de Last.fm de cada usuario "
-    "(no los likes) con su sincronía y sus expedientes de emparejamiento abiertos, y el outbox de scrobbles; las cachés compartidas (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones, memoria de "
-    "candidatos) y su contabilidad; y los mixes y recomendaciones.\n"
+    "(no los likes) con su sincronía y sus expedientes de emparejamiento abiertos, y el outbox de scrobbles; las cachés compartidas de Last.fm (artistas y sus similares/etiquetas/canciones, etiquetas, duraciones; "
+    "lo leído de ListenBrainz y MusicBrainz se conserva) y la memoria de candidatos, con la contabilidad de Last.fm; y los mixes y recomendaciones.\n"
     "No toca: ajustes de personalización, catálogo, descargas ni las credenciales del "
     "entorno (`.env`).\n"
     "No se ha cambiado nada. Para ejecutarlo: melora lastfm purge-data --yes"

@@ -92,15 +92,19 @@ _SELECT_LOCAL_30D = text(
 # Las mismas semillas que lee el grafo (top por `playcount` máximo, desempate por clave), pero siempre
 # las `seed_probe_count` de las fracciones.
 _SELECT_SEEDS = text(
-    "SELECT seed.artist_key, (cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
+    "SELECT seed.artist_key, EXISTS (SELECT 1 FROM graph_artist cache WHERE cache.artist_key = seed.artist_key "
+    "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
+    # La cobertura cuenta el artista en cualquier proveedor (existe o no existe), sin sumar entre proveedores:
+    # se mira cada uno por separado. Filtrarla por los proveedores legibles en este momento exigiría leer la puerta
+    # de Last.fm dentro de la evaluación; por ahora cuentan ambos.
     # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
-    "(SELECT count(*) FROM graph_similar_artist sim "
-    "WHERE sim.artist_key = seed.artist_key) >= :min_similar AS has_enough_similar, "
-    "(SELECT count(*) FROM graph_artist_tag tag "
-    "WHERE tag.artist_key = seed.artist_key) >= :min_tags AS has_enough_tags "
+    "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_similar_artist sim "
+    "WHERE sim.artist_key = seed.artist_key GROUP BY sim.provider) per_provider), 0) >= :min_similar "
+    "AS has_enough_similar, "
+    "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_artist_tag tag "
+    "WHERE tag.artist_key = seed.artist_key GROUP BY tag.provider) per_provider), 0) >= :min_tags AS has_enough_tags "
     "FROM (SELECT artist_key FROM personalization_signal WHERE user_id = :user_id AND kind = 'top_artist' "
-    "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed "
-    "LEFT JOIN graph_artist cache ON cache.artist_key = seed.artist_key"
+    "GROUP BY artist_key ORDER BY max(COALESCE(playcount, 0)) DESC, artist_key LIMIT :seed_count) seed"
 )
 # Truncado al día. Basta para el LRU de la purga y evita que un JOIN por igualdad con `evaluated_at`
 # agrupe las semillas de un usuario; además sólo escribe cuando cambia el día.
