@@ -7553,3 +7553,25 @@ que el `chown`/`-delete` del entrypoint no sigue symlinks plantados en los volú
     tapar la excepción original. Remedio: el mismo `try/except OSError` que `platform/safe_read.py`.
   - `tests/integration/test_admin_restore_notice_dismiss.py` hace `TRUNCATE audit_event, user_tombstone,
     security_journal_entry` sobre su base: no compartirla con otra prueba que lea esas tablas a la vez.
+
+## 124. ListenBrainz y mixes para todos: lo que queda (2026-12-19)
+
+Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-provider.md`.
+
+- A. **Elegir artistas** para quien no tiene historial ni Last.fm (D-464): hoy Inicio explica el vacío. Un selector de
+  artistas iniciales sembraría la readiness sin escuchas.
+- B. **Daily sin grafo legible** (D-465): Daily 1 queda congelado y no se regenera. Candidato: no promover la
+  regeneración de Daily mientras no haya grafo, para no gastar búsquedas de YouTube Music cada 24 h.
+- C. (Re-revisión del grafo, N7, baja.) `claim_tag` no tiene ventana de demanda: una etiqueta que entra en
+  `graph_tag` se refresca cada 30 días para siempre aunque ningún artista con demanda la tenga ya. El conjunto está
+  acotado por el vocabulario. Remedio: `last_used_at` en `graph_tag`, tocado desde `record_tags`.
+- D. (Revisión de mixes para todos, 6.) El barrido de readiness crea fila también para cuentas deshabilitadas: el rol
+  worker no puede leer `app_user.status` (sólo `id, display_name, role`). Remedio: `SELECT (status)` al worker en una
+  migración y filtrar `status = 'active'`.
+- E. (Diseño S3e, heredado de antes del milestone.) `_ENSURE_READINESS_ROWS` y `_ENSURE_SYNC_ROWS` de
+  `signal_turn_store`, y los escritores de señales y de loved, toman `lastfm_link FOR SHARE` y luego insertan con FK a
+  `app_user`: es un ciclo con el borrado de cuenta (que toma `app_user FOR UPDATE`). Son lotes de todos los usuarios y
+  no pueden tomar la clave 16; hoy lo corta el detector de interbloqueos con 40P01 y se reintenta.
+- F. (Revisión de mixes para todos, 9.) Las semillas que salen sólo del historial local llevan como nombre la clave
+  normalizada (el worker sólo ve `artist.name_normalized`), y ese nombre llega a la caché compartida
+  `graph_artist.artist_name`. Es una grafía degradada, no una fuga. Remedio: `SELECT (name)` al worker.
