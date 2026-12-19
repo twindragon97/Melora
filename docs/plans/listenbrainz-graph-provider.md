@@ -357,3 +357,30 @@ Sin preguntas nuevas.
     valida antes o lo captura.
 - **S6:** sin ningún proveedor que pueda pedir duraciones (hoy: Last.fm sin Pro y lector LB apagado), `Unqueried`
   se trata como `NoDuration` en memoria; si no, el turno quedaba en `awaiting_duration` para siempre.
+- **Revisión `17368103..448e34e6` (2026-12-19): FAIL.** No rompe nada hoy (el lector no está registrado), pero
+  **bloquea encender `listenbrainz_reader_enabled`**. `4cbddc2b` (S5c-2, etiquetas) quedó fuera del rango y comparte
+  los defectos 1 y 2; la re-revisión empieza en `448e34e6`. Orden de arreglo:
+  1. **Arriendo aparte (defecto 2, alta).** El reclamo escribe `*_next_due_at = now() + arriendo`, que es la columna
+     con la que S2.10 decide la caducidad: lo caducado vuelve a leerse al reclamarlo, y con LB caído cada reintento
+     lo renueva. Migración **0092** con una columna de arriendo propia en `graph_artist` (por capacidad, o común si
+     no bloquea las otras) y en `graph_tag`; el reclamo filtra y escribe sólo esa columna. Comprobar antes si los
+     permisos del worker son por columna.
+  2. **Sin rastreo transitivo (defecto 1, alta).** El escritor deja como pendientes LB a todos los vecinos (~100 por
+     artista) y el reclamo los atiende: recorre el grafo entero y relega los refrescos de las semillas. Fue error del
+     encargo, no del agente: §1.5 pone la demanda de vecinos en el **turno de generación** y sólo para el **pool**. Se
+     quitan las filas de vecinos del escritor, el reclamo prioriza los refrescos vencidos de filas con demanda y los
+     `executemany` van ordenados por clave (defecto 6).
+  3. **`mbid_map` aprende de `graph_similar_artist.similar_external_id`** y regla de homónimos (defecto 7): un MBID
+     aprendido de un vecino que choca con un MBID único del catálogo da `None`.
+  4. **Demanda de los vecinos del pool desde el turno de generación** (lo que S5b dejó sin cablear). Sin ella, tras
+     el paso 2 LB sólo tendría datos de las semillas.
+  5. **Readiness cuenta LB caducado** (defecto 3): las subconsultas de `_SELECT_SEEDS` llevan `own_row_fresh` /
+     `child_row_fresh`. Sobre el resultado de S3a.
+  6. **Caducidad probada en todas las lecturas** (defecto 4): un caso caducado/sin plazo por consulta, cada uno con su
+     mutación vista en rojo (top tracks, tag tracks con padre `graph_tag`, nombres del pool, nombres de artista,
+     `top_tracks_known`, las dos de `tag_cache_store`).
+  7. **Test del admin** (defecto 8): un plazo de LB sale como `labs_unavailable` con `token_configured`, y la
+     ventana del limitador no deja empezar un segundo Test con el primero en curso. **Salud tras escribir**
+     (defecto 9): `record_success` después de `_write`.
+  8. Las pruebas de S5i que afirmen vecinos pendientes se adaptan al diseño nuevo.
+  9. Re-revisión y auditoría del diff; sólo entonces se enciende el interruptor.
