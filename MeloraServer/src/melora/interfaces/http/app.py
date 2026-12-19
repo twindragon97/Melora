@@ -298,6 +298,10 @@ from melora.platform.service_pacer import ServicePacer
 from melora.providers.listenbrainz import ListenBrainzAdapter
 from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
 from melora.interfaces.http.routes.personalization_settings import build_personalization_settings_router
+from melora.interfaces.http.routes.recommendation_providers import (
+    build_graph_inputs_reader,
+    build_recommendation_providers_router,
+)
 from melora.lastfm.gate_store import build_gate
 from melora.lastfm.love_reconcile import LoveReconciler
 from melora.lastfm.loved_case_store import LovedCaseStore
@@ -1227,6 +1231,11 @@ def create_app(
     )
     app.include_router(build_now_playing_router(app.state.now_playing_service))
     app.include_router(build_personalization_settings_router(app_engine))
+    app.include_router(
+        build_recommendation_providers_router(
+            build_graph_inputs_reader(app_engine, lambda: load_lastfm_credentials() is not None)
+        )
+    )
     artwork_backfill_queue = ArtworkBackfillQueue()
     # Del proceso: los comparten la espera acotada, el paso 1 y el paso 2.
     app.state.image_fetcher = ImageFetcher()
