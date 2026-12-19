@@ -3,6 +3,8 @@
 // ListenBrainz con su atribución, en móvil y en escritorio.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,14 +38,19 @@ class _FixedLastFm extends LastFmController {
 }
 
 class _FakeRepository implements RecommendationProvidersRepository {
-  _FakeRepository(this.result);
+  _FakeRepository(this.result, {this.pending});
 
   final RecommendationProvidersResult result;
+  final Completer<RecommendationProvidersResult>? pending;
+  int calls = 0;
 
   @override
   Future<RecommendationProvidersResult> fetchProviders({
     required String baseUrl,
-  }) async => result;
+  }) async {
+    calls++;
+    return pending?.future ?? result;
+  }
 }
 
 RecommendationProvidersResult _list(
@@ -70,6 +77,8 @@ Future<List<Uri>> _pump(
   Widget Function() home, {
   required RecommendationProvidersResult result,
   LastFmLinkState lastFm = LastFmLinkState.notLinked,
+  Completer<RecommendationProvidersResult>? pending,
+  _FakeRepository? repository,
 }) async {
   final bool isDesktop = shell == MeloraShell.desktop;
   tester.view.physicalSize = isDesktop
@@ -103,7 +112,7 @@ Future<List<Uri>> _pump(
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         sessionControllerProvider.overrideWith(FakeSignedInSession.new),
         recommendationProvidersRepositoryProvider.overrideWithValue(
-          _FakeRepository(result),
+          repository ?? _FakeRepository(result, pending: pending),
         ),
         lastFmControllerProvider.overrideWith(
           () => _FixedLastFm(_lastFmStatus(lastFm)),
@@ -199,26 +208,97 @@ void main() {
         expect(find.text('Last.fm'), findsOneWidget);
       });
 
-      testWidgets(
-        'sin Last.fm en la lista no se lista, aunque esté vinculado',
-        (WidgetTester tester) async {
-          await _pump(
-            tester,
-            shell,
-            () => const RecommendationsScreen(),
-            result:
-                _list(<RecommendationProviderId, RecommendationProviderState>{
-                  RecommendationProviderId.listenbrainz:
-                      RecommendationProviderState.active,
-                }),
-            lastFm: LastFmLinkState.linked,
-          );
-          expect(find.text('Last.fm'), findsNothing);
-          expect(find.text('ListenBrainz'), findsOneWidget);
-        },
-      );
+      for (final LastFmLinkState linkState in <LastFmLinkState>[
+        LastFmLinkState.linked,
+        LastFmLinkState.pending,
+        LastFmLinkState.authError,
+      ]) {
+        testWidgets(
+          'sin Last.fm en la lista se lista si hay vínculo (${linkState.name})',
+          (WidgetTester tester) async {
+            await _pump(
+              tester,
+              shell,
+              () => const RecommendationsScreen(),
+              result:
+                  _list(<RecommendationProviderId, RecommendationProviderState>{
+                    RecommendationProviderId.listenbrainz:
+                        RecommendationProviderState.active,
+                  }),
+              lastFm: linkState,
+            );
+            expect(find.text('Last.fm'), findsOneWidget);
+            expect(find.text('ListenBrainz'), findsOneWidget);
+          },
+        );
+      }
 
-      testWidgets('lista vacía dice que no hay servicios', (
+      testWidgets('sin Last.fm en la lista ni vínculo no se lista', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          () => const RecommendationsScreen(),
+          result: _list(<RecommendationProviderId, RecommendationProviderState>{
+            RecommendationProviderId.listenbrainz:
+                RecommendationProviderState.active,
+          }),
+        );
+        expect(find.text('Last.fm'), findsNothing);
+        expect(find.text('ListenBrainz'), findsOneWidget);
+      });
+
+      testWidgets('mientras la lista carga no dice que no hay servicios', (
+        WidgetTester tester,
+      ) async {
+        final Completer<RecommendationProvidersResult> pending =
+            Completer<RecommendationProvidersResult>();
+        await _pump(
+          tester,
+          shell,
+          () => const RecommendationsScreen(),
+          result: const RecommendationProvidersUnavailable(),
+          lastFm: LastFmLinkState.notConfigured,
+          pending: pending,
+        );
+        expect(find.text(AppStrings.recommendationsEmpty), findsNothing);
+        expect(find.text(AppStrings.homeLoadError), findsNothing);
+        pending.complete(
+          _list(<RecommendationProviderId, RecommendationProviderState>{
+            RecommendationProviderId.listenbrainz:
+                RecommendationProviderState.active,
+          }),
+        );
+        await tester.pump();
+        await tester.pump();
+        expect(find.text('ListenBrainz'), findsOneWidget);
+      });
+
+      testWidgets('un fallo (503) es un error con reintento, no un vacío', (
+        WidgetTester tester,
+      ) async {
+        final _FakeRepository repository = _FakeRepository(
+          const RecommendationProvidersUnavailable(),
+        );
+        await _pump(
+          tester,
+          shell,
+          () => const RecommendationsScreen(),
+          result: const RecommendationProvidersUnavailable(),
+          repository: repository,
+        );
+        expect(find.text(AppStrings.homeLoadError), findsOneWidget);
+        expect(find.text('Last.fm'), findsNothing);
+        expect(find.text(AppStrings.recommendationsEmpty), findsNothing);
+        final int before = repository.calls;
+        await tester.tap(find.text(AppStrings.retry));
+        await tester.pump();
+        await tester.pump();
+        expect(repository.calls, greaterThan(before));
+      });
+
+      testWidgets('ningún servicio utilizable dice que no hay servicios', (
         WidgetTester tester,
       ) async {
         await _pump(
@@ -240,7 +320,7 @@ void main() {
           tester,
           shell,
           () => const RecommendationsScreen(),
-          result: const RecommendationProvidersUnavailable(),
+          result: const RecommendationProvidersNotSupported(),
         );
         expect(find.text('Last.fm'), findsOneWidget);
         expect(find.text('ListenBrainz'), findsNothing);
@@ -253,7 +333,7 @@ void main() {
           tester,
           shell,
           () => const RecommendationsScreen(),
-          result: const RecommendationProvidersUnavailable(),
+          result: const RecommendationProvidersNotSupported(),
           lastFm: LastFmLinkState.notConfigured,
         );
         expect(find.text('Last.fm'), findsNothing);

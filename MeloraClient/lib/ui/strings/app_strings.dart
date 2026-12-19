@@ -569,6 +569,13 @@ abstract final class AppStrings {
   static String get homeNoMixesMessage =>
       AppCatalog.of('Listen to some music and your mixes will appear here');
 
+  /// Vacío de Inicio cuando ningún servicio de recomendación trabaja: no se
+  /// promete nada.
+  static String get homeNoServiceTitle => AppCatalog.of('No mixes available');
+  static String get homeNoServiceMessage => AppCatalog.of(
+    'No recommendation service is active on this server right now',
+  );
+
   /// Aviso: vinculado, pero todavía sin datos suficientes.
   static String get homeWarmingTitle =>
       AppCatalog.of('Personalization warming up');
@@ -800,9 +807,6 @@ abstract final class AppStrings {
   static String get radioStarting => AppCatalog.of('Starting radio…');
   static String get radioReady => AppCatalog.of('Your radio is ready');
   static String get heroMoreOptions => AppCatalog.of('More options');
-  static String get radioNeedsLastFm => AppCatalog.of(
-    'Link your Last.fm account in Settings to start a radio',
-  );
   static String get radioNotFound =>
       AppCatalog.of("This radio can't be started");
   static String get radioRateLimited =>
@@ -1833,8 +1837,7 @@ abstract final class AppStrings {
   static String get lastFmConnectTitle =>
       AppCatalog.of('Connect your Last.fm');
   static String get lastFmConnectSub => AppCatalog.of(
-    'Scrobble what you play and get personalised mixes and recommendations. '
-    'Melora does not generate them without it.',
+    'Scrobble what you play and get personalised mixes and recommendations.',
   );
   static String get lastFmNotConfiguredTitle =>
       AppCatalog.of("Last.fm isn't set up on this server");

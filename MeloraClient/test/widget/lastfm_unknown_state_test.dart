@@ -9,12 +9,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
 import 'package:melora_client/features/home/home_screen.dart';
 import 'package:melora_client/features/recommendations/recommendations_screen.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 
 class _FixedLastFm extends LastFmController {
@@ -46,6 +48,9 @@ Future<void> _pump(
         platformOverrideProvider.overrideWithValue(shell),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         lastFmControllerProvider.overrideWith(() => _FixedLastFm(linkState)),
+        recommendationProvidersProvider.overrideWith(
+          (Ref ref) async => const RecommendationProvidersNotSupported(),
+        ),
       ],
       child: MaterialApp(
         theme: shell == MeloraShell.mobile
@@ -80,7 +85,7 @@ void main() {
         expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
       });
 
-      testWidgets('notLinked sin mixes: explica el vacío', (
+      testWidgets('notLinked sin mixes en un servidor anterior: propone vincular', (
         WidgetTester tester,
       ) async {
         await _pump(
@@ -89,7 +94,7 @@ void main() {
           LastFmLinkState.notLinked,
           shell: home.value.$1,
         );
-        expect(find.text(AppStrings.homeNoMixesTitle), findsOneWidget);
+        expect(find.text(AppStrings.homePersonalizeTitle), findsOneWidget);
       });
     });
   }

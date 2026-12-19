@@ -2,7 +2,8 @@
 /// recomendación ofrece el servidor a la cuenta y en qué estado están.
 ///
 /// Un servidor anterior no tiene la ruta (404): el resultado es
-/// [RecommendationProvidersUnavailable] y la pantalla se comporta como antes.
+/// [RecommendationProvidersNotSupported] y la pantalla se comporta como antes.
+/// Cualquier otro fallo es [RecommendationProvidersUnavailable].
 /// Los ids que este cliente no conoce se ignoran sin invalidar la lista.
 library;
 
@@ -96,8 +97,14 @@ class RecommendationProvidersLoaded extends RecommendationProvidersResult {
   }
 }
 
-/// No hay lista utilizable: servidor anterior (404), red caída o un cuerpo que
-/// no es el contrato.
+/// Servidor anterior: no tiene la ruta (404) y sólo conoce Last.fm.
+class RecommendationProvidersNotSupported
+    extends RecommendationProvidersResult {
+  const RecommendationProvidersNotSupported();
+}
+
+/// El servidor tiene la ruta pero no hay lista utilizable: error del servidor,
+/// red caída o un cuerpo que no es el contrato. No es «servidor anterior».
 class RecommendationProvidersUnavailable extends RecommendationProvidersResult {
   const RecommendationProvidersUnavailable();
 }
@@ -127,7 +134,10 @@ class DioRecommendationProvidersRepository
       );
       return RecommendationProvidersLoaded.fromJson(response.data) ??
           const RecommendationProvidersUnavailable();
-    } on DioException {
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 404) {
+        return const RecommendationProvidersNotSupported();
+      }
       return const RecommendationProvidersUnavailable();
     }
   }

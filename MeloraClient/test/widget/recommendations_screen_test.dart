@@ -9,6 +9,7 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/routing/routes.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/lastfm/lastfm_screen.dart';
 import 'package:melora_client/features/profile/profile_screen.dart';
@@ -16,6 +17,7 @@ import 'package:melora_client/features/recommendations/recommendations_screen.da
 import 'package:melora_client/features/settings/desktop_settings_screen.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/ui/strings/app_catalog.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
 import 'package:melora_client/ui/strings/spanish.dart';
@@ -71,6 +73,9 @@ Future<void> _pump(
         platformOverrideProvider.overrideWithValue(shell),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         lastFmControllerProvider.overrideWith(() => _FixedLastFm(status)),
+        recommendationProvidersProvider.overrideWith(
+          (Ref ref) async => const RecommendationProvidersNotSupported(),
+        ),
       ],
       child: MaterialApp.router(
         routerConfig: router,

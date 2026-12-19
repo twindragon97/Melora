@@ -130,6 +130,13 @@ void main() {
   test('un servidor anterior sin la ruta (404) no es un error', () async {
     expect(
       await _fetch(404, <String, Object?>{'detail': 'Not Found'}),
+      isA<RecommendationProvidersNotSupported>(),
+    );
+  });
+
+  test('un 503 no es un servidor anterior: es un fallo', () async {
+    expect(
+      await _fetch(503, <String, Object?>{'detail': 'down'}),
       isA<RecommendationProvidersUnavailable>(),
     );
   });

@@ -6,6 +6,8 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/api/recommendation_providers_repository.dart';
+import '../domain/lastfm.dart';
+import 'lastfm_controller.dart';
 import 'session_controller.dart';
 
 final FutureProvider<RecommendationProvidersResult>
@@ -27,18 +29,99 @@ recommendationProvidersProvider =
           .fetchProviders(baseUrl: baseUrl);
     });
 
-/// Si la instancia ofrece Last.fm, para decidir si Inicio propone vincularlo.
-/// Mientras la lista no ha llegado no se ofrece (evita que el botón aparezca y
-/// desaparezca); con un servidor sin la ruta se ofrece, como siempre.
-final Provider<bool> instanceOffersLastFmProvider = Provider.autoDispose<bool>((
+/// El servicio está listado y trabaja (activo o en pausa). Sin lista cargada
+/// no se sabe, y cuenta como que no.
+bool isProviderWorking(
+  RecommendationProvidersResult? result,
+  RecommendationProviderId id,
+) {
+  if (result is! RecommendationProvidersLoaded) {
+    return false;
+  }
+  final RecommendationProviderState? state = result.byId(id)?.state;
+  return state == RecommendationProviderState.active ||
+      state == RecommendationProviderState.paused;
+}
+
+/// ListenBrainz activo: condición del pie de atribución de los mixes de género.
+final Provider<bool> isListenBrainzActiveProvider = Provider.autoDispose<bool>((
   Ref ref,
 ) {
-  return switch (ref.watch(recommendationProvidersProvider).value) {
-    null => false,
-    RecommendationProvidersUnavailable() => true,
-    final RecommendationProvidersLoaded loaded =>
-      (loaded.byId(RecommendationProviderId.lastfm)?.state ??
-              RecommendationProviderState.unavailable) !=
-          RecommendationProviderState.unavailable,
-  };
+  final RecommendationProvidersResult? result = ref
+      .watch(recommendationProvidersProvider)
+      .asData
+      ?.value;
+  return result is RecommendationProvidersLoaded &&
+      result.byId(RecommendationProviderId.listenbrainz)?.state ==
+          RecommendationProviderState.active;
 });
+
+/// Si la página de un mix lleva «Powered by Last.fm»: Last.fm trabaja en la
+/// lista, o el servidor es anterior y sólo conoce Last.fm. Mientras la lista
+/// no llega, o si falló, no se afirma nada.
+final Provider<bool> showsLastFmMixAttributionProvider =
+    Provider.autoDispose<bool>((Ref ref) {
+      final RecommendationProvidersResult? result = ref
+          .watch(recommendationProvidersProvider)
+          .asData
+          ?.value;
+      return result is RecommendationProvidersNotSupported ||
+          isProviderWorking(result, RecommendationProviderId.lastfm);
+    });
+
+/// Qué explica la tarjeta de Inicio cuando no hay mixes y no hay Last.fm
+/// vinculado.
+enum HomeNoMixesKind {
+  /// La lista no ha llegado o falló: no se afirma nada.
+  none,
+
+  /// Servidor anterior: sólo existe Last.fm, vincularlo es lo que hace falta.
+  legacyLinkLastFm,
+
+  /// Algún servicio trabaja: basta con escuchar música.
+  listenToMusic,
+
+  /// Ningún servicio trabaja: no se promete nada.
+  noServiceWorking,
+}
+
+class HomeNoMixesPlan {
+  const HomeNoMixesPlan(this.kind, {required this.showsConnect});
+
+  final HomeNoMixesKind kind;
+
+  /// Ofrecer «Connect Last.fm»: sólo si la instancia lo ofrece y está
+  /// configurado en el servidor.
+  final bool showsConnect;
+}
+
+final Provider<HomeNoMixesPlan> homeNoMixesPlanProvider =
+    Provider.autoDispose<HomeNoMixesPlan>((Ref ref) {
+      final bool isLastFmConfigured =
+          ref.watch(lastFmControllerProvider).linkState !=
+          LastFmLinkState.notConfigured;
+      final RecommendationProvidersResult? result = ref
+          .watch(recommendationProvidersProvider)
+          .asData
+          ?.value;
+      return switch (result) {
+        RecommendationProvidersNotSupported() => HomeNoMixesPlan(
+          HomeNoMixesKind.legacyLinkLastFm,
+          showsConnect: isLastFmConfigured,
+        ),
+        RecommendationProvidersLoaded() => HomeNoMixesPlan(
+          result.providers.any(
+                (RecommendationProvider p) =>
+                    isProviderWorking(result, p.id),
+              )
+              ? HomeNoMixesKind.listenToMusic
+              : HomeNoMixesKind.noServiceWorking,
+          showsConnect:
+              isLastFmConfigured &&
+              (result.byId(RecommendationProviderId.lastfm)?.state ??
+                      RecommendationProviderState.unavailable) !=
+                  RecommendationProviderState.unavailable,
+        ),
+        _ => const HomeNoMixesPlan(HomeNoMixesKind.none, showsConnect: false),
+      };
+    });

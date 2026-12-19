@@ -263,6 +263,65 @@ void main() {
         expect(find.text('Canción 1'), findsOneWidget);
         expect(footer, findsNothing);
       });
+
+      group('Powered by Last.fm', () {
+        final Finder poweredBy = find.text(AppStrings.lastFmPoweredBy);
+
+        testWidgets('con Last.fm activo se pinta', (WidgetTester tester) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[
+              _providerJson('lastfm', 'active'),
+            ],
+          );
+          expect(poweredBy, findsOneWidget);
+        });
+
+        testWidgets('sólo con ListenBrainz no se pinta', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'genre',
+            providers: <Map<String, dynamic>>[
+              _providerJson('listenbrainz', 'active'),
+            ],
+          );
+          expect(find.text('Canción 1'), findsOneWidget);
+          expect(poweredBy, findsNothing);
+          expect(footer, findsOneWidget);
+        });
+
+        testWidgets('servidor anterior (404): se pinta, como antes', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[],
+            providersStatus: 404,
+          );
+          expect(poweredBy, findsOneWidget);
+        });
+
+        testWidgets('fallo de la lista (503): no se afirma', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[],
+            providersStatus: 503,
+          );
+          expect(find.text('Canción 1'), findsOneWidget);
+          expect(poweredBy, findsNothing);
+        });
+      });
     });
   }
 }

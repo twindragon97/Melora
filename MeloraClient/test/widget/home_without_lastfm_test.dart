@@ -3,6 +3,8 @@
 // si la instancia lo tiene.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -65,7 +67,8 @@ Future<void> _pump(
   required MeloraShell shell,
   required LastFmLinkState linkState,
   required List<MixSummary> mixes,
-  required RecommendationProvidersResult providers,
+  RecommendationProvidersResult? providers,
+  Completer<RecommendationProvidersResult>? pendingProviders,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 4000)
@@ -81,7 +84,8 @@ Future<void> _pump(
         lastFmControllerProvider.overrideWith(() => _FixedLastFm(linkState)),
         mixesProvider.overrideWith((Ref ref) async => mixes),
         recommendationProvidersProvider.overrideWith(
-          (Ref ref) async => providers,
+          (Ref ref) =>
+              pendingProviders?.future ?? Future.value(providers!),
         ),
       ],
       child: MaterialApp(
@@ -96,7 +100,12 @@ Future<void> _pump(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (pendingProviders != null) {
+    await tester.pump();
+    await tester.pump();
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -149,7 +158,37 @@ void main() {
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
       });
 
-      testWidgets('servidor anterior sin la lista: se ofrece como siempre', (
+      testWidgets('servidor anterior (404): la tarjeta de siempre', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notLinked,
+          mixes: const <MixSummary>[],
+          providers: const RecommendationProvidersNotSupported(),
+        );
+        expect(find.text(AppStrings.homePersonalizeTitle), findsOneWidget);
+        expect(find.text(AppStrings.homeLinkLastFmPrompt), findsOneWidget);
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsOneWidget);
+        expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
+        expect(find.text(AppStrings.homeNoMixesMessage), findsNothing);
+      });
+
+      testWidgets('servidor anterior sin Last.fm configurado: sin botón', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notConfigured,
+          mixes: const <MixSummary>[],
+          providers: const RecommendationProvidersNotSupported(),
+        );
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+      });
+
+      testWidgets('un fallo de la lista (503) no ofrece Last.fm ni explica', (
         WidgetTester tester,
       ) async {
         await _pump(
@@ -159,8 +198,63 @@ void main() {
           mixes: const <MixSummary>[],
           providers: const RecommendationProvidersUnavailable(),
         );
-        expect(find.text(AppStrings.homeNoMixesTitle), findsOneWidget);
-        expect(find.text(AppStrings.homeLinkLastFmButton), findsOneWidget);
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+        expect(find.text(AppStrings.homePersonalizeTitle), findsNothing);
+        expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
+        expect(find.text(AppStrings.homeNoServiceTitle), findsNothing);
+      });
+
+      testWidgets('mientras la lista carga no se afirma nada', (
+        WidgetTester tester,
+      ) async {
+        final Completer<RecommendationProvidersResult> pending =
+            Completer<RecommendationProvidersResult>();
+        await _pump(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notLinked,
+          mixes: const <MixSummary>[],
+          pendingProviders: pending,
+        );
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+        expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
+        expect(find.text(AppStrings.homeNoServiceTitle), findsNothing);
+        pending.complete(const RecommendationProvidersUnavailable());
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('ningún servicio trabaja: no promete mixes', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notConfigured,
+          mixes: const <MixSummary>[],
+          providers: const RecommendationProvidersLoaded(<RecommendationProvider>[
+            RecommendationProvider(
+              id: RecommendationProviderId.listenbrainz,
+              state: RecommendationProviderState.unavailable,
+            ),
+          ]),
+        );
+        expect(find.text(AppStrings.homeNoServiceTitle), findsOneWidget);
+        expect(find.text(AppStrings.homeNoServiceMessage), findsOneWidget);
+        expect(find.text(AppStrings.homeNoMixesMessage), findsNothing);
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+      });
+
+      testWidgets('Last.fm no configurado en el servidor: sin botón', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notConfigured,
+          mixes: const <MixSummary>[],
+          providers: _withLastFm,
+        );
+        expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
       });
 
       testWidgets('con Last.fm vinculado y sin mixes: calentando, como hoy', (

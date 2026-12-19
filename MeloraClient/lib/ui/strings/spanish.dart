@@ -122,6 +122,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Your mixes start here': 'Tus mixes empiezan aquí',
   'Listen to some music and your mixes will appear here':
       'Escucha música y aquí aparecerán tus mixes',
+  'No mixes available': 'No hay mixes disponibles',
+  'No recommendation service is active on this server right now':
+      'Ahora mismo no hay ningún servicio de recomendación activo en este servidor',
   'From your library': 'De tu biblioteca',
   'Ready when you are, {name}': 'Cuando quieras, {name}',
   'Because you played {artist}': 'Porque escuchaste {artist}',
@@ -293,8 +296,6 @@ const Map<String, String> spanishTable = <String, String>{
   'Starting radio…': 'Iniciando radio…', // M
   'Your radio is ready': 'Tu radio está lista', // M
   'More options': 'Más opciones', // M
-  'Link your Last.fm account in Settings to start a radio':
-      'Vincula tu cuenta de Last.fm en Ajustes para iniciar una radio', // M
   "This radio can't be started": 'Esta radio no se puede iniciar', // M
   'Too many radios requested. Try again in a moment':
       'Demasiadas radios solicitadas. Inténtalo de nuevo en un momento', // M
@@ -541,8 +542,8 @@ const Map<String, String> spanishTable = <String, String>{
   "Couldn't open the link. Try again in a moment.":
       'No se pudo abrir el enlace. Inténtalo de nuevo en un momento.',
   'Connect your Last.fm': 'Conecta tu Last.fm', // T
-  'Scrobble what you play and get personalised mixes and recommendations. Melora does not generate them without it.':
-      'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas. Melora no las genera sin él.', // M
+  'Scrobble what you play and get personalised mixes and recommendations.':
+      'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas.', // M
   "Last.fm isn't set up on this server":
       'Last.fm no está configurado en este servidor', // M
   'Ask your server admin to add a Last.fm API key.':

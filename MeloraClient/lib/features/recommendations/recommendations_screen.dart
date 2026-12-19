@@ -38,9 +38,21 @@ class RecommendationsScreen extends ConsumerWidget {
         ?.value;
     final RecommendationProvidersLoaded? loaded =
         providers is RecommendationProvidersLoaded ? providers : null;
-    final bool isLastFmListed = loaded == null
+    final bool isLoading = providers == null;
+    final bool hasFailed = providers is RecommendationProvidersUnavailable;
+    // Un vínculo existente sigue listado aunque la instancia ya no ofrezca
+    // Last.fm: es la única vía para verlo y desvincularlo.
+    final bool hasLastFmLink = switch (lastFm.linkState) {
+      LastFmLinkState.linked ||
+      LastFmLinkState.pending ||
+      LastFmLinkState.authError => true,
+      _ => false,
+    };
+    final bool isLastFmListed = hasFailed
+        ? false
+        : loaded == null
         ? lastFm.linkState != LastFmLinkState.notConfigured
-        : loaded.byId(RecommendationProviderId.lastfm) != null;
+        : loaded.byId(RecommendationProviderId.lastfm) != null || hasLastFmLink;
     final RecommendationProvider? listenBrainz = loaded?.byId(
       RecommendationProviderId.listenbrainz,
     );
@@ -73,7 +85,16 @@ class RecommendationsScreen extends ConsumerWidget {
       children: <Widget>[
         if (rows.isNotEmpty)
           SettingsGroup(shell: shell, rows: rows)
-        else
+        else if (hasFailed) ...<Widget>[
+          Text(AppStrings.homeLoadError, style: AppTypography.body),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: () => ref.invalidate(recommendationProvidersProvider),
+              child: Text(AppStrings.retry),
+            ),
+          ),
+        ] else if (!isLoading)
           Text(AppStrings.recommendationsEmpty, style: AppTypography.body),
       ],
     );

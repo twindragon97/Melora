@@ -160,16 +160,34 @@ class _HomeContent extends ConsumerWidget {
                 ],
         // Sin vínculo los mixes llegan igual: solo si no hay ninguno se
         // explica qué hace falta, y Last.fm es una opción, no un requisito.
-        _ =>
-          (mixes.isNotEmpty || isLoadingMixes)
-              ? const <Widget>[]
-              : <Widget>[
-                  _PersonalizationCard(
-                    title: AppStrings.homeNoMixesTitle,
-                    message: AppStrings.homeNoMixesMessage,
-                    showConnect: ref.watch(instanceOffersLastFmProvider),
-                  ),
-                ],
+        _ => switch (ref.watch(homeNoMixesPlanProvider)) {
+          HomeNoMixesPlan(kind: HomeNoMixesKind.none) => const <Widget>[],
+          // Un servidor anterior no genera mixes sin Last.fm: la tarjeta de
+          // siempre, aunque la lista de mixes llegue vacía.
+          final HomeNoMixesPlan plan
+              when plan.kind == HomeNoMixesKind.legacyLinkLastFm =>
+            <Widget>[
+              _PersonalizationCard(
+                title: AppStrings.homePersonalizeTitle,
+                message: AppStrings.homeLinkLastFmPrompt,
+                showConnect: plan.showsConnect,
+              ),
+            ],
+          final HomeNoMixesPlan plan =>
+            (mixes.isNotEmpty || isLoadingMixes)
+                ? const <Widget>[]
+                : <Widget>[
+                    _PersonalizationCard(
+                      title: plan.kind == HomeNoMixesKind.listenToMusic
+                          ? AppStrings.homeNoMixesTitle
+                          : AppStrings.homeNoServiceTitle,
+                      message: plan.kind == HomeNoMixesKind.listenToMusic
+                          ? AppStrings.homeNoMixesMessage
+                          : AppStrings.homeNoServiceMessage,
+                      showConnect: plan.showsConnect,
+                    ),
+                  ],
+        },
       },
       const _RecentlyPlayed(),
       _MadeForYou(mixes: mixes),

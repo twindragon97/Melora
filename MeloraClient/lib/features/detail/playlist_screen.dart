@@ -39,6 +39,7 @@ import '../../state/import_sync.dart';
 import '../../state/listen_accumulator.dart' show listenIdGeneratorProvider;
 import '../../state/mixes_providers.dart';
 import '../../state/realtime_channel_controller.dart';
+import '../../state/recommendation_providers_provider.dart';
 import '../../state/rotation_highlight.dart';
 import '../../state/playlists_controller.dart';
 import '../../state/playlist_view_sort.dart';
@@ -598,16 +599,18 @@ class _MixScreenState extends ConsumerState<MixScreen> {
         for (final TrackListItemResponse row in detail.items)
           ValueKey<String>(row.itemId),
       ],
-      metaExtra: LastFmAttributionLink(
-        onTap: () => unawaited(openLastFmSite(context, ref)),
-      ),
+      metaExtra: ref.watch(showsLastFmMixAttributionProvider)
+          ? LastFmAttributionLink(
+              onTap: () => unawaited(openLastFmSite(context, ref)),
+            )
+          : null,
       // Sin `generation` (servidor viejo) no hay qué copiar: sin botón.
       extraButtons: <Widget>[
         if (detail.generation case final int generation)
           _SaveMixAsPlaylistButton(mixId: mixId, generation: generation),
       ],
       extraSections: <Widget>[
-        if (mix.kind == MixKind.genre)
+        if (mix.kind == MixKind.genre && ref.watch(isListenBrainzActiveProvider))
           MixAttributionFooter(
             horizontalPadding:
                 ref.watch(meloraShellProvider) == MeloraShell.desktop

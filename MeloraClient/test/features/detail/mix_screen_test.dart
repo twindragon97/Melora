@@ -16,6 +16,7 @@ import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/bulk_downloads_repository.dart';
 import 'package:melora_client/data/api/library_saves_repository.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart';
 import 'package:melora_client/data/api/downloads_responses.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/features/downloads/list_header_refresh.dart'
@@ -30,6 +31,7 @@ import 'package:melora_client/state/external_download_controller.dart'
     show downloadTickSchedulerProvider;
 import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
@@ -212,6 +214,10 @@ Future<({ProviderContainer container, _RecordingBulk bulk})> _pump(
       platformOverrideProvider.overrideWithValue(shell),
       sessionControllerProvider.overrideWith(_Session.new),
       mixesRepositoryProvider.overrideWithValue(DioMixesRepository(dio)),
+      // Un servidor anterior: sólo conoce Last.fm y lo atribuye siempre.
+      recommendationProvidersProvider.overrideWith(
+        (Ref ref) async => const RecommendationProvidersNotSupported(),
+      ),
       bulkDownloadsRepositoryProvider.overrideWithValue(bulk),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
