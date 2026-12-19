@@ -44,7 +44,7 @@ pytestmark = pytest.mark.asyncio
 # kill a mitad dejaria `melora_ci` sin poder migrar ("function already exists"). Por eso las
 # migraciones con funciones, como la 0078 y la 0080, usan `CREATE OR REPLACE`. Si mueves la
 # sonda, comprueba la forma de la nueva cabeza.
-_PROBE_REVISION = "0089_graph_provider"
+_PROBE_REVISION = "0090_graph_table_names"
 _VERSIONS_DIR = Path(melora.__file__).resolve().parent / "migrations" / "versions"
 
 

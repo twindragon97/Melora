@@ -80,6 +80,7 @@ DATA_IN_DUMP = frozenset(
         "lastfm_loved_sync",
         "lastfm_signal_sync",
         "listen",
+        "listenbrainz_instance_state",
         "match_candidate",
         "match_resolution",
         "mix",
