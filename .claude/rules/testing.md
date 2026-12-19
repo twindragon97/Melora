@@ -9,6 +9,24 @@ description: Testing and verification rules
 - Never claim tests passed unless they were actually executed and their exit status was successful.
 - Preserve complete failure details when compressing test output.
 
+## Batería por pieza y batería completa (2026-12-19, decisión del owner)
+
+> *«para los cachitos de los milestones yo crearía una batería específica para estos cachos. Y al finalizar todo,
+> cuando esté ya el milestone por terminar, ejecutaría la batería en full»*
+
+La batería de integración completa tarda ya **unas 2 horas**, y correrla tras cada pieza frenaba el desarrollo.
+
+- **Tras cada pieza** se corre su **batería de pieza**: unidad+arquitectura completas (≈5-10 min) y, de integración,
+  los ficheros que la pieza toca **más los que importan o ejercen los módulos cambiados** (`grep -l "<módulo>"
+  tests/integration`). El encargo los lista explícitamente; el orquestador puede ampliarlos.
+- Si la pieza añade una **migración**: además todos los `test_migration_*.py`, `test_owner_bootstrap.py` y
+  `test_backup_snapshot_readers.py` (ver `server.md`).
+- La **batería completa** se corre **una vez, al cerrar el milestone**, cuando todo está desarrollado, revisado y
+  auditado y **antes** del paquete de prueba del owner. Sola, como siempre. Un rojo ahí reabre la pieza culpable y
+  su arreglo vuelve a pasar por revisión.
+- Excepción que justifica correrla antes: un cambio transversal (fixtures compartidas, `conftest.py`, el esquema de
+  tablas que muchas pruebas truncan). Se dice en el informe por qué.
+
 ## Un recuento de verdes también puede mentir (2026-11-26, medido)
 
 `exit code 0` ya nos ha mentido cinco veces, y de ahí viene la regla de **leer la línea de resumen de pytest**. Pero
