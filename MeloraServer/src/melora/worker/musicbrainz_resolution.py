@@ -150,10 +150,13 @@ async def resolve_next_lookup(
     *,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
     pacer: ServicePacer | None = None,
+    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> TurnResult:
     """`pacer` es el limitador de MusicBrainz del proceso, compartido con el lector de ListenBrainz.
 
-    Sin uno (pruebas) el turno usa uno recien creado, que no espera.
+    Sin uno (pruebas) el turno usa uno recien creado, que no espera. `pace` es la espera posterior a la
+    peticion, que se hace con el cerrojo tomado para que otra replica no pida en ese hueco; solo existe
+    para que las pruebas no esperen el segundo real.
     """
     pacer = pacer or ServicePacer()
     # Antes de abrir la transaccion: la espera puede durar mucho tras un aplazamiento y no debe sujetar el
@@ -198,6 +201,8 @@ async def resolve_next_lookup(
                 await _write_update(connection, channel_id, update, current)
                 if update.mbid is not None:
                     link = await _link_mbid_to_catalog_artist(connection, channel_id, update.mbid)
+            # Con el cerrojo aun tomado: el limitador del proceso no ve a otras replicas, el cerrojo si.
+            await pace(MIN_SECONDS_BETWEEN_REQUESTS)
             return TurnResult(TurnKind.PROCESSED, result.status, result.retry_after_seconds, link)
     except Exception:
         if claimed_channel is not None:

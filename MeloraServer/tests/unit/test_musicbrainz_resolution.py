@@ -18,13 +18,22 @@ from melora.worker.musicbrainz_resolution import (
     TurnResult,
     backoff_seconds,
     plan_update,
-    resolve_next_lookup,
     run_musicbrainz_loop,
 )
+from melora.worker.musicbrainz_resolution import resolve_next_lookup as _resolve_next_lookup
 
 NOW = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
 MBID = "AAAAAAAA-1111-2222-3333-444444444444"
 ARTIST = uuid.uuid4()
+
+
+async def _no_wait(seconds: float) -> None:
+    """Sustituye la espera posterior del turno para que las pruebas no esperen el segundo real."""
+
+
+async def resolve_next_lookup(*args, **kwargs):  # noqa: ANN002, ANN003, ANN201
+    kwargs.setdefault("pace", _no_wait)
+    return await _resolve_next_lookup(*args, **kwargs)
 
 
 # --- plan_update -------------------------------------------------------------------
@@ -346,13 +355,28 @@ async def test_el_turno_espera_el_limitador_antes_de_pedir_a_musicbrainz() -> No
     assert events == ["wait_turn", "http"]
 
 
-async def test_el_turno_ya_no_duerme_tras_la_peticion(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def forbidden_sleep(seconds: float) -> None:
-        raise AssertionError("el turno no debe dormir")
+async def test_el_turno_espera_tras_la_peticion_antes_de_soltar_la_transaccion_del_cerrojo() -> None:
+    events: list[str] = []
 
-    monkeypatch.setattr(mr.asyncio, "sleep", forbidden_sleep)
-    turn, _ = await _turn(_FakeConnection(), MbidResult(MbidStatus.NOT_FOUND))
-    assert turn.kind is TurnKind.PROCESSED
+    class _Engine:
+        @asynccontextmanager
+        async def begin(self):
+            events.append("begin")
+            yield _FakeConnection()
+            events.append("commit")
+
+    async def pace(seconds: float) -> None:
+        events.append(f"pace {seconds}")
+
+    class _Provider(_FakeProvider):
+        async def artist_for_channel(self, channel_id: str) -> MbidResult:
+            events.append("http")
+            return await super().artist_for_channel(channel_id)
+
+    await resolve_next_lookup(
+        _Engine(), _Provider(MbidResult(MbidStatus.NOT_FOUND)), now=lambda: NOW, pace=pace,  # type: ignore[arg-type]
+    )
+    assert events == ["begin", "http", "pace 1.0", "commit"]
 
 
 async def test_un_429_aplaza_el_limitador_compartido() -> None:

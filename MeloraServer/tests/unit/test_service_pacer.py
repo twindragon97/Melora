@@ -54,6 +54,28 @@ async def test_varias_corrutinas_a_la_vez_quedan_espaciadas() -> None:
     assert fake.sleeps == [1.0, 1.0, 1.0]
 
 
+async def test_un_defer_llegado_mientras_duerme_alarga_la_espera() -> None:
+    fake = _FakeTime()
+    pacer = _pacer(fake)
+    await pacer.wait_turn()  # siguiente hueco en now + 1
+
+    original_sleep = fake.sleep
+    deferred = False
+
+    async def sleep_then_defer(seconds: float) -> None:
+        nonlocal deferred
+        await original_sleep(seconds)
+        if not deferred:
+            deferred = True
+            pacer.defer(30.0)
+
+    pacer._sleep = sleep_then_defer  # type: ignore[method-assign]
+    start = fake.now
+    await pacer.wait_turn()
+    assert fake.now - start >= 30.0
+    assert len(fake.sleeps) == 2
+
+
 async def test_defer_aplaza_la_siguiente_peticion() -> None:
     fake = _FakeTime()
     pacer = _pacer(fake)

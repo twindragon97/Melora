@@ -36,8 +36,8 @@ class ServicePacer:
     async def wait_turn(self) -> None:
         """Espera hasta que toque pedir y reserva el siguiente hueco."""
         async with self._lock:
-            delay = self._next_allowed_at - self._clock()
-            if delay > 0:
+            # Se recalcula tras dormir: un `defer()` llegado durante la espera la alarga.
+            while (delay := self._next_allowed_at - self._clock()) > 0:
                 await self._sleep(delay)
             self._next_allowed_at = max(self._clock(), self._next_allowed_at) + self._min_interval_seconds
 
