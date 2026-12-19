@@ -27,6 +27,7 @@ import '../../features/admin/admin_account_queue_screen.dart';
 import '../../features/admin/admin_screen.dart';
 import '../../features/admin/admin_user_detail.dart';
 import '../../features/lastfm/lastfm_screen.dart';
+import '../../features/recommendations/listenbrainz_screen.dart';
 import '../../features/recommendations/recommendations_screen.dart';
 import '../../features/playlists/playlist_editor_screen.dart';
 import '../../features/profile/profile_screen.dart';
@@ -103,6 +104,10 @@ List<RouteBase> _settingsAndAdminRoutes() => <RouteBase>[
   GoRoute(
     path: Routes.settingsRecommendations,
     builder: (_, _) => const RecommendationsScreen(),
+  ),
+  GoRoute(
+    path: Routes.settingsRecommendationsListenBrainz,
+    builder: (_, _) => const ListenBrainzScreen(),
   ),
   GoRoute(
     path: Routes.settingsLinkedAccountsLastFm,

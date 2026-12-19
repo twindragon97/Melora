@@ -531,6 +531,12 @@ const Map<String, String> spanishTable = <String, String>{
   'No recommendation services are set up on this server yet.':
       'Este servidor aún no tiene servicios de recomendación configurados.',
   'Paused: Pro required': 'En pausa: requiere Pro',
+  'A service run by this server. There is nothing to link and no account to sign in to.':
+      'Un servicio de este servidor. No hay nada que vincular ni cuenta en la que iniciar sesión.',
+  'Data from ListenBrainz and MusicBrainz (MetaBrainz Foundation); tags CC BY-NC-SA 3.0':
+      'Datos de ListenBrainz y MusicBrainz (MetaBrainz Foundation); etiquetas CC BY-NC-SA 3.0',
+  "Couldn't open the link. Try again in a moment.":
+      'No se pudo abrir el enlace. Inténtalo de nuevo en un momento.',
   'Connect your Last.fm': 'Conecta tu Last.fm', // T
   'Scrobble what you play and get personalised mixes and recommendations. Melora does not generate them without it.':
       'Haz scrobbling de lo que escuchas y recibe mezclas y recomendaciones personalizadas. Melora no las genera sin él.', // M

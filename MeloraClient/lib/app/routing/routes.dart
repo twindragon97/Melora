@@ -99,6 +99,9 @@ abstract final class Routes {
 
   static const String settingsRecommendations = '/settings/recommendations';
 
+  static const String settingsRecommendationsListenBrainz =
+      '/settings/recommendations/listenbrainz';
+
   static const String settingsLinkedAccountsLastFm =
       '/settings/linked-accounts/lastfm';
 

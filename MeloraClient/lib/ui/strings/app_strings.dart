@@ -1487,6 +1487,17 @@ abstract final class AppStrings {
   );
   static String get recommendationsPausedPro =>
       AppCatalog.of('Paused: Pro required');
+  static String get recommendationsStateActive => AppCatalog.of('Active');
+  static String get recommendationsStatePaused => AppCatalog.of('Paused');
+  static String get recommendationsStatus => AppCatalog.of('Status');
+  static String get listenBrainzIntro => AppCatalog.of(
+    'A service run by this server. There is nothing to link and no account to sign in to.',
+  );
+  static String get listenBrainzAttribution => AppCatalog.of(
+    'Data from ListenBrainz and MusicBrainz (MetaBrainz Foundation); tags CC BY-NC-SA 3.0',
+  );
+  static String get listenBrainzLinkNotOpened =>
+      AppCatalog.of("Couldn't open the link. Try again in a moment.");
   static String get profileAdminTitle =>
       AppCatalog.of('Server administration');
   static String get profileAdminSub =>

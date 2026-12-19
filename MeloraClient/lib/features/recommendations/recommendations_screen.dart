@@ -1,7 +1,7 @@
-/// Perfil → Recommendations: los servicios de recomendación configurados en el
-/// servidor. Hoy sólo existe Last.fm, y aparece únicamente si el servidor lo
-/// tiene configurado; al pulsar una fila se abre la pantalla propia del
-/// servicio.
+/// Perfil → Recommendations: los servicios de recomendación que ofrece el
+/// servidor. La lista sale de `/me/recommendation-providers`; con un servidor
+/// anterior, sin esa ruta, sólo se lista Last.fm si está configurado. Al
+/// pulsar una fila se abre la pantalla propia del servicio.
 library;
 
 import 'package:flutter/material.dart';
@@ -13,10 +13,13 @@ import '../../app/routing/routes.dart';
 import '../../app/theme/app_typography.dart';
 import '../../app/theme/melora_shell.dart';
 import '../../domain/lastfm.dart';
+import '../../data/api/recommendation_providers_repository.dart';
 import '../../state/lastfm_controller.dart';
+import '../../state/recommendation_providers_provider.dart';
 import '../../ui/settings_group.dart';
 import '../../ui/strings/app_strings.dart';
 import '../profile/sub_page.dart';
+import 'listenbrainz_screen.dart';
 
 class RecommendationsScreen extends ConsumerWidget {
   const RecommendationsScreen({super.key});
@@ -27,27 +30,49 @@ class RecommendationsScreen extends ConsumerWidget {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
     // `unknown` es «aún no leído»: el servicio se lista sin estado en vez de
     // enseñar un vacío que parecería un fallo.
-    final bool isLastFmConfigured =
-        lastFm.linkState != LastFmLinkState.notConfigured;
+    // Mientras la lista del servidor no llega, o si el servidor es anterior y
+    // no la tiene, manda lo que dice `/me/lastfm`, como antes.
+    final RecommendationProvidersResult? providers = ref
+        .watch(recommendationProvidersProvider)
+        .asData
+        ?.value;
+    final RecommendationProvidersLoaded? loaded =
+        providers is RecommendationProvidersLoaded ? providers : null;
+    final bool isLastFmListed = loaded == null
+        ? lastFm.linkState != LastFmLinkState.notConfigured
+        : loaded.byId(RecommendationProviderId.lastfm) != null;
+    final RecommendationProvider? listenBrainz = loaded?.byId(
+      RecommendationProviderId.listenbrainz,
+    );
+    final String? listenBrainzState = listenBrainz == null
+        ? null
+        : recommendationStateLabel(listenBrainz.state);
+
+    void open(String route) =>
+        shell == MeloraShell.desktop ? context.go(route) : context.push(route);
+
+    final List<SettingsRow> rows = <SettingsRow>[
+      if (isLastFmListed)
+        SettingsRow.navigable(
+          label: AppStrings.lastFmTitle,
+          value: _lastFmValue(lastFm),
+          onTap: () => open(Routes.settingsLinkedAccountsLastFm),
+        ),
+      if (listenBrainzState != null)
+        SettingsRow.navigable(
+          label: listenBrainzName,
+          value: listenBrainzState,
+          onTap: () => open(Routes.settingsRecommendationsListenBrainz),
+        ),
+    ];
 
     return SubPage(
       title: AppStrings.recommendationsTitle,
       largeTitle: true,
       lead: AppStrings.recommendationsSub,
       children: <Widget>[
-        if (isLastFmConfigured)
-          SettingsGroup(
-            shell: shell,
-            rows: <SettingsRow>[
-              SettingsRow.navigable(
-                label: AppStrings.lastFmTitle,
-                value: _lastFmValue(lastFm),
-                onTap: () => shell == MeloraShell.desktop
-                    ? context.go(Routes.settingsLinkedAccountsLastFm)
-                    : context.push(Routes.settingsLinkedAccountsLastFm),
-              ),
-            ],
-          )
+        if (rows.isNotEmpty)
+          SettingsGroup(shell: shell, rows: rows)
         else
           Text(AppStrings.recommendationsEmpty, style: AppTypography.body),
       ],
