@@ -175,15 +175,9 @@ class _FakeProvider:
         return self._result
 
 
-async def _no_pace(seconds: float) -> None:
-    return None
-
-
 async def _turn(connection: _FakeConnection, result: MbidResult) -> tuple[TurnResult, _FakeProvider]:
     provider = _FakeProvider(result)
-    turn = await resolve_next_lookup(
-        _FakeEngine(connection), provider, now=lambda: NOW, pace=_no_pace
-    )
+    turn = await resolve_next_lookup(_FakeEngine(connection), provider, now=lambda: NOW)
     return turn, provider
 
 
@@ -302,7 +296,7 @@ async def test_un_turno_que_lanza_aparta_la_fila_en_otra_transaccion() -> None:
             raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
-        await resolve_next_lookup(_FakeEngine(connection), _Boom(), now=lambda: NOW, pace=_no_pace)
+        await resolve_next_lookup(_FakeEngine(connection), _Boom(), now=lambda: NOW)
     updates = connection.sql_starting_with("UPDATE")
     assert len(updates) == 1
     assert updates[0][1] == {"until": NOW + timedelta(seconds=60), "channel_id": "UCchan"}
@@ -320,29 +314,55 @@ async def test_un_fallo_antes_de_elegir_fila_no_aparta_nada() -> None:
     with pytest.raises(RuntimeError):
         await resolve_next_lookup(
             _EngineBoom(connection), _FakeProvider(MbidResult(MbidStatus.NOT_FOUND)),
-            now=lambda: NOW, pace=_no_pace,
+            now=lambda: NOW,
         )
     assert connection.sql_starting_with("UPDATE") == []
 
 
-async def test_el_separo_se_espera_antes_del_commit_con_el_lock_tomado() -> None:
+class _RecordingPacer:
+    def __init__(self, events: list[str]) -> None:
+        self._events = events
+        self.deferred: list[float] = []
+
+    async def wait_turn(self) -> None:
+        self._events.append("wait_turn")
+
+    def defer(self, seconds: float) -> None:
+        self.deferred.append(seconds)
+
+
+async def test_el_turno_espera_el_limitador_antes_de_pedir_a_musicbrainz() -> None:
     events: list[str] = []
-    connection = _FakeConnection()
 
-    class _Engine(_FakeEngine):
-        @asynccontextmanager
-        async def begin(self):
-            yield self._connection
-            events.append("commit")
-
-    async def pace(seconds: float) -> None:
-        events.append(f"pace={seconds}")
+    class _Provider(_FakeProvider):
+        async def artist_for_channel(self, channel_id: str) -> MbidResult:
+            events.append("http")
+            return await super().artist_for_channel(channel_id)
 
     await resolve_next_lookup(
-        _Engine(connection), _FakeProvider(MbidResult(MbidStatus.NOT_FOUND)),
-        now=lambda: NOW, pace=pace,
+        _FakeEngine(_FakeConnection()), _Provider(MbidResult(MbidStatus.NOT_FOUND)),
+        now=lambda: NOW, pacer=_RecordingPacer(events),  # type: ignore[arg-type]
     )
-    assert events == ["pace=1.0", "commit"]
+    assert events == ["wait_turn", "http"]
+
+
+async def test_el_turno_ya_no_duerme_tras_la_peticion(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def forbidden_sleep(seconds: float) -> None:
+        raise AssertionError("el turno no debe dormir")
+
+    monkeypatch.setattr(mr.asyncio, "sleep", forbidden_sleep)
+    turn, _ = await _turn(_FakeConnection(), MbidResult(MbidStatus.NOT_FOUND))
+    assert turn.kind is TurnKind.PROCESSED
+
+
+async def test_un_429_aplaza_el_limitador_compartido() -> None:
+    pacer = _RecordingPacer([])
+    await resolve_next_lookup(
+        _FakeEngine(_FakeConnection()),
+        _FakeProvider(MbidResult(MbidStatus.RATE_LIMITED, retry_after_seconds=30.0)),
+        now=lambda: NOW, pacer=pacer,  # type: ignore[arg-type]
+    )
+    assert pacer.deferred == [30.0]
 
 
 async def test_el_turno_sube_el_plazo_de_ociosidad_por_encima_de_la_peticion_http() -> None:
@@ -366,7 +386,7 @@ async def test_el_turno_sube_el_plazo_de_ociosidad_por_encima_de_la_peticion_htt
 
     await resolve_next_lookup(
         _FakeEngine(connection), _Provider(MbidResult(MbidStatus.NOT_FOUND)),
-        now=lambda: NOW, pace=_no_pace,
+        now=lambda: NOW,
     )
 
     assert events == ["set_timeout", "http"]

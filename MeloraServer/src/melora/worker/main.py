@@ -96,6 +96,12 @@ from melora.worker.scrobble_purge import ScrobblePurger, run_scrobble_purge_loop
 from melora.worker.scrobble_sender import ScrobbleSender, run_scrobble_sender_loop
 from melora.worker.signal_reader import SignalReader
 from melora.providers.youtube_music_audio import YouTubeMusicAudioSource
+from melora.platform.service_pacer import ServicePacer
+from melora.worker.listenbrainz_loop import (
+    build_listenbrainz_http_client,
+    build_listenbrainz_turn,
+    run_listenbrainz_loop,
+)
 from melora.worker.musicbrainz_resolution import resolve_next_lookup, run_musicbrainz_loop
 from melora.worker.ytdlp_update import YTDLP_UPDATE_INTERVAL_SECONDS, make_update_pass, run_update_loop
 
@@ -391,6 +397,12 @@ async def run(settings: Settings) -> None:
         contact=musicbrainz_contact,
         version=_package_version() if musicbrainz_contact is not None else _FALLBACK_VERSION,
     )
+    # MusicBrainz limita por IP: la resolucion de canales y el lector de ListenBrainz comparten este limitador.
+    musicbrainz_pacer = ServicePacer()
+    listenbrainz_http_client = build_listenbrainz_http_client()
+    listenbrainz_turn = build_listenbrainz_turn(
+        engine, listenbrainz_http_client, musicbrainz_pacer=musicbrainz_pacer, version=_package_version()
+    )
     lastfm_http_client = build_lastfm_http_client()
     lastfm_shutdown_hooks: list[Callable[[], None]] = []
     lastfm_gate = build_gate(engine)
@@ -427,13 +439,17 @@ async def run(settings: Settings) -> None:
             run_musicbrainz_loop(
                 stop_event,
                 is_enabled=musicbrainz_contact is not None,
-                run_turn=functools.partial(resolve_next_lookup, engine, musicbrainz),
+                run_turn=functools.partial(
+                    resolve_next_lookup, engine, musicbrainz, pacer=musicbrainz_pacer
+                ),
             ),
+            run_listenbrainz_loop(stop_event, run_turn=listenbrainz_turn.run),
         )
     finally:
         for shutdown_hook in lastfm_shutdown_hooks:
             shutdown_hook()
         lastfm_http_client.close()
+        await listenbrainz_http_client.aclose()
         await musicbrainz_client.aclose()
         await engine.dispose()
         logger.info("Apagado ordenado completo")

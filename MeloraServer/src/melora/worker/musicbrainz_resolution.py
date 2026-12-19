@@ -2,9 +2,10 @@
 
 Un turno = una transaccion: toma el lock consultivo (clave 8), elige **una** fila
 vencida, pregunta a MusicBrainz, escribe el resultado y, si procede, la
-referencia `musicbrainz` del artista, y **espera el separo minimo de 1 s antes de
-hacer commit**: el lock sigue tomado durante la espera, asi que otra replica no
-puede lanzar su peticion en ese hueco (limite de MusicBrainz, por IP).
+referencia `musicbrainz` del artista. El separo minimo (MusicBrainz limita por IP)
+lo da el limitador del proceso, que el turno espera **antes** de abrir la transaccion
+y que comparte con el lector de ListenBrainz; el lock consultivo ya solo evita que dos
+replicas procesen la misma fila.
 
 Un 429/503 o una red caida (`UNAVAILABLE`) no gastan intentos de la fila: no dicen
 nada del canal. Una respuesta inutilizable (`UNUSABLE`: 4xx, cuerpo roto) si cuenta.
@@ -35,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.catalog.artist_identity import resolve_live_artist_ids
 from melora.data.advisory_lock import try_acquire_musicbrainz_consumer_lock
 from melora.platform.live_artist import lock_live_artist_ids
+from melora.platform.service_pacer import ServicePacer
 from melora.providers.musicbrainz import (
     TOTAL_DEADLINE_SECONDS,
     MbidResult,
@@ -147,9 +149,16 @@ async def resolve_next_lookup(
     provider: MusicBrainzProvider,
     *,
     now: Callable[[], datetime] = lambda: datetime.now(UTC),
-    pace: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    pacer: ServicePacer | None = None,
 ) -> TurnResult:
-    """`pace` solo existe para que las pruebas no esperen el segundo real."""
+    """`pacer` es el limitador de MusicBrainz del proceso, compartido con el lector de ListenBrainz.
+
+    Sin uno (pruebas) el turno usa uno recien creado, que no espera.
+    """
+    pacer = pacer or ServicePacer()
+    # Antes de abrir la transaccion: la espera puede durar mucho tras un aplazamiento y no debe sujetar el
+    # cerrojo ni agotar el plazo de ociosidad. A cambio, el hueco se gasta aunque el turno no tenga nada que pedir.
+    await pacer.wait_turn()
     claimed_channel: str | None = None
     try:
         async with engine.begin() as connection:
@@ -179,6 +188,9 @@ async def resolve_next_lookup(
             if result.status is MbidStatus.DISABLED:
                 return TurnResult(TurnKind.IDLE)
             link = None
+            if result.status is MbidStatus.RATE_LIMITED:
+                # Tambien frena al lector de ListenBrainz, que pregunta a MusicBrainz desde la misma IP.
+                pacer.defer(result.retry_after_seconds or 0.0)
             if result.status in _TRANSIENT_STATUSES:
                 await _defer_lookup(connection, channel_id, result, current)
             else:
@@ -186,7 +198,6 @@ async def resolve_next_lookup(
                 await _write_update(connection, channel_id, update, current)
                 if update.mbid is not None:
                     link = await _link_mbid_to_catalog_artist(connection, channel_id, update.mbid)
-            await pace(MIN_SECONDS_BETWEEN_REQUESTS)
             return TurnResult(TurnKind.PROCESSED, result.status, result.retry_after_seconds, link)
     except Exception:
         if claimed_channel is not None:
