@@ -237,13 +237,14 @@ async def test_body_shape_is_closed_and_leaks_no_ids_or_reasons(env: _Env, clien
 
     body = response.json()
     assert set(body) == {"providers"}
-    youtube, spotify, lastfm = body["providers"]
+    youtube, spotify, lastfm, listenbrainz = body["providers"]
+    assert set(listenbrainz) == {"id", "token_configured", "capabilities"}
     assert set(youtube) == {"id", "configuration", "last_failure", "last_success_at", "brake"}
     assert set(youtube["last_failure"]) == {"class", "at"}
     assert set(spotify) == {"id", "configuration", "last_failure", "last_success_at"}
     assert set(lastfm) == {"id", "configuration", "gate", "links_needing_reconnect"}
     assert set(lastfm["gate"]) == {"stop_reason", "stopped_at", "rate_limited_until", "pro_required_since"}
-    assert [youtube["id"], spotify["id"], lastfm["id"]] == ["youtube_music", "spotify_import", "lastfm"]
+    assert [p["id"] for p in body["providers"]] == ["youtube_music", "spotify_import", "lastfm", "listenbrainz"]
     assert _REASON_MARK not in response.text
     assert "failure_reason" not in response.text
     for secret in (*job_ids, *import_ids, user.user_id):

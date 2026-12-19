@@ -437,7 +437,14 @@ class ListenBrainzAdapter:
         request_headers = {"User-Agent": self._user_agent, "Accept": "application/json", **headers}
         method = "GET" if json_body is None else "POST"
         async with self._client.stream(
-            method, url, params=params, headers=request_headers, timeout=timeout, json=json_body
+            method,
+            url,
+            params=params,
+            headers=request_headers,
+            timeout=timeout,
+            json=json_body,
+            # Una redirección llevaría la cabecera con el token a otro destino: se trata como respuesta inesperada.
+            follow_redirects=False,
         ) as response:
             body = bytearray()
             async for chunk in response.aiter_bytes():

@@ -339,6 +339,9 @@ class _Rows:
     def first(self):
         return None
 
+    def all(self):
+        return []
+
     def scalar(self):
         return 0
 

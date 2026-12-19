@@ -36,12 +36,14 @@ import functools
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from importlib.metadata import PackageNotFoundError, version as installed_version
 from typing import Protocol
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
+import httpx
 from fastapi import FastAPI
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -137,7 +139,9 @@ from melora.interfaces.http.routes.admin_settings import build_admin_settings_ro
 from melora.interfaces.http.provider_probes import (
     PRO_PROBE_METHOD,
     PRO_PROBE_PARAMS,
+    ProbeOutcome,
     probe_lastfm,
+    probe_listenbrainz,
     probe_spotify_import,
     probe_youtube_music,
 )
@@ -286,9 +290,12 @@ from melora.media.artwork_states import ArtworkStates
 from melora.media.playable_assets import PlayableAssets
 from melora.platform.config import (
     load_lastfm_credentials,
+    load_listenbrainz_token,
     load_now_playing_max_threads,
     load_public_url,
 )
+from melora.platform.service_pacer import ServicePacer
+from melora.providers.listenbrainz import ListenBrainzAdapter
 from melora.interfaces.http.routes.now_playing import NowPlayingService, build_now_playing_router
 from melora.interfaces.http.routes.personalization_settings import build_personalization_settings_router
 from melora.lastfm.gate_store import build_gate
@@ -438,6 +445,14 @@ _INVITATION_PREVIEW_RATE_LIMIT = RateLimitRule(
 # igual que los demás límites de esta tabla (`_LOGIN_RATE_LIMIT`,
 # `_REFRESH_RATE_LIMIT`…) tampoco la tienen.
 _SESSION_MUTATION_RATE_LIMIT_PER_MINUTE = 30
+
+
+def _installed_package_version() -> str:
+    """Versión para el `User-Agent`; un entorno sin el paquete instalado no tumba el Test."""
+    try:
+        return installed_version("melora-server")
+    except PackageNotFoundError:
+        return "0"
 
 
 def _build_login_service(engine: AsyncEngine, hasher: Argon2PasswordHasher) -> LoginService:
@@ -1673,8 +1688,17 @@ def create_app(
         build_admin_providers_router(
             lambda: read_provider_status(app_engine),
             lambda: load_lastfm_credentials() is not None,
+            is_listenbrainz_token_configured=lambda: load_listenbrainz_token() is not None,
         )
     )
+
+    async def run_listenbrainz_probe() -> ProbeOutcome:
+        # Cliente propio y de un solo uso: sin variables de proxy del entorno y sin seguir redirecciones.
+        token = load_listenbrainz_token()
+        async with httpx.AsyncClient(trust_env=False, follow_redirects=False) as client:
+            adapter = ListenBrainzAdapter(client=client, pacer=ServicePacer(), version=_installed_package_version())
+            return await probe_listenbrainz(adapter, None if token is None else token.value)
+
     def get_lastfm_instance_token() -> str:
         credentials = load_lastfm_credentials()
         if credentials is None:  # carrera con un cambio de entorno: la ruta ya comprobó que había
@@ -1696,6 +1720,7 @@ def create_app(
                 "lastfm": lambda: probe_lastfm(
                     get_lastfm_instance_token, read_lastfm_pro_probe, app.state.lastfm_gate
                 ),
+                "listenbrainz": run_listenbrainz_probe,
             },
             lambda: load_lastfm_credentials() is not None,
         )

@@ -38,9 +38,11 @@ from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
-PROVIDER_IDS = ("youtube_music", "spotify_import", "lastfm")
+PROVIDER_IDS = ("youtube_music", "spotify_import", "lastfm", "listenbrainz")
 TEST_WINDOW_SECONDS = 60.0
 TEST_TIMEOUT_SECONDS = 10.0
+#: Labs tarda 9-15 s por petición y el adaptador tiene su propio plazo (90 s + 40 s): el Test le deja terminar.
+PROVIDER_TIMEOUT_SECONDS = {"listenbrainz": 130.0}
 
 Probe = Callable[[], Awaitable[ProbeOutcome]]
 
@@ -62,18 +64,23 @@ class ProviderTestLimiter:
 
 
 def _body(
-    provider_id: str, result: str, reason: str | None, latency_ms: int | None, checked_at: datetime
+    provider_id: str,
+    result: str,
+    reason: str | None,
+    latency_ms: int | None,
+    checked_at: datetime,
+    token_configured: bool | None = None,
 ) -> JSONResponse:
-    return JSONResponse(
-        status_code=200,
-        content={
-            "provider": provider_id,
-            "result": result,
-            "reason": reason,
-            "latency_ms": latency_ms,
-            "checked_at": checked_at.isoformat().replace("+00:00", "Z"),
-        },
-    )
+    content: dict[str, object] = {
+        "provider": provider_id,
+        "result": result,
+        "reason": reason,
+        "latency_ms": latency_ms,
+        "checked_at": checked_at.isoformat().replace("+00:00", "Z"),
+    }
+    if token_configured is not None:
+        content["token_configured"] = token_configured
+    return JSONResponse(status_code=200, content=content)
 
 
 def _not_run_reason(provider_id: str, reading: ProviderStatusReading, at: datetime) -> str | None:
@@ -151,7 +158,9 @@ def build_admin_provider_test_router(
             return response
 
         try:
-            outcome = await asyncio.wait_for(probes[provider_id](), timeout=timeout_seconds)
+            outcome = await asyncio.wait_for(
+                probes[provider_id](), timeout=PROVIDER_TIMEOUT_SECONDS.get(provider_id, timeout_seconds)
+            )
         except asyncio.TimeoutError:
             outcome = ProbeOutcome("failed", "timeout")
         except Exception as error:  # noqa: BLE001 - un Test nunca es un 5xx; solo el tipo, sin mensaje
@@ -165,6 +174,6 @@ def build_admin_provider_test_router(
             outcome.reason,
             latency_ms,
         )
-        return _body(provider_id, outcome.result, outcome.reason, latency_ms, now())
+        return _body(provider_id, outcome.result, outcome.reason, latency_ms, now(), outcome.token_configured)
 
     return router

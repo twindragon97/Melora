@@ -102,7 +102,8 @@ async def test_forma_exacta_y_orden_fijo() -> None:
     assert response.status_code == 200
     body = response.json()
     assert list(body) == ["providers"]
-    youtube, spotify, lastfm = body["providers"]
+    youtube, spotify, lastfm, listenbrainz = body["providers"]
+    assert listenbrainz["id"] == "listenbrainz"
     assert youtube == {
         "id": "youtube_music",
         "configuration": "not_required",
@@ -171,7 +172,7 @@ async def test_rate_limited_until_se_devuelve_tal_cual_aunque_haya_vencido() -> 
 async def test_sin_datos_todo_es_null() -> None:
     body = (await _get(_app(Role.OWNER, _reading()))).json()
 
-    youtube, spotify, lastfm = body["providers"]
+    youtube, spotify, lastfm, _listenbrainz = body["providers"]
     assert (youtube["last_failure"], youtube["last_success_at"], youtube["brake"]) == (None, None, None)
     assert (spotify["last_failure"], spotify["last_success_at"]) == (None, None)
     assert lastfm["gate"] == {
@@ -256,6 +257,9 @@ class _FakeResult:
     def first(self) -> tuple | None:
         return self._rows[0] if self._rows else None
 
+    def all(self) -> list[tuple]:
+        return self._rows
+
     def scalar(self) -> object:
         return self._rows[0][0] if self._rows else None
 
@@ -300,3 +304,6 @@ async def test_el_lector_filtra_por_estado_terminal_y_por_las_clases_que_cuentan
     successes = " ".join(sql for sql, _ in engine.executed if "max(" in sql)
     assert "state = 'available'" in successes
     assert "state = 'finished'" in successes
+    statements = " ".join(sql for sql, _ in engine.executed)
+    assert "FROM listenbrainz_instance_state" in statements
+    assert "SELECT now()" in statements

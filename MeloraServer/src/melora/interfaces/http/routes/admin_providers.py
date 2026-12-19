@@ -16,8 +16,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from melora.identity.permissions import Permission
 from melora.interfaces.http.capability import requires_permission
-from melora.interfaces.http.provider_status_reader import LastFailure, ProviderStatusReading
+from melora.interfaces.http.provider_status_reader import (
+    LISTENBRAINZ_CAPABILITIES,
+    LastFailure,
+    ProviderStatusReading,
+)
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
+from melora.listenbrainz.state_store import failing_capabilities
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -38,10 +43,29 @@ def active_brake(reading: ProviderStatusReading, now: datetime) -> dict[str, obj
     return {"level": brake.level, "until": _iso(brake.until), "reason": brake.reason}
 
 
+def listenbrainz_capability_states(reading: ProviderStatusReading, fallback_now: datetime) -> list[dict[str, str]]:
+    """`ok`, `failing` (fallo sostenido) o `unknown` (el worker aún no ha anotado nada) por capacidad."""
+    by_capability = {row.capability: row for row in reading.listenbrainz_capabilities}
+    failing = failing_capabilities(
+        reading.listenbrainz_capabilities, now=reading.database_now or fallback_now
+    )
+    states = []
+    for capability in LISTENBRAINZ_CAPABILITIES:
+        if capability in failing:
+            state = "failing"
+        elif capability in by_capability:
+            state = "ok"
+        else:
+            state = "unknown"
+        states.append({"id": capability, "state": state})
+    return states
+
+
 def build_admin_providers_router(
     read_status: Callable[[], Awaitable[ProviderStatusReading]],
     is_lastfm_configured: Callable[[], bool],
     now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    is_listenbrainz_token_configured: Callable[[], bool] = lambda: False,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -86,6 +110,11 @@ def build_admin_providers_router(
                             "pro_required_since": _iso(gate.pro_required_since),
                         },
                         "links_needing_reconnect": reading.lastfm_links_needing_reconnect,
+                    },
+                    {
+                        "id": "listenbrainz",
+                        "token_configured": is_listenbrainz_token_configured(),
+                        "capabilities": listenbrainz_capability_states(reading, now()),
                     },
                 ]
             },

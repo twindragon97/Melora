@@ -30,6 +30,7 @@ from melora.providers.lastfm_client import (
     LastFmReadError,
     LastFmReadErrorKind,
 )
+from melora.providers.listenbrainz import ListenBrainzProvider, ListenBrainzStatus
 from melora.providers.playlist_import import ImportErrorCode, PlaylistHead, PlaylistImportError, RetrievalPath
 
 logger = logging.getLogger(__name__)
@@ -61,6 +62,8 @@ _SPOTIFY_REASONS: Final = {
 class ProbeOutcome:
     result: str  # "ok" | "failed"
     reason: str | None
+    #: Sólo lo informa el Test de ListenBrainz: sin token sólo se prueba Labs y la respuesta lo dice.
+    token_configured: bool | None = None
 
 
 OK = ProbeOutcome("ok", None)
@@ -146,6 +149,38 @@ async def _settle_pro_probe_error(gate: LastFmGate, error: LastFmReadError) -> P
         rejected = LastFmError(LastFmErrorKind.UNAVAILABLE, error.error_code, Delivery.REJECTED)
         await _write_gate(gate.record_auth_failure(rejected))
     return ProbeOutcome("failed", _LASTFM_REASONS.get(error.error_code, "unexpected_response"))
+
+
+#: Artista fijo de la medición (Led Zeppelin): tiene vecinos en Labs y grabaciones populares.
+LISTENBRAINZ_TEST_ARTIST_MBID: Final = "678d88b2-87b0-403b-b63d-5da7465aecc3"
+
+_LISTENBRAINZ_FAILURES: Final = {
+    ListenBrainzStatus.RATE_LIMITED: "rate_limited",
+    ListenBrainzStatus.TOKEN_REJECTED: "token_rejected",
+}
+
+
+def _listenbrainz_failure(status: ListenBrainzStatus, token_configured: bool) -> ProbeOutcome:
+    # Cualquier otro estado (red, plazo, tamaño, forma o 5xx) es «el servicio no responde como debe».
+    reason = _LISTENBRAINZ_FAILURES.get(status, "labs_unavailable")
+    return ProbeOutcome("failed", reason, token_configured)
+
+
+async def probe_listenbrainz(provider: ListenBrainzProvider, token: str | None) -> ProbeOutcome:
+    """Labs con un artista fijo y, si hay token, la grabación más popular de ese artista.
+
+    El token sólo viaja al adaptador; el resultado nunca lo lleva. Sin token se prueba sólo Labs.
+    """
+    token_configured = bool(token and token.strip())
+    similar = await provider.similar_artists(LISTENBRAINZ_TEST_ARTIST_MBID)
+    if similar.status is not ListenBrainzStatus.OK:
+        return _listenbrainz_failure(similar.status, token_configured)
+    if not token_configured:
+        return ProbeOutcome("ok", None, False)
+    top = await provider.top_recordings(LISTENBRAINZ_TEST_ARTIST_MBID, token=token, limit=1)
+    if top.status is not ListenBrainzStatus.OK:
+        return _listenbrainz_failure(top.status, True)
+    return ProbeOutcome("ok", None, True)
 
 
 async def _write_gate(write: Awaitable[object]) -> None:

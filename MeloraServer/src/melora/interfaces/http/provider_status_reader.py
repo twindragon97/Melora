@@ -12,6 +12,8 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from melora.listenbrainz.state_store import CapabilityHealth, PostgresListenBrainzStateStore
+
 #: Clases de `acquisition_job.failure_class` que son del proveedor. `transient` (red local o reintento
 #: automático), `unavailable` suelto (lo recoge el freno `unavailable_streak`), `not_found`,
 #: `validation` y `poison` son de la pista y no cuentan.
@@ -40,6 +42,16 @@ _LASTFM_GATE = text(
     "SELECT stop_reason, stopped_at, rate_limited_until, pro_required_since FROM lastfm_instance_state WHERE id = 1"
 )
 _LASTFM_LINKS_NEEDING_RECONNECT = text("SELECT count(*) FROM lastfm_link WHERE status = 'auth_error'")
+_DATABASE_NOW = text("SELECT now()")
+
+#: Las capacidades que el worker anota en `listenbrainz_instance_state`, en orden fijo para la pantalla.
+LISTENBRAINZ_CAPABILITIES = (
+    "similar_artists",
+    "artist_tags",
+    "artist_top_tracks",
+    "tag_tracks",
+    "track_duration",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +84,9 @@ class ProviderStatusReading:
     spotify_last_success_at: datetime | None
     lastfm_gate: LastfmGateReading
     lastfm_links_needing_reconnect: int
+    listenbrainz_capabilities: tuple[CapabilityHealth, ...] = ()
+    #: Hora de la base de datos en el momento de la lectura: la racha de fallos se mide con el mismo reloj que la escribió.
+    database_now: datetime | None = None
 
 
 async def _last_failure(connection: AsyncConnection, query, classes: tuple[str, ...]) -> LastFailure | None:
@@ -80,6 +95,7 @@ async def _last_failure(connection: AsyncConnection, query, classes: tuple[str, 
 
 
 async def read_provider_status(engine: AsyncEngine) -> ProviderStatusReading:
+    listenbrainz_health = await PostgresListenBrainzStateStore(engine).read()
     async with engine.connect() as connection:
         brake_row = (await connection.execute(_YOUTUBE_BRAKE)).first()
         gate_row = (await connection.execute(_LASTFM_GATE)).first()
@@ -95,4 +111,6 @@ async def read_provider_status(engine: AsyncEngine) -> ProviderStatusReading:
                 else LastfmGateReading(gate_row[0], gate_row[1], gate_row[2], gate_row[3])
             ),
             lastfm_links_needing_reconnect=int((await connection.execute(_LASTFM_LINKS_NEEDING_RECONNECT)).scalar()),
+            listenbrainz_capabilities=tuple(listenbrainz_health.values()),
+            database_now=(await connection.execute(_DATABASE_NOW)).scalar(),
         )
