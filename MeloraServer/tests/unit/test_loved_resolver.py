@@ -21,6 +21,7 @@ from melora.lastfm.loved_resolver import (
 from melora.matching.models import ResolutionState
 from melora.matching.service import QueuedOutcome
 from melora.personalization.candidate_memory import NoDuration, Seconds, Unqueried
+from melora.personalization.duration_access import DurationProviders
 from melora.personalization.ytm_budget_store import ReserveResult, ReserveStatus, ResolutionClass
 from melora.platform.errors import DatabaseUnavailableError
 
@@ -56,6 +57,7 @@ class Fakes:
         self.opened: OpenedCase | None = OpenedCase(uuid.uuid4(), "queued", True)
         self.duration = Unqueried()
         self.readable_providers: tuple[str, ...] = ("listenbrainz",)
+        self.fetchable_providers: tuple[str, ...] = ("listenbrainz",)
         self.duration_readable: tuple[str, ...] | None = None
         self.duration_preferred: dict | None = None
         self.reservation = GRANTED
@@ -142,7 +144,7 @@ class Fakes:
                 return fakes.queued
 
         async def duration_providers():
-            return fakes.readable_providers
+            return DurationProviders(readable=fakes.readable_providers, fetchable=fakes.fetchable_providers)
 
         self.artwork = object()
         return LovedResolver(
@@ -311,6 +313,25 @@ async def test_duration_is_read_only_from_the_readable_providers_preferring_last
     await run(fakes, item)
     assert fakes.duration_readable == ("listenbrainz",)
     assert fakes.duration_preferred == {(item.artist_key, item.title_key): "lastfm"}
+
+
+async def test_unqueried_waits_when_some_provider_can_be_asked_for_durations():
+    fakes = Fakes()
+    fakes.duration = Unqueried()
+    fakes.fetchable_providers = ("listenbrainz",)
+    _, outcome = await run(fakes)
+    assert outcome.kind is LovedOutcomeKind.WAIT
+    assert outcome.awaiting_duration is True
+    assert "reserve" not in fakes.calls
+
+
+async def test_unqueried_does_not_wait_when_no_provider_can_be_asked_for_durations():
+    fakes = Fakes()
+    fakes.duration = Unqueried()
+    fakes.fetchable_providers = ()
+    await run(fakes)
+    assert "reserve" in fakes.calls
+    assert fakes.open_duration is None
 
 
 async def test_no_duration_reserves_with_none():

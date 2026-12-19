@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from melora.platform import config
@@ -66,6 +68,30 @@ def test_repr_y_str_no_muestran_el_valor(monkeypatch: pytest.MonkeyPatch) -> Non
     assert token is not None
     assert _TOKEN not in repr(token)
     assert _TOKEN not in str(token)
+
+
+def test_el_token_se_retira_del_entorno_y_la_segunda_lectura_devuelve_lo_mismo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(LISTENBRAINZ_TOKEN_ENV, _TOKEN)
+
+    first = load_listenbrainz_token()
+
+    assert LISTENBRAINZ_TOKEN_ENV not in os.environ
+    assert first == ListenBrainzToken(value=_TOKEN)
+    assert load_listenbrainz_token() == first
+
+
+def test_un_token_invalido_no_se_retira_y_falla_igual_al_reintentar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(LISTENBRAINZ_TOKEN_ENV, "no-es-un-uuid")
+
+    for _ in range(2):
+        with pytest.raises(ConfigurationError, match=LISTENBRAINZ_TOKEN_ENV):
+            load_listenbrainz_token()
+
+    assert os.environ[LISTENBRAINZ_TOKEN_ENV] == "no-es-un-uuid"
 
 
 def test_la_validacion_de_arranque_lo_dispara(monkeypatch: pytest.MonkeyPatch) -> None:

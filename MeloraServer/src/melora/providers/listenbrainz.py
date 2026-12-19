@@ -208,9 +208,10 @@ class ListenBrainzAdapter:
         self._user_agent = f"Melora/{version} ( {_REPOSITORY_URL} )"
 
     async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
+        mbid = _require_mbid(artist_mbid)
         outcome = await self._get(
             SIMILAR_ARTISTS_URL,
-            params={"artist_mbids": artist_mbid, "algorithm": SIMILAR_ARTISTS_ALGORITHM},
+            params={"artist_mbids": mbid, "algorithm": SIMILAR_ARTISTS_ALGORITHM},
             headers={},
             timeout=LABS_TIMEOUT,
             deadline_seconds=LABS_TOTAL_DEADLINE_SECONDS,
@@ -234,10 +235,11 @@ class ListenBrainzAdapter:
     ) -> TopRecordingsResult:
         if limit < 1:
             raise ValueError("limit debe ser al menos 1")
+        mbid = _require_mbid(artist_mbid)
         if token is None or not token.strip():
             return TopRecordingsResult(ListenBrainzStatus.NO_TOKEN)
         outcome = await self._get(
-            TOP_RECORDINGS_URL_TEMPLATE.format(artist_mbid=artist_mbid),
+            TOP_RECORDINGS_URL_TEMPLATE.format(artist_mbid=mbid),
             params={},
             headers={"Authorization": f"Token {token}"},
             timeout=API_TIMEOUT,
@@ -269,11 +271,12 @@ class ListenBrainzAdapter:
             max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
             pacer=self._musicbrainz_pacer,
             rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED,
+            service="musicbrainz",
         )
         if isinstance(outcome, ListenBrainzStatus):
             return ArtistTagsResult(outcome)
         status, retry_after, body = _classify(
-            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED
+            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED, service="musicbrainz"
         )
         if body is None:
             return ArtistTagsResult(status, retry_after_seconds=retry_after)
@@ -365,11 +368,12 @@ class ListenBrainzAdapter:
             max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
             pacer=self._musicbrainz_pacer,
             rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED,
+            service="musicbrainz",
         )
         if isinstance(outcome, ListenBrainzStatus):
             return RecordingLengthResult(outcome)
         status, retry_after, body = _classify(
-            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED
+            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED, service="musicbrainz"
         )
         if body is None:
             return RecordingLengthResult(status, retry_after_seconds=retry_after)
@@ -391,10 +395,12 @@ class ListenBrainzAdapter:
         pacer: ServicePacer | None = None,
         rate_limited_codes: frozenset[int] = _LISTENBRAINZ_RATE_LIMITED,
         json_body: object | None = None,
+        service: str = "listenbrainz",
     ) -> _Response | ListenBrainzStatus:
         """La respuesta, o el estado que traduce un fallo de red, de plazo o de tamano.
 
-        Con `json_body` la peticion es un POST. `pacer` es el del servicio al que se pregunta.
+        Con `json_body` la peticion es un POST. `pacer` es el del servicio al que se pregunta y
+        `service` el nombre que llevan sus logs.
         """
         pacer = pacer or self._pacer
         await pacer.wait_turn()
@@ -402,17 +408,17 @@ class ListenBrainzAdapter:
             async with asyncio.timeout(deadline_seconds):
                 response = await self._read(url, params, headers, timeout, max_body_bytes, json_body)
         except TimeoutError:
-            logger.warning("listenbrainz: plazo total agotado")
+            logger.warning("%s: plazo total agotado", service)
             return ListenBrainzStatus.UNAVAILABLE
         except httpx.HTTPError as error:
             # Solo el tipo: el texto de un error de red podria arrastrar la URL o cabeceras.
-            logger.warning("listenbrainz: sin respuesta (%s)", type(error).__name__)
+            logger.warning("%s: sin respuesta (%s)", service, type(error).__name__)
             return ListenBrainzStatus.UNAVAILABLE
         except Exception as error:
-            logger.warning("listenbrainz: fallo inesperado al pedir (%s)", type(error).__name__)
+            logger.warning("%s: fallo inesperado al pedir (%s)", service, type(error).__name__)
             return ListenBrainzStatus.UNAVAILABLE
         if response.body is None:
-            logger.warning("listenbrainz: cuerpo por encima del tope de %d bytes", max_body_bytes)
+            logger.warning("%s: cuerpo por encima del tope de %d bytes", service, max_body_bytes)
             return ListenBrainzStatus.TOO_LARGE
         if response.status_code in rate_limited_codes:
             # Quien llama recibe el estado; ademas, la proxima peticion de este servicio espera.
@@ -446,20 +452,21 @@ def _classify(
     *,
     token_used: bool,
     rate_limited_codes: frozenset[int] = _LISTENBRAINZ_RATE_LIMITED,
+    service: str = "listenbrainz",
 ) -> tuple[ListenBrainzStatus, float | None, bytes | None]:
     """Estado, `Retry-After` y el cuerpo a interpretar (solo con un 200)."""
     code = response.status_code
     if code == 200:
         return ListenBrainzStatus.OK, None, response.body
     if code in rate_limited_codes:
-        logger.warning("listenbrainz: limitado")
+        logger.warning("%s: limitado", service)
         return ListenBrainzStatus.RATE_LIMITED, _parse_retry_after(response.retry_after), None
     if code == 404:
         return ListenBrainzStatus.NOT_FOUND, None, None
     if code in (401, 403) and token_used:
-        logger.warning("listenbrainz: token rechazado, status=%d", code)
+        logger.warning("%s: token rechazado, status=%d", service, code)
         return ListenBrainzStatus.TOKEN_REJECTED, None, None
-    logger.warning("listenbrainz: status inesperado=%d", code)
+    logger.warning("%s: status inesperado=%d", service, code)
     if code >= 500:
         return ListenBrainzStatus.UNAVAILABLE, None, None
     return ListenBrainzStatus.MALFORMED, None, None
@@ -515,8 +522,12 @@ def _parse_top_recordings(body: bytes, limit: int) -> tuple[TopRecording, ...] |
             break
         if not isinstance(item, dict):
             continue
-        mbid, title, length = item.get("recording_mbid"), item.get("recording_name"), item.get("length")
-        if not isinstance(mbid, str) or not mbid or not isinstance(title, str) or not title:
+        mbid, title, length = (
+            _normalized_mbid(item.get("recording_mbid")),
+            item.get("recording_name"),
+            item.get("length"),
+        )
+        if mbid is None or not isinstance(title, str) or not title:
             continue
         length_ms = length if isinstance(length, int) and not isinstance(length, bool) and length > 0 else None
         recordings.append(TopRecording(mbid, title, length_ms, rank=len(recordings) + 1))

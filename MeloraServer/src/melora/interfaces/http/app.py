@@ -302,7 +302,7 @@ from melora.lastfm.loved_resolver import LovedResolver
 from melora.lastfm.loved_sync_notify import notify_loved_sync_changed
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, run_forever as run_loved_sync_runner
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
-from melora.personalization.duration_access import readable_duration_providers
+from melora.personalization.duration_access import duration_providers
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore
 from melora.lastfm.link_service import LastFmLinkService, lastfm_server_features
 from melora.lastfm.link_notify import build_link_announcer
@@ -1829,7 +1829,7 @@ def create_app(
             resolution_service=resolution_service,
             artwork_store=materialization_artwork_store,
             resolve_timeout_seconds=app.state.loved_sync_runner_settings.resolve_timeout_seconds,
-            duration_providers=lambda: readable_duration_providers(
+            duration_providers=lambda: duration_providers(
                 app_engine, lastfm_key_configured=lambda: load_lastfm_credentials() is not None
             ),
         ),

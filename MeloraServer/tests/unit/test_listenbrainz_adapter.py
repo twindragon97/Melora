@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import uuid
 from collections.abc import Callable
 
 import httpx
@@ -141,9 +142,13 @@ async def test_similares_un_401_sin_token_no_es_token_rejected() -> None:
 # --- top_recordings ----------------------------------------------------------------------------
 
 
+def _rec_mbid(index: int) -> str:
+    return str(uuid.UUID(int=index))
+
+
 def _recording(index: int, length: object = 200_000) -> dict[str, object]:
     return {
-        "recording_mbid": f"rec-{index}",
+        "recording_mbid": _rec_mbid(index),
         "recording_name": f"Cancion {index}",
         "artist_name": "Led Zeppelin",
         "length": length,
@@ -181,9 +186,9 @@ async def test_top_manda_el_token_en_la_cabecera_y_recorta_al_limite() -> None:
     assert request.headers["User-Agent"] == "Melora/1.2.3 ( https://github.com/twindragon97/Melora )"
     assert result.status is ListenBrainzStatus.OK
     assert result.recordings == (
-        TopRecording("rec-1", "Cancion 1", 200_000, 1),
-        TopRecording("rec-2", "Cancion 2", 200_000, 2),
-        TopRecording("rec-3", "Cancion 3", 200_000, 3),
+        TopRecording(_rec_mbid(1), "Cancion 1", 200_000, 1),
+        TopRecording(_rec_mbid(2), "Cancion 2", 200_000, 2),
+        TopRecording(_rec_mbid(3), "Cancion 3", 200_000, 3),
     )
 
 
@@ -202,7 +207,40 @@ async def test_top_acepta_un_cuerpo_de_un_mega_y_la_duracion_ausente_es_none() -
 async def test_top_salta_filas_invalidas_y_numera_las_validas() -> None:
     rows = [_recording(1), {"recording_name": "sin mbid"}, "basura", _recording(2)]
     result = await _adapter(lambda request: _json(rows)).top_recordings(ARTIST, token=TOKEN, limit=10)
-    assert [(r.recording_mbid, r.rank) for r in result.recordings] == [("rec-1", 1), ("rec-2", 2)]
+    assert [(r.recording_mbid, r.rank) for r in result.recordings] == [(_rec_mbid(1), 1), (_rec_mbid(2), 2)]
+
+
+async def test_top_normaliza_el_mbid_de_la_grabacion_y_salta_el_que_no_es_uuid() -> None:
+    rows = [_recording(1), {**_recording(2), "recording_mbid": "no-es-uuid"}]
+    rows[0]["recording_mbid"] = str(rows[0]["recording_mbid"]).upper()
+    result = await _adapter(lambda request: _json(rows)).top_recordings(ARTIST, token=TOKEN, limit=10)
+    assert [r.recording_mbid for r in result.recordings] == [_rec_mbid(1)]
+
+
+@pytest.mark.parametrize("artist", ["", "   ", "../../1/user/x?", f"{ARTIST}/../x"])
+async def test_top_con_mbid_de_artista_invalido_no_hace_ninguna_peticion(artist: str) -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return _json([])
+
+    with pytest.raises(ValueError, match="MBID debe ser un UUID"):
+        await _adapter(handler).top_recordings(artist, token=TOKEN, limit=5)
+    assert calls == []
+
+
+@pytest.mark.parametrize("artist", ["", "   ", "../../1/user/x?", f"{ARTIST}/../x"])
+async def test_similares_con_mbid_invalido_no_hace_ninguna_peticion(artist: str) -> None:
+    calls: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        return _json([])
+
+    with pytest.raises(ValueError, match="MBID debe ser un UUID"):
+        await _adapter(handler).similar_artists(artist)
+    assert calls == []
 
 
 async def test_top_con_filas_pero_ninguna_valida_es_malformed() -> None:

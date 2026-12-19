@@ -56,6 +56,12 @@ def _no_real_lastfm_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _listenbrainz_token_is_read_afresh(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Cada prueba vuelve a leer el token de ListenBrainz en vez de heredar el memorizado."""
+    monkeypatch.setattr(platform_config, "_listenbrainz_token_loaded", False)
+
+
+@pytest.fixture(autouse=True)
 def _instance_volume_is_never_the_real_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

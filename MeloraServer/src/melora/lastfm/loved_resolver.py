@@ -21,7 +21,8 @@ from melora.lastfm.loved_outcome import LovedOutcome, LovedOutcomeKind, translat
 from melora.matching.models import ResolutionState
 from melora.matching.service import QueuedOutcome
 from melora.media.artwork_store import ArtworkStore
-from melora.personalization.candidate_memory import Seconds, Unqueried
+from melora.personalization.candidate_memory import Seconds, Unqueried, settle_unfetchable
+from melora.personalization.duration_access import DurationProviders
 from melora.personalization.candidate_memory_store import PostgresCandidateMemoryStore
 from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.ytm_budget_store import PostgresYtmBudgetStore, ReserveStatus
@@ -61,7 +62,7 @@ class LovedResolver:
         resolution_service,
         artwork_store: ArtworkStore | None,
         resolve_timeout_seconds: float,
-        duration_providers: Callable[[], Awaitable[tuple[str, ...]]],
+        duration_providers: Callable[[], Awaitable[DurationProviders]],
     ) -> None:
         self._duration_providers = duration_providers
         self._item_store = item_store
@@ -133,10 +134,12 @@ class LovedResolver:
             return None, False
         key = (item.artist_key, item.title_key)
         # Un loved lo aportó Last.fm; si ese proveedor no está legible, vale el de otro que sí lo esté.
+        providers = await self._duration_providers()
         states = await self._memory_store.durations(
-            [key], readable=await self._duration_providers(), preferred={key: LASTFM}
+            [key], readable=providers.readable, preferred={key: LASTFM}
         )
-        state = states[key]
+        # Sin proveedor al que pedir duraciones, un `Unqueried` no cambiará: esperar sería para nada.
+        state = settle_unfetchable(states, fetchable=providers.fetchable)[key]
         if isinstance(state, Seconds):
             return state.value, False
         if isinstance(state, Unqueried) and (

@@ -110,7 +110,7 @@ async def test_etiquetas_con_mbid_vacio_o_invalido_no_hace_ninguna_peticion(arti
         calls.append(request)
         return _json({})
 
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="MBID debe ser un UUID"):
         await _adapter(handler).artist_tags(artist)
     assert calls == []
 
@@ -197,7 +197,7 @@ async def test_grabaciones_por_etiqueta_formas_y_estados() -> None:
 
 @pytest.mark.parametrize(("tag", "count"), [("", 5), ("   ", 5), ("rock", 0)])
 async def test_grabaciones_por_etiqueta_con_argumentos_invalidos_lanza(tag: str, count: int) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="tag no puede estar vacia|count debe ser al menos 1"):
         await _adapter(lambda request: _json([])).tag_recordings(tag, count=count)
 
 
@@ -330,7 +330,7 @@ async def test_duracion_estados_y_mbid_vacio() -> None:
     assert (await _adapter(lambda r: httpx.Response(500)).recording_length(RECORDING)).status is ListenBrainzStatus.UNAVAILABLE
     limited = await _adapter(lambda r: httpx.Response(503, headers={"Retry-After": "1"})).recording_length(RECORDING)
     assert (limited.status, limited.retry_after_seconds) == (ListenBrainzStatus.RATE_LIMITED, 1.0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="MBID debe ser un UUID"):
         await _adapter(lambda r: _json({})).recording_length("")
 
 

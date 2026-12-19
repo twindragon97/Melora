@@ -32,6 +32,7 @@ from melora.lastfm.loved_item_store import LovedItem, LovedItemStore
 from melora.lastfm.loved_like_writer import LovedLikeWriter
 from melora.lastfm.loved_resolver import LovedResolver
 from melora.lastfm.loved_sync_runner import LovedSyncRunner, LovedSyncRunnerSettings, LovedTurnResult
+from melora.personalization.duration_access import DurationProviders
 from melora.matching import service as service_module
 from melora.matching.models import Band
 from melora.matching.resolver import Ranking
@@ -59,8 +60,8 @@ _EXHAUST_BUDGET = (
 )
 
 
-async def _all_providers() -> tuple[str, ...]:
-    return GRAPH_PROVIDERS
+async def _all_providers() -> DurationProviders:
+    return DurationProviders(readable=GRAPH_PROVIDERS, fetchable=GRAPH_PROVIDERS)
 
 
 class RaisingResolver:

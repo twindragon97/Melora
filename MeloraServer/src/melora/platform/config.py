@@ -2288,22 +2288,38 @@ class ListenBrainzToken:
     value: str = field(repr=False)
 
 
+# Resultado del primer `load_listenbrainz_token()` del proceso. Existe porque el
+# token se retira del entorno al leerlo (los procesos hijos no deben heredarlo):
+# una segunda lectura ya no lo encontraría. `False` = aún sin leer.
+_listenbrainz_token_loaded: ListenBrainzToken | None | bool = False
+
+
 def load_listenbrainz_token() -> ListenBrainzToken | None:
     """El token de ListenBrainz, o `None` si la instancia no lo configuró.
 
     Vacío o ausente es válido: sólo se pierde el material que exige token.
     Con un valor que no tiene forma de UUID el servidor no arranca
     (`ConfigurationError`, que nombra la variable y nunca el valor).
+    El token se retira del entorno tras validarlo y el resultado se guarda para
+    el resto del proceso.
     """
+    global _listenbrainz_token_loaded
+    if _listenbrainz_token_loaded is not False:
+        return _listenbrainz_token_loaded  # type: ignore[return-value]
+
     load_dotenv_into_environ()
     raw = (os.environ.get(LISTENBRAINZ_TOKEN_ENV) or "").strip()
     if not raw:
+        discard_env_variable(LISTENBRAINZ_TOKEN_ENV)
+        _listenbrainz_token_loaded = None
         return None
     if _LISTENBRAINZ_TOKEN_SHAPE.fullmatch(raw) is None:
         raise ConfigurationError(
             f"{LISTENBRAINZ_TOKEN_ENV} no tiene la forma de un token de ListenBrainz (un UUID de 36 caracteres)"
         )
-    return ListenBrainzToken(value=raw)
+    discard_env_variable(LISTENBRAINZ_TOKEN_ENV)
+    _listenbrainz_token_loaded = ListenBrainzToken(value=raw)
+    return _listenbrainz_token_loaded
 
 
 # El servicio de Last.fm llama a `load_public_url()` en cada petición; el aviso
