@@ -225,8 +225,8 @@ bajas, cerradas. Queda:
   candidatos conocidos; con D-465 debe quedar **intacto**, y Quick picks y Because también.
 - **BAJA (anotada):** con Last.fm sano pero ninguna fila de similares para ninguna semilla, antes se quitaban los Daily
   sobrantes y se renovaba Because; ahora se congelan. Aceptado por D-465.
-- **Batería completa tras S2: sin medir.** Se lanzó y se paró al ~5 % al cerrar la sesión; hay que repetirla tras
-  S2-F4.
+- **Batería completa tras S2: sin medir** el 2026-12-12 (se paró al ~5 %). **Medida el 2026-12-19 tras S2-F4i
+  (`70c61eb4`): 3467 passed, 1 skipped, en 2 h 04 min, sola sobre `melora_ci`.** S2 queda cerrado.
 
 **S2-F4 (`5f84a596`): revisión PASS y auditoría PASS.** Sin grafo se suprimen las `OP_REGENERATION` de Daily y
 `_renew_recommendations` sale sin tocar Quick picks ni Because; `OP_INITIAL` y `OP_APPEND` (sólo añade al final) siguen.
