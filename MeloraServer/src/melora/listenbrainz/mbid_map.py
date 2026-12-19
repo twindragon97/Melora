@@ -1,9 +1,9 @@
 """Del nombre de un artista de Melora a su MBID, y la demanda sin usuario de filas de ListenBrainz.
 
-El MBID se busca primero en lo ya aprendido por el grafo (`graph_artist.external_id` de ListenBrainz) y después en
-el catálogo (`artist_provider_ref` de MusicBrainz unido a `artist` por la clave normalizada). Si el catálogo da dos
-o más MBID distintos para la misma clave hay homónimos: no se elige ninguno y el artista no tiene grafo de
-ListenBrainz. Nunca se rellena ni se busca el MBID por nombre en internet.
+El MBID se busca primero en lo ya aprendido por el grafo (`graph_artist.external_id` de ListenBrainz); si no, en
+los vecinos de otros artistas (`graph_similar_artist.similar_external_id`) y en el catálogo (`artist_provider_ref`
+de MusicBrainz unido a `artist` por la clave normalizada). Si entre vecinos y catálogo hay dos o más MBID distintos
+para la misma clave hay homónimos: no se elige ninguno y el artista no tiene grafo de ListenBrainz. Nunca se rellena ni se busca el MBID por nombre en internet.
 
 Las tablas son compartidas y no llevan usuario: nada de lo que se escribe aquí dice quién lo pidió.
 """
@@ -11,6 +11,7 @@ Las tablas son compartidas y no llevan usuario: nada de lo que se escribe aquí 
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -20,6 +21,11 @@ from melora.catalog.normalization import NORMALIZER_VERSION
 _SELECT_LEARNED = text(
     "SELECT artist_key, external_id FROM graph_artist WHERE provider = 'listenbrainz' "
     "AND artist_key = ANY(CAST(:keys AS text[])) AND external_id IS NOT NULL"
+)
+_SELECT_NEIGHBOURS = text(
+    "SELECT DISTINCT similar_key AS artist_key, similar_external_id AS external_id FROM graph_similar_artist "
+    "WHERE provider = 'listenbrainz' AND similar_key = ANY(CAST(:keys AS text[])) "
+    "AND similar_external_id IS NOT NULL"
 )
 _SELECT_CATALOG = text(
     "SELECT artist.name_normalized AS artist_key, ref.external_id FROM artist_provider_ref ref "
@@ -34,18 +40,32 @@ _INSERT_PENDING_ARTIST = text(
 )
 
 
-def choose_mbid(learned: str | None, catalog: Collection[str]) -> str | None:
-    """Lo aprendido manda; si no, el MBID del catálogo sólo si es uno solo. Con homónimos, `None`."""
-    if learned is not None:
-        return learned
-    distinct = set(catalog)
+def _normalized_mbid(value: str | None) -> str | None:
+    """MBID en minúsculas y forma UUID; `None` si no lo es."""
+    if value is None:
+        return None
+    try:
+        return str(UUID(value.strip()))
+    except ValueError:
+        return None
+
+
+def choose_mbid(learned: str | None, neighbours: Collection[str], catalog: Collection[str]) -> str | None:
+    """El MBID propio manda; si no, uno solo entre los de vecinos y catálogo. Con dos o más distintos, `None`.
+
+    Un vecino homónimo de un artista del catálogo con otro MBID no debe unir la semilla al grafo ajeno.
+    """
+    own = _normalized_mbid(learned)
+    if own is not None:
+        return own
+    distinct = {mbid for mbid in map(_normalized_mbid, [*neighbours, *catalog]) if mbid is not None}
     if len(distinct) != 1:
         return None
     return next(iter(distinct))
 
 
 async def resolve_mbids(connection: AsyncConnection, artist_keys: Collection[str]) -> dict[str, str]:
-    """`artist_key -> MBID` de las claves que tienen uno sin ambigüedad, en dos consultas para todo el lote."""
+    """`artist_key -> MBID` de las claves que tienen uno sin ambigüedad, en tres consultas para todo el lote."""
     keys = sorted(set(artist_keys))
     if not keys:
         return {}
@@ -53,10 +73,13 @@ async def resolve_mbids(connection: AsyncConnection, artist_keys: Collection[str
         row["artist_key"]: row["external_id"]
         for row in (await connection.execute(_SELECT_LEARNED, {"keys": keys})).mappings()
     }
+    neighbours: dict[str, list[str]] = {}
+    for row in (await connection.execute(_SELECT_NEIGHBOURS, {"keys": keys})).mappings():
+        neighbours.setdefault(row["artist_key"], []).append(row["external_id"])
     catalog: dict[str, list[str]] = {}
     for row in (await connection.execute(_SELECT_CATALOG, {"keys": keys})).mappings():
         catalog.setdefault(row["artist_key"], []).append(row["external_id"])
-    resolved = {key: choose_mbid(learned.get(key), catalog.get(key, ())) for key in keys}
+    resolved = {key: choose_mbid(learned.get(key), neighbours.get(key, ()), catalog.get(key, ())) for key in keys}
     return {key: mbid for key, mbid in resolved.items() if mbid is not None}
 
 
