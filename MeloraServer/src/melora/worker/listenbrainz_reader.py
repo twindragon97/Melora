@@ -9,6 +9,7 @@ El token de instancia llega como parámetro de cada turno; no se guarda ni se es
 
 from __future__ import annotations
 
+import logging
 import random
 import uuid
 from collections.abc import Callable, Sequence
@@ -57,6 +58,8 @@ from melora.providers.listenbrainz import (
     TopRecordingsResult,
 )
 
+logger = logging.getLogger(__name__)
+
 #: Las grabaciones top que se guardan por artista.
 TOP_TRACKS_LIMIT = 50
 #: Plazo de arrendamiento de una fila reclamada: si la petición falla o el proceso cae, vuelve a estar pendiente.
@@ -96,18 +99,24 @@ class _Outcome(Enum):
     DISCARDED = "discarded"
 
 
-#: Clase 22 de SQLSTATE: «data exception» (NUL en un texto, entero fuera de rango...).
-_DATA_EXCEPTION_SQLSTATE_CLASS = "22"
+#: SQLSTATE que producen los datos externos: byte inválido o NUL, carácter no traducible, fuera de rango y cadena
+#: demasiado larga. Otro de la clase 22 (22P02, 22008...) sería un fallo de programación y debe verse.
+_EXTERNAL_DATA_SQLSTATES = frozenset({"22021", "22P05", "22003", "22001"})
+#: Etiqueta del registro cuando el `DataError` llega sin SQLSTATE (lo lanza el adaptador en el cliente).
+_NO_SQLSTATE = "none"
 
 
-def _is_data_error(error: DBAPIError) -> bool:
-    """Un error de datos de la base. El adaptador asyncpg no traduce estos fallos a `DataError`: llegan como un
-    `DBAPIError` genérico, así que además de la clase se mira el SQLSTATE del error original.
+def _external_data_sqlstate(error: DBAPIError) -> str | None:
+    """El SQLSTATE de un error de la base causado por datos externos, o `None` si no lo es. El adaptador asyncpg
+    no traduce estos fallos a `DataError`: llegan como un `DBAPIError` genérico, así que se mira el SQLSTATE del
+    error original; un `DataError` sin SQLSTATE es un rechazo del propio adaptador.
     """
-    if isinstance(error, DataError):
-        return True
-    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None)
-    return isinstance(sqlstate, str) and sqlstate.startswith(_DATA_EXCEPTION_SQLSTATE_CLASS)
+    sqlstate = str(getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None) or "").upper()
+    if sqlstate in _EXTERNAL_DATA_SQLSTATES:
+        return sqlstate
+    if not sqlstate and isinstance(error, DataError):
+        return _NO_SQLSTATE
+    return None
 
 
 def _is_mbid(raw: str) -> bool:
@@ -264,9 +273,11 @@ class ListenBrainzArtistReader:
             try:
                 written = await self._write(capability, claim, graph_status, rows)
             except DBAPIError as error:
-                if not _is_data_error(error):
+                sqlstate = _external_data_sqlstate(error)
+                if sqlstate is None:
                     raise
                 # La base rechazó un valor que los parsers no saneron: es un fallo de esta fila, no del servicio.
+                logger.warning("listenbrainz.write_data_error capability=%s sqlstate=%s", capability, sqlstate)
                 return await self._fail_row(capability, claim, ListenBrainzStatus.MALFORMED)
             if not written:
                 # Sin éxito ni fallo de salud: lo leído pertenecía a otro MBID y no se guardó.
@@ -408,9 +419,11 @@ class ListenBrainzTagReader:
         try:
             await self._write(claim, STATUS_OK, ordered, extra)
         except DBAPIError as error:
-            if not _is_data_error(error):
+            sqlstate = _external_data_sqlstate(error)
+            if sqlstate is None:
                 raise
             # La base rechazó un valor que los parsers no saneron: es un fallo de esta etiqueta.
+            logger.warning("listenbrainz.write_data_error capability=%s sqlstate=%s", TAG_TRACKS, sqlstate)
             return await self._fail(claim, TAG_TRACKS, ListenBrainzStatus.MALFORMED, lookups_left)
         # La salud se anota sólo cuando lo leído ya está escrito.
         await self._health.record_success(TAG_TRACKS)

@@ -64,8 +64,10 @@ SMALL_RESPONSE_MAX_BODY_BYTES = 2 * 1024 * 1024
 #: ListenBrainz limita con 429; MusicBrainz limita con 429 y tambien con 503 (con `Retry-After`).
 _LISTENBRAINZ_RATE_LIMITED = frozenset({429})
 _MUSICBRAINZ_RATE_LIMITED = frozenset({429, 503})
-#: Control (Cc) y sustitutos (Cs): el primero incluye NUL; el segundo no se codifica en UTF-8.
-_DROPPED_CATEGORIES = frozenset({"Cc", "Cs"})
+#: Control (Cc, con NUL), formato (Cf) y sustitutos (Cs, que no se codifican en UTF-8).
+_DROPPED_CATEGORIES = frozenset({"Cc", "Cf", "Cs"})
+#: Es de formato pero une los emoji compuestos: quitarlo los partiria.
+_ZERO_WIDTH_JOINER = "\u200d"
 
 
 class ListenBrainzStatus(StrEnum):
@@ -499,8 +501,9 @@ def _load(body: bytes) -> object | None:
 def _parse_similar_artists(body: bytes) -> tuple[SimilarArtist, ...] | None:
     """Vecinos con el peso normalizado, o `None` si la forma no es la esperada.
 
-    Un vecino sin MBID, nombre o `score` numerico positivo invalida la respuesta entera: normalizar
-    con un maximo que no se pudo leer bien daria pesos falsos.
+    Un vecino sin MBID o sin `score` numerico positivo invalida la respuesta entera: normalizar
+    con un maximo que no se pudo leer bien daria pesos falsos. Uno cuyo nombre queda vacio o demasiado
+    largo se salta, como las filas raras de los demas listados.
     """
     items = _load(body)
     if not isinstance(items, list):
@@ -509,14 +512,23 @@ def _parse_similar_artists(body: bytes) -> tuple[SimilarArtist, ...] | None:
     for item in items:
         if not isinstance(item, dict):
             return None
-        mbid, name, score = item.get("artist_mbid"), _clean_text(item.get("name")), item.get("score")
-        if not isinstance(mbid, str) or not mbid or name is None:
+        mbid, score = item.get("artist_mbid"), item.get("score")
+        if not isinstance(mbid, str) or not mbid:
             return None
         if isinstance(score, bool) or not isinstance(score, int | float):
             return None
-        if not math.isfinite(score) or score <= 0:
+        try:
+            is_valid_score = math.isfinite(score) and score > 0
+            weight = float(score)
+        except OverflowError:
+            # Un entero de mas de 308 digitos no cabe en un float.
             return None
-        parsed.append((mbid, name, float(score)))
+        if not is_valid_score or not math.isfinite(weight):
+            return None
+        name = _clean_text(item.get("name"))
+        if name is None:
+            continue
+        parsed.append((mbid, name, weight))
     if not parsed:
         return ()
     highest = max(score for _, _, score in parsed)
@@ -581,13 +593,30 @@ def _length_ms(value: object) -> int | None:
 
 def _clean_text(value: object) -> str | None:
     """Texto externo apto para escribir: sin caracteres de control (NUL incluido, que PostgreSQL rechaza en
-    `text`) ni sustitutos sueltos, recortado y acotado a `MAX_EXTERNAL_TEXT_LENGTH`. `None` si no queda nada.
+    `text`), de formato (salvo ZWJ) ni sustitutos sueltos, en NFC y recortado. `None` si no queda nada o si
+    supera `MAX_EXTERNAL_TEXT_LENGTH`: un texto cortado cambiaria la clave normalizada, asi que se descarta.
     """
     if not isinstance(value, str):
         return None
-    kept = "".join(char for char in value if unicodedata.category(char) not in _DROPPED_CATEGORIES)
-    cleaned = kept.strip()[:MAX_EXTERNAL_TEXT_LENGTH].strip()
-    return cleaned or None
+    kept = "".join(_cleaned_char(char) for char in value)
+    cleaned = unicodedata.normalize("NFC", kept).strip()
+    if not cleaned or len(cleaned) > MAX_EXTERNAL_TEXT_LENGTH:
+        return None
+    return cleaned
+
+
+def _cleaned_char(char: str) -> str:
+    """El espacio en blanco de control pasa a espacio (la normalizacion de claves lo trata como tal); el resto
+    de lo descartable desaparece.
+    """
+    if char == _ZERO_WIDTH_JOINER:
+        return char
+    category = unicodedata.category(char)
+    if category == "Cc" and char.isspace():
+        return " "
+    if category in _DROPPED_CATEGORIES:
+        return ""
+    return char
 
 
 def _parse_artist_tags(body: bytes) -> tuple[ArtistTag, ...] | None:

@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from melora.catalog.normalization import NORMALIZER_VERSION
+from melora.listenbrainz.graph_writer import SOURCE_TOP_RECORDINGS
 
 _SELECT_LEARNED = text(
     "SELECT artist_key, external_id FROM graph_artist WHERE provider = 'listenbrainz' "
@@ -69,7 +70,7 @@ _DELETE_CHILDREN = (
         for table in ("graph_similar_artist", "graph_artist_tag", "graph_artist_top_track")
     ),
     text(
-        "DELETE FROM graph_track_duration WHERE provider = 'listenbrainz' AND source = 'top_recordings' "
+        f"DELETE FROM graph_track_duration WHERE provider = 'listenbrainz' AND source = '{SOURCE_TOP_RECORDINGS}' "
         "AND artist_key = ANY(CAST(:keys AS text[]))"
     ),
 )

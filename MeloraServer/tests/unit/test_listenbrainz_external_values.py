@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.exc import DataError, DBAPIError
 
+from melora.catalog.normalization import normalize_name
 from melora.listenbrainz.graph_writer import ClaimedArtist
 from melora.personalization.graph_provider_access import (
     ARTIST_TOP_TRACKS,
@@ -21,6 +22,7 @@ from melora.providers.listenbrainz import (
     ListenBrainzStatus,
     TopRecording,
     TopRecordingsResult,
+    _clean_text,
     _parse_artist_tags,
     _parse_recording_metadata,
     _parse_similar_artists,
@@ -35,23 +37,58 @@ def _body(value: object) -> bytes:
     return json.dumps(value).encode()
 
 
-def test_similares_quita_nul_y_control_y_acota_la_longitud() -> None:
+def test_similares_quita_nul_y_control_y_salta_el_nombre_que_supera_la_longitud() -> None:
     long_name = "x" * (MAX_EXTERNAL_TEXT_LENGTH + 100)
+    exact_name = "y" * MAX_EXTERNAL_TEXT_LENGTH
     parsed = _parse_similar_artists(
         _body(
             [
-                {"artist_mbid": "a", "name": "Pink\u0000 Fl\noyd\u0007", "score": 2},
+                {"artist_mbid": "a", "name": "Pink\u0000 Floyd\u0007", "score": 2},
                 {"artist_mbid": "b", "name": long_name, "score": 1},
+                {"artist_mbid": "c", "name": exact_name, "score": 1},
             ]
         )
     )
     assert parsed is not None
-    assert parsed[0].name == "Pink Floyd"
-    assert len(parsed[1].name) == MAX_EXTERNAL_TEXT_LENGTH
+    assert [(item.mbid, item.name) for item in parsed] == [("a", "Pink Floyd"), ("c", exact_name)]
 
 
-def test_similares_con_un_nombre_que_queda_vacio_es_forma_inesperada() -> None:
-    assert _parse_similar_artists(_body([{"artist_mbid": "a", "name": "\u0000\u0001", "score": 1}])) is None
+def test_el_espacio_de_control_pasa_a_espacio_y_la_clave_normalizada_no_cambia() -> None:
+    for raw in ("Pink\nFloyd", "Pink\tFloyd", "Pink\r\nFloyd", "Pink\x1fFloyd", "Pink\x85Floyd", "AC/DC", "Beyoncé"):
+        cleaned = _clean_text(raw)
+        assert cleaned is not None
+        assert normalize_name(cleaned) == normalize_name(raw)
+    assert normalize_name(_clean_text("Pink\nFloyd") or "") == "pink floyd"
+
+
+def test_un_texto_que_supera_el_tope_se_descarta_en_vez_de_cortarse() -> None:
+    assert _clean_text("x" * (MAX_EXTERNAL_TEXT_LENGTH + 1)) is None
+    assert _clean_text("x" * MAX_EXTERNAL_TEXT_LENGTH) == "x" * MAX_EXTERNAL_TEXT_LENGTH
+
+
+def test_se_quitan_los_caracteres_de_formato_pero_no_el_zwj_y_se_normaliza_a_nfc() -> None:
+    assert _clean_text("Ab\u202ec\u200bd") == "Abcd"
+    family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    assert _clean_text(family) == family
+    assert _clean_text("Cafe\u0301") == "Caf\u00e9"
+
+
+def test_similares_salta_el_vecino_cuyo_nombre_queda_vacio_y_devuelve_los_demas() -> None:
+    parsed = _parse_similar_artists(
+        _body(
+            [
+                {"artist_mbid": "a", "name": "\u0000\u0001", "score": 5},
+                {"artist_mbid": "b", "name": "Ok", "score": 2},
+            ]
+        )
+    )
+    assert parsed is not None
+    assert [(item.mbid, item.name, item.score) for item in parsed] == [("b", "Ok", 1.0)]
+
+
+def test_similares_con_un_score_entero_enorme_es_forma_inesperada_sin_lanzar() -> None:
+    body = b'[{"artist_mbid": "a", "name": "Ok", "score": 1' + b"0" * 400 + b"}]"
+    assert _parse_similar_artists(body) is None
 
 
 def test_un_sustituto_suelto_no_pasa() -> None:
@@ -147,19 +184,31 @@ async def test_un_error_de_integridad_de_la_escritura_no_se_traga() -> None:
     store = _Store(DBAPIError("INSERT", {}, _Orig("23505")))
     reader = ListenBrainzArtistReader(provider=_Provider(), store=store, health=_Health())
 
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError) as raised:
         await reader.run_turn(_access(), token="token-de-prueba")
 
+    assert raised.value.orig.sqlstate == "23505"
+    assert store.deferred == []
+
+
+async def test_un_error_de_datos_que_no_viene_de_valores_externos_se_relanza() -> None:
+    store = _Store(DBAPIError("INSERT", {}, _Orig("22P02")))
+    reader = ListenBrainzArtistReader(provider=_Provider(), store=store, health=_Health())
+
+    with pytest.raises(DBAPIError) as raised:
+        await reader.run_turn(_access(), token="token-de-prueba")
+
+    assert raised.value.orig.sqlstate == "22P02"
     assert store.deferred == []
 
 
 @pytest.mark.parametrize(
     "error",
     [DataError("INSERT", {}, Exception("NUL")), DBAPIError("INSERT", {}, _Orig("22021"))],
-    ids=["data_error", "sqlstate_clase_22"],
+    ids=["data_error", "sqlstate_22021"],
 )
 async def test_un_data_error_de_la_escritura_se_trata_como_malformed_y_el_turno_no_aborta(
-    error: DBAPIError,
+    error: DBAPIError, caplog: pytest.LogCaptureFixture
 ) -> None:
     access = _access()
     store, health = _Store(error), _Health()
@@ -167,7 +216,11 @@ async def test_un_data_error_de_la_escritura_se_trata_como_malformed_y_el_turno_
         provider=_Provider(), store=store, health=health, clock=lambda: datetime(2026, 1, 1, tzinfo=UTC)
     )
 
-    turn = await reader.run_turn(access, token="token-de-prueba")
+    with caplog.at_level("WARNING", logger="melora.worker.listenbrainz_reader"):
+        turn = await reader.run_turn(access, token="token-de-prueba")
+
+    assert "listenbrainz.write_data_error capability=artist_top_tracks sqlstate=" in caplog.text
+    assert "Song" not in caplog.text
 
     assert turn.rows_written == 0
     assert store.deferred and store.deferred[0][0] == "top_tracks"
