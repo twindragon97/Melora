@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+from sqlalchemy import text
+
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization import mix_publisher_store
 from melora.personalization.batch_plan import DAILY, DEEP_CUTS, DISCOVERY
 from melora.personalization.mix_publisher_store import PostgresMixPublisherStore
 from tests.integration.test_readiness_evaluator import E, e  # noqa: F401  (fixture `e`)
@@ -180,6 +184,33 @@ async def test_con_la_guarda_cambiada_no_se_escribe_nada(e: E) -> None:
     assert await e.count("mix", g) == 1
     assert (await mix_row(e, first.mix_id))["current_generation"] == 1
     assert await items(e, first.mix_id, 1) == pool[:12]
+
+
+async def test_sin_cuenta_no_se_publica_nada_y_no_se_lanza(e: E) -> None:
+    gone = LinkGuard(uuid.uuid4(), None)
+    store = PostgresMixPublisherStore(e.worker)
+    pool = await tracks(e, 12)
+
+    assert (await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is False
+    assert (await store.append(gone, (DISCOVERY, 0), pool)).published is False
+    assert (await store.publish_regeneration(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)).published is False
+    assert await store.remove_surplus_daily(gone, ()) == ()
+    assert await e.q("SELECT 1 FROM mix WHERE user_id = :u", u=gone.user_id) == []
+
+
+async def test_la_cuenta_borrada_tras_la_lectura_cae_en_la_clave_foranea_y_no_se_publica(
+    e: E, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = LinkGuard(uuid.uuid4(), None)
+    store = PostgresMixPublisherStore(e.worker)
+    pool = await tracks(e, 12)
+    # La lectura dice que la cuenta existe y el `INSERT` descubre que ya no: el borrado llegó en medio.
+    monkeypatch.setattr(mix_publisher_store, "_READ_USER", text("SELECT 1"))
+
+    result = await store.publish_initial(gone, (DISCOVERY, 0), pool, jitter_fraction=0.0)
+
+    assert result.published is False and result.link_lost is True
+    assert await e.q("SELECT 1 FROM mix WHERE user_id = :u", u=gone.user_id) == []
 
 
 async def test_dos_usuarios_no_se_mezclan(e: E) -> None:

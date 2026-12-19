@@ -54,7 +54,7 @@ _PARTIAL_RADIO_SQL = (
 _CLAIM_NEXT = text(
     "WITH candidate AS ("
     " SELECT s.user_id, l.lastfm_username_key FROM mix_generation_state s"
-    " JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'"
+    " LEFT JOIN lastfm_link l ON l.user_id = s.user_id AND l.status = 'linked'"
     " WHERE (s.demand <> 'none' OR " + _PARTIAL_RADIO_SQL + ") AND s.not_before <= now()"
     " ORDER BY NOT " + _UNBUILT_RADIO_SQL + ","
     " EXISTS (SELECT 1 FROM mix m WHERE m.user_id = s.user_id), s.last_turn_at ASC NULLS FIRST"
@@ -75,15 +75,12 @@ _REQUEST_INITIAL = text(
     "WHERE mix_generation_state.demand = 'none'"
 )
 # Barrido de arranque: quien ya era `ready` antes de que existiera esta tabla (o cuyo cruce no dejó fila) no tiene
-# demanda. Mismo reparto al azar que `_REQUEST_INITIAL`; `random()` se evalúa por fila.
-# `FOR SHARE OF l`: la purga de instancia toma `lastfm_link` en EXCLUSIVE; sin él se podría ver un vínculo anterior
-# a su commit y dejar una fila huérfana.
+# demanda. Mismo reparto al azar que `_REQUEST_INITIAL`; `random()` se evalúa por fila. No exige vínculo de Last.fm.
 _BOOTSTRAP_MISSING = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) "
     "SELECT r.user_id, 'initial', now() + random() * make_interval(secs => CAST(:jitter_seconds AS double precision)) "
     "FROM personalization_readiness r "
-    "JOIN lastfm_link l ON l.user_id = r.user_id AND l.status = 'linked' "
-    "WHERE r.engine_state = 'ready' FOR SHARE OF l "
+    "WHERE r.engine_state = 'ready' "
     "ON CONFLICT (user_id) DO NOTHING"
 )
 _RECORD_TURN = text(
@@ -106,7 +103,8 @@ class ClaimedTurn:
     """A quién le toca: lo justo para construir el `LinkGuard` del turno."""
 
     user_id: uuid.UUID
-    username_key: str
+    #: `None` si el usuario no tiene Last.fm vinculado.
+    username_key: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +157,7 @@ class PostgresGenerationStateStore:
             await request_initial_on(connection, user_id, jitter)
 
     async def bootstrap_missing_states(self, jitter: timedelta = INITIAL_GENERATION_JITTER) -> int:
-        """Pide la generación inicial de quien está `ready` y vinculado y aún no tiene fila; devuelve cuántos."""
+        """Pide la generación inicial de quien está `ready` y aún no tiene fila; devuelve cuántos."""
         async with self._engine.begin() as connection:
             result = await connection.execute(_BOOTSTRAP_MISSING, {"jitter_seconds": jitter.total_seconds()})
         return result.rowcount

@@ -58,9 +58,9 @@ _SEED_QUERIES = {
     RadioEntryKind.ALBUM: _SEED_FROM_ALBUM,
     RadioEntryKind.ARTIST: _SEED_FROM_ARTIST,
 }
-# `FOR SHARE`: la desvinculación toma `lastfm_link FOR UPDATE` y luego borra `mix`; sin este cerrojo la radio
-# podía comitar su INSERT después y dejar una `on_demand` huérfana que la purga ya no ve.
-_IS_LINKED = text("SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' FOR SHARE")
+# `FOR SHARE`: el borrado de la cuenta toma `app_user FOR UPDATE` y luego borra `mix`; sin este cerrojo la radio
+# podía comitar su INSERT después y dejar una `on_demand` huérfana.
+_USER_EXISTS = text("SELECT 1 FROM app_user WHERE id = :user_id FOR SHARE")
 _LOCK_EXISTING = text(
     "SELECT id, next_due_at, is_filling, "
     "(SELECT count(*) FROM mix_item mi WHERE mi.mix_id = mix.id AND mi.generation = mix.current_generation) "
@@ -213,12 +213,12 @@ async def request_radio(
     seed = await _seed_of(connection, entry_kind, entry_id)
     if seed is None:
         return RadioOutcome(RadioStatus.ENTRY_NOT_FOUND)
-    # Primero la serialización por usuario y luego el vínculo: sin ella dos peticiones con semillas distintas
+    # Primero la serialización por usuario y luego la cuenta: sin ella dos peticiones con semillas distintas
     # cuentan cada una sin ver la fila sin comitar de la otra y ninguna desaloja.
     await acquire_radio_request_lock(
         connection, objid=_lock_objid(user_id), lock_timeout_ms=_REQUEST_LOCK_TIMEOUT_MS
     )
-    if (await connection.execute(_IS_LINKED, {"user_id": user_id})).first() is None:
+    if (await connection.execute(_USER_EXISTS, {"user_id": user_id})).first() is None:
         return RadioOutcome(RadioStatus.LINK_MISSING)
 
     params = {

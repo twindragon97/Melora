@@ -59,14 +59,12 @@ _CAPABILITY_LABELS = (
 )
 _CAPABILITY_ORDER = tuple(capability for capability, _ in _CAPABILITY_LABELS)
 
-# Mismo criterio que `_BOOTSTRAP_MISSING` (generation_state_store): sólo quien está `ready` y vinculado. Sin esto la
-# orden crearía una fila de demanda para alguien a quien el worker no debe generarle nada. `FOR SHARE OF l`: ver
-# `_BOOTSTRAP_MISSING`; la purga de instancia no debe dejar una fila huérfana tras de sí.
+# Mismo criterio que `_BOOTSTRAP_MISSING` (generation_state_store): sólo quien está `ready`. Sin esto la orden
+# crearía una fila de demanda para alguien a quien el worker no debe generarle nada.
 _REQUEST_GENERATION = text(
     "INSERT INTO mix_generation_state (user_id, demand, not_before) "
     "SELECT r.user_id, 'initial', now() FROM personalization_readiness r "
-    "JOIN lastfm_link l ON l.user_id = r.user_id AND l.status = 'linked' "
-    "WHERE r.user_id = :user_id AND r.engine_state = 'ready' FOR SHARE OF l "
+    "WHERE r.user_id = :user_id AND r.engine_state = 'ready' "
     "ON CONFLICT (user_id) DO UPDATE SET not_before = now() RETURNING demand"
 )
 _SELECT_STATE = text(

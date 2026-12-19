@@ -9,9 +9,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
+import pytest
+from sqlalchemy import text
+
 from melora.catalog.normalization import normalize_name
 from melora.lastfm.personalization_notify import PERSONALIZATION_MIXES_CHANNEL
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization import recommendation_store
 from melora.personalization.recommendation_store import PostgresRecommendationStore
 from tests.integration.seed_playback import enlazar, insertar_asset
 from tests.integration.test_readiness_evaluator import NOW, E, e  # noqa: F401  (fixture `e`)
@@ -54,6 +58,28 @@ async def test_guarda_y_reemplaza_el_conjunto_anterior(e: E) -> None:  # noqa: F
 
     assert await store.save_quick_picks(guard, tracks[2:8]) is True
     assert await _saved(e, guard) == tracks[2:8]
+
+
+async def test_sin_cuenta_no_se_guarda_nada_y_no_se_lanza(e: E) -> None:  # noqa: F811
+    gone = LinkGuard(uuid.uuid4(), None)
+    store = PostgresRecommendationStore(e.worker)
+    tracks = await _tracks(e, 6)
+
+    assert await store.save_quick_picks(gone, tracks) is False
+    assert await store.save_because(gone, "artista", "Artista", ()) is False
+    assert await e.q("SELECT 1 FROM recommendation_set WHERE user_id = :u", u=gone.user_id) == []
+
+
+async def test_la_cuenta_borrada_tras_la_lectura_cae_en_la_clave_foranea_y_no_se_guarda(  # noqa: F811
+    e: E, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone = LinkGuard(uuid.uuid4(), None)
+    store = PostgresRecommendationStore(e.worker)
+    tracks = await _tracks(e, 6)
+    monkeypatch.setattr(recommendation_store, "_READ_USER", text("SELECT 1"))
+
+    assert await store.save_quick_picks(gone, tracks) is False
+    assert await e.q("SELECT 1 FROM recommendation_set WHERE user_id = :u", u=gone.user_id) == []
 
 
 async def test_con_menos_de_cuatro_borra_lo_anterior(e: E) -> None:  # noqa: F811

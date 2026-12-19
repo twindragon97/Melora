@@ -26,16 +26,19 @@ _T0 = datetime(2026, 11, 5, 12, 0, tzinfo=UTC)
 
 
 class _ConexionFalsa:
-    """Responde al `SELECT` de vínculo y de la radio existente y anota las sentencias de escritura."""
+    """Responde al `SELECT` de la cuenta y de la radio existente y anota las sentencias de escritura."""
 
-    def __init__(self, existing: Any) -> None:
+    def __init__(self, existing: Any, *, user_exists: bool = True) -> None:
         self._existing = existing
+        self._user_exists = user_exists
+        self.sentencias: list[str] = []
         self.escrituras: list[tuple[str, dict[str, Any]]] = []
 
     async def execute(self, statement: Any, params: dict[str, Any] | None = None) -> Any:
         sql = str(statement)
-        if "lastfm_link" in sql:
-            return SimpleNamespace(first=lambda: (1,))
+        self.sentencias.append(sql)
+        if "FROM app_user" in sql:
+            return SimpleNamespace(first=lambda: (1,) if self._user_exists else None)
         if "FOR UPDATE" in sql and "FROM mix WHERE" in sql:
             return SimpleNamespace(first=lambda: self._existing)
         self.escrituras.append((sql, params or {}))
@@ -43,13 +46,18 @@ class _ConexionFalsa:
 
 
 async def _pedir_radio_existente(
-    monkeypatch: pytest.MonkeyPatch, *, item_count: int, is_filling: bool, due_in: timedelta
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    item_count: int,
+    is_filling: bool,
+    due_in: timedelta,
+    user_exists: bool = True,
 ) -> tuple[Any, _ConexionFalsa]:
     mix_id = uuid.uuid4()
     existing = SimpleNamespace(
         id=mix_id, next_due_at=_T0 + due_in, is_filling=is_filling, item_count=item_count
     )
-    connection = _ConexionFalsa(existing)
+    connection = _ConexionFalsa(existing, user_exists=user_exists)
 
     async def semilla(*_: Any) -> Any:
         return seed_from_artist_name("AC/DC")
@@ -97,6 +105,25 @@ async def test_pedir_de_nuevo_una_radio_vieja_con_pistas_no_toca_is_filling(
     )
     assert outcome.status is RadioStatus.REGENERATING
     assert _reabre_en_llenado(connection) == []
+
+
+@pytest.mark.asyncio
+async def test_la_guarda_es_la_cuenta_y_no_el_vinculo_de_lastfm(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome, connection = await _pedir_radio_existente(
+        monkeypatch, item_count=7, is_filling=False, due_in=timedelta(hours=1)
+    )
+    assert outcome.status is RadioStatus.FRESH
+    assert not any("lastfm_link" in sql for sql in connection.sentencias)
+    assert any("FROM app_user" in sql and "FOR SHARE" in sql for sql in connection.sentencias)
+
+
+@pytest.mark.asyncio
+async def test_sin_cuenta_no_se_toca_nada(monkeypatch: pytest.MonkeyPatch) -> None:
+    outcome, connection = await _pedir_radio_existente(
+        monkeypatch, item_count=7, is_filling=False, due_in=timedelta(minutes=-1), user_exists=False
+    )
+    assert outcome.status is RadioStatus.LINK_MISSING
+    assert connection.escrituras == []
 
 
 def test_el_titulo_es_siempre_artista_radio_y_la_clave_es_la_normalizada() -> None:

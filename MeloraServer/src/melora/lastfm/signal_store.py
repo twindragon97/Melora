@@ -112,10 +112,10 @@ _RECORD_FAILURE = text(
 
 @dataclass(frozen=True, slots=True)
 class LinkGuard:
-    """La cuenta con la que se leyó: `lastfm_username_key` capturada al empezar el trabajo."""
+    """La cuenta con la que se leyó: `lastfm_username_key` capturada al empezar el trabajo (`None` sin Last.fm)."""
 
     user_id: UUID
-    username_key: str
+    username_key: str | None
 
 
 @dataclass(frozen=True, slots=True)

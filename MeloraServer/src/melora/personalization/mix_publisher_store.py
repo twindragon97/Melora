@@ -1,8 +1,8 @@
 """SQL del publicador de mixes.
 
 Escribe en `mix` y `mix_item`, y tras cada escritura publica el estado y avisa a los clientes. Toda publicación
-abre su transacción tomando `lastfm_link FOR SHARE` con la `username_key` con la que empezó el turno (el mismo
-patrón que `signal_store`): si el vínculo cambió o ya no está `linked`, se descarta todo y se devuelve «no publicado».
+abre su transacción comprobando, sin cerrojo, que la cuenta existe: si ya no está, se descarta todo y se devuelve
+«no publicado». Si la cuenta se borra después de esa lectura, falla la clave foránea del `INSERT` y se trata igual.
 Las pistas llegan ya seleccionadas y con el tope por artista aplicado; aquí sólo se comprueban el mínimo y el
 máximo. Sin registros: nada de aquí debe salir a un log.
 """
@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from melora.lastfm.personalization_notify import SCOPE_MIXES, notify_mixes_invalidated
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
+from melora.personalization.account_gone import when_account_gone
 from melora.personalization.assembly import (
     ARTIST_SEED_MAX_TRACKS,
     DAILY_MAX_TRACKS_PER_ARTIST,
@@ -66,10 +67,9 @@ _MAX_TRACKS_PER_ARTIST = {
 GENERATIONS_KEPT_BEHIND = 2
 FIRST_GENERATION = 1
 
-_LOCK_LINK = text(
-    "SELECT 1 FROM lastfm_link WHERE user_id = :user_id AND status = 'linked' "
-    "AND lastfm_username_key = :username_key FOR SHARE"
-)
+# Lectura sin cerrojo: el worker no puede bloquear `app_user`. La carrera con el borrado de la cuenta la resuelve
+# la clave foránea del `INSERT` (ver `account_gone`).
+_READ_USER = text("SELECT 1 FROM app_user WHERE id = :user_id")
 # Dos identidades (0051): los tres antiguos por `(kind, slot)` y los de semilla por `(kind, origin, seed_key)`.
 # Con mixes sembrados (slot = 0) el filtro por `slot` solo devolvería varias filas, y bloquearía las que no toca.
 _LOCK_MIX_UNSEEDED = text(
@@ -236,6 +236,7 @@ class PostgresMixPublisherStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
+    @when_account_gone(_LINK_LOST)
     async def publish_initial(
         self,
         guard: LinkGuard,
@@ -290,6 +291,7 @@ class PostgresMixPublisherStore:
             await self._announce(connection, guard)
             return PublishResult(True, mix_id, len(tracks))
 
+    @when_account_gone(_LINK_LOST)
     async def append(self, guard: LinkGuard, ref: MixRef, track_ids: Sequence[uuid.UUID]) -> PublishResult:
         """Llenado: añade al final de la vigente lo que falte hasta 25. No toca `generated_at`."""
         async with self._engine.begin() as connection:
@@ -332,6 +334,7 @@ class PostgresMixPublisherStore:
             await self._announce(connection, guard)
             return PublishResult(True, mix_id, total)
 
+    @when_account_gone(_LINK_LOST)
     async def publish_regeneration(
         self,
         guard: LinkGuard,
@@ -489,9 +492,7 @@ class PostgresMixPublisherStore:
 
     @staticmethod
     async def _link_holds(connection: AsyncConnection, guard: LinkGuard) -> bool:
-        row = await connection.execute(
-            _LOCK_LINK, {"user_id": guard.user_id, "username_key": guard.username_key}
-        )
+        row = await connection.execute(_READ_USER, {"user_id": guard.user_id})
         return row.first() is not None
 
     @staticmethod
