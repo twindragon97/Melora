@@ -368,7 +368,13 @@ def test_otra_cuenta_tras_auth_error_purga_loved_despues_de_los_mixes() -> None:
 def test_la_misma_cuenta_tras_auth_error_conserva_todo() -> None:
     connection = _relink(_Row(lastfm_username_key="otra", status="auth_error"))
     assert "lastfm_loved_purge_user" not in " ".join(connection.statements())
-    assert not any("personalization" in sql or "lastfm_signal_sync" in sql for sql in connection.statements())
+    # Vincular sólo adelanta la próxima evaluación; no borra ni toca nada más de las señales.
+    touched = [
+        sql
+        for sql in connection.statements()
+        if "personalization" in sql or "lastfm_signal_sync" in sql
+    ]
+    assert touched == ["UPDATE personalization_readiness SET next_eval_at = now() WHERE user_id = :user_id"]
     assert connection.notifications() == []
 
 

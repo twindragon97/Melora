@@ -184,6 +184,9 @@ _INSERT_LINK = text(
     "session_key_ciphertext, session_key_key_version, status) "
     "VALUES (:user_id, :username, :username_key, :ciphertext, :key_version, 'linked')"
 )
+_EVALUATE_READINESS_NOW = text(
+    "UPDATE personalization_readiness SET next_eval_at = now() WHERE user_id = :user_id"
+)
 _LIVE_PENDING = text(
     "SELECT 1 FROM lastfm_link_pending "
     "WHERE user_id = :user_id AND outcome IS NULL AND expires_at > now()"
@@ -365,6 +368,9 @@ class PendingTurn:
                 self._user_id,
                 *discarded,
             )
+        # La fila de disponibilidad ya existe para todo usuario: sin adelantarla, la primera evaluación
+        # con señales esperaría al siguiente barrido.
+        await self._connection.execute(_EVALUATE_READINESS_NOW, {"user_id": self._user_id})
         await self._connection.execute(_DELETE_PENDING, {"user_id": self._user_id})
         await self._audit(linked_entry)
         return True

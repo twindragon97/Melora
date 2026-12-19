@@ -155,6 +155,38 @@ async def test_sin_vinculo_previo_no_se_toca_nada(stack: Stack, store: LastFmLin
     assert {row_id: row["state"] for row_id, row in rows.items()} == {ids[state]: state for state in ids}
 
 
+async def test_vincular_adelanta_la_evaluacion_de_la_disponibilidad_existente(
+    stack: Stack, store: LastFmLinkStore
+) -> None:
+    user_id, _ = await stack.login()
+    async with stack.engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO personalization_readiness (user_id, engine_state, published_state, reason_code, "
+                "dimensions, next_eval_at) VALUES (:u, 'insufficient', 'insufficient', 'insufficient_signals', "
+                "CAST('{}' AS jsonb), now() + interval '6 hours')"
+            ),
+            {"u": user_id},
+        )
+
+    assert await _relink(stack, store, user_id, "Nueva") is True
+
+    row = await stack.one(
+        "SELECT next_eval_at <= now() AS due FROM personalization_readiness WHERE user_id = :u", u=user_id
+    )
+    assert row is not None and row["due"] is True
+
+
+async def test_vincular_sin_fila_de_disponibilidad_no_falla_ni_la_crea(
+    stack: Stack, store: LastFmLinkStore
+) -> None:
+    user_id, _ = await stack.login()
+
+    assert await _relink(stack, store, user_id, "Nueva") is True
+
+    assert await stack.count("SELECT count(*) FROM personalization_readiness WHERE user_id = :u", u=user_id) == 0
+
+
 async def test_un_lote_en_vuelo_aplica_cero_filas_tras_cambiar_de_cuenta(stack: Stack) -> None:
     user_id, _ = await stack.login()
     await stack.seed_link(user_id, "Orig", "linked")
