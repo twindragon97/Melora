@@ -91,16 +91,22 @@ def _turn(connection: _Connection) -> PendingTurn:
     return PendingTurn(connection, _USER, None, AttendStatus.LOCKED, b"ct", 1)  # type: ignore[arg-type]
 
 
+async def _turn_with_locks(connection: _Connection) -> PendingTurn:
+    turn = _turn(connection)
+    assert await turn.take_user_locks() is True
+    return turn
+
+
 async def test_cuenta_ya_de_otro_se_detecta_por_constraint_name_no_por_el_texto() -> None:
     connection = _Connection(_integrity_error("uq_lastfm_link_username_key", mention_in_text=False))
-    assert await _turn(connection).complete("x", b"sk", 1) is False
+    assert await (await _turn_with_locks(connection)).complete("x", b"sk", 1) is False
     assert not any(sql.startswith("DELETE FROM lastfm_link_pending") for sql in connection.executed)
 
 
 async def test_otra_integrity_error_se_relanza_sin_detail_ni_causa(caplog) -> None:
     connection = _Connection(_integrity_error("ck_lastfm_link_username_not_empty"))
     with caplog.at_level(logging.DEBUG), pytest.raises(LastFmLinkIntegrityError) as raised:
-        await _turn(connection).complete("x", b"sk", 1)
+        await (await _turn_with_locks(connection)).complete("x", b"sk", 1)
     rendered = "".join(traceback.format_exception(raised.value)) + caplog.text
     assert "secretaccount" not in rendered and "DETAIL" not in rendered
     assert "ck_lastfm_link_username_not_empty" in str(raised.value)
@@ -109,15 +115,24 @@ async def test_otra_integrity_error_se_relanza_sin_detail_ni_causa(caplog) -> No
 async def test_carrera_start_confirm_pk_ya_vinculado_cierra_el_pendiente_sin_500() -> None:
     """El `NOT EXISTS` de `start` vio la instantánea anterior: el pendiente nuevo choca con un `linked` existente."""
     connection = _Connection(_integrity_error("lastfm_link_pkey"))
-    assert await _turn(connection).complete("x", b"sk", 1) is True
+    assert await (await _turn_with_locks(connection)).complete("x", b"sk", 1) is True
     assert connection.executed[-1].startswith("DELETE FROM lastfm_link_pending")
 
 
-async def test_sin_las_claves_la_confirmacion_sale_ocupada_y_no_escribe_nada(monkeypatch) -> None:
+async def test_sin_las_claves_no_se_toman_y_no_se_escribe_nada(monkeypatch) -> None:
     async def not_acquired(*args, **kwargs):
         return False
 
     monkeypatch.setattr(link_store, "try_acquire_personalization_locks", not_acquired)
+    connection = _Connection(None)
+    turn = _turn(connection)
+    assert await turn.take_user_locks() is False
+    with pytest.raises(DatabaseUnavailableError):
+        await turn.complete("x", b"sk", 1)
+    assert connection.executed == []
+
+
+async def test_completar_sin_haber_tomado_las_claves_no_escribe_nada() -> None:
     connection = _Connection(None)
     with pytest.raises(DatabaseUnavailableError):
         await _turn(connection).complete("x", b"sk", 1)

@@ -51,6 +51,7 @@ from melora.platform.field_encryption import (
     decrypt_field,
     encrypt_field,
 )
+from melora.platform.errors import DatabaseUnavailableError
 from melora.platform.keyring import Keyring, KeyPurpose
 from melora.providers.lastfm_client import (
     MANAGE_APPS_URL,
@@ -307,6 +308,13 @@ class LastFmLinkService:
             if turn.status is AttendStatus.BUSY:
                 return None
             assert turn.token_ciphertext is not None and turn.token_key_version is not None
+            # Antes de canjear: el token se gasta al canjearse y, si faltaran las claves después, el
+            # reintento ya no podría. Sin ellas no se llama a Last.fm y el pendiente se conserva. El HTTP
+            # con las claves tomadas sólo bloquea a este usuario y a la purga de instancia.
+            if not await turn.take_user_locks():
+                raise DatabaseUnavailableError(
+                    "No se pudieron tomar las claves de personalización para confirmar el vínculo de Last.fm."
+                )
             try:
                 token = self._decrypt(
                     turn.token_ciphertext, turn.token_key_version, _pending_ref(user_id)

@@ -55,6 +55,9 @@ class _Turn:
         self.token_key_version = version
         self.age_seconds = store.pending_age_seconds
 
+    async def take_user_locks(self) -> bool:
+        return True
+
     async def complete(self, username, ciphertext, key_version) -> bool:
         self._store.completed.append(self._user_id)
         return True

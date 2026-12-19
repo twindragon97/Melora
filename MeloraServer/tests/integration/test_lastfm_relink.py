@@ -15,9 +15,11 @@ from sqlalchemy import text
 
 from melora.data.advisory_lock import personalization_user_lock_objid
 from melora.data.engine import create_app_engine, create_worker_engine
+from melora.lastfm.link_service import LastFmLinkService
 from melora.lastfm.link_store import AttendStatus, LastFmLinkStore
 from melora.lastfm.scrobble_outbox_store import ScrobbleOutboxStore
 from melora.lastfm.scrobble_outcome import BatchPlan, OutboxState, RowPlan
+from melora.platform.config import LastFmCredentials
 from melora.platform.errors import DatabaseUnavailableError
 from tests.integration.seed_playback import insertar_pista
 from tests.integration.test_lastfm_t2 import Stack, _migrated, stack  # noqa: F401
@@ -92,6 +94,7 @@ async def _relink(stack: Stack, store: LastFmLinkStore, user_id: uuid.UUID, user
     await stack.seed_pending(user_id, token=f"tokRelink{uuid.uuid4().hex[:8]}")
     async with store.attend_pending(user_id, None) as turn:
         assert turn.status is AttendStatus.LOCKED
+        assert await turn.take_user_locks()
         return await turn.complete(username, CIPHER, 1)
 
 
@@ -263,10 +266,18 @@ async def test_confirmar_con_la_clave_16_ajena_no_se_interbloquea_con_el_borrado
 ) -> None:
     """El borrado de cuenta toma la 16 y luego espera la fila del pendiente que `attend_pending` ya tiene.
 
-    `complete` no puede esperar a la 16 con esa fila tomada: sale como no disponible y suelta la fila.
+    El turno no puede esperar a la 16 con esa fila tomada: sale como no disponible y suelta la fila, y
+    sobre todo no canjea el token en Last.fm (se gastaría y el reintento ya no podría).
     """
     user_id, _ = await stack.login()
     await stack.seed_pending(user_id, token="tokDeadlock1")
+    service = LastFmLinkService(
+        store,
+        lambda: stack.keyring,
+        lambda: LastFmCredentials("clave-test", "secreto-test"),
+        lambda: "https://melora.test",
+        lambda credentials, public_url: stack.gateway,
+    )
     deleter = await stack.engine.connect()
     deletion = await deleter.begin()
     try:
@@ -274,8 +285,8 @@ async def test_confirmar_con_la_clave_16_ajena_no_se_interbloquea_con_el_borrado
             text("SELECT pg_advisory_xact_lock(16, :objid)"),
             {"objid": personalization_user_lock_objid(user_id)},
         )
-        confirmer = asyncio.create_task(_attend_and_complete(store, user_id, "CuentaNueva"))
-        await asyncio.sleep(0.5)  # el confirmador ya tiene la fila del pendiente y espera la 16
+        confirmer = asyncio.create_task(service.confirm_pending(user_id, None, stack.gateway))
+        await asyncio.sleep(0.5)  # el confirmador ya tiene la fila del pendiente y no consigue la 16
 
         async def delete_pending() -> None:
             await deleter.execute(text("DELETE FROM lastfm_link_pending WHERE user_id = :u"), {"u": user_id})
@@ -290,9 +301,11 @@ async def test_confirmar_con_la_clave_16_ajena_no_se_interbloquea_con_el_borrado
     confirm_outcome, delete_outcome = outcomes
     assert delete_outcome is None, f"el borrado fracasó: {delete_outcome!r}"
     assert isinstance(confirm_outcome, DatabaseUnavailableError), repr(confirm_outcome)
+    assert stack.gateway.session_calls == []
     assert await stack.count("SELECT count(*) FROM lastfm_link WHERE user_id = :u", u=user_id) == 0
 
 
 async def _attend_and_complete(store: LastFmLinkStore, user_id: uuid.UUID, username: str) -> bool:
     async with store.attend_pending(user_id, None) as turn:
+        assert await turn.take_user_locks()
         return await turn.complete(username, CIPHER, 1)

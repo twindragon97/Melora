@@ -204,6 +204,7 @@ class P(E):
         await self.pending(guard)
         async with store.attend_pending(guard.user_id, None) as turn:
             assert turn.status is AttendStatus.LOCKED
+            assert await turn.take_user_locks()
             return await turn.complete(username, b"\x01sk-nueva", 1)
 
     async def claimed_users(self, attempts: int = 12) -> set[uuid.UUID]:

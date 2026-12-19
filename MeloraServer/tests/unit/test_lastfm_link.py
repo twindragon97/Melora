@@ -94,6 +94,10 @@ class _FakeTurn:
         self.token_ciphertext = ct
         self.token_key_version = ver
 
+    async def take_user_locks(self) -> bool:
+        self._store.lock_attempts += 1
+        return self._store.locks_available
+
     async def complete(self, username, ciphertext, key_version) -> bool:
         self._store.complete_attempts.append(ciphertext)
         for user, link in self._store.links.items():
@@ -123,6 +127,8 @@ class _FakeStore:
         self.busy: set[uuid.UUID] = set()
         self.postponed: list[float] = []
         self.complete_attempts: list[bytes] = []
+        self.lock_attempts = 0
+        self.locks_available = True
         self.token_hashes: dict[uuid.UUID, bytes] = {}
         self.rolled_back = False
         self.readiness: dict[uuid.UUID, PublishedReadiness] = {}
@@ -873,6 +879,28 @@ async def test_caida_aplaza_el_pendiente_y_lo_confirma_antes_de_propagar() -> No
     assert link_service.UNAVAILABLE_BACKOFF_SECONDS >= 30
     assert world.store.rolled_back is False  # la excepción sale después de cerrar el turno
     assert world.store.pending[_USER]["live"] is True
+
+
+async def test_sin_las_claves_no_se_canjea_el_token_y_el_pendiente_queda_intacto() -> None:
+    world = _World()
+    _store_pending_live(world)
+    world.store.locks_available = False
+    response = await _confirm(world)
+    assert response.status_code == 503
+    assert world.store.lock_attempts == 1
+    assert world.gateway.session_calls == 0
+    assert world.store.complete_attempts == [] and world.store.postponed == []
+    assert world.store.pending[_USER]["live"] is True and world.store.pending[_USER]["ct"] is not None
+    assert world.store.audit == []
+
+
+async def test_con_las_claves_se_canjea_una_vez_y_se_vincula() -> None:
+    world = _World()
+    _store_pending_live(world)
+    response = await _confirm(world)
+    assert response.status_code == 200
+    assert world.store.lock_attempts == 1 and world.gateway.session_calls == 1
+    assert _USER in world.store.links
 
 
 async def test_plazo_total_vencido_es_unavailable_y_no_pierde_el_pendiente(

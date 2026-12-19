@@ -334,19 +334,28 @@ class PendingTurn:
         self.age_seconds = age_seconds
         self.token_ciphertext = token_ciphertext
         self.token_key_version = token_key_version
+        self._locks_taken = False
+
+    async def take_user_locks(self) -> bool:
+        """Toma las claves de personalización del usuario (17 y 16) hasta el fin de la transacción.
+
+        Se llama antes de canjear el token en Last.fm: el token se gasta al canjearse, así que no se
+        puede canjear para descubrir después que no hay claves. No se espera a la 16 con la fila del
+        pendiente tomada (el borrado de la cuenta toma la 16 y después espera esta fila: esperar sería un
+        interbloqueo), por eso es un intento sin espera. `False`: no se ha tomado nada y el pendiente sigue intacto.
+        """
+        self._locks_taken = await try_acquire_personalization_locks(self._connection, self._user_id)
+        return self._locks_taken
 
     async def complete(self, username: str, ciphertext: bytes, key_version: int) -> bool:
         """Guarda el vínculo y borra el pendiente. `False` si esa cuenta de Last.fm ya es de otro usuario.
 
         En el conflicto no se guarda nada (la `sk` se descarta) y no se sabe a quién pertenece.
+        Exige haber tomado antes las claves con `take_user_locks`.
         """
-        # Las claves no se toman al abrir el turno: éste puede esperar a Last.fm con la fila del pendiente
-        # bloqueada. Y aquí tampoco se espera a la clave 16 con esa fila tomada: el borrado de la cuenta toma
-        # la 16 y después espera esta fila, así que esperar sería un interbloqueo. Si no se consiguen,
-        # no se escribe nada y el pendiente se conserva para el siguiente intento.
-        if not await try_acquire_personalization_locks(self._connection, self._user_id):
+        if not self._locks_taken:
             raise DatabaseUnavailableError(
-                "No se pudieron tomar las claves de personalización para confirmar el vínculo de Last.fm."
+                "No se tomaron las claves de personalización antes de confirmar el vínculo de Last.fm."
             )
         try:
             async with self._connection.begin_nested():

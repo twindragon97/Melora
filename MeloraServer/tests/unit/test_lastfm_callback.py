@@ -64,6 +64,9 @@ class _Turn:
         self.token_ciphertext = ct
         self.token_key_version = ver
 
+    async def take_user_locks(self) -> bool:
+        return True
+
     async def complete(self, username, ciphertext, key_version) -> bool:
         self._store.linked = True
         self._store.pending = None

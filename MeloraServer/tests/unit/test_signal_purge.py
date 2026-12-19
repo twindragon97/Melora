@@ -382,6 +382,11 @@ def test_unlink_sin_vinculo_no_borra_senales_ni_avisa(_no_audit: None) -> None:
 # --- revincular otra cuenta -------------------------------------------------------------------------------
 
 
+async def _take_locks_and_complete(turn: PendingTurn) -> None:
+    assert await turn.take_user_locks()
+    await turn.complete("Otra", b"sk", 1)
+
+
 def _relink(previous: _Row | None) -> _Connection:
     connection = _Connection(
         {
@@ -400,11 +405,11 @@ def _relink(previous: _Row | None) -> _Connection:
     async def acquired(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
         return True
 
-    # `complete` toma las claves sin esperar; el SQL real de tomarlas lo cubre la integración.
+    # `take_user_locks` las toma sin esperar; el SQL real de tomarlas lo cubre la integración.
     link_store.try_acquire_personalization_locks, saved_locks = acquired, link_store.try_acquire_personalization_locks
     try:
         turn = PendingTurn(connection, USER, None, AttendStatus.LOCKED, b"ct", 1)  # type: ignore[arg-type]
-        asyncio.run(turn.complete("Otra", b"sk", 1))
+        asyncio.run(_take_locks_and_complete(turn))
     finally:
         link_store.try_acquire_personalization_locks = saved_locks
         link_store.load_audit_actor = saved
