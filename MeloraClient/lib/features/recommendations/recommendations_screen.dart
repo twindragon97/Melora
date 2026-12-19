@@ -30,16 +30,20 @@ class RecommendationsScreen extends ConsumerWidget {
     final LastFmStatus lastFm = ref.watch(lastFmControllerProvider);
     // `unknown` es «aún no leído»: el servicio se lista sin estado en vez de
     // enseñar un vacío que parecería un fallo.
-    // Mientras la lista del servidor no llega, o si el servidor es anterior y
-    // no la tiene, manda lo que dice `/me/lastfm`, como antes.
-    final RecommendationProvidersResult? providers = ref
-        .watch(recommendationProvidersProvider)
-        .asData
-        ?.value;
+    // Sólo un servidor anterior, sin la lista, deja que `/me/lastfm` decida si
+    // se lista Last.fm; con la lista en espera o fallida sólo cuenta un vínculo
+    // que ya existe.
+    final AsyncValue<RecommendationProvidersResult> async = ref.watch(
+      recommendationProvidersProvider,
+    );
+    final RecommendationProvidersResult? providers = async.value;
     final RecommendationProvidersLoaded? loaded =
         providers is RecommendationProvidersLoaded ? providers : null;
-    final bool isLoading = providers == null;
-    final bool hasFailed = providers is RecommendationProvidersUnavailable;
+    // Durante una recarga el valor anterior puede conservarse o no: la espera
+    // se lee del estado de carga, no de que falte el valor.
+    final bool isWaiting = async.isLoading;
+    final bool hasFailed =
+        providers is RecommendationProvidersUnavailable || async.hasError;
     // Un vínculo existente sigue listado aunque la instancia ya no ofrezca
     // Last.fm: es la única vía para verlo y desvincularlo.
     final bool hasLastFmLink = switch (lastFm.linkState) {
@@ -48,11 +52,14 @@ class RecommendationsScreen extends ConsumerWidget {
       LastFmLinkState.authError => true,
       _ => false,
     };
-    final bool isLastFmListed = hasFailed
-        ? false
-        : loaded == null
-        ? lastFm.linkState != LastFmLinkState.notConfigured
-        : loaded.byId(RecommendationProviderId.lastfm) != null || hasLastFmLink;
+    final bool isLastFmListed = switch (providers) {
+      RecommendationProvidersNotSupported() =>
+        lastFm.linkState != LastFmLinkState.notConfigured,
+      RecommendationProvidersLoaded() =>
+        providers.byId(RecommendationProviderId.lastfm) != null ||
+            hasLastFmLink,
+      _ => hasLastFmLink,
+    };
     final RecommendationProvider? listenBrainz = loaded?.byId(
       RecommendationProviderId.listenbrainz,
     );
@@ -83,18 +90,41 @@ class RecommendationsScreen extends ConsumerWidget {
       largeTitle: true,
       lead: AppStrings.recommendationsSub,
       children: <Widget>[
-        if (rows.isNotEmpty)
-          SettingsGroup(shell: shell, rows: rows)
-        else if (hasFailed) ...<Widget>[
-          Text(AppStrings.homeLoadError, style: AppTypography.body),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => ref.invalidate(recommendationProvidersProvider),
-              child: Text(AppStrings.retry),
+        if (rows.isNotEmpty) SettingsGroup(shell: shell, rows: rows),
+        if (hasFailed)
+          Semantics(
+            container: true,
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(AppStrings.homeLoadError, style: AppTypography.body),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: isWaiting
+                      ? const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        )
+                      : TextButton(
+                          onPressed: () =>
+                              ref.invalidate(recommendationProvidersProvider),
+                          child: Text(AppStrings.retry),
+                        ),
+                ),
+              ],
             ),
-          ),
-        ] else if (!isLoading)
+          )
+        else if (providers == null)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 16),
+            child: Center(child: CircularProgressIndicator()),
+          )
+        else if (rows.isEmpty)
           Text(AppStrings.recommendationsEmpty, style: AppTypography.body),
       ],
     );

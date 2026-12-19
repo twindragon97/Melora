@@ -216,7 +216,7 @@ void main() {
         expect(opened, <Uri>[Uri.parse('https://listenbrainz.org')]);
       });
 
-      testWidgets('género con ListenBrainz en pausa: sin pie', (
+      testWidgets('género con ListenBrainz en pausa: conserva el pie', (
         WidgetTester tester,
       ) async {
         await _pump(
@@ -226,6 +226,22 @@ void main() {
           providers: <Map<String, dynamic>>[
             _providerJson('listenbrainz', 'paused'),
             _providerJson('lastfm', 'active'),
+          ],
+        );
+
+        expect(find.text('Canción 1'), findsOneWidget);
+        expect(footer, findsOneWidget);
+      });
+
+      testWidgets('género con ListenBrainz no disponible: sin pie', (
+        WidgetTester tester,
+      ) async {
+        await _pump(
+          tester,
+          shell,
+          kind: 'genre',
+          providers: <Map<String, dynamic>>[
+            _providerJson('listenbrainz', 'unavailable'),
           ],
         );
 

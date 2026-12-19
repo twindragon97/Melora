@@ -84,8 +84,7 @@ Future<void> _pump(
         lastFmControllerProvider.overrideWith(() => _FixedLastFm(linkState)),
         mixesProvider.overrideWith((Ref ref) async => mixes),
         recommendationProvidersProvider.overrideWith(
-          (Ref ref) =>
-              pendingProviders?.future ?? Future.value(providers!),
+          (Ref ref) => pendingProviders?.future ?? Future.value(providers!),
         ),
       ],
       child: MaterialApp(
@@ -156,6 +155,7 @@ void main() {
         );
         expect(find.text(AppStrings.homeNoMixesTitle), findsOneWidget);
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+        expect(find.text(AppStrings.homeLinkLastFmPrompt), findsNothing);
       });
 
       testWidgets('servidor anterior (404): la tarjeta de siempre', (
@@ -185,6 +185,11 @@ void main() {
           mixes: const <MixSummary>[],
           providers: const RecommendationProvidersNotSupported(),
         );
+        expect(find.text(AppStrings.homeGreetingTitle('')), findsOneWidget);
+        expect(find.text(AppStrings.homeNoServiceTitle), findsOneWidget);
+        expect(find.text(AppStrings.homeNoServiceMessage), findsOneWidget);
+        expect(find.text(AppStrings.homePersonalizeTitle), findsNothing);
+        expect(find.text(AppStrings.homeLinkLastFmPrompt), findsNothing);
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
       });
 
@@ -198,6 +203,7 @@ void main() {
           mixes: const <MixSummary>[],
           providers: const RecommendationProvidersUnavailable(),
         );
+        expect(find.text(AppStrings.homeGreetingTitle('')), findsOneWidget);
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
         expect(find.text(AppStrings.homePersonalizeTitle), findsNothing);
         expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
@@ -216,6 +222,7 @@ void main() {
           mixes: const <MixSummary>[],
           pendingProviders: pending,
         );
+        expect(find.text(AppStrings.homeGreetingTitle('')), findsOneWidget);
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
         expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
         expect(find.text(AppStrings.homeNoServiceTitle), findsNothing);
@@ -231,12 +238,13 @@ void main() {
           shell: shell,
           linkState: LastFmLinkState.notConfigured,
           mixes: const <MixSummary>[],
-          providers: const RecommendationProvidersLoaded(<RecommendationProvider>[
-            RecommendationProvider(
-              id: RecommendationProviderId.listenbrainz,
-              state: RecommendationProviderState.unavailable,
-            ),
-          ]),
+          providers:
+              const RecommendationProvidersLoaded(<RecommendationProvider>[
+                RecommendationProvider(
+                  id: RecommendationProviderId.listenbrainz,
+                  state: RecommendationProviderState.unavailable,
+                ),
+              ]),
         );
         expect(find.text(AppStrings.homeNoServiceTitle), findsOneWidget);
         expect(find.text(AppStrings.homeNoServiceMessage), findsOneWidget);
@@ -270,6 +278,7 @@ void main() {
         expect(find.text(AppStrings.homeWarmingTitle), findsOneWidget);
         expect(find.text(AppStrings.homeNoMixesTitle), findsNothing);
         expect(find.text(AppStrings.homeLinkLastFmButton), findsNothing);
+        expect(find.text(AppStrings.homeLinkLastFmPrompt), findsNothing);
       });
     });
   }

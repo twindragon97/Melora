@@ -610,7 +610,8 @@ class _MixScreenState extends ConsumerState<MixScreen> {
           _SaveMixAsPlaylistButton(mixId: mixId, generation: generation),
       ],
       extraSections: <Widget>[
-        if (mix.kind == MixKind.genre && ref.watch(isListenBrainzActiveProvider))
+        if (mix.kind == MixKind.genre &&
+            ref.watch(showsListenBrainzAttributionProvider))
           MixAttributionFooter(
             horizontalPadding:
                 ref.watch(meloraShellProvider) == MeloraShell.desktop

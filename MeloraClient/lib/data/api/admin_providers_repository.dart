@@ -39,6 +39,8 @@ class ListenbrainzReport {
   final bool isTokenConfigured;
   final List<ListenbrainzCapability> capabilities;
 
+  // Hay que ampliar este conjunto a la vez que el servidor añade capacidades;
+  // las que no estén aquí se descartan en silencio.
   static const Set<String> _knownCapabilityIds = <String>{
     'similar_artists',
     'artist_tags',

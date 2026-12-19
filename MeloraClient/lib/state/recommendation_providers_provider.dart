@@ -43,18 +43,16 @@ bool isProviderWorking(
       state == RecommendationProviderState.paused;
 }
 
-/// ListenBrainz activo: condición del pie de atribución de los mixes de género.
-final Provider<bool> isListenBrainzActiveProvider = Provider.autoDispose<bool>((
-  Ref ref,
-) {
-  final RecommendationProvidersResult? result = ref
-      .watch(recommendationProvidersProvider)
-      .asData
-      ?.value;
-  return result is RecommendationProvidersLoaded &&
-      result.byId(RecommendationProviderId.listenbrainz)?.state ==
-          RecommendationProviderState.active;
-});
+/// Si un mix de género lleva el crédito de ListenBrainz: el servicio está
+/// activo o en pausa, porque en pausa sus datos ya se usaron en el mix.
+final Provider<bool> showsListenBrainzAttributionProvider =
+    Provider.autoDispose<bool>((Ref ref) {
+      final RecommendationProvidersResult? result = ref
+          .watch(recommendationProvidersProvider)
+          .asData
+          ?.value;
+      return isProviderWorking(result, RecommendationProviderId.listenbrainz);
+    });
 
 /// Si la página de un mix lleva «Powered by Last.fm»: Last.fm trabaja en la
 /// lista, o el servidor es anterior y sólo conoce Last.fm. Mientras la lista
@@ -105,14 +103,20 @@ final Provider<HomeNoMixesPlan> homeNoMixesPlanProvider =
           .asData
           ?.value;
       return switch (result) {
-        RecommendationProvidersNotSupported() => HomeNoMixesPlan(
+        // Sin Last.fm configurado un servidor anterior no tiene nada que
+        // ofrecer: vincular sería prometer algo imposible.
+        RecommendationProvidersNotSupported() when !isLastFmConfigured =>
+          const HomeNoMixesPlan(
+            HomeNoMixesKind.noServiceWorking,
+            showsConnect: false,
+          ),
+        RecommendationProvidersNotSupported() => const HomeNoMixesPlan(
           HomeNoMixesKind.legacyLinkLastFm,
-          showsConnect: isLastFmConfigured,
+          showsConnect: true,
         ),
         RecommendationProvidersLoaded() => HomeNoMixesPlan(
           result.providers.any(
-                (RecommendationProvider p) =>
-                    isProviderWorking(result, p.id),
+                (RecommendationProvider p) => isProviderWorking(result, p.id),
               )
               ? HomeNoMixesKind.listenToMusic
               : HomeNoMixesKind.noServiceWorking,

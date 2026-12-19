@@ -106,8 +106,9 @@ ProviderChip listenbrainzChip(ListenbrainzReport report) {
   return ProviderChip.working;
 }
 
-/// Cuántos proveedores piden atención: los que no están en Working,
-/// Configured ni Not configured.
+/// Cuántos proveedores piden atención, ListenBrainz incluido: los que no están
+/// en Working, Configured, Not configured ni No data. «No data» es un estado
+/// tranquilo (aún no hay nada que medir), no cuenta como aviso.
 int providersNeedingAttention(
   List<ProviderReport> reports, {
   ListenbrainzReport? listenbrainz,
