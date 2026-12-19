@@ -323,7 +323,8 @@ async def test_una_semilla_en_dos_proveedores_no_se_duplica_y_su_cobertura_no_su
     for provider in ("lastfm", "listenbrainz"):
         await e.x(
             "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
-            "tags_status) VALUES (:p, :k, :k, 1, 'ok', 'ok')",
+            "tags_status, similar_next_due_at, tags_next_due_at) VALUES (:p, :k, :k, 1, 'ok', 'ok', "
+            "now() + interval '1 day', now() + interval '1 day')",
             p=provider,
             k=key,
         )
@@ -560,7 +561,8 @@ async def test_la_cobertura_no_cuenta_filas_de_lastfm_cuando_esta_en_pro_require
         assert await e.ev.seed_counts(g.user_id) == (1, 0, 0), "sin Pro, las filas viejas de Last.fm no cuentan"
         await e.x(
             "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
-            "tags_status) VALUES ('listenbrainz', :k, :k, 1, 'ok', 'ok')",
+            "tags_status, similar_next_due_at, tags_next_due_at) VALUES ('listenbrainz', :k, :k, 1, 'ok', 'ok', "
+            "now() + interval '1 day', now() + interval '1 day')",
             k=key,
         )
         for index in range(5):
@@ -576,6 +578,111 @@ async def test_la_cobertura_no_cuenta_filas_de_lastfm_cuando_esta_en_pro_require
             "UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1"
         )
         await e.x("DELETE FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key)
+
+
+async def _listenbrainz_seed(e: E, key: str, *, similar_due: str | None, tags_due: str | None) -> None:
+    """Fila de ListenBrainz respondida, con 5 similares y 3 etiquetas; los plazos son expresiones SQL o NULL."""
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, similar_status, "
+        f"tags_status, similar_next_due_at, tags_next_due_at) VALUES ('listenbrainz', :k, :k, 1, 'ok', 'ok', "
+        f"{similar_due or 'NULL'}, {tags_due or 'NULL'})",
+        k=key,
+    )
+    for index in range(5):
+        await e.x(
+            "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+            "VALUES ('listenbrainz', :k, :s, :s, 0.5)",
+            k=key,
+            s=f"{key}-lb{index}",
+        )
+    for index in range(3):
+        await e.x(
+            "INSERT INTO graph_artist_tag (provider, artist_key, tag_key, tag_name, weight) "
+            "VALUES ('listenbrainz', :k, :s, :s, 10)",
+            k=key,
+            s=f"{key}-lbt{index}",
+        )
+
+
+async def _cleanup_listenbrainz(e: E, key: str) -> None:
+    await e.x("DELETE FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key)
+    await e.x("UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1")
+
+
+async def _probed(e: E, user_id: uuid.UUID, key: str) -> bool:
+    async with e.worker.connect() as connection:
+        seeds = await e.ev._read_seeds(connection, user_id)
+    assert seeds.keys == [key]
+    return seeds.probed == 1
+
+
+async def test_las_filas_de_listenbrainz_cuentan_vigentes_y_no_pasada_la_gracia_y_las_de_lastfm_viejas_si(e: E) -> None:
+    g = await rdy_unlinked(e)
+    key = e.key("Caduca")
+    await e.top(g, key, 100)
+    await e.x("UPDATE lastfm_instance_state SET pro_required_since = now(), pro_probe_due_at = now() WHERE id = 1")
+    try:
+        await _listenbrainz_seed(e, key, similar_due="now() + interval '1 day'", tags_due="now() + interval '1 day'")
+        assert await e.ev.seed_counts(g.user_id) == (1, 1, 1), "vigentes: cuentan"
+        assert await _probed(e, g.user_id, key)
+
+        await e.x(
+            "UPDATE graph_artist SET similar_next_due_at = now() - interval '59 days' WHERE provider = 'listenbrainz' "
+            "AND artist_key = :k",
+            k=key,
+        )
+        assert await e.ev.seed_counts(g.user_id) == (1, 1, 1), "dentro de la gracia siguen contando"
+
+        await e.x(
+            "UPDATE graph_artist SET similar_next_due_at = now() - interval '61 days' WHERE provider = 'listenbrainz' "
+            "AND artist_key = :k",
+            k=key,
+        )
+        assert await e.ev.seed_counts(g.user_id) == (1, 0, 1), "similares caducados no cuentan; las etiquetas siguen"
+        assert not await _probed(e, g.user_id, key), "una fila con similares caducados no está sondeada"
+
+        await e.x(
+            "UPDATE graph_artist SET tags_next_due_at = now() - interval '61 days' WHERE provider = 'listenbrainz' "
+            "AND artist_key = :k",
+            k=key,
+        )
+        assert await e.ev.seed_counts(g.user_id) == (1, 0, 0), "etiquetas caducadas no cuentan"
+
+        await e.x(
+            "UPDATE graph_artist SET similar_next_due_at = NULL, tags_next_due_at = NULL WHERE provider = 'listenbrainz' "
+            "AND artist_key = :k",
+            k=key,
+        )
+        assert await e.ev.seed_counts(g.user_id) == (1, 0, 0), "un plazo NULL cuenta como caducado"
+    finally:
+        await _cleanup_listenbrainz(e, key)
+
+
+async def test_las_filas_de_lastfm_con_plazo_viejo_siguen_contando_y_sondeando_si_lastfm_es_legible(e: E) -> None:
+    g = await rdy_unlinked(e)
+    key = e.key("LastfmViejo")
+    await e.top(g, key, 100)
+    await e.graph(key, similars=6, tags=4)
+    await e.x(
+        "UPDATE graph_artist SET similar_next_due_at = now() - interval '400 days', "
+        "tags_next_due_at = now() - interval '400 days' WHERE provider = 'lastfm' AND artist_key = :k",
+        k=key,
+    )
+    assert await e.ev.seed_counts(g.user_id) == (1, 1, 1)
+    assert await _probed(e, g.user_id, key)
+
+
+async def test_una_fila_sondeada_de_lastfm_no_cuenta_como_sondeada_si_lastfm_no_es_legible(e: E) -> None:
+    g = await rdy_unlinked(e)
+    key = e.key("SinPro")
+    await e.top(g, key, 100)
+    await e.graph(key, similars=6, tags=4)
+    assert await _probed(e, g.user_id, key)
+    await e.x("UPDATE lastfm_instance_state SET pro_required_since = now(), pro_probe_due_at = now() WHERE id = 1")
+    try:
+        assert not await _probed(e, g.user_id, key)
+    finally:
+        await e.x("UPDATE lastfm_instance_state SET pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1")
 
 
 # 6. `ready` sólo con un mix publicado -------------------------------------------------------------

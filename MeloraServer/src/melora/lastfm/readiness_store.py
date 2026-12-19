@@ -24,6 +24,13 @@ from melora.catalog.normalization import normalize_name
 from melora.listenbrainz.mbid_map import request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
 from melora.lastfm.gate_store import read_gate_state
+from melora.personalization.graph_freshness import (
+    GRACE_PARAMS,
+    SIMILAR_DUE,
+    TAGS_DUE,
+    child_row_fresh,
+    own_row_fresh,
+)
 from melora.personalization.graph_provider_access import (
     ARTIST_TAGS,
     SIMILAR_ARTISTS,
@@ -108,16 +115,22 @@ _SELECT_LOCAL_30D = text(
 # superviviente de una fusión, igual que `_SELECT_LOCAL_LISTENS`. El rol del worker no lee `artist.name`: de
 # las escuchas la semilla lleva como nombre su clave normalizada (la de Last.fm conserva el suyo con `max`).
 _SELECT_SEEDS = text(
+    # «Sondeada»: una misma fila de un proveedor legible, no caducada, ya respondió similares y etiquetas.
+    # Una fila pendiente (estados NULL) o caducada no cuenta.
     "SELECT seed.artist_key, seed.artist_name, EXISTS (SELECT 1 FROM graph_artist cache WHERE cache.artist_key = seed.artist_key "
-    "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL) AS is_probed, "
+    "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL "
+    "AND cache.provider = ANY(:similar_providers) AND cache.provider = ANY(:tag_providers) "
+    f"AND {own_row_fresh('cache', SIMILAR_DUE)} AND {own_row_fresh('cache', TAGS_DUE)}) AS is_probed, "
     # La cobertura cuenta el artista por proveedor legible (sin sumar entre proveedores: se mira cada uno por
-    # separado); las filas de un proveedor que ahora no se lee no cuentan.
+    # separado); las filas de un proveedor que ahora no se lee, o de ListenBrainz caducadas, no cuentan.
     # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
     "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_similar_artist sim "
-    "WHERE sim.artist_key = seed.artist_key AND sim.provider = ANY(:similar_providers) GROUP BY sim.provider) "
+    "WHERE sim.artist_key = seed.artist_key AND sim.provider = ANY(:similar_providers) "
+    f"AND {child_row_fresh('sim', SIMILAR_DUE)} GROUP BY sim.provider) "
     "per_provider), 0) >= :min_similar AS has_enough_similar, "
     "COALESCE((SELECT max(n) FROM (SELECT count(*) AS n FROM graph_artist_tag tag "
-    "WHERE tag.artist_key = seed.artist_key AND tag.provider = ANY(:tag_providers) GROUP BY tag.provider) "
+    "WHERE tag.artist_key = seed.artist_key AND tag.provider = ANY(:tag_providers) "
+    f"AND {child_row_fresh('tag', TAGS_DUE)} GROUP BY tag.provider) "
     "per_provider), 0) >= :min_tags AS has_enough_tags "
     "FROM (SELECT candidate.artist_key, max(candidate.artist_name) AS artist_name FROM ("
     "SELECT artist_key, artist_name, COALESCE(playcount, 0) AS weight FROM personalization_signal "
@@ -237,6 +250,7 @@ class PostgresReadinessEvaluator:
                     "min_similar": MIN_SIMILAR_ARTISTS,
                     "min_tags": MIN_ARTIST_TAGS,
                     "seed_count": self._config.seed_probe_count,
+                    **GRACE_PARAMS,
                 },
             )
         ).mappings().all()
