@@ -7575,3 +7575,18 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
 - F. (Revisión de mixes para todos, 9.) Las semillas que salen sólo del historial local llevan como nombre la clave
   normalizada (el worker sólo ve `artist.name_normalized`), y ese nombre llega a la caché compartida
   `graph_artist.artist_name`. Es una grafía degradada, no una fuga. Remedio: `SELECT (name)` al worker.
+- G. (Tercera revisión, 3.) El desalojo LRU (`cache_usage_store`, `DELETE … WHERE ctid IN (…)`) y la purga de
+  instancia (`DELETE` de `graph_artist` con `provider = 'lastfm'`) bloquean filas de `graph_artist` en orden
+  arbitrario frente al pre-bloqueo ordenado de la demanda del pool y del evaluador. Acaba en un 40P01 detectado, no
+  en un cuelgue, y el barrido lo reintenta. Remedio: `SELECT … ORDER BY artist_key, provider FOR UPDATE` antes del
+  `DELETE`.
+- H. (Tercera revisión, 6.) La confirmación del vínculo de Last.fm retiene las claves 17 (compartida) y 16 durante
+  `auth.getSession` (plazo de 3 s), sondeos incluidos. Con Last.fm lento, las operaciones de ese usuario que toman la
+  16 pueden dar timeout, y una purga de instancia en cola retrasa a los demás. Remedio: guardar la `sk` cifrada en el
+  pendiente tras un canje con éxito y completar después sin volver a canjear ni retener claves durante el HTTP.
+- I. (Tercera revisión, N1.) Un usuario en `auth_error` con mixes derivados de Last.fm pero sin filas de señal, sync ni
+  loved (una purga previa de `unknown_user` las quitó) no se vuelve a purgar: los mixes se quedan hasta que se
+  regeneran con su historial.
+- J. (Re-revisión del grafo, 6.) El ritmo de MusicBrainz de 1 petición/s sólo se coordina entre réplicas en la
+  resolución (clave 8); el lector de ListenBrainz (`recording_length`) usa el limitador del proceso. Con el compose de
+  una sola réplica del worker no se supera. Si algún día hay varias, el lector debe usar la misma coordinación.
