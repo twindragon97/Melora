@@ -1,0 +1,410 @@
+"""Escritor y reclamo del grafo de ListenBrainz contra PostgreSQL real, con el rol del worker.
+
+El propietario siembra y lee; el worker ejecuta todo lo que prueba el escritor, así que los permisos de las
+tablas quedan probados. Las tablas del grafo son compartidas: cada prueba parte de una base sin filas de
+ListenBrainz y comprueba al terminar que las filas de Last.fm no cambiaron.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
+
+from melora.catalog.normalization import normalize_name, normalize_title
+from melora.data.migrate import apply_migrations
+from melora.listenbrainz.graph_writer import (
+    _CLAIM_SQL,
+    SIMILAR,
+    SOURCE_MUSICBRAINZ_RECORDING,
+    SOURCE_RECORDING_METADATA,
+    SOURCE_TOP_RECORDINGS,
+    TAGS,
+    TOP_TRACKS,
+    PostgresListenBrainzGraphStore,
+    duration_row,
+)
+from melora.listenbrainz.state_store import PostgresListenBrainzStateStore
+from melora.personalization.graph_provider_access import (
+    ARTIST_TAGS,
+    ARTIST_TOP_TRACKS,
+    LISTENBRAINZ,
+    SIMILAR_ARTISTS,
+    GraphProviderAccess,
+)
+from melora.platform.config import Settings
+from melora.providers.listenbrainz import (
+    ArtistTag,
+    ArtistTagsResult,
+    ListenBrainzStatus,
+    RecordingMetadata,
+    SimilarArtist,
+    SimilarArtistsResult,
+    TopRecording,
+    TopRecordingsResult,
+)
+from melora.worker.listenbrainz_reader import ListenBrainzArtistReader
+
+LEASE = timedelta(hours=1)
+
+_LISTENBRAINZ_TABLES_CHILDREN_FIRST = (
+    "graph_similar_artist",
+    "graph_artist_tag",
+    "graph_artist_top_track",
+    "graph_tag_track",
+    "graph_track_duration",
+    "graph_tag",
+    "graph_artist",
+)
+
+
+def new_mbid() -> str:
+    return str(uuid.uuid4())
+
+
+class Harness:
+    def __init__(self, owner, worker) -> None:
+        self.owner = owner
+        self.worker = worker
+        self.store = PostgresListenBrainzGraphStore(worker)
+        self.tag = uuid.uuid4().hex[:8]
+        self.next_due = datetime.now(UTC) + timedelta(days=30)
+        self.retry_due = datetime.now(UTC) + timedelta(days=1)
+
+    async def run(self, sql: str, **params: object) -> None:
+        async with self.owner.begin() as connection:
+            await connection.execute(text(sql), params)
+
+    async def rows(self, sql: str, **params: object) -> list[tuple]:
+        async with self.owner.connect() as connection:
+            return [tuple(row) for row in (await connection.execute(text(sql), params)).all()]
+
+    def key(self, label: str) -> str:
+        return normalize_name(f"{label} {self.tag}")
+
+    async def seed_artist(self, label: str, *, provider: str = "listenbrainz", mbid: str | None = "") -> tuple[str, str | None]:
+        """Una fila pendiente. `mbid=""` genera uno; `None` la deja sin `external_id`."""
+        external_id = new_mbid() if mbid == "" else mbid
+        key = self.key(label)
+        await self.run(
+            "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id) "
+            "VALUES (:p, :k, :k, 1, :e)",
+            p=provider,
+            k=key,
+            e=external_id,
+        )
+        return key, external_id
+
+    async def artist_row(self, key: str) -> tuple:
+        (row,) = await self.rows(
+            "SELECT similar_status, similar_next_due_at, tags_status, tags_next_due_at, "
+            "top_tracks_status, top_tracks_next_due_at FROM graph_artist "
+            "WHERE provider = 'listenbrainz' AND artist_key = :k",
+            k=key,
+        )
+        return row
+
+    async def lastfm_fingerprint(self) -> list[str]:
+        return [
+            (
+                await self.rows(
+                    f"SELECT count(*), md5(coalesce(string_agg(t::text, '|' ORDER BY t::text), '')) "  # noqa: S608
+                    f"FROM {table} t WHERE t.provider = 'lastfm'"
+                )
+            )[0]
+            for table in _LISTENBRAINZ_TABLES_CHILDREN_FIRST
+        ]
+
+    async def wipe_listenbrainz(self) -> None:
+        for table in _LISTENBRAINZ_TABLES_CHILDREN_FIRST:
+            await self.run(f"DELETE FROM {table} WHERE provider = 'listenbrainz'")  # noqa: S608
+        await self.run("DELETE FROM listenbrainz_instance_state")
+
+
+@pytest.fixture
+async def h(test_db_env: Settings):
+    await apply_migrations()
+    owner = create_async_engine(test_db_env.owner_database_url, poolclass=NullPool)
+    worker = create_async_engine(test_db_env.worker_database_url, poolclass=NullPool)
+    harness = Harness(owner, worker)
+    await harness.wipe_listenbrainz()
+    # Una fila de Last.fm pendiente y con `external_id` que sortea antes que cualquier fila de la prueba:
+    # si algún reclamo o escritura no filtrara por proveedor, la tocaría.
+    lastfm_key = f"000lastfm {harness.tag}"
+    await harness.run("DELETE FROM graph_artist WHERE provider = 'lastfm' AND artist_key = :k", k=lastfm_key)
+    await harness.run(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id) "
+        "VALUES ('lastfm', :k, :k, 1, :e)",
+        k=lastfm_key,
+        e=new_mbid(),
+    )
+    before = await harness.lastfm_fingerprint()
+    try:
+        yield harness
+        assert await harness.lastfm_fingerprint() == before, "una fila de Last.fm cambió"
+    finally:
+        await harness.run("DELETE FROM graph_artist WHERE provider = 'lastfm' AND artist_key = :k", k=lastfm_key)
+        await harness.wipe_listenbrainz()
+        await owner.dispose()
+        await worker.dispose()
+
+
+# 1. Reclamo -----------------------------------------------------------------------------------------
+
+
+async def test_el_reclamo_entrega_la_fila_una_vez_y_no_toma_filas_sin_external_id_ni_de_lastfm(h: Harness) -> None:
+    key, mbid = await h.seed_artist("pendiente")
+    await h.seed_artist("sin mbid", mbid=None)
+
+    claim = await h.store.claim(SIMILAR, lease=LEASE)
+
+    assert claim is not None
+    assert (claim.artist_key, claim.mbid) == (key, mbid)
+    assert await h.store.claim(SIMILAR, lease=LEASE) is None
+    due = (await h.artist_row(key))[1]
+    assert due > datetime.now(UTC) + LEASE - timedelta(minutes=5)
+    # Cada tipo lleva su propio plazo: el arrendamiento de `similar` no consume `tags`.
+    other = await h.store.claim(TAGS, lease=LEASE)
+    assert other is not None
+    assert other.artist_key == key
+    assert (await h.artist_row(key))[3] is not None
+
+
+async def test_el_reclamo_ignora_las_filas_de_lastfm(h: Harness) -> None:
+    # La fila de Last.fm sembrada por el fixture está pendiente, con `external_id` y sortea la primera.
+    for kind in (SIMILAR, TAGS, TOP_TRACKS):
+        assert await h.store.claim(kind, lease=LEASE) is None
+
+
+async def test_un_reclamo_no_espera_ni_repite_la_fila_que_otro_tiene_bloqueada(h: Harness) -> None:
+    first_key, _ = await h.seed_artist("aaa")
+    second_key, _ = await h.seed_artist("bbb")
+
+    async with h.worker.connect() as holder:
+        held = (await holder.execute(_CLAIM_SQL[SIMILAR], {"lease_seconds": 3600.0})).first()
+        assert held is not None
+        assert held[0] == first_key
+        # Con la primera fila bloqueada y sin confirmar, el segundo reclamo salta a la siguiente.
+        second = await asyncio.wait_for(h.store.claim(SIMILAR, lease=LEASE), timeout=5)
+        await holder.rollback()
+
+    assert second is not None
+    assert second.artist_key == second_key
+
+
+# 2. Escritor por artista ------------------------------------------------------------------------------
+
+
+async def test_record_similar_escribe_hijas_y_vecinos_pendientes_y_el_segundo_las_sustituye(h: Harness) -> None:
+    key, _ = await h.seed_artist("origen")
+    first = [SimilarArtist(new_mbid(), f"Vecino uno {h.tag}", 1.0), SimilarArtist(new_mbid(), f"Vecino dos {h.tag}", 0.5)]
+    neighbour_mbid = first[0].mbid
+
+    assert await h.store.record_similar(key, "ok", first, next_due_at=h.next_due, retry_due_at=h.retry_due)
+
+    children = await h.rows(
+        "SELECT similar_key, similar_external_id FROM graph_similar_artist "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k ORDER BY similar_key",
+        k=key,
+    )
+    assert children == sorted([(h.key("Vecino uno"), neighbour_mbid), (h.key("Vecino dos"), first[1].mbid)])
+    neighbours = await h.rows(
+        "SELECT artist_key, external_id, similar_status FROM graph_artist "
+        "WHERE provider = 'listenbrainz' AND artist_key = ANY(:ks) ORDER BY artist_key",
+        ks=[h.key("Vecino uno"), h.key("Vecino dos")],
+    )
+    assert neighbours == sorted([(h.key("Vecino uno"), neighbour_mbid, None), (h.key("Vecino dos"), first[1].mbid, None)])
+    row = await h.artist_row(key)
+    assert row[0] == "ok"
+    assert row[1] == h.next_due
+
+    second = [SimilarArtist(new_mbid(), f"Vecino tres {h.tag}", 1.0)]
+    assert await h.store.record_similar(key, "ok", second, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    after = await h.rows(
+        "SELECT similar_key FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    )
+    assert after == [(h.key("Vecino tres"),)]
+
+
+async def test_un_vacio_tras_ok_conserva_las_hijas_y_el_segundo_vacio_las_borra(h: Harness) -> None:
+    key, _ = await h.seed_artist("origen")
+    artists = [SimilarArtist(new_mbid(), f"Vecino {h.tag}", 1.0)]
+    await h.store.record_similar(key, "ok", artists, next_due_at=h.next_due, retry_due_at=h.retry_due)
+    count_sql = "SELECT count(*) FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :k"
+
+    await h.store.record_similar(key, "empty", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert (await h.rows(count_sql, k=key)) == [(1,)]
+    conserved = await h.artist_row(key)
+    assert conserved[0] == "empty"
+    assert conserved[1] == h.retry_due
+
+    await h.store.record_similar(key, "empty", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert (await h.rows(count_sql, k=key)) == [(0,)]
+    assert (await h.artist_row(key))[1] == h.next_due
+
+
+async def test_record_sobre_una_fila_inexistente_devuelve_false(h: Harness) -> None:
+    missing = h.key("no existe")
+    assert not await h.store.record_similar(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert not await h.store.record_tags(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+    assert not await h.store.record_top_tracks(missing, "ok", [], next_due_at=h.next_due, retry_due_at=h.retry_due)
+
+
+async def test_record_top_tracks_guarda_la_duracion_con_su_origen(h: Harness) -> None:
+    key, _ = await h.seed_artist("origen")
+    recordings = [
+        TopRecording(new_mbid(), f"Con duracion {h.tag}", 215_000, 1),
+        TopRecording(new_mbid(), f"Sin duracion {h.tag}", None, 2),
+    ]
+
+    assert await h.store.record_top_tracks(key, "ok", recordings, next_due_at=h.next_due, retry_due_at=h.retry_due)
+
+    tracks = await h.rows(
+        "SELECT title_key, rank, external_id FROM graph_artist_top_track "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k ORDER BY rank",
+        k=key,
+    )
+    assert tracks == [
+        (normalize_title(recordings[0].title), 1, recordings[0].recording_mbid),
+        (normalize_title(recordings[1].title), 2, recordings[1].recording_mbid),
+    ]
+    durations = await h.rows(
+        "SELECT title_key, duration_s, source, expires_at FROM graph_track_duration "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=key,
+    )
+    assert len(durations) == 1
+    assert durations[0][:3] == (normalize_title(recordings[0].title), 215, SOURCE_TOP_RECORDINGS)
+    assert durations[0][3] > datetime.now(UTC) + timedelta(days=29)
+    assert (await h.artist_row(key))[4] == "ok"
+
+
+async def test_record_tags_guarda_las_etiquetas_y_deja_cinco_pendientes(h: Harness) -> None:
+    key, _ = await h.seed_artist("origen")
+    tags = [ArtistTag(f"etiqueta {letter} {h.tag}", count) for letter, count in zip("abcdefg", (10, 70, 30, 60, 20, 50, 40))]
+
+    assert await h.store.record_tags(key, "ok", tags, next_due_at=h.next_due, retry_due_at=h.retry_due)
+
+    stored = await h.rows(
+        "SELECT tag_key, weight FROM graph_artist_tag WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    )
+    assert len(stored) == 7
+    pending = await h.rows("SELECT tag_key FROM graph_tag WHERE provider = 'listenbrainz' ORDER BY tag_key")
+    heaviest = sorted(stored, key=lambda row: -row[1])[:5]
+    assert pending == sorted((row[0],) for row in heaviest)
+    assert (await h.artist_row(key))[2] == "ok"
+
+
+# 3. Etiquetas -----------------------------------------------------------------------------------------
+
+
+async def test_claim_tag_y_record_tag_tracks_guardan_pistas_y_duraciones(h: Harness) -> None:
+    key, _ = await h.seed_artist("origen")
+    tags = [ArtistTag(f"etiqueta {letter} {h.tag}", 10) for letter in "ab"]
+    await h.store.record_tags(key, "ok", tags, next_due_at=h.next_due, retry_due_at=h.retry_due)
+
+    claim = await h.store.claim_tag(lease=LEASE)
+    assert claim is not None
+    assert claim.tag_key == normalize_name(tags[0].name)
+    assert claim.tag_name == tags[0].name
+    other = await h.store.claim_tag(lease=LEASE)
+    assert other is not None
+    assert other.tag_key == normalize_name(tags[1].name)
+    assert await h.store.claim_tag(lease=LEASE) is None
+
+    recordings = [
+        RecordingMetadata(new_mbid(), "Pista A", f"Artista uno {h.tag}", 180_000),
+        RecordingMetadata(new_mbid(), "Pista B", f"Artista dos {h.tag}", None),
+    ]
+    extra = [duration_row(h.key("Artista dos"), normalize_title("Pista B"), 242_000, SOURCE_MUSICBRAINZ_RECORDING)]
+    assert await h.store.record_tag_tracks(
+        claim.tag_key, "ok", recordings, extra, next_due_at=h.next_due, retry_due_at=h.retry_due
+    )
+
+    tracks = await h.rows(
+        "SELECT artist_key, title_key, rank, external_id FROM graph_tag_track "
+        "WHERE provider = 'listenbrainz' AND tag_key = :t ORDER BY rank",
+        t=claim.tag_key,
+    )
+    assert tracks == [
+        (h.key("Artista uno"), normalize_title("Pista A"), 1, recordings[0].recording_mbid),
+        (h.key("Artista dos"), normalize_title("Pista B"), 2, recordings[1].recording_mbid),
+    ]
+    durations = await h.rows(
+        "SELECT artist_key, duration_s, source FROM graph_track_duration "
+        "WHERE provider = 'listenbrainz' ORDER BY artist_key"
+    )
+    assert sorted(durations) == sorted(
+        [
+            (h.key("Artista uno"), 180, SOURCE_RECORDING_METADATA),
+            (h.key("Artista dos"), 242, SOURCE_MUSICBRAINZ_RECORDING),
+        ]
+    )
+    status = await h.rows(
+        "SELECT status, next_due_at FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :t",
+        t=claim.tag_key,
+    )
+    assert status == [("ok", h.next_due)]
+    assert not await h.store.record_tag_tracks(
+        h.key("no existe"), "ok", [], [], next_due_at=h.next_due, retry_due_at=h.retry_due
+    )
+
+
+# 4. Un turno completo ---------------------------------------------------------------------------------
+
+
+class _FakeProvider:
+    """Devuelve vecinos sólo para el MBID del artista de origen: los vecinos recién creados no encadenan."""
+
+    def __init__(self, origin_mbid: str, neighbours: list[SimilarArtist]) -> None:
+        self._origin_mbid = origin_mbid
+        self._neighbours = neighbours
+
+    async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
+        artists = tuple(self._neighbours) if artist_mbid == self._origin_mbid else ()
+        return SimilarArtistsResult(ListenBrainzStatus.OK, artists)
+
+    async def top_recordings(self, artist_mbid: str, *, token: str | None, limit: int) -> TopRecordingsResult:
+        return TopRecordingsResult(ListenBrainzStatus.OK, (TopRecording(new_mbid(), "Exito", 200_000, 1),))
+
+    async def artist_tags(self, artist_mbid: str) -> ArtistTagsResult:
+        return ArtistTagsResult(ListenBrainzStatus.OK, (ArtistTag("rock", 10),))
+
+
+async def test_un_turno_escribe_la_fila_y_anota_la_salud_por_capacidad(h: Harness) -> None:
+    key, mbid = await h.seed_artist("aaa origen")
+    neighbours = [SimilarArtist(new_mbid(), f"zzz Vecino {h.tag}", 1.0)]
+    reader = ListenBrainzArtistReader(
+        provider=_FakeProvider(mbid, neighbours),
+        store=h.store,
+        health=PostgresListenBrainzStateStore(h.worker),
+    )
+    access = GraphProviderAccess(
+        fetchable={
+            SIMILAR_ARTISTS: (LISTENBRAINZ,),
+            ARTIST_TAGS: (LISTENBRAINZ,),
+            ARTIST_TOP_TRACKS: (LISTENBRAINZ,),
+        },
+        readable={},
+        has_readable_rows={},
+    )
+
+    turn = await reader.run_turn(access, token="token-de-prueba", max_rows=3)
+
+    assert turn.rows_written == 3
+    row = await h.artist_row(key)
+    assert (row[0], row[2], row[4]) == ("ok", "ok", "ok")
+    assert all(due is not None and due > datetime.now(UTC) + timedelta(days=29) for due in (row[1], row[3], row[5]))
+    assert await h.rows(
+        "SELECT similar_key FROM graph_similar_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    ) == [(h.key("zzz Vecino"),)]
+    health = await PostgresListenBrainzStateStore(h.worker).read()
+    assert set(health) == {SIMILAR_ARTISTS, ARTIST_TAGS, ARTIST_TOP_TRACKS}
+    for capability_health in health.values():
+        assert capability_health.consecutive_failures == 0
+        assert capability_health.last_success_at is not None
