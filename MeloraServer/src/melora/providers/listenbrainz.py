@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import math
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -44,6 +45,18 @@ SIMILAR_ARTISTS_MAX_BODY_BYTES = 1024 * 1024
 #: El endpoint de top ignora `count`/`limit` y devuelve todas las grabaciones (~1 MB para Led Zeppelin).
 TOP_RECORDINGS_MAX_BODY_BYTES = 8 * 1024 * 1024
 _REPOSITORY_URL = "https://github.com/twindragon97/Melora"
+
+ARTIST_TAGS_URL_TEMPLATE = "https://musicbrainz.org/ws/2/artist/{artist_mbid}"
+RECORDING_LENGTH_URL_TEMPLATE = "https://musicbrainz.org/ws/2/recording/{recording_mbid}"
+TAG_RECORDINGS_URL = "https://api.listenbrainz.org/1/lb-radio/tags"
+RECORDING_METADATA_URL = "https://api.listenbrainz.org/1/metadata/recording/"
+#: Medido: con 200 MBID el servicio devolvio 198; 100 es un lote seguro.
+RECORDING_METADATA_BATCH_SIZE = 100
+#: 100 grabaciones son ~100 KB; el resto de respuestas de esta mitad son de unos pocos KB.
+SMALL_RESPONSE_MAX_BODY_BYTES = 2 * 1024 * 1024
+#: ListenBrainz limita con 429; MusicBrainz limita con 429 y tambien con 503 (con `Retry-After`).
+_LISTENBRAINZ_RATE_LIMITED = frozenset({429})
+_MUSICBRAINZ_RATE_LIMITED = frozenset({429, 503})
 
 
 class ListenBrainzStatus(StrEnum):
@@ -88,6 +101,58 @@ class TopRecordingsResult:
     retry_after_seconds: float | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ArtistTag:
+    name: str
+    #: Votos de MusicBrainz; sera el peso de la etiqueta.
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class TagRecording:
+    recording_mbid: str
+    #: Votos de la etiqueta sobre esa grabacion, si la respuesta los trae.
+    tag_count: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingMetadata:
+    recording_mbid: str
+    title: str
+    artist_name: str | None
+    length_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistTagsResult:
+    status: ListenBrainzStatus
+    tags: tuple[ArtistTag, ...] = ()
+    retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TagRecordingsResult:
+    status: ListenBrainzStatus
+    recordings: tuple[TagRecording, ...] = ()
+    retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingMetadataResult:
+    """Con un lote fallido, `recordings` lleva lo de los lotes anteriores y `status` el del fallido."""
+
+    status: ListenBrainzStatus
+    recordings: tuple[RecordingMetadata, ...] = ()
+    retry_after_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingLengthResult:
+    status: ListenBrainzStatus
+    length_ms: int | None = None
+    retry_after_seconds: float | None = None
+
+
 class ListenBrainzProvider(Protocol):
     async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
         """Artistas parecidos a `artist_mbid`, con el peso normalizado al mayor de la respuesta."""
@@ -99,6 +164,22 @@ class ListenBrainzProvider(Protocol):
         """Las `limit` grabaciones mas populares del artista; sin token no hace ninguna peticion."""
         ...
 
+    async def artist_tags(self, artist_mbid: str) -> ArtistTagsResult:
+        """Generos y etiquetas de MusicBrainz del artista, con sus votos."""
+        ...
+
+    async def tag_recordings(self, tag: str, *, count: int) -> TagRecordingsResult:
+        """Hasta `count` MBID de grabacion etiquetados con `tag`."""
+        ...
+
+    async def recording_metadata(self, recording_mbids: list[str]) -> RecordingMetadataResult:
+        """Titulo, artista y duracion por MBID; lo que no tenga titulo se descarta."""
+        ...
+
+    async def recording_length(self, recording_mbid: str) -> RecordingLengthResult:
+        """Duracion en ms de una grabacion segun MusicBrainz, o `None`."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _Response:
@@ -108,9 +189,22 @@ class _Response:
 
 
 class ListenBrainzAdapter:
-    def __init__(self, *, client: httpx.AsyncClient, pacer: ServicePacer, version: str) -> None:
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        pacer: ServicePacer,
+        version: str,
+        musicbrainz_pacer: ServicePacer | None = None,
+    ) -> None:
+        """`pacer` espacia las peticiones a ListenBrainz; `musicbrainz_pacer`, las de MusicBrainz.
+
+        Quien comparta la IP con otros consumidores de MusicBrainz debe pasar el mismo limitador
+        que ellos; por omision el adaptador usa uno propio.
+        """
         self._client = client
         self._pacer = pacer
+        self._musicbrainz_pacer = musicbrainz_pacer or ServicePacer()
         self._user_agent = f"Melora/{version} ( {_REPOSITORY_URL} )"
 
     async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
@@ -163,6 +257,128 @@ class ListenBrainzAdapter:
             return TopRecordingsResult(ListenBrainzStatus.NOT_FOUND)
         return TopRecordingsResult(ListenBrainzStatus.OK, recordings=recordings)
 
+    async def artist_tags(self, artist_mbid: str) -> ArtistTagsResult:
+        """Generos y etiquetas de MusicBrainz del artista, con sus votos. Usa el limitador de MusicBrainz."""
+        mbid = _require_mbid(artist_mbid)
+        outcome = await self._get(
+            ARTIST_TAGS_URL_TEMPLATE.format(artist_mbid=mbid),
+            params={"inc": "tags+genres", "fmt": "json"},
+            headers={},
+            timeout=API_TIMEOUT,
+            deadline_seconds=API_TOTAL_DEADLINE_SECONDS,
+            max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
+            pacer=self._musicbrainz_pacer,
+            rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED,
+        )
+        if isinstance(outcome, ListenBrainzStatus):
+            return ArtistTagsResult(outcome)
+        status, retry_after, body = _classify(
+            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED
+        )
+        if body is None:
+            return ArtistTagsResult(status, retry_after_seconds=retry_after)
+        tags = _parse_artist_tags(body)
+        if tags is None:
+            logger.warning("musicbrainz: respuesta de etiquetas con forma inesperada")
+            return ArtistTagsResult(ListenBrainzStatus.MALFORMED)
+        if not tags:
+            return ArtistTagsResult(ListenBrainzStatus.NOT_FOUND)
+        return ArtistTagsResult(ListenBrainzStatus.OK, tags=tags)
+
+    async def tag_recordings(self, tag: str, *, count: int) -> TagRecordingsResult:
+        """Hasta `count` grabaciones etiquetadas con `tag` (solo MBID; el titulo va en `recording_metadata`)."""
+        if not tag.strip():
+            raise ValueError("tag no puede estar vacia")
+        if count < 1:
+            raise ValueError("count debe ser al menos 1")
+        outcome = await self._get(
+            TAG_RECORDINGS_URL,
+            params={
+                "tag": tag.strip(),
+                "operator": "or",
+                "pop_begin": "0",
+                "pop_end": "100",
+                "count": str(count),
+            },
+            headers={},
+            timeout=API_TIMEOUT,
+            deadline_seconds=API_TOTAL_DEADLINE_SECONDS,
+            max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
+        )
+        if isinstance(outcome, ListenBrainzStatus):
+            return TagRecordingsResult(outcome)
+        status, retry_after, body = _classify(outcome, token_used=False)
+        if body is None:
+            return TagRecordingsResult(status, retry_after_seconds=retry_after)
+        recordings = _parse_tag_recordings(body, count)
+        if recordings is None:
+            logger.warning("listenbrainz: respuesta de grabaciones por etiqueta con forma inesperada")
+            return TagRecordingsResult(ListenBrainzStatus.MALFORMED)
+        if not recordings:
+            return TagRecordingsResult(ListenBrainzStatus.NOT_FOUND)
+        return TagRecordingsResult(ListenBrainzStatus.OK, recordings=recordings)
+
+    async def recording_metadata(self, recording_mbids: list[str]) -> RecordingMetadataResult:
+        """Titulo, artista y duracion por MBID, en lotes de 100. Se descarta lo que no tenga titulo.
+
+        Los MBID mal formados o repetidos se ignoran (vienen de datos externos). Con un lote fallido
+        se corta y se devuelve lo reunido hasta entonces junto al estado del fallo.
+        """
+        pending = list(dict.fromkeys(mbid for raw in recording_mbids if (mbid := _normalized_mbid(raw))))
+        if not pending:
+            return RecordingMetadataResult(ListenBrainzStatus.NOT_FOUND)
+        collected: list[RecordingMetadata] = []
+        for start in range(0, len(pending), RECORDING_METADATA_BATCH_SIZE):
+            batch = pending[start : start + RECORDING_METADATA_BATCH_SIZE]
+            outcome = await self._get(
+                RECORDING_METADATA_URL,
+                params={},
+                headers={},
+                timeout=API_TIMEOUT,
+                deadline_seconds=API_TOTAL_DEADLINE_SECONDS,
+                max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
+                json_body={"recording_mbids": batch, "inc": "artist"},
+            )
+            if isinstance(outcome, ListenBrainzStatus):
+                return RecordingMetadataResult(outcome, tuple(collected))
+            status, retry_after, body = _classify(outcome, token_used=False)
+            if body is None:
+                return RecordingMetadataResult(status, tuple(collected), retry_after)
+            parsed = _parse_recording_metadata(body, set(batch))
+            if parsed is None:
+                logger.warning("listenbrainz: respuesta de metadatos con forma inesperada")
+                return RecordingMetadataResult(ListenBrainzStatus.MALFORMED, tuple(collected))
+            collected.extend(parsed)
+        if not collected:
+            return RecordingMetadataResult(ListenBrainzStatus.NOT_FOUND)
+        return RecordingMetadataResult(ListenBrainzStatus.OK, tuple(collected))
+
+    async def recording_length(self, recording_mbid: str) -> RecordingLengthResult:
+        """Duracion en ms segun MusicBrainz (`None` si la grabacion no la tiene). Usa su limitador."""
+        mbid = _require_mbid(recording_mbid)
+        outcome = await self._get(
+            RECORDING_LENGTH_URL_TEMPLATE.format(recording_mbid=mbid),
+            params={"fmt": "json"},
+            headers={},
+            timeout=API_TIMEOUT,
+            deadline_seconds=API_TOTAL_DEADLINE_SECONDS,
+            max_body_bytes=SMALL_RESPONSE_MAX_BODY_BYTES,
+            pacer=self._musicbrainz_pacer,
+            rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED,
+        )
+        if isinstance(outcome, ListenBrainzStatus):
+            return RecordingLengthResult(outcome)
+        status, retry_after, body = _classify(
+            outcome, token_used=False, rate_limited_codes=_MUSICBRAINZ_RATE_LIMITED
+        )
+        if body is None:
+            return RecordingLengthResult(status, retry_after_seconds=retry_after)
+        loaded = _load(body)
+        if not isinstance(loaded, dict):
+            logger.warning("musicbrainz: respuesta de grabacion con forma inesperada")
+            return RecordingLengthResult(ListenBrainzStatus.MALFORMED)
+        return RecordingLengthResult(ListenBrainzStatus.OK, length_ms=_positive_int(loaded.get("length")))
+
     async def _get(
         self,
         url: str,
@@ -172,12 +388,19 @@ class ListenBrainzAdapter:
         timeout: httpx.Timeout,
         deadline_seconds: float,
         max_body_bytes: int,
+        pacer: ServicePacer | None = None,
+        rate_limited_codes: frozenset[int] = _LISTENBRAINZ_RATE_LIMITED,
+        json_body: object | None = None,
     ) -> _Response | ListenBrainzStatus:
-        """La respuesta, o el estado que traduce un fallo de red, de plazo o de tamano."""
-        await self._pacer.wait_turn()
+        """La respuesta, o el estado que traduce un fallo de red, de plazo o de tamano.
+
+        Con `json_body` la peticion es un POST. `pacer` es el del servicio al que se pregunta.
+        """
+        pacer = pacer or self._pacer
+        await pacer.wait_turn()
         try:
             async with asyncio.timeout(deadline_seconds):
-                response = await self._read(url, params, headers, timeout, max_body_bytes)
+                response = await self._read(url, params, headers, timeout, max_body_bytes, json_body)
         except TimeoutError:
             logger.warning("listenbrainz: plazo total agotado")
             return ListenBrainzStatus.UNAVAILABLE
@@ -191,9 +414,9 @@ class ListenBrainzAdapter:
         if response.body is None:
             logger.warning("listenbrainz: cuerpo por encima del tope de %d bytes", max_body_bytes)
             return ListenBrainzStatus.TOO_LARGE
-        if response.status_code == 429:
+        if response.status_code in rate_limited_codes:
             # Quien llama recibe el estado; ademas, la proxima peticion de este servicio espera.
-            self._pacer.defer(_parse_retry_after(response.retry_after) or 0.0)
+            pacer.defer(_parse_retry_after(response.retry_after) or 0.0)
         return response
 
     async def _read(
@@ -203,10 +426,12 @@ class ListenBrainzAdapter:
         headers: dict[str, str],
         timeout: httpx.Timeout,
         max_body_bytes: int,
+        json_body: object | None,
     ) -> _Response:
         request_headers = {"User-Agent": self._user_agent, "Accept": "application/json", **headers}
+        method = "GET" if json_body is None else "POST"
         async with self._client.stream(
-            "GET", url, params=params, headers=request_headers, timeout=timeout
+            method, url, params=params, headers=request_headers, timeout=timeout, json=json_body
         ) as response:
             body = bytearray()
             async for chunk in response.aiter_bytes():
@@ -217,13 +442,16 @@ class ListenBrainzAdapter:
 
 
 def _classify(
-    response: _Response, *, token_used: bool
+    response: _Response,
+    *,
+    token_used: bool,
+    rate_limited_codes: frozenset[int] = _LISTENBRAINZ_RATE_LIMITED,
 ) -> tuple[ListenBrainzStatus, float | None, bytes | None]:
     """Estado, `Retry-After` y el cuerpo a interpretar (solo con un 200)."""
     code = response.status_code
     if code == 200:
         return ListenBrainzStatus.OK, None, response.body
-    if code == 429:
+    if code in rate_limited_codes:
         logger.warning("listenbrainz: limitado")
         return ListenBrainzStatus.RATE_LIMITED, _parse_retry_after(response.retry_after), None
     if code == 404:
@@ -294,6 +522,95 @@ def _parse_top_recordings(body: bytes, limit: int) -> tuple[TopRecording, ...] |
         recordings.append(TopRecording(mbid, title, length_ms, rank=len(recordings) + 1))
     if items and not recordings:
         return None
+    return tuple(recordings)
+
+
+def _normalized_mbid(raw: object) -> str | None:
+    """El MBID en minusculas y con guiones, o `None` si no es un UUID."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        return str(uuid.UUID(raw.strip()))
+    except ValueError:
+        return None
+
+
+def _require_mbid(raw: str) -> str:
+    """Un MBID que va dentro de la ruta de la peticion: nada que no sea un UUID llega a la URL."""
+    mbid = _normalized_mbid(raw)
+    if mbid is None:
+        raise ValueError("el MBID debe ser un UUID")
+    return mbid
+
+
+def _positive_int(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _parse_artist_tags(body: bytes) -> tuple[ArtistTag, ...] | None:
+    """Union de `genres` y `tags` sin repetir nombre (sin distinguir mayusculas); si un nombre esta en los
+    dos, gana el recuento del genero, que es el curado. Se saltan entradas sin nombre o sin votos positivos.
+    """
+    document = _load(body)
+    if not isinstance(document, dict):
+        return None
+    genres, tags = document.get("genres", []), document.get("tags", [])
+    if not isinstance(genres, list) or not isinstance(tags, list):
+        return None
+    merged: dict[str, ArtistTag] = {}
+    for entry in (*genres, *tags):
+        if not isinstance(entry, dict):
+            continue
+        name, count = entry.get("name"), _positive_int(entry.get("count"))
+        if not isinstance(name, str) or not name.strip() or count is None:
+            continue
+        merged.setdefault(name.strip().casefold(), ArtistTag(name.strip(), count))
+    return tuple(merged.values())
+
+
+def _parse_tag_recordings(body: bytes, count: int) -> tuple[TagRecording, ...] | None:
+    items = _load(body)
+    if not isinstance(items, list):
+        return None
+    recordings: dict[str, TagRecording] = {}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        mbid = _normalized_mbid(item.get("recording_mbid"))
+        if mbid is None or mbid in recordings:
+            continue
+        recordings[mbid] = TagRecording(mbid, _positive_int(item.get("tag_count")))
+        if len(recordings) >= count:
+            break
+    if items and not recordings:
+        return None
+    return tuple(recordings.values())
+
+
+def _parse_recording_metadata(body: bytes, requested: set[str]) -> tuple[RecordingMetadata, ...] | None:
+    """Metadatos de las grabaciones pedidas; se descarta la que no trae titulo."""
+    document = _load(body)
+    if not isinstance(document, dict):
+        return None
+    recordings: list[RecordingMetadata] = []
+    for raw_mbid, entry in document.items():
+        mbid = _normalized_mbid(raw_mbid)
+        if mbid is None or mbid not in requested or not isinstance(entry, dict):
+            continue
+        recording, artist = entry.get("recording"), entry.get("artist")
+        if not isinstance(recording, dict):
+            continue
+        title = recording.get("name")
+        if not isinstance(title, str) or not title.strip():
+            continue
+        artist_name = artist.get("name") if isinstance(artist, dict) else None
+        if not isinstance(artist_name, str) or not artist_name.strip():
+            artist_name = None
+        recordings.append(
+            RecordingMetadata(mbid, title.strip(), artist_name, _positive_int(recording.get("length")))
+        )
     return tuple(recordings)
 
 
