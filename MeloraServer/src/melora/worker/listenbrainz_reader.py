@@ -21,25 +21,35 @@ from melora.listenbrainz.graph_writer import (
     LISTENBRAINZ_EMPTY_REFRESH,
     LISTENBRAINZ_REFRESH,
     SIMILAR,
+    SOURCE_MUSICBRAINZ_RECORDING,
     STATUS_EMPTY,
     STATUS_OK,
     TAGS,
     TOP_TRACKS,
     ClaimedArtist,
+    ClaimedTag,
+    duration_row,
+    tag_track_rows,
 )
 from melora.personalization.graph_provider_access import (
     ARTIST_TAGS,
     ARTIST_TOP_TRACKS,
     LISTENBRAINZ,
     SIMILAR_ARTISTS,
+    TAG_TRACKS,
+    TRACK_DURATION,
     GraphProviderAccess,
 )
 from melora.providers.listenbrainz import (
     ArtistTag,
     ArtistTagsResult,
     ListenBrainzStatus,
+    RecordingLengthResult,
+    RecordingMetadata,
+    RecordingMetadataResult,
     SimilarArtist,
     SimilarArtistsResult,
+    TagRecordingsResult,
     TopRecording,
     TopRecordingsResult,
 )
@@ -51,6 +61,12 @@ CLAIM_LEASE = timedelta(hours=1)
 MAX_DUE_JITTER_FRACTION = 0.10
 #: Filas por turno como máximo.
 TURN_ROW_LIMIT = 20
+#: Grabaciones que se piden por etiqueta.
+TAG_RECORDINGS_COUNT = 100
+#: Etiquetas por turno: cada una cuesta dos peticiones o más.
+TAG_TURN_ROW_LIMIT = 3
+#: Búsquedas de duración en MusicBrainz por turno, para las grabaciones sin `length` en ListenBrainz.
+MAX_LENGTH_LOOKUPS_PER_TURN = 5
 
 #: Capacidad de salud -> tipo de fila del grafo, en el orden en que se atienden.
 _KIND_BY_CAPABILITY = ((SIMILAR_ARTISTS, SIMILAR), (ARTIST_TAGS, TAGS), (ARTIST_TOP_TRACKS, TOP_TRACKS))
@@ -230,3 +246,154 @@ class ListenBrainzArtistReader:
             await self._store.record_tags(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
         else:
             await self._store.record_top_tracks(claim.artist_key, status, rows, **due)  # type: ignore[arg-type]
+
+
+class ListenBrainzTagProvider(Protocol):
+    async def tag_recordings(self, tag: str, *, count: int) -> TagRecordingsResult: ...
+
+    async def recording_metadata(self, recording_mbids: list[str]) -> RecordingMetadataResult: ...
+
+    async def recording_length(self, recording_mbid: str) -> RecordingLengthResult: ...
+
+
+class ListenBrainzTagStore(Protocol):
+    async def claim_tag(self, *, lease: timedelta) -> ClaimedTag | None: ...
+
+    async def record_tag_tracks(
+        self,
+        tag_key: str,
+        status: str,
+        recordings: Sequence[RecordingMetadata],
+        extra_durations: Sequence[dict[str, object]],
+        *,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool: ...
+
+
+class ListenBrainzTagReader:
+    """Parte por etiqueta: grabaciones de cada etiqueta pendiente, con título, artista y duración."""
+
+    def __init__(
+        self,
+        *,
+        provider: ListenBrainzTagProvider,
+        store: ListenBrainzTagStore,
+        health: ListenBrainzHealthStore,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        jitter: Callable[[], float] = lambda: random.uniform(0.0, MAX_DUE_JITTER_FRACTION),
+    ) -> None:
+        self._provider = provider
+        self._store = store
+        self._health = health
+        self._clock = clock
+        self._jitter = jitter
+
+    async def run_turn(self, access: GraphProviderAccess, *, max_rows: int = TAG_TURN_ROW_LIMIT) -> ReaderTurn:
+        if LISTENBRAINZ not in access.fetchable.get(TAG_TRACKS, ()):
+            return ReaderTurn(0)
+        can_look_up_length = LISTENBRAINZ in access.fetchable.get(TRACK_DURATION, ())
+        lookups_left = MAX_LENGTH_LOOKUPS_PER_TURN if can_look_up_length else 0
+        written = 0
+        while written < max_rows:
+            claim = await self._store.claim_tag(lease=CLAIM_LEASE)
+            if claim is None:
+                break
+            outcome, lookups_left, limited = await self._read(claim, lookups_left)
+            if outcome is _Outcome.WRITTEN:
+                written += 1
+            if limited is not None:
+                return ReaderTurn(written, limited)
+            if outcome is _Outcome.FAILED:
+                break
+        return ReaderTurn(written)
+
+    async def _read(self, claim: ClaimedTag, lookups_left: int) -> tuple[_Outcome, int, str | None]:
+        """Resultado, búsquedas de duración que quedan y la capacidad limitada, si alguna."""
+        try:
+            listed = await self._provider.tag_recordings(claim.tag_name, count=TAG_RECORDINGS_COUNT)
+        except ValueError:
+            # Un nombre vacío no tiene lectura posible: la fila queda vacía, sin abortar el turno.
+            await self._write(claim, STATUS_EMPTY, (), ())
+            return _Outcome.WRITTEN, lookups_left, None
+        if listed.status is ListenBrainzStatus.NOT_FOUND:
+            await self._health.record_success(TAG_TRACKS)
+            await self._write(claim, STATUS_EMPTY, (), ())
+            return _Outcome.WRITTEN, lookups_left, None
+        if listed.status is not ListenBrainzStatus.OK:
+            return await self._fail(TAG_TRACKS, listed.status, lookups_left)
+
+        mbids = [recording.recording_mbid for recording in listed.recordings]
+        described = await self._provider.recording_metadata(mbids)
+        if described.status is not ListenBrainzStatus.OK and described.status is not ListenBrainzStatus.NOT_FOUND:
+            return await self._fail(TAG_TRACKS, described.status, lookups_left)
+        position = {mbid: index for index, mbid in enumerate(mbids)}
+        ordered = sorted(described.recordings, key=lambda item: position.get(item.recording_mbid, len(position)))
+        tracks, durations = tag_track_rows(ordered)
+        await self._health.record_success(TAG_TRACKS)
+        if not tracks:
+            await self._write(claim, STATUS_EMPTY, (), ())
+            return _Outcome.WRITTEN, lookups_left, None
+
+        known = {(row["artist_key"], row["title_key"]) for row in durations}
+        missing = [track for track in tracks if (track["artist_key"], track["title_key"]) not in known]
+        extra, lookups_left, limited = await self._look_up_lengths(missing, lookups_left)
+        await self._write(claim, STATUS_OK, ordered, extra)
+        return _Outcome.WRITTEN, lookups_left, limited
+
+    async def _look_up_lengths(
+        self, missing: Sequence[dict[str, object]], lookups_left: int
+    ) -> tuple[list[dict[str, object]], int, str | None]:
+        extra: list[dict[str, object]] = []
+        for track in missing:
+            if lookups_left <= 0:
+                break
+            lookups_left -= 1
+            result = await self._provider.recording_length(str(track["external_id"]))
+            if result.status is ListenBrainzStatus.OK or result.status is ListenBrainzStatus.NOT_FOUND:
+                await self._health.record_success(TRACK_DURATION)
+                if result.length_ms is not None:
+                    extra.append(
+                        duration_row(
+                            str(track["artist_key"]),
+                            str(track["title_key"]),
+                            result.length_ms,
+                            SOURCE_MUSICBRAINZ_RECORDING,
+                        )
+                    )
+                continue
+            await self._record_failure(TRACK_DURATION, result.status)
+            limited = TRACK_DURATION if result.status is ListenBrainzStatus.RATE_LIMITED else None
+            return extra, lookups_left, limited
+        return extra, lookups_left, None
+
+    async def _fail(
+        self, capability: str, status: ListenBrainzStatus, lookups_left: int
+    ) -> tuple[_Outcome, int, str | None]:
+        await self._record_failure(capability, status)
+        if status is ListenBrainzStatus.RATE_LIMITED:
+            return _Outcome.RATE_LIMITED, lookups_left, capability
+        return _Outcome.FAILED, lookups_left, None
+
+    async def _record_failure(self, capability: str, status: ListenBrainzStatus) -> None:
+        # `NO_TOKEN` no es un fallo del servicio: no se anota.
+        if status is ListenBrainzStatus.RATE_LIMITED or status in _FAILURE_STATUSES:
+            await self._health.record_failure(capability, status.value)
+
+    async def _write(
+        self,
+        claim: ClaimedTag,
+        status: str,
+        recordings: Sequence[RecordingMetadata],
+        extra_durations: Sequence[dict[str, object]],
+    ) -> None:
+        now = self._clock()
+        refresh = LISTENBRAINZ_REFRESH if status == STATUS_OK else LISTENBRAINZ_EMPTY_REFRESH
+        await self._store.record_tag_tracks(
+            claim.tag_key,
+            status,
+            recordings,
+            extra_durations,
+            next_due_at=now + refresh * (1 + min(max(self._jitter(), 0.0), MAX_DUE_JITTER_FRACTION)),
+            retry_due_at=now + CONSERVED_RETRY,
+        )

@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import NORMALIZER_VERSION, normalize_name, normalize_title
-from melora.providers.listenbrainz import ArtistTag, SimilarArtist, TopRecording
+from melora.providers.listenbrainz import ArtistTag, RecordingMetadata, SimilarArtist, TopRecording
 
 STATUS_OK = "ok"
 STATUS_EMPTY = "empty"
@@ -35,12 +35,24 @@ DURATION_TTL = timedelta(days=30)
 MAX_KEY_BYTES = 1200
 
 SOURCE_TOP_RECORDINGS = "top_recordings"
+SOURCE_RECORDING_METADATA = "recording_metadata"
+SOURCE_MUSICBRAINZ_RECORDING = "musicbrainz_recording"
+
+#: Etiquetas de más peso de un artista que quedan pendientes de leer sus grabaciones.
+DEMANDED_TAGS_PER_ARTIST = 5
 
 
 @dataclass(frozen=True, slots=True)
 class ClaimedArtist:
     artist_key: str
     mbid: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClaimedTag:
+    tag_key: str
+    #: El nombre original, el que se pide al servicio.
+    tag_name: str
 
 
 def replaces_rows(new_status: str, previous_status: str | None) -> bool:
@@ -107,6 +119,58 @@ def tag_rows(artist_key: str, tags: Sequence[ArtistTag]) -> list[dict[str, objec
         {"artist_key": artist_key, "tag_key": key, "tag_name": tag.name, "weight": tag.count}
         for key, tag in best.items()
     ]
+
+
+def demanded_tag_rows(rows: Sequence[dict[str, object]]) -> list[dict[str, object]]:
+    """Las etiquetas de más peso (empate por clave) que se dejan pendientes en `graph_tag`."""
+    ranked = sorted(rows, key=lambda row: (-int(row["weight"]), str(row["tag_key"])))  # type: ignore[call-overload]
+    return [
+        {"tag_key": row["tag_key"], "tag_name": row["tag_name"], "version": NORMALIZER_VERSION}
+        for row in ranked[:DEMANDED_TAGS_PER_ARTIST]
+    ]
+
+
+def duration_row(artist_key: str, title_key: str, length_ms: int, source: str) -> dict[str, object]:
+    return {
+        "artist_key": artist_key,
+        "title_key": title_key,
+        "version": NORMALIZER_VERSION,
+        "duration_s": max(1, round(length_ms / 1000)),
+        "source": source,
+        "ttl_seconds": DURATION_TTL.total_seconds(),
+    }
+
+
+def tag_track_rows(
+    recordings: Sequence[RecordingMetadata],
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Filas de `graph_tag_track` y de duración (sólo si traen `length_ms`), en el orden recibido.
+
+    Una grabación sin artista o sin clave que quepa se descarta; si dos normalizan a la misma clave gana la primera.
+    """
+    tracks: list[dict[str, object]] = []
+    durations: list[dict[str, object]] = []
+    seen: set[tuple[str, str]] = set()
+    for recording in recordings:
+        if recording.artist_name is None:
+            continue
+        artist_key, title_key = normalize_name(recording.artist_name), normalize_title(recording.title)
+        if not _fits_index(artist_key) or not _fits_index(title_key) or (artist_key, title_key) in seen:
+            continue
+        seen.add((artist_key, title_key))
+        tracks.append(
+            {
+                "artist_key": artist_key,
+                "title_key": title_key,
+                "artist_name": recording.artist_name,
+                "title": recording.title,
+                "rank": len(tracks) + 1,
+                "external_id": recording.recording_mbid,
+            }
+        )
+        if recording.length_ms is not None:
+            durations.append(duration_row(artist_key, title_key, recording.length_ms, SOURCE_RECORDING_METADATA))
+    return tracks, durations
 
 
 def top_track_rows(
@@ -203,6 +267,34 @@ _INSERT_TOP_TRACK = text(
     "INSERT INTO graph_artist_top_track (provider, artist_key, title_key, title, rank, external_id) "
     "VALUES ('listenbrainz', :artist_key, :title_key, :title, :rank, :external_id)"
 )
+# Sin tocar lo que ya hay: una etiqueta ya leída no vuelve a quedar pendiente por salir en otro artista.
+_INSERT_PENDING_TAG = text(
+    "INSERT INTO graph_tag (provider, tag_key, tag_name, normalizer_version) "
+    "VALUES ('listenbrainz', :tag_key, :tag_name, :version) "
+    "ON CONFLICT (provider, tag_key) DO NOTHING"
+)
+_CLAIM_TAG_SQL = text(
+    "WITH picked AS ("
+    "SELECT tag_key, tag_name FROM graph_tag "
+    "WHERE provider = 'listenbrainz' AND (next_due_at IS NULL OR next_due_at <= now()) "
+    "ORDER BY next_due_at NULLS FIRST, tag_key LIMIT 1 FOR UPDATE SKIP LOCKED) "
+    "UPDATE graph_tag g SET next_due_at = now() + make_interval(secs => :lease_seconds) "
+    "FROM picked WHERE g.provider = 'listenbrainz' AND g.tag_key = picked.tag_key "
+    "RETURNING g.tag_key, picked.tag_name"
+)
+_SELECT_PREVIOUS_TAG_STATUS = text(
+    "SELECT status FROM graph_tag WHERE provider = 'listenbrainz' AND tag_key = :tag_key FOR UPDATE"
+)
+_UPDATE_TAG_STATUS = text(
+    "UPDATE graph_tag SET status = :status, next_due_at = :next_due_at, normalizer_version = :version "
+    "WHERE provider = 'listenbrainz' AND tag_key = :tag_key"
+)
+_DELETE_TAG_TRACKS = text("DELETE FROM graph_tag_track WHERE provider = 'listenbrainz' AND tag_key = :tag_key")
+_INSERT_TAG_TRACK = text(
+    "INSERT INTO graph_tag_track (provider, tag_key, artist_key, title_key, artist_name, title, rank, external_id) "
+    "VALUES ('listenbrainz', :tag_key, :artist_key, :title_key, :artist_name, :title, :rank, :external_id) "
+    "ON CONFLICT (provider, tag_key, artist_key, title_key) DO NOTHING"
+)
 _UPSERT_DURATION = text(
     "INSERT INTO graph_track_duration "
     "(provider, artist_key, title_key, normalizer_version, duration_s, source, checked_at, expires_at) "
@@ -266,6 +358,54 @@ class PostgresListenBrainzGraphStore:
                 await connection.execute(_DELETE_TAGS, {"artist_key": artist_key})
                 if rows:
                     await connection.execute(_INSERT_TAG, rows)
+                    if status == STATUS_OK:
+                        await connection.execute(_INSERT_PENDING_TAG, demanded_tag_rows(rows))
+        return True
+
+    async def claim_tag(self, *, lease: timedelta) -> ClaimedTag | None:
+        """Reclama una etiqueta pendiente o vencida, o `None` si no hay."""
+        async with self._engine.begin() as connection:
+            row = (await connection.execute(_CLAIM_TAG_SQL, {"lease_seconds": lease.total_seconds()})).first()
+        return None if row is None else ClaimedTag(row[0], row[1])
+
+    async def record_tag_tracks(
+        self,
+        tag_key: str,
+        status: str,
+        recordings: Sequence[RecordingMetadata],
+        extra_durations: Sequence[dict[str, object]],
+        *,
+        next_due_at: datetime,
+        retry_due_at: datetime,
+    ) -> bool:
+        """Guarda las grabaciones de la etiqueta y sus duraciones. `False`: la fila ya no existe.
+
+        Las duraciones se escriben aunque la lista previa se conserve: son datos válidos.
+        """
+        tracks, durations = tag_track_rows(recordings)
+        async with self._engine.begin() as connection:
+            previous = (
+                await connection.execute(_SELECT_PREVIOUS_TAG_STATUS, {"tag_key": tag_key})
+            ).first()
+            if previous is None:
+                return False
+            replaces = replaces_rows(status, previous[0])
+            await connection.execute(
+                _UPDATE_TAG_STATUS,
+                {
+                    "tag_key": tag_key,
+                    "status": status,
+                    "next_due_at": next_due_at if replaces else retry_due_at,
+                    "version": NORMALIZER_VERSION,
+                },
+            )
+            if replaces:
+                await connection.execute(_DELETE_TAG_TRACKS, {"tag_key": tag_key})
+                if tracks:
+                    await connection.execute(_INSERT_TAG_TRACK, [{"tag_key": tag_key, **track} for track in tracks])
+            all_durations = [*durations, *extra_durations]
+            if all_durations:
+                await connection.execute(_UPSERT_DURATION, all_durations)
         return True
 
     async def record_top_tracks(
