@@ -14,6 +14,7 @@ import asyncio
 import json
 import logging
 import math
+import unicodedata
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,6 +46,12 @@ SIMILAR_ARTISTS_MAX_BODY_BYTES = 1024 * 1024
 #: El endpoint de top ignora `count`/`limit` y devuelve todas las grabaciones (~1 MB para Led Zeppelin).
 TOP_RECORDINGS_MAX_BODY_BYTES = 8 * 1024 * 1024
 _REPOSITORY_URL = "https://github.com/twindragon97/Melora"
+#: Tope de caracteres de un nombre, título o etiqueta que viene del servicio.
+MAX_EXTERNAL_TEXT_LENGTH = 512
+#: Mayor valor de una columna `integer`: un entero externo no se escribe por encima.
+MAX_INTEGER_COLUMN = 2_147_483_647
+#: Una grabación más larga que un día no es una duración creíble: se descarta en vez de acotarla.
+MAX_RECORDING_LENGTH_MS = 24 * 60 * 60 * 1000
 
 ARTIST_TAGS_URL_TEMPLATE = "https://musicbrainz.org/ws/2/artist/{artist_mbid}"
 RECORDING_LENGTH_URL_TEMPLATE = "https://musicbrainz.org/ws/2/recording/{recording_mbid}"
@@ -57,6 +64,8 @@ SMALL_RESPONSE_MAX_BODY_BYTES = 2 * 1024 * 1024
 #: ListenBrainz limita con 429; MusicBrainz limita con 429 y tambien con 503 (con `Retry-After`).
 _LISTENBRAINZ_RATE_LIMITED = frozenset({429})
 _MUSICBRAINZ_RATE_LIMITED = frozenset({429, 503})
+#: Control (Cc) y sustitutos (Cs): el primero incluye NUL; el segundo no se codifica en UTF-8.
+_DROPPED_CATEGORIES = frozenset({"Cc", "Cs"})
 
 
 class ListenBrainzStatus(StrEnum):
@@ -381,7 +390,7 @@ class ListenBrainzAdapter:
         if not isinstance(loaded, dict):
             logger.warning("musicbrainz: respuesta de grabacion con forma inesperada")
             return RecordingLengthResult(ListenBrainzStatus.MALFORMED)
-        return RecordingLengthResult(ListenBrainzStatus.OK, length_ms=_positive_int(loaded.get("length")))
+        return RecordingLengthResult(ListenBrainzStatus.OK, length_ms=_length_ms(loaded.get("length")))
 
     async def _get(
         self,
@@ -500,8 +509,8 @@ def _parse_similar_artists(body: bytes) -> tuple[SimilarArtist, ...] | None:
     for item in items:
         if not isinstance(item, dict):
             return None
-        mbid, name, score = item.get("artist_mbid"), item.get("name"), item.get("score")
-        if not isinstance(mbid, str) or not mbid or not isinstance(name, str) or not name:
+        mbid, name, score = item.get("artist_mbid"), _clean_text(item.get("name")), item.get("score")
+        if not isinstance(mbid, str) or not mbid or name is None:
             return None
         if isinstance(score, bool) or not isinstance(score, int | float):
             return None
@@ -529,15 +538,10 @@ def _parse_top_recordings(body: bytes, limit: int) -> tuple[TopRecording, ...] |
             break
         if not isinstance(item, dict):
             continue
-        mbid, title, length = (
-            _normalized_mbid(item.get("recording_mbid")),
-            item.get("recording_name"),
-            item.get("length"),
-        )
-        if mbid is None or not isinstance(title, str) or not title:
+        mbid, title = _normalized_mbid(item.get("recording_mbid")), _clean_text(item.get("recording_name"))
+        if mbid is None or title is None:
             continue
-        length_ms = length if isinstance(length, int) and not isinstance(length, bool) and length > 0 else None
-        recordings.append(TopRecording(mbid, title, length_ms, rank=len(recordings) + 1))
+        recordings.append(TopRecording(mbid, title, _length_ms(item.get("length")), rank=len(recordings) + 1))
     if items and not recordings:
         return None
     return tuple(recordings)
@@ -563,8 +567,27 @@ def _require_mbid(raw: str) -> str:
 
 def _positive_int(value: object) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-        return value
+        return min(value, MAX_INTEGER_COLUMN)
     return None
+
+
+def _length_ms(value: object) -> int | None:
+    """Duración en ms; `None` si no es positiva o es absurda (más de un día)."""
+    length = _positive_int(value)
+    if length is None or length > MAX_RECORDING_LENGTH_MS:
+        return None
+    return length
+
+
+def _clean_text(value: object) -> str | None:
+    """Texto externo apto para escribir: sin caracteres de control (NUL incluido, que PostgreSQL rechaza en
+    `text`) ni sustitutos sueltos, recortado y acotado a `MAX_EXTERNAL_TEXT_LENGTH`. `None` si no queda nada.
+    """
+    if not isinstance(value, str):
+        return None
+    kept = "".join(char for char in value if unicodedata.category(char) not in _DROPPED_CATEGORIES)
+    cleaned = kept.strip()[:MAX_EXTERNAL_TEXT_LENGTH].strip()
+    return cleaned or None
 
 
 def _parse_artist_tags(body: bytes) -> tuple[ArtistTag, ...] | None:
@@ -581,10 +604,10 @@ def _parse_artist_tags(body: bytes) -> tuple[ArtistTag, ...] | None:
     for entry in (*genres, *tags):
         if not isinstance(entry, dict):
             continue
-        name, count = entry.get("name"), _positive_int(entry.get("count"))
-        if not isinstance(name, str) or not name.strip() or count is None:
+        name, count = _clean_text(entry.get("name")), _positive_int(entry.get("count"))
+        if name is None or count is None:
             continue
-        merged.setdefault(name.strip().casefold(), ArtistTag(name.strip(), count))
+        merged.setdefault(name.casefold(), ArtistTag(name, count))
     return tuple(merged.values())
 
 
@@ -620,15 +643,11 @@ def _parse_recording_metadata(body: bytes, requested: set[str]) -> tuple[Recordi
         recording, artist = entry.get("recording"), entry.get("artist")
         if not isinstance(recording, dict):
             continue
-        title = recording.get("name")
-        if not isinstance(title, str) or not title.strip():
+        title = _clean_text(recording.get("name"))
+        if title is None:
             continue
-        artist_name = artist.get("name") if isinstance(artist, dict) else None
-        if not isinstance(artist_name, str) or not artist_name.strip():
-            artist_name = None
-        recordings.append(
-            RecordingMetadata(mbid, title.strip(), artist_name, _positive_int(recording.get("length")))
-        )
+        artist_name = _clean_text(artist.get("name")) if isinstance(artist, dict) else None
+        recordings.append(RecordingMetadata(mbid, title, artist_name, _length_ms(recording.get("length"))))
     return tuple(recordings)
 
 

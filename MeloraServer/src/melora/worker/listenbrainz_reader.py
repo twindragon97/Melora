@@ -17,6 +17,8 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Protocol
 
+from sqlalchemy.exc import DataError, DBAPIError
+
 from melora.listenbrainz.graph_writer import (
     CONSERVED_RETRY,
     LISTENBRAINZ_EMPTY_REFRESH,
@@ -92,6 +94,20 @@ class _Outcome(Enum):
     ROW_FAILED = "row_failed"
     #: La fila cambió de MBID (o desapareció) mientras se leía: el resultado no es suyo y no se guarda.
     DISCARDED = "discarded"
+
+
+#: Clase 22 de SQLSTATE: «data exception» (NUL en un texto, entero fuera de rango...).
+_DATA_EXCEPTION_SQLSTATE_CLASS = "22"
+
+
+def _is_data_error(error: DBAPIError) -> bool:
+    """Un error de datos de la base. El adaptador asyncpg no traduce estos fallos a `DataError`: llegan como un
+    `DBAPIError` genérico, así que además de la clase se mira el SQLSTATE del error original.
+    """
+    if isinstance(error, DataError):
+        return True
+    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None)
+    return isinstance(sqlstate, str) and sqlstate.startswith(_DATA_EXCEPTION_SQLSTATE_CLASS)
 
 
 def _is_mbid(raw: str) -> bool:
@@ -245,7 +261,14 @@ class ListenBrainzArtistReader:
     ) -> _Outcome:
         if status is ListenBrainzStatus.OK or status is ListenBrainzStatus.NOT_FOUND:
             graph_status = STATUS_OK if status is ListenBrainzStatus.OK else STATUS_EMPTY
-            if not await self._write(capability, claim, graph_status, rows):
+            try:
+                written = await self._write(capability, claim, graph_status, rows)
+            except DBAPIError as error:
+                if not _is_data_error(error):
+                    raise
+                # La base rechazó un valor que los parsers no saneron: es un fallo de esta fila, no del servicio.
+                return await self._fail_row(capability, claim, ListenBrainzStatus.MALFORMED)
+            if not written:
                 # Sin éxito ni fallo de salud: lo leído pertenecía a otro MBID y no se guardó.
                 return _Outcome.DISCARDED
             await self._health.record_success(capability)
@@ -254,18 +277,22 @@ class ListenBrainzArtistReader:
             await self._health.record_failure(capability, ListenBrainzStatus.RATE_LIMITED.value)
             return _Outcome.RATE_LIMITED
         if status in _ROW_FAILURE_STATUSES:
-            # El fallo es de esta fila, no del servicio: se aparta un día para que el turno siguiente no la
-            # reclame primero y tape a las demás.
-            await self._health.record_failure(capability, status.value)
-            await self._store.defer(
-                dict(_KIND_BY_CAPABILITY)[capability], claim.artist_key, mbid=claim.mbid, lease=CONSERVED_RETRY
-            )
-            return _Outcome.ROW_FAILED
+            return await self._fail_row(capability, claim, status)
         if status in _FAILURE_STATUSES:
             await self._health.record_failure(capability, status.value)
             return _Outcome.FAILED
         # `NO_TOKEN` no es un fallo del servicio: no se anota ni se escribe nada.
         return _Outcome.FAILED
+
+    async def _fail_row(self, capability: str, claim: ClaimedArtist, status: ListenBrainzStatus) -> _Outcome:
+        """El fallo es de esta fila, no del servicio: se aparta un día para que el turno siguiente no la
+        reclame primero y tape a las demás.
+        """
+        await self._health.record_failure(capability, status.value)
+        await self._store.defer(
+            dict(_KIND_BY_CAPABILITY)[capability], claim.artist_key, mbid=claim.mbid, lease=CONSERVED_RETRY
+        )
+        return _Outcome.ROW_FAILED
 
     async def _write(
         self, capability: str, claim: ClaimedArtist, status: str, rows: Sequence[object]
@@ -378,7 +405,13 @@ class ListenBrainzTagReader:
         known = {(row["artist_key"], row["title_key"]) for row in durations}
         missing = [track for track in tracks if (track["artist_key"], track["title_key"]) not in known]
         extra, lookups_left, limited, lengths_read = await self._look_up_lengths(missing, lookups_left)
-        await self._write(claim, STATUS_OK, ordered, extra)
+        try:
+            await self._write(claim, STATUS_OK, ordered, extra)
+        except DBAPIError as error:
+            if not _is_data_error(error):
+                raise
+            # La base rechazó un valor que los parsers no saneron: es un fallo de esta etiqueta.
+            return await self._fail(claim, TAG_TRACKS, ListenBrainzStatus.MALFORMED, lookups_left)
         # La salud se anota sólo cuando lo leído ya está escrito.
         await self._health.record_success(TAG_TRACKS)
         if lengths_read:

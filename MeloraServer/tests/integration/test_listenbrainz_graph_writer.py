@@ -8,9 +8,11 @@ ListenBrainz y comprueba al terminar que las filas de Last.fm no cambiaron.
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -39,9 +41,11 @@ from melora.personalization.graph_provider_access import (
     GraphProviderAccess,
 )
 from melora.platform.config import Settings
+from melora.platform.service_pacer import ServicePacer
 from melora.providers.listenbrainz import (
     ArtistTag,
     ArtistTagsResult,
+    ListenBrainzAdapter,
     ListenBrainzStatus,
     RecordingMetadata,
     SimilarArtist,
@@ -691,3 +695,71 @@ async def test_una_fila_malformada_se_aparta_un_dia_y_otra_pendiente_se_lee_en_e
     assert (await h.artist_row(good_key))[0] == "ok"
     health = await PostgresListenBrainzStateStore(h.worker).read()
     assert health[SIMILAR_ARTISTS].last_success_at is not None
+
+
+def _top_only_access() -> GraphProviderAccess:
+    return GraphProviderAccess(
+        fetchable={ARTIST_TOP_TRACKS: (LISTENBRAINZ,)}, readable={}, has_readable_rows={}
+    )
+
+
+async def test_una_respuesta_con_nul_en_el_titulo_se_escribe_saneada_y_la_fila_termina_bien(h: Harness) -> None:
+    key, mbid = await h.seed_artist("aaa con nul")
+    body = [
+        {"recording_mbid": new_mbid(), "recording_name": "Can\u0000cion\u0007 Uno", "length": 10**15},
+    ]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, content=json.dumps(body).encode()))
+    adapter = ListenBrainzAdapter(
+        client=httpx.AsyncClient(transport=transport), pacer=ServicePacer(), version="test"
+    )
+    reader = ListenBrainzArtistReader(
+        provider=adapter, store=h.store, health=PostgresListenBrainzStateStore(h.worker)
+    )
+
+    turn = await reader.run_turn(_top_only_access(), token="token-de-prueba", max_rows=1)
+
+    assert turn.rows_written == 1
+    assert (await h.artist_row(key))[4] == "ok"
+    assert await h.rows(
+        "SELECT title FROM graph_artist_top_track WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    ) == [("Cancion Uno",)]
+    # Una duración absurda se descarta, no se guarda acotada.
+    assert await h.rows(
+        "SELECT count(*) FROM graph_track_duration WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+    ) == [(0,)]
+
+
+class _RawNulProvider:
+    """Salta el saneo de los parsers: simula un valor que la base rechaza igualmente."""
+
+    async def similar_artists(self, artist_mbid: str) -> SimilarArtistsResult:
+        raise AssertionError("no se piden similares")
+
+    async def top_recordings(self, artist_mbid: str, *, token: str | None, limit: int) -> TopRecordingsResult:
+        return TopRecordingsResult(ListenBrainzStatus.OK, (TopRecording(new_mbid(), "Mala\u0000", None, 1),))
+
+    async def artist_tags(self, artist_mbid: str) -> ArtistTagsResult:
+        raise AssertionError("no se piden etiquetas")
+
+
+async def test_un_data_error_de_la_escritura_aparta_la_fila_y_el_turno_sigue(h: Harness) -> None:
+    bad_key, _ = await h.seed_artist("aaa rechazada")
+    await h.run(
+        "UPDATE graph_artist SET last_used_at = now() WHERE provider = 'listenbrainz' AND artist_key = :k", k=bad_key
+    )
+    reader = ListenBrainzArtistReader(
+        provider=_RawNulProvider(), store=h.store, health=PostgresListenBrainzStateStore(h.worker)
+    )
+
+    turn = await reader.run_turn(_top_only_access(), token="token-de-prueba", max_rows=2)
+
+    assert turn.rows_written == 0
+    ((lease, status, next_due),) = await h.rows(
+        "SELECT top_tracks_claimed_until - now(), top_tracks_status, top_tracks_next_due_at FROM graph_artist "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
+        k=bad_key,
+    )
+    assert lease > timedelta(hours=23)
+    assert (status, next_due) == (None, None)
+    health = await PostgresListenBrainzStateStore(h.worker).read()
+    assert health[ARTIST_TOP_TRACKS].consecutive_failures >= 1
