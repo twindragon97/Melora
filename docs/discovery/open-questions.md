@@ -4699,6 +4699,27 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-466 · Milestone ListenBrainz: criterios tomados durante el desarrollo (2026-12-19, para que el owner los vea)
+
+Tomados por el orquestador con el mandato del owner de terminar el milestone sin parar. Ninguno cambia una decisión
+suya. Se pueden revisar al recibir el paquete de prueba.
+
+1. **Desvincular Last.fm conserva los mixes** y la readiness: sólo se borran las señales y la sincronización. Los
+   mixes se regeneran con el historial propio. Cambiar de cuenta de Last.fm sí borra lo derivado de la anterior.
+2. **La purga de instancia de Last.fm sigue borrando los mixes de todos**, como hasta ahora (plan §1.9 y términos de
+   Last.fm, 9.3). Después se regeneran con el historial propio y ListenBrainz.
+3. **La purga de gracia** (`auth_error` vencido) sólo actúa si queda algo leído de Last.fm. Así no borra cada hora
+   los mixes que se regeneran sin Last.fm.
+4. **El lector de ListenBrainz reintenta en cada turno las capacidades con fallo sostenido**, que se excluyen de lo
+   que se pide para los mixes. Si no, nunca se recuperarían.
+5. **Las duraciones sólo se esperan de Last.fm.** ListenBrainz las aprende de paso y no deja un «Me gusta» esperando
+   por una duración que nunca pedirá.
+6. **Valores externos de ListenBrainz/MusicBrainz:** se quitan NUL, controles, sustitutos y controles bidi, y se
+   descartan textos de más de 512 y duraciones de más de 24 h. Los demás caracteres de formato se conservan para que
+   la clave coincida con la del catálogo.
+
+Lo que queda abierto va a `docs/improvements.md` §124.
+
 ### D-465 · Daily Mix 1 sin grafo de similares legible: congelado (2026-12-12, decidida)
 
 Mientras ningún proveedor aporte similares (hoy: Last.fm sin Pro y ListenBrainz aún sin lector ni filas), el
