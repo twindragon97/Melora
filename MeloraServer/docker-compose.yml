@@ -222,6 +222,8 @@ services:
       # instancia (p. ej. http://192.168.1.10:8000). Vacío = sin retorno automático.
       MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
       MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      # Token de ListenBrainz (opcional).
+      MELORA_LISTENBRAINZ_TOKEN: ${MELORA_LISTENBRAINZ_TOKEN:-}
       MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
       # Ajustes que solo lee el proceso que sirve: sesiones, credenciales y
       # handshake. El worker no emite tokens ni hashea contraseñas, así que no
@@ -406,6 +408,8 @@ services:
       # Vincular Last.fm: mismas variables que `api`.
       MELORA_LASTFM_API_KEY: ${MELORA_LASTFM_API_KEY:-}
       MELORA_LASTFM_SHARED_SECRET: ${MELORA_LASTFM_SHARED_SECRET:-}
+      # Token de ListenBrainz (opcional).
+      MELORA_LISTENBRAINZ_TOKEN: ${MELORA_LISTENBRAINZ_TOKEN:-}
       MELORA_PUBLIC_URL: ${MELORA_PUBLIC_URL:-}
     volumes:
       - media:/data/media

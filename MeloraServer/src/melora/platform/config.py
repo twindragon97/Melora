@@ -2270,6 +2270,42 @@ def load_lastfm_credentials() -> LastFmCredentials | None:
     return _lastfm_credentials_loaded
 
 
+# --- Token de ListenBrainz -----------------------------------------------------------
+LISTENBRAINZ_TOKEN_ENV = f"{_ENV_PREFIX}LISTENBRAINZ_TOKEN"
+_LISTENBRAINZ_TOKEN_SHAPE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+
+
+@dataclass(frozen=True)
+class ListenBrainzToken:
+    """Token de usuario de ListenBrainz de esta instancia.
+
+    El valor queda fuera del `repr`: nada que imprima la configuración (un log,
+    un traceback con locals) debe poder llevárselo.
+    """
+
+    value: str = field(repr=False)
+
+
+def load_listenbrainz_token() -> ListenBrainzToken | None:
+    """El token de ListenBrainz, o `None` si la instancia no lo configuró.
+
+    Vacío o ausente es válido: sólo se pierde el material que exige token.
+    Con un valor que no tiene forma de UUID el servidor no arranca
+    (`ConfigurationError`, que nombra la variable y nunca el valor).
+    """
+    load_dotenv_into_environ()
+    raw = (os.environ.get(LISTENBRAINZ_TOKEN_ENV) or "").strip()
+    if not raw:
+        return None
+    if _LISTENBRAINZ_TOKEN_SHAPE.fullmatch(raw) is None:
+        raise ConfigurationError(
+            f"{LISTENBRAINZ_TOKEN_ENV} no tiene la forma de un token de ListenBrainz (un UUID de 36 caracteres)"
+        )
+    return ListenBrainzToken(value=raw)
+
+
 # El servicio de Last.fm llama a `load_public_url()` en cada petición; el aviso
 # de http se emite una sola vez por proceso para no inundar el log. Solo se
 # memoriza el aviso: la validación y el valor se recalculan en cada llamada.

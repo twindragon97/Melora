@@ -86,6 +86,8 @@ services:
       # Credenciales de Last.fm (opcionales).
       MELORA_LASTFM_API_KEY: ""
       MELORA_LASTFM_SHARED_SECRET: ""
+      # Token de ListenBrainz (opcional).
+      MELORA_LISTENBRAINZ_TOKEN: ""
       # Redes (CIDR, separadas por comas) de los proxies inversos de confianza. Vacío, ninguno.
       MELORA_TRUSTED_PROXIES: ""
       # Copia de seguridad nocturna automática (true o false).
@@ -171,6 +173,8 @@ services:
       MELORA_PUBLIC_URL: ""
       MELORA_LASTFM_API_KEY: ""
       MELORA_LASTFM_SHARED_SECRET: ""
+      # Token de ListenBrainz (opcional).
+      MELORA_LISTENBRAINZ_TOKEN: ""
       # Descargas que el worker procesa a la vez.
       MELORA_WORKER_SLOTS: "4"
     volumes:

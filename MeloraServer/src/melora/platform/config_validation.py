@@ -69,6 +69,7 @@ _LOADERS: tuple[Callable[[], object], ...] = (
     config.load_signal_calls_per_turn,
     config.load_signal_idle_seconds,
     config.load_lastfm_credentials,
+    config.load_listenbrainz_token,
     config.load_public_url,
     config.load_playlist_import_runner_settings,
     config.load_loved_sync_runner_settings,

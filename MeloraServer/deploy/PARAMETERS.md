@@ -205,6 +205,12 @@ Se obtienen registrando una aplicación en Last.fm. Con las dos, cada usuario pu
 dirección). El secreto compartido es un secreto: no lo publiques ni lo pegues en un log. El ritmo de peticiones y el
 envío de escuchas se ajustan en el apartado 15.
 
+### Token de ListenBrainz
+
+`MELORA_LISTENBRAINZ_TOKEN`: opcional. Abre el material por artista de ListenBrainz («top recordings»). Se obtiene en
+tu perfil de ListenBrainz (ajustes del usuario) y tiene forma de UUID de 36 caracteres. Vacío es válido: sólo se
+pierde ese material. Es un secreto: no lo publiques ni lo pegues en un log.
+
 ## 11. Worker, yt-dlp y MusicBrainz
 
 - `MELORA_WORKER_SLOTS` (apartado 2): descargas simultáneas. La imagen ya trae 4; el valor por defecto del programa
@@ -559,6 +565,12 @@ que aparece entre `<...>` varía en cada caso. Si hay varias variables mal, el r
 - `Last.fm: MELORA_LASTFM_SHARED_SECRET está definida pero falta MELORA_LASTFM_API_KEY; define las dos o ninguna`
   (y la inversa: `Last.fm: MELORA_LASTFM_API_KEY está definida pero falta MELORA_LASTFM_SHARED_SECRET; ...`).
   - Arreglo: define las dos o deja las dos vacías (apartado 10).
+
+### Token de ListenBrainz mal formado
+
+- `MELORA_LISTENBRAINZ_TOKEN no tiene la forma de un token de ListenBrainz (un UUID de 36 caracteres)`: el valor no
+  es un UUID (el mensaje no lo repite).
+  - Arreglo: copia el token entero desde tu perfil de ListenBrainz, sin espacios ni comillas, o déjalo vacío.
 
 ### Otras variables inválidas
 
