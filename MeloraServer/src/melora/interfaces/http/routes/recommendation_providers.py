@@ -10,7 +10,6 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -18,19 +17,14 @@ from melora.identity.session_validation import AuthenticatedSession
 from melora.interfaces.http.authentication import require_session
 from melora.interfaces.http.capability import requires_session_only
 from melora.interfaces.http.routes.search import database_unavailable_response, request_id_of
-from melora.lastfm.gate_store import read_gate_state
-from melora.listenbrainz.state_store import PostgresListenBrainzStateStore, failing_capabilities
-from melora.personalization.graph_provider_access import GraphProviderInputs, graph_inputs
-from melora.personalization.recommendation_providers import (
-    recommendation_providers,
-    with_listenbrainz_failures,
-)
+from melora.personalization.graph_inputs_reader import read_graph_inputs
+from melora.personalization.graph_provider_access import GraphProviderInputs
+from melora.personalization.recommendation_providers import recommendation_providers
 from melora.platform.errors import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
 _PATH = "/api/v1/me/recommendation-providers"
-_SELECT_NOW = text("SELECT now()")
 
 GraphInputsReader = Callable[[], Awaitable[GraphProviderInputs]]
 
@@ -40,11 +34,7 @@ def build_graph_inputs_reader(
 ) -> GraphInputsReader:
     async def read() -> GraphProviderInputs:
         async with engine.connect() as connection:
-            gate = await read_gate_state(connection)
-            now = (await connection.execute(_SELECT_NOW)).scalar_one()
-        health = await PostgresListenBrainzStateStore(engine).read()
-        inputs = graph_inputs(gate, lastfm_key_configured=lastfm_key_configured())
-        return with_listenbrainz_failures(inputs, failing_capabilities(health.values(), now=now))
+            return await read_graph_inputs(connection, lastfm_key_configured=lastfm_key_configured())
 
     return read
 

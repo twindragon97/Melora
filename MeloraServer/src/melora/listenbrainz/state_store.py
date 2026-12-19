@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 #: Un fallo suelto o una racha corta no cuentan: hacen falta las dos condiciones a la vez.
 SUSTAINED_FAILURES = 3
@@ -64,14 +64,19 @@ _RECORD_SUCCESS = text(
 )
 
 
+async def read_capability_health(connection: AsyncConnection) -> dict[str, CapabilityHealth]:
+    """La salud guardada leída con una conexión que el llamador ya tiene abierta."""
+    rows = (await connection.execute(_SELECT_ALL)).all()
+    return {row[0]: CapabilityHealth(*row) for row in rows}
+
+
 class PostgresListenBrainzStateStore:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
     async def read(self) -> dict[str, CapabilityHealth]:
         async with self._engine.connect() as connection:
-            rows = (await connection.execute(_SELECT_ALL)).all()
-        return {row[0]: CapabilityHealth(*row) for row in rows}
+            return await read_capability_health(connection)
 
     async def record_success(self, capability: str) -> None:
         async with self._engine.begin() as connection:

@@ -77,7 +77,15 @@ def test_unqueried_becomes_no_duration_when_nothing_can_be_fetched() -> None:
 
 def test_durations_are_unchanged_when_some_provider_can_be_asked() -> None:
     durations = {("a", "1"): Unqueried(), ("a", "2"): Seconds(200)}
-    assert settle_unfetchable(durations, fetchable=("listenbrainz",)) == durations
+    assert settle_unfetchable(durations, fetchable=("lastfm",)) == durations
+
+
+def test_listenbrainz_alone_does_not_keep_an_unqueried_duration_waiting() -> None:
+    durations = {("a", "1"): Unqueried(), ("a", "2"): Seconds(200)}
+    assert settle_unfetchable(durations, fetchable=("listenbrainz",)) == {
+        ("a", "1"): NoDuration(),
+        ("a", "2"): Seconds(200),
+    }
 
 
 def test_preferred_providers_come_from_top_tracks_and_tag_tracks() -> None:

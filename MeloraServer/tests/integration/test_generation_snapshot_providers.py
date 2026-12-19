@@ -55,6 +55,20 @@ async def restore_gate(e: E) -> None:
     )
 
 
+async def fail_every_listenbrainz_capability(e: E) -> None:
+    """Un fallo sostenido en todas las capacidades: con Last.fm bloqueado, a nadie se le puede pedir nada."""
+    await e.x(
+        "INSERT INTO listenbrainz_instance_state (capability, consecutive_failures, failing_since, "
+        "last_failure_reason) SELECT c, 9, now() - interval '1 hour', 'unavailable' "
+        "FROM unnest(ARRAY['similar_artists', 'artist_tags', 'artist_top_tracks', 'tag_tracks', 'track_duration']) AS c "
+        "ON CONFLICT (capability) DO UPDATE SET consecutive_failures = 9, failing_since = now() - interval '1 hour'"
+    )
+
+
+async def restore_listenbrainz_health(e: E) -> None:
+    await e.x("DELETE FROM listenbrainz_instance_state")
+
+
 async def copy_durations_to_listenbrainz(e: E) -> None:
     """Con Last.fm bloqueado sus duraciones no se leen: el mismo dato, guardado por ListenBrainz, sí."""
     await e.x(
@@ -488,9 +502,11 @@ async def test_on_demand_radio_graph_is_known_with_lastfm_blocked_and_no_listenb
     try:
         await put_artist(e, LASTFM, seed_key)
         await block_lastfm_with_pro_required(e)
+        await fail_every_listenbrainz_capability(e)
 
         assert seed_key in (await snapshot_of(e, guard)).radio_graph_known
     finally:
+        await restore_listenbrainz_health(e)
         await restore_gate(e)
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
 
@@ -504,11 +520,13 @@ async def test_on_demand_radio_seed_without_any_graph_row_is_known_when_nothing_
     try:
         open_gate = await snapshot_of(e, guard)
         await block_lastfm_with_pro_required(e)
+        await fail_every_listenbrainz_capability(e)
         blocked_gate = await snapshot_of(e, guard)
 
         assert seed_key not in open_gate.radio_graph_known  # Last.fm aún puede responder
         assert seed_key in blocked_gate.radio_graph_known
     finally:
+        await restore_listenbrainz_health(e)
         await restore_gate(e)
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
 

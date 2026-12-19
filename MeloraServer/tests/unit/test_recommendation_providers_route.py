@@ -30,7 +30,7 @@ _FAKE_TOKEN = "00000000-0000-4000-8000-000000000000"
 
 
 def _inputs(gate: GateState = _OPEN_GATE, *, key: bool = True, reader: bool = False) -> GraphProviderInputs:
-    base = graph_inputs(gate, lastfm_key_configured=key)
+    base = graph_inputs(gate, lastfm_key_configured=key, listenbrainz_token_configured=reader)
     return replace(base, listenbrainz_reader_enabled=reader, listenbrainz_token_configured=reader)
 
 

@@ -26,6 +26,8 @@ _RESET_LASTFM_SQL = (
     "consecutive_rate_limits = 0, pro_required_since = NULL, pro_probe_due_at = NULL WHERE id = 1"
 )
 _CAPABILITIES = ["similar_artists", "artist_tags", "artist_top_tracks", "tag_tracks", "track_duration"]
+# Sin token ListenBrainz no sirve el material por artista.
+_PUBLIC_CAPABILITIES = [name for name in _CAPABILITIES if name != "artist_top_tracks"]
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +47,13 @@ async def _clean_gate(env: _Env) -> AsyncIterator[None]:
 def _lastfm_key(monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
     monkeypatch.setattr(
         "melora.interfaces.http.app.load_lastfm_credentials", lambda: object() if configured else None
+    )
+
+
+def _listenbrainz_token(monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
+    """Fija si la instancia tiene token sin leer ningún token real: sólo importa que exista."""
+    monkeypatch.setattr(
+        "melora.personalization.graph_inputs_reader.listenbrainz_token_is_configured", lambda: configured
     )
 
 
@@ -109,15 +118,31 @@ async def test_without_key_there_is_no_lastfm_entry(
     assert "listenbrainz" in providers
 
 
-async def test_listenbrainz_is_always_listed_and_unavailable_while_its_reader_is_off(
+async def test_listenbrainz_is_always_listed_and_offers_only_public_capabilities_without_a_token(
     env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _lastfm_key(monkeypatch, True)
+    _listenbrainz_token(monkeypatch, False)
 
     body = await _get(env, client)
 
     assert [provider["id"] for provider in body["providers"]] == ["lastfm", "listenbrainz"]
-    assert _by_id(body)["listenbrainz"] == {"id": "listenbrainz", "state": "unavailable", "capabilities": []}
+    assert _by_id(body)["listenbrainz"] == {
+        "id": "listenbrainz",
+        "state": "active",
+        "capabilities": _PUBLIC_CAPABILITIES,
+    }
+
+
+async def test_listenbrainz_offers_every_capability_with_a_token(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lastfm_key(monkeypatch, True)
+    _listenbrainz_token(monkeypatch, True)
+
+    body = await _get(env, client)
+
+    assert _by_id(body)["listenbrainz"] == {"id": "listenbrainz", "state": "active", "capabilities": _CAPABILITIES}
 
 
 async def test_body_shape_is_closed(env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -130,24 +155,64 @@ async def test_body_shape_is_closed(env: _Env, client: httpx.AsyncClient, monkey
         assert set(provider) == {"id", "state", "capabilities"}
 
 
-async def test_failing_listenbrainz_capabilities_do_not_leak_health_detail(
-    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _lastfm_key(monkeypatch, False)
+async def _seed_failure(env: _Env, capability: str) -> None:
     async with env.owner_engine.begin() as connection:
         await connection.execute(
             text(
                 "INSERT INTO listenbrainz_instance_state (capability, consecutive_failures, failing_since, "
-                "last_failure_reason) VALUES ('similar_artists', 9, now() - interval '1 hour', 'unavailable')"
-            )
+                "last_failure_reason) VALUES (:capability, 9, now() - interval '1 hour', 'unavailable')"
+            ),
+            {"capability": capability},
         )
+
+
+async def test_every_public_capability_failing_pauses_listenbrainz_without_leaking_health_detail(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lastfm_key(monkeypatch, False)
+    _listenbrainz_token(monkeypatch, False)
+    for capability in _PUBLIC_CAPABILITIES:
+        await _seed_failure(env, capability)
 
     response = await client.get(_PATH, headers=(await _account(env, "listener")).headers)
 
     assert response.status_code == 200, response.text
+    assert response.json()["providers"] == [{"id": "listenbrainz", "state": "paused", "capabilities": []}]
     assert "consecutive" not in response.text
     assert "failing_since" not in response.text
-    assert "similar_artists" not in response.text
+    assert "unavailable" not in response.text
+
+
+async def test_a_failing_capability_is_left_out_while_the_others_stay_active(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lastfm_key(monkeypatch, False)
+    _listenbrainz_token(monkeypatch, True)
+    await _seed_failure(env, "similar_artists")
+
+    providers = _by_id(await _get(env, client))
+
+    assert providers["listenbrainz"]["state"] == "active"
+    assert "similar_artists" not in providers["listenbrainz"]["capabilities"]
+    assert "artist_top_tracks" in providers["listenbrainz"]["capabilities"]
+
+
+async def test_a_short_failure_streak_does_not_count_as_sustained(
+    env: _Env, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _lastfm_key(monkeypatch, False)
+    _listenbrainz_token(monkeypatch, False)
+    async with env.owner_engine.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO listenbrainz_instance_state (capability, consecutive_failures, failing_since, "
+                "last_failure_reason) VALUES ('similar_artists', 9, now() - interval '1 minute', 'unavailable')"
+            )
+        )
+
+    providers = _by_id(await _get(env, client))
+
+    assert providers["listenbrainz"]["capabilities"] == _PUBLIC_CAPABILITIES
 
 
 async def test_without_a_session_it_is_401(client: httpx.AsyncClient) -> None:

@@ -16,13 +16,12 @@ from dataclasses import dataclass
 import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from melora.lastfm.gate_store import read_gate_state
 from melora.listenbrainz.graph_writer import PostgresListenBrainzGraphStore
 from melora.listenbrainz.state_store import PostgresListenBrainzStateStore
+from melora.personalization.graph_inputs_reader import read_graph_inputs
 from melora.personalization.graph_provider_access import (
     LISTENBRAINZ,
     GraphProviderAccess,
-    graph_inputs,
     graph_provider_access,
 )
 from melora.platform.config import load_lastfm_credentials, load_listenbrainz_token
@@ -76,8 +75,12 @@ def build_listenbrainz_turn(
 
     async def read_access() -> GraphProviderAccess:
         async with engine.connect() as connection:
-            gate = await read_gate_state(connection)
-        return graph_provider_access(graph_inputs(gate, lastfm_key_configured=load_lastfm_credentials() is not None))
+            inputs = await read_graph_inputs(
+                connection,
+                lastfm_key_configured=load_lastfm_credentials() is not None,
+                skip_failing_listenbrainz=False,
+            )
+        return graph_provider_access(inputs)
 
     def read_token() -> str | None:
         token = load_listenbrainz_token()

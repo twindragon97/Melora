@@ -33,7 +33,6 @@ from melora.personalization.batch_plan import DISCOVERY, MixRef, seeded_ref
 from melora.personalization.deep_cuts import TopTrack
 from melora.personalization.discovery import discovery_excluded_artists, discovery_pool
 from melora.personalization.genre_mix import select_genre_tags
-from melora.lastfm.gate_store import read_gate_state
 from melora.personalization.graph_freshness import (
     GRACE_PARAMS,
     SIMILAR_DUE,
@@ -43,6 +42,7 @@ from melora.personalization.graph_freshness import (
     child_row_fresh,
     own_row_fresh,
 )
+from melora.personalization.graph_inputs_reader import read_graph_inputs
 from melora.personalization.graph_provider_access import (
     ARTIST_TAGS,
     ARTIST_TOP_TRACKS,
@@ -50,7 +50,6 @@ from melora.personalization.graph_provider_access import (
     GRAPH_PROVIDERS,
     SIMILAR_ARTISTS,
     TAG_TRACKS,
-    graph_inputs,
     graph_provider_access,
 )
 from melora.personalization.graph_rows import (
@@ -260,8 +259,9 @@ class PostgresGenerationSnapshotStore:
     ) -> GenerationSnapshot:
         now = now or datetime.now(UTC)
         async with self._engine.connect() as connection:
-            gate = await read_gate_state(connection)
-            access = graph_provider_access(graph_inputs(gate, lastfm_key_configured=self._lastfm_key_configured))
+            access = graph_provider_access(
+                await read_graph_inputs(connection, lastfm_key_configured=self._lastfm_key_configured)
+            )
             seed_keys = [seed.artist_key for seed in profile.seeds]
             on_demand = await _read_on_demand_radios(
                 connection, user_id, profile, use_listening_history=use_listening_history

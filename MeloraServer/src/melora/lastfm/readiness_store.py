@@ -24,7 +24,6 @@ from melora.catalog.normalization import normalize_name
 from melora.data.advisory_lock import acquire_personalization_instance_gate, acquire_personalization_user_lock
 from melora.listenbrainz.mbid_map import request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
-from melora.lastfm.gate_store import read_gate_state
 from melora.personalization.graph_freshness import (
     GRACE_PARAMS,
     SIMILAR_DUE,
@@ -32,10 +31,10 @@ from melora.personalization.graph_freshness import (
     child_row_fresh,
     own_row_fresh,
 )
+from melora.personalization.graph_inputs_reader import read_graph_inputs
 from melora.personalization.graph_provider_access import (
     ARTIST_TAGS,
     SIMILAR_ARTISTS,
-    graph_inputs,
     graph_provider_access,
 )
 from melora.platform.config import load_lastfm_credentials
@@ -242,8 +241,9 @@ class PostgresReadinessEvaluator:
 
     async def _read_seeds(self, connection: AsyncConnection, user_id: UUID) -> _Seeds:
         use_history = (await connection.execute(_SELECT_SETTING, {"user_id": user_id})).scalar_one_or_none()
-        gate = await read_gate_state(connection)
-        access = graph_provider_access(graph_inputs(gate, lastfm_key_configured=self._lastfm_key_configured()))
+        access = graph_provider_access(
+            await read_graph_inputs(connection, lastfm_key_configured=self._lastfm_key_configured())
+        )
         rows = (
             await connection.execute(
                 _SELECT_SEEDS,

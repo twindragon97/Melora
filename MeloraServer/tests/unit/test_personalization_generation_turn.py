@@ -247,7 +247,7 @@ async def test_unqueried_with_no_provider_to_ask_does_not_wait_for_durations(mon
 
 async def test_unqueried_with_a_provider_to_ask_still_waits_for_durations(monkeypatch: pytest.MonkeyPatch) -> None:
     runner, state, _, _ = build(
-        monkeypatch, keys=keys_of("a", 16), durations=False, duration_fetchable=("listenbrainz",)
+        monkeypatch, keys=keys_of("a", 16), durations=False, duration_fetchable=("lastfm",)
     )
 
     await runner.run_once()

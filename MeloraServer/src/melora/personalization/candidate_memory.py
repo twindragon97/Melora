@@ -12,7 +12,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
+from melora.personalization.graph_provider_access import LASTFM
 from melora.personalization.profile import TrackKey
+
+#: Proveedores que reciben la demanda de duraciones de los mixes y de los loved.
+DURATION_DEMAND_PROVIDERS = (LASTFM,)
 
 if TYPE_CHECKING:
     from melora.personalization.deep_cuts import TopTrack
@@ -108,9 +112,11 @@ def settle_unfetchable(
 ) -> Mapping[TrackKey, DurationState]:
     """Sin proveedor al que pedir duraciones, un `Unqueried` no cambiará nunca: se trata como `NoDuration`.
 
-    Sólo en memoria, no se guarda nada. Con algún proveedor pedible devuelve el mapa tal cual.
+    Sólo en memoria, no se guarda nada. Con algún proveedor pedible devuelve el mapa tal cual. Sólo Last.fm
+    atiende la demanda de duraciones: ListenBrainz las aprende de paso al leer etiquetas, así que que se le
+    pueda pedir la capacidad no es motivo para esperar a una duración que nadie va a pedir.
     """
-    if fetchable:
+    if any(provider in DURATION_DEMAND_PROVIDERS for provider in fetchable):
         return durations
     return {key: NoDuration() if isinstance(state, Unqueried) else state for key, state in durations.items()}
 

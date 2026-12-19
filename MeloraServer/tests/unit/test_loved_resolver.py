@@ -57,7 +57,7 @@ class Fakes:
         self.opened: OpenedCase | None = OpenedCase(uuid.uuid4(), "queued", True)
         self.duration = Unqueried()
         self.readable_providers: tuple[str, ...] = ("listenbrainz",)
-        self.fetchable_providers: tuple[str, ...] = ("listenbrainz",)
+        self.fetchable_providers: tuple[str, ...] = ("lastfm",)
         self.duration_readable: tuple[str, ...] | None = None
         self.duration_preferred: dict | None = None
         self.reservation = GRANTED
@@ -318,11 +318,21 @@ async def test_duration_is_read_only_from_the_readable_providers_preferring_last
 async def test_unqueried_waits_when_some_provider_can_be_asked_for_durations():
     fakes = Fakes()
     fakes.duration = Unqueried()
-    fakes.fetchable_providers = ("listenbrainz",)
+    fakes.fetchable_providers = ("lastfm",)
     _, outcome = await run(fakes)
     assert outcome.kind is LovedOutcomeKind.WAIT
     assert outcome.awaiting_duration is True
     assert "reserve" not in fakes.calls
+
+
+async def test_unqueried_does_not_wait_when_only_listenbrainz_can_be_asked_for_durations():
+    # ListenBrainz no atiende la demanda de duraciones de los loved: esperar a que la aprenda de paso
+    # dejaría la pista parada hasta el plazo.
+    fakes = Fakes()
+    fakes.duration = Unqueried()
+    fakes.fetchable_providers = ("listenbrainz",)
+    await run(fakes)
+    assert "reserve" in fakes.calls
 
 
 async def test_unqueried_does_not_wait_when_no_provider_can_be_asked_for_durations():

@@ -60,16 +60,24 @@ class GraphProviderAccess:
         return asks_something or self.has_readable_rows[provider]
 
 
-def graph_inputs(gate: GateState, *, lastfm_key_configured: bool) -> GraphProviderInputs:
-    """Entradas del cálculo a partir de la puerta de Last.fm y de si hay clave."""
+def graph_inputs(
+    gate: GateState,
+    *,
+    lastfm_key_configured: bool,
+    listenbrainz_token_configured: bool,
+    listenbrainz_failing_capabilities: frozenset[str] = frozenset(),
+) -> GraphProviderInputs:
+    """Entradas del cálculo a partir de la puerta de Last.fm, las credenciales y la salud de ListenBrainz.
+
+    El worker arranca siempre el lector de ListenBrainz, así que está encendido en cualquier instancia.
+    """
     return GraphProviderInputs(
         lastfm_key_configured=lastfm_key_configured,
         lastfm_pro_required=gate.pro_required,
         lastfm_stopped=gate.is_stopped,
-        # Provisional: el token de ListenBrainz aún no se consulta aquí.
-        listenbrainz_token_configured=False,
-        # Se activa cuando exista el lector de ListenBrainz; hasta entonces no se le pide nada.
-        listenbrainz_reader_enabled=False,
+        listenbrainz_token_configured=listenbrainz_token_configured,
+        listenbrainz_failing_capabilities=listenbrainz_failing_capabilities,
+        listenbrainz_reader_enabled=True,
     )
 
 
