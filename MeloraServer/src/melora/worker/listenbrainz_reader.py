@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Protocol
 
-from sqlalchemy.exc import DataError, DBAPIError
+from sqlalchemy.exc import DBAPIError
 
 from melora.listenbrainz.graph_writer import (
     CONSERVED_RETRY,
@@ -102,21 +102,15 @@ class _Outcome(Enum):
 #: SQLSTATE que producen los datos externos: byte inválido o NUL, carácter no traducible, fuera de rango y cadena
 #: demasiado larga. Otro de la clase 22 (22P02, 22008...) sería un fallo de programación y debe verse.
 _EXTERNAL_DATA_SQLSTATES = frozenset({"22021", "22P05", "22003", "22001"})
-#: Etiqueta del registro cuando el `DataError` llega sin SQLSTATE (lo lanza el adaptador en el cliente).
-_NO_SQLSTATE = "none"
 
 
 def _external_data_sqlstate(error: DBAPIError) -> str | None:
     """El SQLSTATE de un error de la base causado por datos externos, o `None` si no lo es. El adaptador asyncpg
     no traduce estos fallos a `DataError`: llegan como un `DBAPIError` genérico, así que se mira el SQLSTATE del
-    error original; un `DataError` sin SQLSTATE es un rechazo del propio adaptador.
+    error original. Sin SQLSTATE no se puede afirmar que sea un dato externo y el error se relanza.
     """
     sqlstate = str(getattr(error.orig, "sqlstate", None) or getattr(error.orig, "pgcode", None) or "").upper()
-    if sqlstate in _EXTERNAL_DATA_SQLSTATES:
-        return sqlstate
-    if not sqlstate and isinstance(error, DataError):
-        return _NO_SQLSTATE
-    return None
+    return sqlstate if sqlstate in _EXTERNAL_DATA_SQLSTATES else None
 
 
 def _is_mbid(raw: str) -> bool:

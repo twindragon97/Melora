@@ -66,8 +66,30 @@ def test_un_texto_que_supera_el_tope_se_descarta_en_vez_de_cortarse() -> None:
     assert _clean_text("x" * MAX_EXTERNAL_TEXT_LENGTH) == "x" * MAX_EXTERNAL_TEXT_LENGTH
 
 
-def test_se_quitan_los_caracteres_de_formato_pero_no_el_zwj_y_se_normaliza_a_nfc() -> None:
-    assert _clean_text("Ab\u202ec\u200bd") == "Abcd"
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "\u0641\u0627\u0631\u0633\u0649\u200c\u0646\u0627\u0645",
+        "Soft\u00adhyphen",
+        "Left\u200eRight",
+        "Zero\u200bWidth",
+        "\ufeffBom",
+        "Word\u2060Joiner",
+        "Bandera \U0001f3f4\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f",
+    ],
+    ids=["zwnj", "soft_hyphen", "lrm", "zwsp", "bom", "word_joiner", "bandera_subdivision"],
+)
+def test_los_caracteres_de_formato_no_cambian_la_clave_normalizada_del_catalogo(raw: str) -> None:
+    cleaned = _clean_text(raw)
+    assert cleaned is not None
+    assert normalize_name(cleaned) == normalize_name(raw)
+
+
+def test_los_controles_bidi_de_anulacion_y_aislamiento_se_quitan() -> None:
+    assert _clean_text("Ab\u202ec\u2066d\u2069e\u202a") == "Abcde"
+
+
+def test_se_conserva_el_zwj_y_se_normaliza_a_nfc() -> None:
     family = "\U0001f468\u200d\U0001f469\u200d\U0001f467"
     assert _clean_text(family) == family
     assert _clean_text("Cafe\u0301") == "Caf\u00e9"
@@ -83,7 +105,25 @@ def test_similares_salta_el_vecino_cuyo_nombre_queda_vacio_y_devuelve_los_demas(
         )
     )
     assert parsed is not None
-    assert [(item.mbid, item.name, item.score) for item in parsed] == [("b", "Ok", 1.0)]
+    assert [(item.mbid, item.name, item.score) for item in parsed] == [("b", "Ok", 0.4)]
+
+
+def test_similares_normaliza_con_el_maximo_de_todos_incluso_del_que_se_salta() -> None:
+    parsed = _parse_similar_artists(
+        _body(
+            [
+                {"artist_mbid": "a", "name": "\u0000", "score": 10},
+                {"artist_mbid": "b", "name": "Ok", "score": 5},
+            ]
+        )
+    )
+    assert parsed is not None
+    assert [(item.mbid, item.score) for item in parsed] == [("b", 0.5)]
+
+
+def test_similares_con_vecinos_todos_descartados_es_forma_inesperada_y_sin_vecinos_es_vacio() -> None:
+    assert _parse_similar_artists(_body([{"artist_mbid": "a", "name": "\u0000", "score": 1}])) is None
+    assert _parse_similar_artists(_body([])) == ()
 
 
 def test_similares_con_un_score_entero_enorme_es_forma_inesperada_sin_lanzar() -> None:
@@ -202,16 +242,21 @@ async def test_un_error_de_datos_que_no_viene_de_valores_externos_se_relanza() -
     assert store.deferred == []
 
 
-@pytest.mark.parametrize(
-    "error",
-    [DataError("INSERT", {}, Exception("NUL")), DBAPIError("INSERT", {}, _Orig("22021"))],
-    ids=["data_error", "sqlstate_22021"],
-)
+async def test_un_error_sin_sqlstate_se_relanza() -> None:
+    store = _Store(DataError("INSERT", {}, Exception("sin sqlstate")))
+    reader = ListenBrainzArtistReader(provider=_Provider(), store=store, health=_Health())
+
+    with pytest.raises(DataError):
+        await reader.run_turn(_access(), token="token-de-prueba")
+
+    assert store.deferred == []
+
+
 async def test_un_data_error_de_la_escritura_se_trata_como_malformed_y_el_turno_no_aborta(
-    error: DBAPIError, caplog: pytest.LogCaptureFixture
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     access = _access()
-    store, health = _Store(error), _Health()
+    store, health = _Store(DBAPIError("INSERT", {}, _Orig("22021"))), _Health()
     reader = ListenBrainzArtistReader(
         provider=_Provider(), store=store, health=health, clock=lambda: datetime(2026, 1, 1, tzinfo=UTC)
     )

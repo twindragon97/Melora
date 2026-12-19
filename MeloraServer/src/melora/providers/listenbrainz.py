@@ -64,10 +64,12 @@ SMALL_RESPONSE_MAX_BODY_BYTES = 2 * 1024 * 1024
 #: ListenBrainz limita con 429; MusicBrainz limita con 429 y tambien con 503 (con `Retry-After`).
 _LISTENBRAINZ_RATE_LIMITED = frozenset({429})
 _MUSICBRAINZ_RATE_LIMITED = frozenset({429, 503})
-#: Control (Cc, con NUL), formato (Cf) y sustitutos (Cs, que no se codifican en UTF-8).
-_DROPPED_CATEGORIES = frozenset({"Cc", "Cf", "Cs"})
-#: Es de formato pero une los emoji compuestos: quitarlo los partiria.
-_ZERO_WIDTH_JOINER = "\u200d"
+#: Control (Cc, con NUL) y sustitutos (Cs, que no se codifican en UTF-8).
+_DROPPED_CATEGORIES = frozenset({"Cc", "Cs"})
+#: Controles bidi de incrustacion, anulacion y aislamiento (U+202A-U+202E, U+2066-U+2069): pueden invertir el
+#: texto que ven todos los usuarios. Es la unica divergencia con la normalizacion del catalogo, que conserva el
+#: resto de caracteres de formato (ZWNJ, ZWJ, LRM/RLM, guion blando, etiquetas de bandera...) en su clave.
+_BIDI_OVERRIDE_CONTROLS = frozenset(chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
 
 
 class ListenBrainzStatus(StrEnum):
@@ -509,6 +511,7 @@ def _parse_similar_artists(body: bytes) -> tuple[SimilarArtist, ...] | None:
     if not isinstance(items, list):
         return None
     parsed: list[tuple[str, str, float]] = []
+    highest = 0.0
     for item in items:
         if not isinstance(item, dict):
             return None
@@ -525,13 +528,16 @@ def _parse_similar_artists(body: bytes) -> tuple[SimilarArtist, ...] | None:
             return None
         if not is_valid_score or not math.isfinite(weight):
             return None
+        # El maximo cuenta tambien los vecinos que se saltan: el peso es relativo a la respuesta entera.
+        highest = max(highest, weight)
         name = _clean_text(item.get("name"))
         if name is None:
             continue
         parsed.append((mbid, name, weight))
+    if items and not parsed:
+        return None
     if not parsed:
         return ()
-    highest = max(score for _, _, score in parsed)
     return tuple(SimilarArtist(mbid, name, score / highest) for mbid, name, score in parsed)
 
 
@@ -593,7 +599,7 @@ def _length_ms(value: object) -> int | None:
 
 def _clean_text(value: object) -> str | None:
     """Texto externo apto para escribir: sin caracteres de control (NUL incluido, que PostgreSQL rechaza en
-    `text`), de formato (salvo ZWJ) ni sustitutos sueltos, en NFC y recortado. `None` si no queda nada o si
+    `text`), controles bidi ni sustitutos sueltos, en NFC y recortado. `None` si no queda nada o si
     supera `MAX_EXTERNAL_TEXT_LENGTH`: un texto cortado cambiaria la clave normalizada, asi que se descarta.
     """
     if not isinstance(value, str):
@@ -609,12 +615,10 @@ def _cleaned_char(char: str) -> str:
     """El espacio en blanco de control pasa a espacio (la normalizacion de claves lo trata como tal); el resto
     de lo descartable desaparece.
     """
-    if char == _ZERO_WIDTH_JOINER:
-        return char
     category = unicodedata.category(char)
     if category == "Cc" and char.isspace():
         return " "
-    if category in _DROPPED_CATEGORIES:
+    if category in _DROPPED_CATEGORIES or char in _BIDI_OVERRIDE_CONTROLS:
         return ""
     return char
 
