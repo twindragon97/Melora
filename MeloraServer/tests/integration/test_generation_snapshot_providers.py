@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from melora.catalog.normalization import normalize_title
 from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.personalization.batch_plan import DAILY, DISCOVERY, seeded_ref
 from melora.personalization.generation_snapshot_store import PostgresGenerationSnapshotStore
@@ -308,8 +309,12 @@ async def test_on_demand_radio_seed_without_any_graph_row_is_known_when_nothing_
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)
 
 
-async def test_daily_slots_and_because_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
-    """Sin grafo legible el plan sólo ve el Daily 1: el Daily 2 publicado no se borra y «Because» no se vacía."""
+async def test_surplus_daily_slots_survive_a_full_turn_when_the_graph_cannot_be_read(e: E) -> None:
+    """Sin grafo legible el plan sólo ve el Daily 1: el Daily 2 publicado no se borra.
+
+    Aquí el usuario no tiene pistas conocidas, así que no se publica ningún Daily y «Because» no llega a renovarse;
+    lo que ejerce esa rama son las dos pruebas siguientes.
+    """
     guard = await _seed_user(e, demand="regeneration")
     pool = await tracks(e, 14)
     store = PostgresMixPublisherStore(e.worker)
@@ -335,6 +340,100 @@ async def test_daily_slots_and_because_survive_a_full_turn_when_the_graph_cannot
 
             after = {(mix["kind"], mix["slot"]): await _items(e, mix) for mix in await _mixes(e, guard)}
             assert after == before
+            assert await _because_albums(e, guard) == albums
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
+
+
+_KNOWN_SEEDS = 8  # el Daily admite 3 pistas por artista y necesita 12 como mínimo
+_KNOWN_TRACKS_PER_SEED = 8
+
+
+async def seed_known_tracks(e: E, guard) -> None:
+    """El usuario conoce las pistas de sus semillas: es lo único con lo que un Daily se arma sin grafo."""
+    for seed in range(_KNOWN_SEEDS):
+        artist_key = e.key(f"Seed{seed}")
+        for rank in range(_KNOWN_TRACKS_PER_SEED):
+            title = f"{artist_key} hit {rank}"
+            await e.x(
+                "INSERT INTO personalization_signal (user_id, kind, period, artist_key, title_key, artist_name, "
+                "title, playcount, seen_pass, normalizer_version) "
+                "VALUES (:u, 'top_track', 'overall', :a, :t, :a, :title, :p, 0, 1)",
+                u=guard.user_id, a=artist_key, t=normalize_title(title), title=title, p=50 - rank,
+            )
+
+
+async def run_until_idle(e: E, guard, runner) -> None:
+    for _ in range(10):
+        await e.x(_DUE_NOW, u=guard.user_id)
+        await runner.run_once()
+        if (await _state(e, guard))["demand"] == "none":
+            return
+    raise AssertionError(f"la demanda no se agotó; estado={await _state(e, guard)}")
+
+
+async def quick_picks_of(e: E, guard) -> list:
+    rows = await e.q(
+        "SELECT track_id FROM recommendation_item WHERE user_id = :u AND surface = 'quick_picks' ORDER BY position",
+        u=guard.user_id,
+    )
+    return [row["track_id"] for row in rows]
+
+
+async def test_published_due_dailies_keep_their_tracks_without_a_readable_graph(e: E) -> None:
+    """Daily vencido con pistas conocidas y con candidatos de sobra: sin grafo legible no se regenera."""
+    guard = await _seed_user(e, seeds_count=_KNOWN_SEEDS)
+    await seed_known_tracks(e, guard)
+    runner = _runner(e, _Provider(), with_recommendations=True)
+    await drop_tag_rows(e)
+    try:
+        async with _catalog_albums(e, 3) as ((albums,)):
+            await run_until_idle(e, guard, runner)
+            dailies = {mix["slot"]: mix for mix in await _mixes(e, guard) if mix["kind"] == DAILY}
+            assert 1 in dailies
+            for mix in dailies.values():
+                assert await _items(e, mix)
+            assert len(await quick_picks_of(e, guard)) >= 4
+            assert await PostgresRecommendationStore(e.worker).save_because(guard, "x", "X", albums) is True
+
+            await block_lastfm_with_pro_required(e)
+            await e.x("UPDATE mix SET next_due_at = now() - interval '1 minute' WHERE user_id = :u", u=guard.user_id)
+            await e.x("UPDATE mix_generation_state SET demand = 'regeneration', cycle_turns = 0 WHERE user_id = :u", u=guard.user_id)
+            before = {(mix["kind"], mix["slot"]): await _items(e, mix) for mix in await _mixes(e, guard)}
+            picks_before = await quick_picks_of(e, guard)
+
+            await run_until_idle(e, guard, runner)
+
+            after = {(mix["kind"], mix["slot"]): await _items(e, mix) for mix in await _mixes(e, guard)}
+            assert {key: after[key] for key in before if key[0] == DAILY} == {
+                key: items for key, items in before.items() if key[0] == DAILY
+            }
+            assert await quick_picks_of(e, guard) == picks_before
+            assert await _because_albums(e, guard) == albums
+    finally:
+        await restore_gate(e)
+        await drop_tag_rows(e)
+
+
+async def test_first_daily_publication_without_a_readable_graph_leaves_quick_picks_and_because_alone(e: E) -> None:
+    """Se publica un Daily nuevo con lo conocido, pero las listas que dependen del grafo no se tocan."""
+    guard = await _seed_user(e, seeds_count=_KNOWN_SEEDS, demand="initial")
+    await seed_known_tracks(e, guard)
+    pool = await tracks(e, 8)
+    store = PostgresRecommendationStore(e.worker)
+    runner = _runner(e, _Provider(), with_recommendations=True)
+    await drop_tag_rows(e)
+    try:
+        async with _catalog_albums(e, 3) as ((albums,)):
+            assert await store.save_quick_picks(guard, pool) is True
+            assert await store.save_because(guard, "x", "X", albums) is True
+            await block_lastfm_with_pro_required(e)
+
+            await run_until_idle(e, guard, runner)
+
+            assert [mix for mix in await _mixes(e, guard) if mix["kind"] == DAILY], "no se publicó ningún Daily"
+            assert await quick_picks_of(e, guard) == pool
             assert await _because_albums(e, guard) == albums
     finally:
         await restore_gate(e)
