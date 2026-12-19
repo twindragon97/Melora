@@ -12,19 +12,23 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
+from melora.personalization.account_gone import is_account_gone
 
 logger = logging.getLogger(__name__)
 
 READINESS_SWEEP_INTERVAL_SECONDS = 60.0
 #: Evaluaciones por pasada; si se llena, la siguiente pasada sale sin esperar.
 READINESS_SWEEP_BATCH = 20
+#: Cuánto se aplaza a un usuario cuya evaluación lanza, para que no monopolice las pasadas.
+FAILURE_BACKOFF = timedelta(minutes=30)
 
 # Mismos valores iniciales que la fila que crea el lector de señales al vincular.
 _ENSURE_ROWS = text(
@@ -34,6 +38,7 @@ _ENSURE_ROWS = text(
     "(SELECT 1 FROM personalization_readiness WHERE user_id = app_user.id) "
     "ON CONFLICT (user_id) DO NOTHING"
 )
+_DEFER_USER = text("UPDATE personalization_readiness SET next_eval_at = :later WHERE user_id = :user_id")
 _DUE_USERS = text(
     "SELECT user_id FROM personalization_readiness WHERE next_eval_at <= :now ORDER BY next_eval_at, user_id LIMIT :batch"
 )
@@ -54,19 +59,42 @@ class ReadinessSweep:
         self._clock = clock
 
     async def run_pass(self) -> bool:
-        """Crea las filas que faltan y evalúa un lote de vencidas. `True` si el lote se llenó."""
+        """Crea las filas que faltan y evalúa un lote de vencidas. `True` si el lote se llenó de éxitos."""
         now = self._clock()
+        await self._ensure_rows(now)
         async with self._engine.begin() as connection:
-            await connection.execute(_ENSURE_ROWS, {"now": now})
             due: list[UUID] = [
                 row[0] for row in await connection.execute(_DUE_USERS, {"now": now, "batch": self._batch})
             ]
+        evaluated = 0
         for user_id in due:
             try:
                 await self._evaluator.evaluate_if_due(user_id, now)
+                evaluated += 1
             except Exception as error:  # noqa: BLE001 - un usuario roto no deja sin evaluar al resto
                 logger.error("readiness.sweep_failed user=%s (%s)", user_id, type(error).__name__)
-        return len(due) >= self._batch
+                await self._defer_failed(user_id, now)
+        # Los fallos no cuentan: repetir sin esperar sobre usuarios que fallan sólo llenaría el log.
+        return evaluated >= self._batch
+
+    async def _ensure_rows(self, now: datetime) -> None:
+        """En su propia transacción: una cuenta borrada a mitad de la inserción no tumba la pasada."""
+        try:
+            async with self._engine.begin() as connection:
+                await connection.execute(_ENSURE_ROWS, {"now": now})
+        except IntegrityError as error:
+            if not is_account_gone(error):
+                raise
+            logger.warning("readiness.sweep_account_gone")
+
+    async def _defer_failed(self, user_id: UUID, now: datetime) -> None:
+        """Aplaza al usuario que falla para que no vuelva el primero en cada pasada."""
+        try:
+            async with self._engine.begin() as connection:
+                # Si la fila ya no existe (cuenta borrada) el UPDATE no toca nada, y está bien.
+                await connection.execute(_DEFER_USER, {"user_id": user_id, "later": now + FAILURE_BACKOFF})
+        except Exception as error:  # noqa: BLE001 - aplazar es de mejor esfuerzo; la pasada sigue
+            logger.error("readiness.sweep_defer_failed user=%s (%s)", user_id, type(error).__name__)
 
 
 async def run_readiness_sweep_loop(

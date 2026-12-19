@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import uuid
 
-from melora.worker.readiness_sweep import run_readiness_sweep_loop
+import pytest
+from sqlalchemy.exc import IntegrityError
+
+from melora.worker.readiness_sweep import ReadinessSweep, run_readiness_sweep_loop
 
 
 async def test_con_el_lote_lleno_repite_sin_esperar_y_vacio_espera() -> None:
@@ -23,6 +28,82 @@ async def test_con_el_lote_lleno_repite_sin_esperar_y_vacio_espera() -> None:
     await asyncio.wait_for(run_readiness_sweep_loop(stop, run_pass=run_pass, interval_seconds=3600), 5)
 
     assert calls == 3
+
+
+class _FakeConnection:
+    def __init__(self, engine: _FakeEngine) -> None:
+        self._engine = engine
+
+    async def execute(self, statement, params=None):
+        sql = str(statement)
+        self._engine.statements.append(sql)
+        if "INSERT INTO personalization_readiness" in sql and self._engine.ensure_error is not None:
+            raise self._engine.ensure_error
+        if "SELECT user_id" in sql:
+            return [(user_id,) for user_id in self._engine.due]
+        return []
+
+
+class _FakeEngine:
+    def __init__(self, *, due=(), ensure_error: Exception | None = None) -> None:
+        self.due = list(due)
+        self.ensure_error = ensure_error
+        self.statements: list[str] = []
+
+    @contextlib.asynccontextmanager
+    async def begin(self):
+        yield _FakeConnection(self)
+
+
+class _AccountGoneDriverError(Exception):
+    sqlstate = "23503"
+    constraint_name = "personalization_readiness_user_id_fkey"
+
+
+class _OtherDriverError(Exception):
+    sqlstate = "23503"
+    constraint_name = "track_artist_id_fkey"
+
+
+class _CountingEvaluator:
+    def __init__(self) -> None:
+        self.seen: list[uuid.UUID] = []
+
+    async def evaluate_if_due(self, user_id, now, **kwargs):
+        self.seen.append(user_id)
+
+
+async def test_una_cuenta_borrada_al_crear_filas_no_impide_evaluar_al_resto() -> None:
+    user_id = uuid.uuid4()
+    error = IntegrityError("INSERT", {}, _AccountGoneDriverError())
+    evaluator = _CountingEvaluator()
+    sweep = ReadinessSweep(_FakeEngine(due=[user_id], ensure_error=error), evaluator, batch=5)  # type: ignore[arg-type]
+
+    await sweep.run_pass()
+
+    assert evaluator.seen == [user_id]
+
+
+async def test_otra_violacion_de_clave_foranea_sigue_subiendo() -> None:
+    error = IntegrityError("INSERT", {}, _OtherDriverError())
+    sweep = ReadinessSweep(_FakeEngine(ensure_error=error), _CountingEvaluator(), batch=5)  # type: ignore[arg-type]
+
+    with pytest.raises(IntegrityError):
+        await sweep.run_pass()
+
+
+async def test_un_lote_de_fallos_no_pide_repetir_sin_esperar_y_aplaza_a_cada_uno() -> None:
+    class AlwaysFails:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            raise RuntimeError("roto")
+
+    engine = _FakeEngine(due=[uuid.uuid4(), uuid.uuid4()])
+    sweep = ReadinessSweep(engine, AlwaysFails(), batch=2)  # type: ignore[arg-type]
+
+    batch_was_full = await sweep.run_pass()
+
+    assert batch_was_full is False
+    assert sum("UPDATE personalization_readiness" in sql for sql in engine.statements) == 2
 
 
 async def test_una_pasada_rota_no_tumba_el_bucle() -> None:

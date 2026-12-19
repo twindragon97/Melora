@@ -6,7 +6,7 @@ import logging
 
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
-from melora.worker.readiness_sweep import ReadinessSweep
+from melora.worker.readiness_sweep import FAILURE_BACKOFF, ReadinessSweep
 from tests.integration.test_readiness_evaluator import NOW, E, e  # noqa: F401  (fixture `e`)
 
 MAX_PASSES = 200
@@ -82,6 +82,36 @@ async def test_con_el_vinculo_en_auth_error_se_conserva_lo_publicado(e: E) -> No
     assert (await e.row(g))["published_state"] == "insufficient"
 
 
+async def test_los_que_siempre_fallan_se_aplazan_y_no_monopolizan_las_pasadas(e: E) -> None:
+    batch = 2
+    broken = [await unlinked_without_row(e) for _ in range(batch)]
+    healthy = await unlinked_without_row(e)
+    broken_ids = {guard.user_id for guard in broken}
+
+    class FailsForBroken:
+        async def evaluate_if_due(self, user_id, now, **kwargs):
+            if user_id in broken_ids:
+                raise RuntimeError("roto a propósito")
+            return await e.ev.evaluate_if_due(user_id, now, **kwargs)
+
+    sweep = ReadinessSweep(e.worker, FailsForBroken(), batch=batch, clock=lambda: NOW)  # type: ignore[arg-type]
+    for _ in range(MAX_PASSES):
+        await sweep.run_pass()
+        rows = [await e.row(guard) for guard in (healthy, *broken)]
+        if rows[0]["evaluated_at"] is not None and all(row["next_eval_at"] > NOW for row in rows[1:]):
+            break
+
+    assert (await e.row(healthy))["evaluated_at"] == NOW
+    for guard in broken:
+        assert (await e.row(guard))["next_eval_at"] == NOW + FAILURE_BACKOFF
+
+    # Un lote lleno sólo de fallos no pide repetir sin esperar: queda un único vencido y falla.
+    await e.x("UPDATE personalization_readiness SET next_eval_at = :n", n=NOW + FAILURE_BACKOFF * 3)
+    await e.x("UPDATE personalization_readiness SET next_eval_at = :n WHERE user_id = :u", n=NOW, u=broken[0].user_id)
+    only_broken = ReadinessSweep(e.worker, FailsForBroken(), batch=1, clock=lambda: NOW + FAILURE_BACKOFF)  # type: ignore[arg-type]
+    assert await only_broken.run_pass() is False
+
+
 async def test_un_usuario_que_falla_no_deja_sin_evaluar_al_resto(e: E, caplog) -> None:
     g = await unlinked_without_row(e)
 
@@ -101,7 +131,8 @@ async def test_un_usuario_que_falla_no_deja_sin_evaluar_al_resto(e: E, caplog) -
     for _ in range(MAX_PASSES):
         await sweep.run_pass()
         row = await e.row(other)
-        if row and row["evaluated_at"] is not None:
+        # Hasta que también se haya intentado (y aplazado) al roto: el orden entre ambos es arbitrario.
+        if row and row["evaluated_at"] is not None and (await e.row(g))["next_eval_at"] > NOW:
             break
 
     assert (await e.row(other))["evaluated_at"] == NOW
