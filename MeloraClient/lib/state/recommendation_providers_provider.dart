@@ -26,3 +26,19 @@ recommendationProvidersProvider =
           .watch(recommendationProvidersRepositoryProvider)
           .fetchProviders(baseUrl: baseUrl);
     });
+
+/// Si la instancia ofrece Last.fm, para decidir si Inicio propone vincularlo.
+/// Mientras la lista no ha llegado no se ofrece (evita que el botón aparezca y
+/// desaparezca); con un servidor sin la ruta se ofrece, como siempre.
+final Provider<bool> instanceOffersLastFmProvider = Provider.autoDispose<bool>((
+  Ref ref,
+) {
+  return switch (ref.watch(recommendationProvidersProvider).value) {
+    null => false,
+    RecommendationProvidersUnavailable() => true,
+    final RecommendationProvidersLoaded loaded =>
+      (loaded.byId(RecommendationProviderId.lastfm)?.state ??
+              RecommendationProviderState.unavailable) !=
+          RecommendationProviderState.unavailable,
+  };
+});

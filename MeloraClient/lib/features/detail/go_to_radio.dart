@@ -104,10 +104,12 @@ Future<void> startRadioFrom(
       }
     case MixesFailure<MixSummary>(:final MixesErrorCode code):
       toast.show(switch (code) {
-        MixesErrorCode.radioUnavailable => AppStrings.radioNeedsLastFm,
         MixesErrorCode.notFound => AppStrings.radioNotFound,
         MixesErrorCode.rateLimited => AppStrings.radioRateLimited,
         MixesErrorCode.radioDailyLimit => AppStrings.radioDailyLimit,
+        // Un servidor anterior aún puede negar la radio sin vínculo: ya no se
+        // le dice al usuario que vincule, es un fallo como cualquier otro.
+        MixesErrorCode.radioUnavailable ||
         MixesErrorCode.network ||
         MixesErrorCode.unexpected ||
         MixesErrorCode.invalidResponse => AppStrings.radioStartFailed,

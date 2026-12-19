@@ -33,6 +33,9 @@ import 'package:melora_client/state/external_download_controller.dart';
 import 'package:melora_client/state/import_controller.dart';
 import 'package:melora_client/state/playback_controller.dart';
 import 'package:melora_client/state/realtime_channel_controller.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart'
+    show RecommendationProvidersUnavailable;
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/state/session_controller.dart';
 import 'package:melora_client/state/toast_controller.dart';
 
@@ -92,6 +95,9 @@ Future<(ProviderContainer, GoRouter)> _pumpApp(
       ),
       platformOverrideProvider.overrideWithValue(shell),
       playbackSchedulerProvider.overrideWithValue((_, _) {}),
+      recommendationProvidersProvider.overrideWith(
+        (Ref ref) async => const RecommendationProvidersUnavailable(),
+      ),
       toastSchedulerProvider.overrideWithValue((_, _) {}),
       downloadTickSchedulerProvider.overrideWithValue((_, _) => () {}),
       serverDownloadsPollSchedulerProvider.overrideWithValue((_, _) {}),

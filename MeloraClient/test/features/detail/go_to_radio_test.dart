@@ -433,7 +433,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       });
 
-      testWidgets('409 no navega y explica que falta Last.fm', (
+      testWidgets('409 sin vínculo no navega y no exige Last.fm', (
         WidgetTester tester,
       ) async {
         final _RadioRepository repository = _RadioRepository(
@@ -459,7 +459,7 @@ void main() {
         expect(find.text('GO'), findsOneWidget);
         expect(
           container.read(toastControllerProvider).message,
-          AppStrings.radioNeedsLastFm,
+          AppStrings.radioStartFailed,
         );
       });
 

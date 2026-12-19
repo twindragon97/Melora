@@ -80,14 +80,16 @@ void main() {
         expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
       });
 
-      testWidgets('notLinked: ofrece vincular', (WidgetTester tester) async {
+      testWidgets('notLinked sin mixes: explica el vacío', (
+        WidgetTester tester,
+      ) async {
         await _pump(
           tester,
           home.value.$2,
           LastFmLinkState.notLinked,
           shell: home.value.$1,
         );
-        expect(find.text(AppStrings.homePersonalizeTitle), findsOneWidget);
+        expect(find.text(AppStrings.homeNoMixesTitle), findsOneWidget);
       });
     });
   }

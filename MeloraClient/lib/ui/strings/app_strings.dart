@@ -563,6 +563,12 @@ abstract final class AppStrings {
   static String get homePersonalizeTitle =>
       AppCatalog.of('Personalise your Home');
 
+  /// Vacío de Inicio sin mixes y sin Last.fm vinculado: se explica qué hace
+  /// falta, y vincular Last.fm queda como opción aparte.
+  static String get homeNoMixesTitle => AppCatalog.of('Your mixes start here');
+  static String get homeNoMixesMessage =>
+      AppCatalog.of('Listen to some music and your mixes will appear here');
+
   /// Aviso: vinculado, pero todavía sin datos suficientes.
   static String get homeWarmingTitle =>
       AppCatalog.of('Personalization warming up');

@@ -48,6 +48,7 @@ import '../../state/lastfm_controller.dart';
 import '../../state/library_saves_controller.dart';
 import '../../state/playback_controller.dart';
 import '../../state/recently_played_controller.dart';
+import '../../state/recommendation_providers_provider.dart';
 import '../../state/saved_albums_controller.dart';
 import '../../state/session_controller.dart';
 import '../../state/ui_flags_controller.dart';
@@ -147,13 +148,18 @@ class _HomeContent extends ConsumerWidget {
                         showConnect: false,
                       ),
                   ],
-          _ => <Widget>[
-            _PersonalizationCard(
-              title: AppStrings.homePersonalizeTitle,
-              message: AppStrings.homeLinkLastFmPrompt,
-              showConnect: true,
-            ),
-          ],
+          // Sin vínculo los mixes llegan igual: solo si no hay ninguno se
+          // explica qué hace falta, y Last.fm es una opción, no un requisito.
+          _ =>
+            (mixes.isNotEmpty || isLoadingMixes)
+                ? const <Widget>[]
+                : <Widget>[
+                    _PersonalizationCard(
+                      title: AppStrings.homeNoMixesTitle,
+                      message: AppStrings.homeNoMixesMessage,
+                      showConnect: ref.watch(instanceOffersLastFmProvider),
+                    ),
+                  ],
         },
         _MadeForYou(mixes: mixes),
         // Una sección por fila. El prototipo pone "Quick picks" y "Recently

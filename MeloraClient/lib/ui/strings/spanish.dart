@@ -119,6 +119,9 @@ const Map<String, String> spanishTable = <String, String>{
   'Quick picks': 'Elecciones rápidas',
   'Your playlists': 'Tus playlists',
   'Connect Last.fm': 'Conectar Last.fm',
+  'Your mixes start here': 'Tus mixes empiezan aquí',
+  'Listen to some music and your mixes will appear here':
+      'Escucha música y aquí aparecerán tus mixes',
   'From your library': 'De tu biblioteca',
   'Ready when you are, {name}': 'Cuando quieras, {name}',
   'Because you played {artist}': 'Porque escuchaste {artist}',
