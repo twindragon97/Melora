@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -27,6 +28,7 @@ from melora.personalization.generation_turn import GenerationTurnRunner
 from melora.personalization.graph_provider_access import SIMILAR_ARTISTS
 from melora.personalization.mix_publisher_store import PublishResult
 from melora.personalization.turn_logic import OUTCOME_AWAITING_DURATION, OUTCOME_PROVIDER_DOWN
+from melora.personalization.turn_queue import MixProgress
 
 NOW = datetime(2026, 11, 2, 12, 0, tzinfo=UTC)
 USER = uuid.uuid4()
@@ -403,6 +405,58 @@ async def test_because_is_only_renewed_when_the_similar_graph_is_readable(
 
     assert state.recorded[0][1] == "published"
     assert len(recommendations.because_saves) == expected_saves
+
+
+class CountingRecommendations(RecordingRecommendations):
+    def __init__(self) -> None:
+        super().__init__()
+        self.quick_picks_saves = 0
+
+    async def save_quick_picks(self, guard, picks):
+        self.quick_picks_saves += 1
+        return True
+
+
+@pytest.mark.parametrize(("similar_graph", "expected_saves"), [(False, 0), (True, 1)])
+async def test_quick_picks_are_only_renewed_when_the_similar_graph_is_readable(
+    monkeypatch: pytest.MonkeyPatch, similar_graph: bool, expected_saves: int
+) -> None:
+    # Un Daily nuevo (`initial`) alcanza la rama de renovación; sin grafo ésta no debe vaciar las Quick picks.
+    runner, state, publisher, _ = build(
+        monkeypatch, keys=keys_of("a", 12), in_catalog=12, similar_graph=similar_graph
+    )
+    recommendations = CountingRecommendations()
+    runner._recommendation_store = recommendations
+
+    await runner.run_once()
+
+    assert publisher.calls[0][0] == "initial"
+    assert recommendations.quick_picks_saves == expected_saves
+
+
+@pytest.mark.parametrize(("similar_graph", "expected_ops"), [(False, []), (True, ["regeneration"])])
+async def test_overdue_daily_is_only_regenerated_when_the_similar_graph_is_readable(
+    monkeypatch: pytest.MonkeyPatch, similar_graph: bool, expected_ops: list[str]
+) -> None:
+    runner, state, publisher, _ = build(
+        monkeypatch, keys=keys_of("a", 12), in_catalog=12, similar_graph=similar_graph
+    )
+    state.state = GenerationState(DEMAND_REGENERATION, 0, False)
+    snapshot_store = runner._snapshot_store
+    snapshot_store.snapshot = replace(
+        snapshot_store.snapshot,
+        progress={REF: MixProgress(published=True, filled=0, due_at=NOW - timedelta(days=1), full=True)},
+    )
+    recommendations = CountingRecommendations()
+    runner._recommendation_store = recommendations
+
+    await runner.run_once()
+
+    assert [call[0] for call in publisher.calls if call[0] in ("initial", "regeneration", "append")] == expected_ops
+    assert recommendations.quick_picks_saves == len(expected_ops)
+    # Suprimida la regeneración la demanda igualmente termina y lo vencido se aplaza: no hay bucle.
+    assert state.recorded[0][2]["demand_after"] == DEMAND_NONE
+    assert ("defer_overdue", generation_turn.MIX_RETRY_AFTER) in publisher.calls
 
 
 def spacing_then_resolved(waits: list[float], spacing_times: int):

@@ -367,6 +367,12 @@ class GenerationTurnRunner:
             replace(action, op=OP_APPEND) if action.ref in early_refs and action.op == OP_REGENERATION else action
             for action in actions
         )
+        if not similar_graph_readable(snapshot):
+            # Sin grafo el Daily sólo se arma con lo conocido del usuario: regenerar uno ya publicado lo
+            # empobrecería. Conserva sus canciones; la primera publicación de uno nuevo no se toca.
+            actions = tuple(
+                action for action in actions if not (action.op == OP_REGENERATION and action.ref[0] == DAILY)
+            )
         link_held, published_daily, published_any = await self._publish(guard, actions)
         published_any = published_any or early_published
         if not link_held:
@@ -502,7 +508,12 @@ class GenerationTurnRunner:
         actions: tuple[PublishAction, ...],
     ) -> None:
         """Quick picks y Because tras publicar un Daily. La publicación ya está confirmada: si esto falla, el turno
-        sigue y registra lo publicado; la excepción queda en el log con su tipo, nunca con su mensaje."""
+        sigue y registra lo publicado; la excepción queda en el log con su tipo, nunca con su mensaje.
+
+        Sin grafo de similares legible no se recalcula nada: las dos listas se apoyan en él y renovarlas con lo
+        poco que queda sólo borraría lo que ya había."""
+        if not similar_graph_readable(inputs.snapshot):
+            return
         try:
             await self._renew_quick_picks(guard, inputs, resolved, actions)
             await self._renew_because(guard, inputs)
@@ -543,7 +554,7 @@ class GenerationTurnRunner:
 
     async def _renew_because(self, guard: LinkGuard, inputs: TurnInputs) -> None:
         """Recalcula «Because you played X» junto a las Quick picks. Sin búsquedas: sólo álbumes del catálogo."""
-        if self._recommendation_store is None or not similar_graph_readable(inputs.snapshot):
+        if self._recommendation_store is None:
             return
         store = self._recommendation_store
         user_id = guard.user_id
