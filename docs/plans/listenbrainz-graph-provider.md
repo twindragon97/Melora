@@ -340,5 +340,20 @@ Sin preguntas nuevas.
   lector LB y la resolución canal→MBID. Juntos pueden pasar de 1 req/s. S5c debe crear **un** `ServicePacer` de
   MusicBrainz y hacer que la resolución canal→MBID llame también a `wait_turn()` **antes** de su petición (además de
   su espera posterior), sin tocar el cerrojo.
+- **Auditoría `928b2343..c607a9bb`: PASS.** Para **S5c** (donde se crea el `httpx.AsyncClient` y se lee el token):
+  cliente con `follow_redirects=False` explícito en `stream` (prueba con un 302 ⇒ sin segunda petición) y
+  `trust_env=False` (un `HTTPS_PROXY` no debe ver el token); `_parse_similar_artists` debe normalizar el MBID del
+  vecino con `_normalized_mbid` y descartar los inválidos; docstring de `listenbrainz.py:7` dice «token del usuario»
+  y es de instancia; opcional: retirar del entorno también el token mal formado antes de lanzar. Auditoría corta
+  del diff de S5c.
+- **Revisión `86ef7c32..c607a9bb`: PASS.** Herencias:
+  - **S3a:** la cobertura de readiness cuenta filas de **cualquier** proveedor, también Last.fm sin Pro; un usuario
+    con filas viejas de Last.fm llega a `ready` con grafo legible vacío. Filtrarla por legibles (`read_gate_state` +
+    `graph_provider_access`) dentro de S3a.
+  - **S5c:** al encender `listenbrainz_reader_enabled`, `fetchable[track_duration]` incluirá `listenbrainz` y el
+    resolvedor de «loved» esperará duraciones que su demanda (`loved_duration_demand.py:26`, sólo Last.fm) no pide:
+    alinear (que el lector LB atienda también esas claves, o que el resolvedor sólo mire si Last.fm es pedible).
+    `failing_capabilities` debe recibir `now` de la base, no de Python. `_require_mbid` lanza `ValueError`: el lector
+    valida antes o lo captura.
 - **S6:** sin ningún proveedor que pueda pedir duraciones (hoy: Last.fm sin Pro y lector LB apagado), `Unqueried`
   se trata como `NoDuration` en memoria; si no, el turno quedaba en `awaiting_duration` para siempre.
