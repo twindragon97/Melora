@@ -384,3 +384,20 @@ Sin preguntas nuevas.
      (defecto 9): `record_success` después de `_write`.
   8. Las pruebas de S5i que afirmen vecinos pendientes se adaptan al diseño nuevo.
   9. Re-revisión y auditoría del diff; sólo entonces se enciende el interruptor.
+
+  Hechos: 1 `fe34bd8e` (0092), 2 `ea44ce46` (ventana de demanda 45 días; `claim_tag` sin ventana porque `graph_tag`
+  no tiene `last_used_at`: sus pendientes sólo nacen de artistas con demanda), 3 `572fda64`, 5 `739db622`, 6
+  `2f9c2187`, 7 `fc0c59de`, 8 dentro de 1 y 2. Falta el 4 (demanda del pool desde el turno de generación, que además
+  debe tocar `last_used_at` de esos vecinos para que entren en la ventana).
+- **S3c (pieza nueva, sale de S3a `de13f25b`):** hoy sólo `signal_turn_store.py:37` crea la fila de
+  `personalization_readiness`, al vincular, y sólo el lector de señales de Last.fm llama al evaluador. Un usuario que
+  nunca vinculó no tiene fila y **nadie lo evalúa**. Además el barrido inicial exige `top_artists` de Last.fm leídos
+  (`_sweep_facts`: `top_artist_signals_read >= 2`), que un usuario sin vínculo nunca tiene: sólo afecta a la cadencia
+  de evaluación y al texto de `personalization_commands`, no al estado. S3c: crear la fila para todo usuario (con
+  historial o no; `ON CONFLICT DO NOTHING`), evaluarlo periódicamente sin Last.fm, dar el barrido por hecho sin
+  vínculo, y que desvincular no borre su readiness (hoy `signal_purge.py`). Ojo: S3a observó que el evaluador puede
+  evaluar a un recién desvinculado si gana la carrera a la purga.
+- **Nombre de las semillas locales:** el rol worker sólo ve `artist.name_normalized`, así que el nombre de una semilla
+  que sale de `listen` es su clave normalizada (llega a `graph_artist.artist_name` de la fila LB). Comprobar en S3i/C3
+  si ese nombre se muestra en algún sitio («Because you like …»); si sí, conceder `SELECT (name)` al worker en una
+  migración o resolverlo en la API.
