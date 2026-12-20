@@ -35,7 +35,9 @@ logger = logging.getLogger(__name__)
 IDLE_SECONDS = 60.0
 #: Espera tras un turno que escribió filas: hay más trabajo probable y los limitadores ya espacian las peticiones.
 BUSY_SECONDS = 5.0
-#: Espera tras un límite del servicio.
+#: Espera tras el primer límite del servicio; se duplica con cada turno limitado seguido sin avance.
+RATE_LIMITED_BASE_SECONDS = 5.0
+#: Tope de esa espera creciente.
 RATE_LIMITED_SECONDS = 5 * 60.0
 #: Plazo de la petición HTTP del cliente; el adaptador pone además su propio plazo total por petición.
 HTTP_TIMEOUT = httpx.Timeout(60.0, connect=5.0)
@@ -94,9 +96,21 @@ def build_listenbrainz_turn(
     )
 
 
-def seconds_before_next_turn(turn: ReaderTurn) -> float:
+def consecutive_limited_turns(turn: ReaderTurn, previous: int) -> int:
+    """Turnos limitados seguidos sin avance; un turno con filas escritas o sin límite reinicia la cuenta."""
+    if turn.rate_limited_capability is None or turn.rows_written > 0:
+        return 0
+    return previous + 1
+
+
+def seconds_before_next_turn(turn: ReaderTurn, consecutive_limited: int = 0) -> float:
+    """`consecutive_limited` ya incluye este turno (ver `consecutive_limited_turns`).
+
+    Los límites sueltos de MusicBrainz no deben costar minutos: sólo una racha sin avance escala hasta el tope.
+    """
     if turn.rate_limited_capability is not None:
-        return RATE_LIMITED_SECONDS
+        doublings = min(max(consecutive_limited - 1, 0), 20)
+        return min(RATE_LIMITED_BASE_SECONDS * 2**doublings, RATE_LIMITED_SECONDS)
     return BUSY_SECONDS if turn.rows_written > 0 else IDLE_SECONDS
 
 
@@ -104,9 +118,12 @@ async def run_listenbrainz_loop(
     stop_event: asyncio.Event, *, run_turn: Callable[[], Awaitable[ReaderTurn]]
 ) -> None:
     """Un turno tras otro hasta `stop_event`; un turno roto se registra por su tipo y se reintenta tras la espera."""
+    limited_in_a_row = 0
     while not stop_event.is_set():
         try:
-            delay = seconds_before_next_turn(await run_turn())
+            turn = await run_turn()
+            limited_in_a_row = consecutive_limited_turns(turn, limited_in_a_row)
+            delay = seconds_before_next_turn(turn, limited_in_a_row)
         except Exception as error:  # noqa: BLE001 - un turno roto no tumba el bucle
             logger.error("listenbrainz: el turno ha fallado (%s)", type(error).__name__)
             delay = IDLE_SECONDS

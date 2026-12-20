@@ -83,7 +83,64 @@ async def test_un_limite_del_lector_por_artista_corta_el_turno() -> None:
 def test_la_espera_depende_de_lo_que_hizo_el_turno() -> None:
     assert loop.seconds_before_next_turn(ReaderTurn(0)) == loop.IDLE_SECONDS
     assert loop.seconds_before_next_turn(ReaderTurn(4)) == loop.BUSY_SECONDS
-    assert loop.seconds_before_next_turn(ReaderTurn(4, "similar_artists")) == loop.RATE_LIMITED_SECONDS
+    assert loop.seconds_before_next_turn(ReaderTurn(4, "similar_artists")) == loop.RATE_LIMITED_BASE_SECONDS
+
+
+def _waits_for(turns: list[ReaderTurn]) -> list[float]:
+    count, waits = 0, []
+    for turn in turns:
+        count = loop.consecutive_limited_turns(turn, count)
+        waits.append(loop.seconds_before_next_turn(turn, count))
+    return waits
+
+
+def test_los_limites_seguidos_sin_avance_duplican_la_espera_hasta_el_tope() -> None:
+    limited = ReaderTurn(0, "track_duration")
+    waits = _waits_for([limited] * 9)
+    assert waits == [5, 10, 20, 40, 80, 160, 300, 300, 300]
+
+
+def test_un_limite_con_filas_escritas_reinicia_la_cuenta() -> None:
+    limited = ReaderTurn(0, "track_duration")
+    progress = ReaderTurn(2, "track_duration")
+    assert _waits_for([limited, limited, limited, progress, limited]) == [5, 10, 20, 5, 5]
+
+
+def test_un_turno_sin_limite_reinicia_la_cuenta() -> None:
+    limited = ReaderTurn(0, "track_duration")
+    waits = _waits_for([limited, limited, ReaderTurn(0), limited])
+    assert waits == [5, 10, loop.IDLE_SECONDS, 5]
+
+
+async def test_el_bucle_escala_tras_limites_seguidos_y_un_fallo_no_toca_la_cuenta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delays: list[float] = []
+    stop_event = asyncio.Event()
+    real_wait_for = asyncio.wait_for
+
+    async def fake_wait_for(awaitable: object, timeout: float) -> None:
+        delays.append(timeout)
+        awaitable.close()  # type: ignore[attr-defined]
+        if len(delays) == 4:
+            stop_event.set()
+
+    monkeypatch.setattr(loop.asyncio, "wait_for", fake_wait_for)
+    results: list[object] = [
+        ReaderTurn(0, "x"),
+        ReaderTurn(0, "x"),
+        RuntimeError("boom"),
+        ReaderTurn(0, "x"),
+    ]
+
+    async def run_turn() -> ReaderTurn:
+        result = results.pop(0)
+        if isinstance(result, Exception):
+            raise result
+        return result  # type: ignore[return-value]
+
+    await real_wait_for(loop.run_listenbrainz_loop(stop_event, run_turn=run_turn), timeout=5)
+    assert delays == [5, 10, loop.IDLE_SECONDS, 20]
 
 
 async def test_un_turno_roto_no_tumba_el_bucle_y_no_loguea_el_texto_del_error(
