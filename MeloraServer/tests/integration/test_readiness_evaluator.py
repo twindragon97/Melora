@@ -910,6 +910,46 @@ async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas
     assert row["next_eval_at"] == NOW + timedelta(hours=6), "sondeada: vuelve al plazo normal"
 
 
+async def test_una_semilla_sin_fila_pedible_no_es_pendiente_y_el_plazo_es_de_seis_horas(e: E) -> None:
+    no_row = await e.rdy()
+    await e.top(no_row, e.key("SinFila"), 20)  # sin fila en graph_artist ni MBID: nada puede llegar
+
+    unreadable = await e.rdy()
+    key = e.key("NoPedible")
+    await e.top(unreadable, key, 20)
+    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+    no_key = PostgresReadinessEvaluator(e.worker, lastfm_key_configured=lambda: False)  # Last.fm no se puede pedir
+
+    await e.ev.evaluate(no_row.user_id, NOW)
+    await no_key.evaluate(unreadable.user_id, NOW)
+    for user in (no_row, unreadable):
+        row = await e.row(user)
+        assert row["engine_state"] == "insufficient"
+        assert row["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_en_warming_con_una_semilla_pendiente_el_plazo_sigue_en_seis_horas(e: E) -> None:
+    g = await e.rdy(engine="warming", evaluated_at=NOW - timedelta(hours=1))
+    key = e.key("PendienteWarming")
+    await e.top(g, key, 5)
+    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert row["engine_state"] == "warming", "la histéresis conserva warming en la primera evaluación baja"
+    assert row["next_eval_at"] == NOW + timedelta(hours=6), "15 min acelerarían la bajada"
+
+
+async def test_una_semilla_estancada_no_mantiene_la_cadencia_de_quince_minutos(e: E) -> None:
+    g = await e.rdy()
+    key = e.key("Estancada")
+    await e.top(g, key, 20)
+    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+
+    await e.ev.evaluate(g.user_id, NOW, stalled_seeds=frozenset({key}))
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
 # 9. Vínculo ----------------------------------------------------------------------------------------------------
 
 

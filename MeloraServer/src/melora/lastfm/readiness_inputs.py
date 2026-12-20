@@ -15,7 +15,7 @@ from melora.lastfm.readiness_policy import ArtistCounts
 #: Cadencia de evaluación una vez hecho el barrido inicial.
 EVALUATION_INTERVAL = timedelta(hours=6)
 
-#: Cadencia mientras haya semillas sin sondear y el motor no esté `ready`.
+#: Cadencia mientras haya semillas con grafo por llegar y el motor esté `insufficient`.
 PENDING_SEEDS_EVALUATION_INTERVAL = timedelta(minutes=15)
 
 
@@ -58,13 +58,14 @@ def merge_artist_counts(
     ]
 
 
-def has_pending_seeds(engine_state: str, *, probed: int, total: int) -> bool:
-    """Quedan semillas sin sondear y el motor aún no está `ready`. Sin semillas no hay nada que esperar."""
-    return engine_state != "ready" and probed < total
+def has_pending_seeds(engine_state: str, *, pending: int) -> bool:
+    """Aún puede llegar grafo y el motor está `insufficient`. Desde `insufficient` no se baja, así que acelerar
+    la cadencia no adelanta ninguna degradación (en `warming` sí lo haría, por la histéresis)."""
+    return engine_state == "insufficient" and pending > 0
 
 
 def next_eval_at(now: datetime, *, seeds_pending: bool = False) -> datetime:
-    """Siguiente plazo: 6 h, o 15 min si quedan semillas sin sondear y el motor aún no está `ready`
+    """Siguiente plazo: 6 h, o 15 min si quedan semillas pendientes y el motor está `insufficient`
     (el grafo se llena en minutos y no hay que esperar 6 h para verlo). Evaluar en cada turno hasta el
     barrido inicial lo cumple `evaluate_if_due` con `reads_made`; un `next_eval_at` ya vencido durante el
     barrido haría que un turno sin llamadas evaluara en cada ciclo, y es además lo que distingue el

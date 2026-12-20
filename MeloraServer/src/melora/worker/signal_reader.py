@@ -340,8 +340,8 @@ class SignalReader:
     async def _evaluate_readiness(self, turn: SignalTurn, *, reads_made: bool) -> None:
         """Al final del turno, con lo ya leído: en cada turno con llamadas hasta el barrido inicial.
 
-        Un turno sin llamadas sólo evalúa si `next_eval_at` venció (el plazo de 6 h o el adelanto de
-        `PUT settings`); no cuenta como lectura, o una semilla aplazada haría evaluar en cada ciclo.
+        Un turno sin llamadas sólo evalúa si `next_eval_at` venció (el plazo de 6 h, el de 15 min
+        con semillas pendientes en `insufficient`, o el adelanto de `PUT settings`); no cuenta como lectura, o una semilla aplazada haría evaluar en cada ciclo.
         """
         if self._readiness is None:
             return

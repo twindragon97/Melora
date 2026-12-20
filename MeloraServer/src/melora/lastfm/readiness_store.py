@@ -123,6 +123,11 @@ _SELECT_SEEDS = text(
     "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL "
     "AND cache.provider = ANY(:similar_providers) AND cache.provider = ANY(:tag_providers) "
     f"AND {own_row_fresh('cache', SIMILAR_DUE)} AND {own_row_fresh('cache', TAGS_DUE)}) AS is_probed, "
+    # «Pendiente»: aún puede llegar algo, o sea una fila de un proveedor al que se le puede pedir con un estado
+    # sin responder. Una fila pendiente no tiene plazo, así que la frescura no se mira aquí.
+    "EXISTS (SELECT 1 FROM graph_artist waiting WHERE waiting.artist_key = seed.artist_key AND "
+    "((waiting.similar_status IS NULL AND waiting.provider = ANY(:fetch_similar_providers)) "
+    "OR (waiting.tags_status IS NULL AND waiting.provider = ANY(:fetch_tag_providers)))) AS is_pending, "
     # La cobertura cuenta el artista por proveedor legible (sin sumar entre proveedores: se mira cada uno por
     # separado); las filas de un proveedor que ahora no se lee, o de ListenBrainz caducadas, no cuentan.
     # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.
@@ -167,6 +172,7 @@ class _Seeds:
     keys: list[str]
     names: dict[str, str]
     probed: int
+    pending_keys: frozenset[str]
     with_similars: int
     with_tags: int
 
@@ -219,7 +225,8 @@ class PostgresReadinessEvaluator:
             sweep_done = not sweep_pending or initial_sweep_done(
                 await self._sweep_facts(connection, user_id, seeds, stalled_seeds)
             )
-            await self._write(connection, user_id, now, result, seeds, sweep_done)
+            pending_seeds = len(seeds.pending_keys - stalled_seeds)
+            await self._write(connection, user_id, now, result, seeds, sweep_done, pending_seeds)
             if result.engine_state == "ready" and row["engine_state"] != "ready":
                 await request_initial_on(connection, user_id)  # cruzar a `ready` deja la demanda inicial
             await publish_state(connection, user_id)  # el único camino que escribe y avisa
@@ -253,6 +260,8 @@ class PostgresReadinessEvaluator:
                     "use_history": True if use_history is None else use_history,
                     "similar_providers": list(access.readable[SIMILAR_ARTISTS]),
                     "tag_providers": list(access.readable[ARTIST_TAGS]),
+                    "fetch_similar_providers": list(access.fetchable[SIMILAR_ARTISTS]),
+                    "fetch_tag_providers": list(access.fetchable[ARTIST_TAGS]),
                     "min_similar": MIN_SIMILAR_ARTISTS,
                     "min_tags": MIN_ARTIST_TAGS,
                     "seed_count": self._config.seed_probe_count,
@@ -264,6 +273,7 @@ class PostgresReadinessEvaluator:
             [row["artist_key"] for row in rows],
             {row["artist_key"]: row["artist_name"] for row in rows},
             sum(1 for row in rows if row["is_probed"]),
+            frozenset(row["artist_key"] for row in rows if row["is_pending"]),
             sum(1 for row in rows if row["has_enough_similar"]),
             sum(1 for row in rows if row["has_enough_tags"]),
         )
@@ -347,6 +357,7 @@ class PostgresReadinessEvaluator:
         result: ReadinessResult,
         seeds: _Seeds,
         sweep_done: bool,
+        pending_seeds: int,
     ) -> None:
         dimensions = {
             "dimensions": {
@@ -366,8 +377,7 @@ class PostgresReadinessEvaluator:
                 "sweep_done": sweep_done,
                 "now": now,
                 "next_eval_at": next_eval_at(
-                    now,
-                    seeds_pending=has_pending_seeds(result.engine_state, probed=seeds.probed, total=len(seeds.keys)),
+                    now, seeds_pending=has_pending_seeds(result.engine_state, pending=pending_seeds)
                 ),
             },
         )

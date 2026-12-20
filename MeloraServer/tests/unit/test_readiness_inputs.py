@@ -86,25 +86,19 @@ def test_el_plazo_normal_es_de_seis_horas() -> None:
     assert next_eval_at(NOW, seeds_pending=False) == NOW + timedelta(hours=6)
 
 
-def _next_after(engine_state: str, probed: int, total: int) -> datetime:
-    pending = has_pending_seeds(engine_state, probed=probed, total=total)
-    return next_eval_at(NOW, seeds_pending=pending)
+def _next_after(engine_state: str, pending: int) -> datetime:
+    return next_eval_at(NOW, seeds_pending=has_pending_seeds(engine_state, pending=pending))
 
 
-def test_semillas_pendientes_y_no_ready_evalua_en_quince_minutos() -> None:
-    assert _next_after("insufficient", probed=2, total=5) == NOW + timedelta(minutes=15)
-    assert _next_after("warming", probed=0, total=5) == NOW + timedelta(minutes=15)
+def test_pendientes_en_insufficient_evalua_en_quince_minutos() -> None:
+    assert _next_after("insufficient", pending=2) == NOW + PENDING_SEEDS_EVALUATION_INTERVAL == NOW + timedelta(minutes=15)
 
 
-def test_sin_pendientes_sin_semillas_o_ready_el_plazo_sigue_en_seis_horas() -> None:
+def test_sin_pendientes_o_en_warming_o_ready_el_plazo_sigue_en_seis_horas() -> None:
     six_hours = NOW + timedelta(hours=6)
-    assert _next_after("insufficient", probed=5, total=5) == six_hours
-    assert _next_after("insufficient", probed=0, total=0) == six_hours
-    assert _next_after("ready", probed=2, total=5) == six_hours
-
-
-def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos() -> None:
-    assert next_eval_at(NOW, seeds_pending=True) == NOW + PENDING_SEEDS_EVALUATION_INTERVAL == NOW + timedelta(minutes=15)
+    assert _next_after("insufficient", pending=0) == six_hours
+    assert _next_after("warming", pending=3) == six_hours
+    assert _next_after("ready", pending=3) == six_hours
 
 
 def test_el_barrido_inicial_termina_con_las_semillas_sondeadas() -> None:
