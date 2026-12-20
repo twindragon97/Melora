@@ -294,6 +294,15 @@ void main() {
       requests.last.complete(_lastFmListed('paused'));
       await container.read(recommendationProvidersProvider.future);
       expect(subscription.read(), isTrue);
+
+      // Como al cambiar de cuenta o de servidor: carga con el valor previo
+      // guardado, sin exponerlo como dato.
+      container.invalidate(recommendationProvidersProvider, asReload: true);
+      expect(subscription.read(), isFalse);
+
+      requests.last.complete(_lastFmListed('paused'));
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), isTrue);
     });
 
     test('lista fallida y vinculado: sí, por prudencia', () async {

@@ -298,6 +298,15 @@ void main() {
       requests.last.complete(listed);
       await container.read(recommendationProvidersProvider.future);
       expect(subscription.read(), HomeLinkedNoMixesNotice.warming);
+
+      // Como al cambiar de cuenta o de servidor: carga con el valor previo
+      // guardado, sin exponerlo como dato.
+      container.invalidate(recommendationProvidersProvider, asReload: true);
+      expect(subscription.read(), HomeLinkedNoMixesNotice.none);
+
+      requests.last.complete(listed);
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), HomeLinkedNoMixesNotice.warming);
     });
 
     test('sin Pro requerido: se calienta', () async {
