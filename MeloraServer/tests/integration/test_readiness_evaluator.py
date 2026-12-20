@@ -888,6 +888,28 @@ async def test_plazos_cada_turno_hasta_el_barrido_inicial_y_luego_seis_horas(e: 
     assert await e.ev.evaluate_if_due(g.user_id, later + timedelta(hours=6)) is not None
 
 
+async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas_vuelve_a_seis_horas(e: E) -> None:
+    g = await e.rdy()
+    key = e.key("Pendiente")
+    await e.top(g, key, 20)
+    # Fila del grafo como la deja la demanda: estados nulos, sin hijas.
+    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert row["engine_state"] != "ready"
+    assert row["next_eval_at"] == NOW + timedelta(minutes=15), "semilla sin sondear: se reevalúa a los 15 min"
+
+    await e.x(
+        "UPDATE graph_artist SET similar_status = 'ok', tags_status = 'ok' WHERE provider = 'lastfm' AND artist_key = :k",
+        k=key,
+    )
+    await e.ev.evaluate(g.user_id, NOW)
+    row = await e.row(g)
+    assert row["engine_state"] != "ready"
+    assert row["next_eval_at"] == NOW + timedelta(hours=6), "sondeada: vuelve al plazo normal"
+
+
 # 9. Vínculo ----------------------------------------------------------------------------------------------------
 
 
