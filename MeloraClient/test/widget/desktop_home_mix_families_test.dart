@@ -8,10 +8,22 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart';
+import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/state/mixes_providers.dart';
 import 'package:melora_client/state/playback_controller.dart';
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/ui/strings/app_strings.dart';
+
+class _LinkedLastFm extends LastFmController {
+  @override
+  LastFmStatus build() => const LastFmStatus(
+    linkState: LastFmLinkState.linked,
+    readiness: PersonalizationReadiness.insufficient,
+  );
+}
 
 Map<String, dynamic> _json({
   required String id,
@@ -46,6 +58,17 @@ Future<void> _pump(WidgetTester tester, List<Map<String, dynamic>> rows) async {
         platformOverrideProvider.overrideWithValue(MeloraShell.desktop),
         playbackSchedulerProvider.overrideWithValue((_, _) {}),
         mixesProvider.overrideWith((Ref ref) async => mixes),
+        lastFmControllerProvider.overrideWith(_LinkedLastFm.new),
+        recommendationProvidersProvider.overrideWith(
+          (Ref ref) async => const RecommendationProvidersLoaded(
+            <RecommendationProvider>[
+              RecommendationProvider(
+                id: RecommendationProviderId.lastfm,
+                state: RecommendationProviderState.active,
+              ),
+            ],
+          ),
+        ),
       ],
       child: MaterialApp(
         theme: MeloraTheme.desktop(),

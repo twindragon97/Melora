@@ -520,13 +520,14 @@ class _PersonalizationCard extends StatelessWidget {
 /// de la misma [MadeForYouRegion], así que su aparición se anuncia igual y la
 /// atribución de Last.fm sale una vez, en la cabecera de la primera fila que se
 /// pinte.
-class _MadeForYou extends StatelessWidget {
+class _MadeForYou extends ConsumerWidget {
   const _MadeForYou({required this.mixes});
 
   final List<MixSummary> mixes;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool showsAttribution = ref.watch(showsLastFmMixAttributionProvider);
     return MadeForYouRegion(
       mixes: mixes,
       builder: (BuildContext context, List<MixSummary> mixes, openLastFm) {
@@ -540,7 +541,9 @@ class _MadeForYou extends StatelessWidget {
             _MixFamilyRow(
               title: family.title,
               mixes: family.mixes,
-              onOpenLastFm: rows.isEmpty ? openLastFm : null,
+              onOpenLastFm: rows.isEmpty && showsAttribution
+                  ? openLastFm
+                  : null,
             ),
           );
         }

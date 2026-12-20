@@ -18,7 +18,9 @@ import 'package:melora_client/data/api/mixes_repository.dart';
 import 'package:melora_client/data/api/recommendation_providers_repository.dart';
 import 'package:melora_client/data/auth/token_store.dart';
 import 'package:melora_client/data/system_browser.dart';
+import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/domain/session.dart';
+import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/domain/user.dart';
 import 'package:melora_client/features/detail/playlist_screen.dart';
 import 'package:melora_client/state/external_download_controller.dart'
@@ -48,6 +50,18 @@ final User _user = User(
   memberSince: DateTime.utc(2026, 1, 1),
   trackCount: 0,
 );
+
+class _FixedLastFm extends LastFmController {
+  _FixedLastFm(this.linkState);
+
+  final LastFmLinkState linkState;
+
+  @override
+  LastFmStatus build() => LastFmStatus(
+    linkState: linkState,
+    readiness: PersonalizationReadiness.insufficient,
+  );
+}
 
 class _Session extends SessionController {
   @override
@@ -133,6 +147,7 @@ Future<List<Uri>> _pump(
   required String kind,
   required List<Map<String, dynamic>> providers,
   int providersStatus = 200,
+  LastFmLinkState lastFmLink = LastFmLinkState.linked,
 }) async {
   _providers = providers;
   tester.view.devicePixelRatio = 1;
@@ -152,6 +167,7 @@ Future<List<Uri>> _pump(
       ...quietDownloadRowsReader,
       platformOverrideProvider.overrideWithValue(shell),
       sessionControllerProvider.overrideWith(_Session.new),
+      lastFmControllerProvider.overrideWith(() => _FixedLastFm(lastFmLink)),
       mixesRepositoryProvider.overrideWithValue(DioMixesRepository(dio)),
       recommendationProvidersRepositoryProvider.overrideWithValue(
         DioRecommendationProvidersRepository(dio),
@@ -293,6 +309,22 @@ void main() {
             ],
           );
           expect(poweredBy, findsOneWidget);
+        });
+
+        testWidgets('con Last.fm activo pero sin vincular no se pinta', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[
+              _providerJson('lastfm', 'active'),
+            ],
+            lastFmLink: LastFmLinkState.notLinked,
+          );
+          expect(find.text('Canción 1'), findsOneWidget);
+          expect(poweredBy, findsNothing);
         });
 
         testWidgets('sólo con ListenBrainz no se pinta', (

@@ -480,13 +480,14 @@ class _RecentlyPlayedState extends ConsumerState<_RecentlyPlayed> {
 /// desde `GET /me/mixes`. Todas viven dentro de la misma [MadeForYouRegion]
 /// (región anunciada, reintento, enlace), así que su aparición se anuncia igual
 /// y la atribución de Last.fm sale una vez, en la primera fila que se pinte.
-class _MadeForYou extends StatelessWidget {
+class _MadeForYou extends ConsumerWidget {
   const _MadeForYou({required this.mixes});
 
   final List<MixSummary> mixes;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bool showsAttribution = ref.watch(showsLastFmMixAttributionProvider);
     return MadeForYouRegion(
       mixes: mixes,
       builder:
@@ -505,7 +506,9 @@ class _MadeForYou extends StatelessWidget {
                 _MixFamilyRow(
                   title: family.title,
                   mixes: family.mixes,
-                  onOpenLastFm: rows.isEmpty ? openLastFm : null,
+                  onOpenLastFm: rows.isEmpty && showsAttribution
+                      ? openLastFm
+                      : null,
                 ),
               );
             }

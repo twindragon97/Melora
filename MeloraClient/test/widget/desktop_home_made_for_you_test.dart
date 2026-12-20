@@ -10,7 +10,9 @@ import 'package:melora_client/app/layout_resolver.dart';
 import 'package:melora_client/app/theme/melora_shell.dart';
 import 'package:melora_client/app/theme/melora_theme.dart';
 import 'package:melora_client/data/api/mixes_repository.dart';
+import 'package:melora_client/data/api/recommendation_providers_repository.dart';
 import 'package:melora_client/data/system_browser.dart';
+import 'package:melora_client/state/recommendation_providers_provider.dart';
 import 'package:melora_client/domain/lastfm.dart';
 import 'package:melora_client/state/lastfm_controller.dart';
 import 'package:melora_client/features/home/desktop_home_screen.dart';
@@ -214,6 +216,10 @@ void main() {
               _json(id: 'a', kind: 'daily'),
               _json(id: 'b', kind: 'discovery'),
             ]),
+          ),
+          // Servidor anterior: todo mix viene de Last.fm.
+          recommendationProvidersProvider.overrideWith(
+            (Ref ref) async => const RecommendationProvidersNotSupported(),
           ),
           systemBrowserLauncherProvider.overrideWithValue((Uri url) async {
             opened.add(url);

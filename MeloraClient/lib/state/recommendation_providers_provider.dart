@@ -54,16 +54,25 @@ final Provider<bool> showsListenBrainzAttributionProvider =
       return isProviderWorking(result, RecommendationProviderId.listenbrainz);
     });
 
-/// Si la página de un mix lleva «Powered by Last.fm»: Last.fm trabaja en la
-/// lista, o el servidor es anterior y sólo conoce Last.fm. Mientras la lista
-/// no llega, o si falló, no se afirma nada.
+/// Si un mix (su página o la fila de Inicio) lleva «Powered by Last.fm»: el
+/// servidor es anterior y sólo conoce Last.fm, o la cuenta tiene Last.fm
+/// vinculado y el servicio trabaja en la lista (en pausa, sus mixes ya
+/// publicados llevan datos de Last.fm). Sin vínculo, los mixes no vienen de
+/// Last.fm aunque el servicio esté activo. Mientras la lista no llega, o si
+/// falló, no se afirma nada.
 final Provider<bool> showsLastFmMixAttributionProvider =
     Provider.autoDispose<bool>((Ref ref) {
       final RecommendationProvidersResult? result = ref
           .watch(recommendationProvidersProvider)
           .asData
           ?.value;
-      return result is RecommendationProvidersNotSupported ||
+      if (result is RecommendationProvidersNotSupported) {
+        return true;
+      }
+      final bool isLinked =
+          ref.watch(lastFmControllerProvider).linkState ==
+          LastFmLinkState.linked;
+      return isLinked &&
           isProviderWorking(result, RecommendationProviderId.lastfm);
     });
 
