@@ -7590,3 +7590,17 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
 - J. (Re-revisión del grafo, 6.) El ritmo de MusicBrainz de 1 petición/s sólo se coordina entre réplicas en la
   resolución (clave 8); el lector de ListenBrainz (`recording_length`) usa el limitador del proceso. Con el compose de
   una sola réplica del worker no se supera. Si algún día hay varias, el lector debe usar la misma coordinación.
+- K. (Revisión de LB-fix22, baja, aceptada.) Con ListenBrainz caído de forma sostenida, un usuario `insufficient` con
+  semillas pendientes de ListenBrainz se reevalúa cada 15 min en vez de cada 6 h. Está acotado (una evaluación por
+  usuario cada 15 min) y termina en cuanto el servicio responde.
+- L. (Pruebas finales en emulador y Windows, 2026-12-20.) Textos que no encajan con Last.fm sin Pro y ListenBrainz activo:
+  1. El aviso Pro de Proveedores dice que las recomendaciones están en pausa; con ListenBrainz activo siguen
+     funcionando.
+  2. El aviso dice «Pulsa Test» y el botón se llama «Probar» (escritorio en español).
+  3. Inicio muestra «Powered by Last.fm» / «Con tecnología de Last.fm» bajo «Made for you» también a un usuario sin
+     Last.fm cuyos mixes salen de ListenBrainz.
+  4. El estado vacío de Inicio ofrece «Connect Last.fm» como única salida, aunque escuchar basta.
+- M. (Pruebas finales, 2026-12-20.) MusicBrainz responde 503 con `Retry-After: 1` a cerca de la mitad de las peticiones
+  también desde el host y con IP pública propia: es externo. LB-fix17 lo absorbe con espera exponencial (5 s→300 s).
+  La cadencia de 15 min con semillas pendientes y el adelanto por escucha nueva del barrido (LB-fix18..22) están
+  medidos sólo por pruebas de integración, no vistos en un usuario real: la cuenta de prueba ya estaba `ready`.
