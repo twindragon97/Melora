@@ -117,8 +117,8 @@ _SELECT_LOCAL_30D = text(
 def _waiting_row_claimable(column: Literal["similar", "tags"]) -> str:
     """Condición SQL de que una fila `waiting` aún puede recibir respuesta de `column`.
 
-    Sólo cuentan las filas de ListenBrainz: las de Last.fm tienen su propio lector, que reevalúa al responder, y
-    una que nunca responde dejaría al usuario en el plazo corto sin fin. Siguen la condición del reclamo del lector
+    Sólo cuentan las filas de ListenBrainz: una de Last.fm que nunca responde dejaría al usuario en el plazo corto
+    sin fin. A cambio, tras el barrido inicial de Last.fm una semilla nueva sin responder espera el plazo normal. Siguen la condición del reclamo del lector
     (`claimable_row_sql`): MBID presente y sin plazo de refresco vigente. Una fila arrendada cuenta mientras el
     arrendamiento no pase de `CLAIM_LEASE` (en vuelo o limitada); una aplazada más allá, no. No se mira la
     demanda: cada evaluación la renueva para las semillas (`_TOUCH_SEEDS`).
