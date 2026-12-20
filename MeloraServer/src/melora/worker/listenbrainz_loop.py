@@ -103,7 +103,7 @@ def consecutive_limited_turns(turn: ReaderTurn, previous: int) -> int:
     return previous + 1
 
 
-def seconds_before_next_turn(turn: ReaderTurn, consecutive_limited: int = 0) -> float:
+def seconds_before_next_turn(turn: ReaderTurn, consecutive_limited: int) -> float:
     """`consecutive_limited` ya incluye este turno (ver `consecutive_limited_turns`).
 
     Los límites sueltos de MusicBrainz no deben costar minutos: sólo una racha sin avance escala hasta el tope.

@@ -80,10 +80,12 @@ async def test_un_limite_del_lector_por_artista_corta_el_turno() -> None:
     assert tags.calls == []
 
 
-def test_la_espera_depende_de_lo_que_hizo_el_turno() -> None:
-    assert loop.seconds_before_next_turn(ReaderTurn(0)) == loop.IDLE_SECONDS
-    assert loop.seconds_before_next_turn(ReaderTurn(4)) == loop.BUSY_SECONDS
-    assert loop.seconds_before_next_turn(ReaderTurn(4, "similar_artists")) == loop.RATE_LIMITED_BASE_SECONDS
+def test_la_espera_depende_de_lo_que_hizo_el_turno(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Base y espera de turno con filas valen lo mismo; se separan para ver qué rama responde.
+    monkeypatch.setattr(loop, "RATE_LIMITED_BASE_SECONDS", 7.0)
+    assert loop.seconds_before_next_turn(ReaderTurn(0), 0) == loop.IDLE_SECONDS
+    assert loop.seconds_before_next_turn(ReaderTurn(4), 0) == loop.BUSY_SECONDS
+    assert loop.seconds_before_next_turn(ReaderTurn(4, "similar_artists"), 0) == 7.0
 
 
 def _waits_for(turns: list[ReaderTurn]) -> list[float]:
