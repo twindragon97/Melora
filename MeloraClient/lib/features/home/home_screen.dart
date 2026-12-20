@@ -146,18 +146,23 @@ class _HomeContent extends ConsumerWidget {
                   // Sin Pro en la clave del servidor y sin otro servicio
                   // trabajando no es «calentando»: no es cuestión de escuchar
                   // más.
-                  if (ref.watch(homeShowsLastFmProNoticeProvider))
-                    _PersonalizationCard(
-                      title: AppStrings.homeProRequiredTitle,
-                      message: AppStrings.homeProRequiredMessage,
-                      showConnect: false,
-                    )
-                  else
-                    _PersonalizationCard(
-                      title: AppStrings.homeWarmingTitle,
-                      message: AppStrings.homeLastFmWarmingUp,
-                      showConnect: false,
-                    ),
+                  ...switch (ref.watch(homeLinkedNoMixesNoticeProvider)) {
+                    HomeLinkedNoMixesNotice.none => const <Widget>[],
+                    HomeLinkedNoMixesNotice.proRequired => <Widget>[
+                      _PersonalizationCard(
+                        title: AppStrings.homeProRequiredTitle,
+                        message: AppStrings.homeProRequiredMessage,
+                        showConnect: false,
+                      ),
+                    ],
+                    HomeLinkedNoMixesNotice.warming => <Widget>[
+                      _PersonalizationCard(
+                        title: AppStrings.homeWarmingTitle,
+                        message: AppStrings.homeLastFmWarmingUp,
+                        showConnect: false,
+                      ),
+                    ],
+                  },
                 ],
         // Sin vínculo los mixes llegan igual: solo si no hay ninguno se
         // explica qué hace falta, y Last.fm es una opción, no un requisito.

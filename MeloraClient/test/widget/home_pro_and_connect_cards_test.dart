@@ -4,6 +4,8 @@
 // pasan por `fromJson` con la forma que emite el servidor.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -87,7 +89,7 @@ Future<void> _pumpHome(
   required MeloraShell shell,
   required LastFmLinkState linkState,
   required bool proRequired,
-  required RecommendationProvidersResult providers,
+  RecommendationProvidersResult? providers,
 }) async {
   tester.view.physicalSize = shell == MeloraShell.mobile
       ? const Size(412, 4000)
@@ -104,8 +106,11 @@ Future<void> _pumpHome(
           () => _FixedLastFm(linkState, proRequired: proRequired),
         ),
         mixesProvider.overrideWith((Ref ref) async => const <MixSummary>[]),
+        // Sin lista: un futuro que nunca completa deja la carga pendiente.
         recommendationProvidersProvider.overrideWith(
-          (Ref ref) async => providers,
+          (Ref ref) => providers == null
+              ? Completer<RecommendationProvidersResult>().future
+              : Future<RecommendationProvidersResult>.value(providers),
         ),
       ],
       child: MaterialApp(
@@ -120,7 +125,12 @@ Future<void> _pumpHome(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  if (providers == null) {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  } else {
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -152,8 +162,39 @@ void main() {
     });
   });
 
-  group('homeShowsLastFmProNoticeProvider', () {
-    Future<bool> shows({
+  group('homeNoMixesPlanProvider.kind', () {
+    Future<HomeNoMixesKind> kindFor(Map<String, String> states) async {
+      final ProviderContainer container = _container(
+        linkState: LastFmLinkState.notLinked,
+        proRequired: false,
+        providers: () async => _listed(states),
+      );
+      return (await _read(container, homeNoMixesPlanProvider)).kind;
+    }
+
+    test('Last.fm en pausa y ListenBrainz no disponible: nadie genera', () async {
+      expect(
+        await kindFor(<String, String>{
+          'lastfm': 'paused',
+          'listenbrainz': 'unavailable',
+        }),
+        HomeNoMixesKind.noServiceWorking,
+      );
+    });
+
+    test('Last.fm en pausa y ListenBrainz activo: escuchar música', () async {
+      expect(
+        await kindFor(<String, String>{
+          'lastfm': 'paused',
+          'listenbrainz': 'active',
+        }),
+        HomeNoMixesKind.listenToMusic,
+      );
+    });
+  });
+
+  group('homeLinkedNoMixesNoticeProvider', () {
+    Future<HomeLinkedNoMixesNotice> notice({
       required bool proRequired,
       required Future<RecommendationProvidersResult> Function() providers,
     }) async {
@@ -162,63 +203,78 @@ void main() {
         proRequired: proRequired,
         providers: providers,
       );
-      return _read(container, homeShowsLastFmProNoticeProvider);
+      return _read(container, homeLinkedNoMixesNoticeProvider);
     }
 
-    test('Pro requerido y ListenBrainz activo: no, se calienta', () async {
+    test('Pro requerido y ListenBrainz activo: se calienta', () async {
       expect(
-        await shows(
+        await notice(
           proRequired: true,
           providers: () async => _listed(<String, String>{
             'lastfm': 'paused',
             'listenbrainz': 'active',
           }),
         ),
-        isFalse,
+        HomeLinkedNoMixesNotice.warming,
       );
     });
 
-    test('Pro requerido y sólo Last.fm: sí', () async {
+    test('Pro requerido y sólo Last.fm: tarjeta Pro', () async {
       expect(
-        await shows(
+        await notice(
           proRequired: true,
           providers: () async => _listed(<String, String>{'lastfm': 'paused'}),
         ),
-        isTrue,
+        HomeLinkedNoMixesNotice.proRequired,
       );
     });
 
-    test('Pro requerido y otro servicio en pausa: sí', () async {
+    test('Pro requerido y otro servicio en pausa: tarjeta Pro', () async {
       expect(
-        await shows(
+        await notice(
           proRequired: true,
           providers: () async => _listed(<String, String>{
             'lastfm': 'paused',
             'listenbrainz': 'paused',
           }),
         ),
-        isTrue,
+        HomeLinkedNoMixesNotice.proRequired,
       );
     });
 
-    test('Pro requerido con la lista sin cargar: sí', () async {
+    test('Pro requerido con la lista cargando: ninguna tarjeta', () async {
+      final Completer<RecommendationProvidersResult> never =
+          Completer<RecommendationProvidersResult>();
       final ProviderContainer container = _container(
         linkState: LastFmLinkState.linked,
         proRequired: true,
-        providers: () => Future<RecommendationProvidersResult>.delayed(
-          const Duration(days: 1),
-        ),
+        providers: () => never.future,
       );
-      expect(container.read(homeShowsLastFmProNoticeProvider), isTrue);
+      expect(
+        container.read(homeLinkedNoMixesNoticeProvider),
+        HomeLinkedNoMixesNotice.none,
+      );
     });
 
-    test('sin Pro requerido: no', () async {
+    test('Pro requerido con la lista fallida: tarjeta Pro', () async {
       expect(
-        await shows(
+        await notice(
+          proRequired: true,
+          providers: () => Future<RecommendationProvidersResult>.error(
+            StateError('sin lista'),
+          ),
+        ),
+        HomeLinkedNoMixesNotice.proRequired,
+      );
+    });
+
+    test('sin Pro requerido: se calienta', () async {
+      expect(
+        await notice(
           proRequired: false,
           providers: () async => _listed(<String, String>{'lastfm': 'active'}),
         ),
-        isFalse,
+        HomeLinkedNoMixesNotice.warming,
       );
     });
   });
@@ -269,6 +325,19 @@ void main() {
         );
         expect(find.text(AppStrings.homeWarmingTitle), findsOneWidget);
         expect(find.text(AppStrings.homeProRequiredTitle), findsNothing);
+      });
+
+      testWidgets('vinculado con la lista pendiente no pinta ninguna tarjeta', (
+        WidgetTester tester,
+      ) async {
+        await _pumpHome(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.linked,
+          proRequired: true,
+        );
+        expect(find.text(AppStrings.homeProRequiredTitle), findsNothing);
+        expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
       });
 
       testWidgets('vinculado y sólo Last.fm sigue diciendo «en pausa»', (

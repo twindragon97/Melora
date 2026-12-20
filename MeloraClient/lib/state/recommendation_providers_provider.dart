@@ -139,8 +139,11 @@ final Provider<HomeNoMixesPlan> homeNoMixesPlanProvider =
           showsConnect: true,
         ),
         RecommendationProvidersLoaded() => HomeNoMixesPlan(
+          // Un servicio en pausa no genera mixes nuevos: sólo uno activo
+          // justifica decir «escucha música».
           result.providers.any(
-                (RecommendationProvider p) => isProviderWorking(result, p.id),
+                (RecommendationProvider p) =>
+                    p.state == RecommendationProviderState.active,
               )
               ? HomeNoMixesKind.listenToMusic
               : HomeNoMixesKind.noServiceWorking,
@@ -155,27 +158,45 @@ final Provider<HomeNoMixesPlan> homeNoMixesPlanProvider =
       };
     });
 
-/// Con Last.fm vinculado y sin mixes publicados, si Inicio explica que
-/// Last.fm está en pausa por falta de Pro. No lo explica si otro servicio
-/// activo está generando mixes: entonces llegarán y basta con esperar.
-final Provider<bool> homeShowsLastFmProNoticeProvider =
-    Provider.autoDispose<bool>((Ref ref) {
+/// Qué tarjeta pinta Inicio con Last.fm vinculado y sin mixes publicados.
+enum HomeLinkedNoMixesNotice {
+  /// La lista de servicios aún carga: no se afirma nada.
+  none,
+
+  /// Last.fm está en pausa por falta de Pro y nadie más genera mixes.
+  proRequired,
+
+  /// Los mixes están en camino: basta con esperar o escuchar música.
+  warming,
+}
+
+/// Con Last.fm vinculado y sin mixes publicados, qué explica Inicio. No dice
+/// «en pausa» si otro servicio activo está generando mixes: entonces llegarán
+/// y basta con esperar. Mientras la lista carga no se pinta ninguna tarjeta,
+/// para que una espera no parezca un fallo.
+final Provider<HomeLinkedNoMixesNotice> homeLinkedNoMixesNoticeProvider =
+    Provider.autoDispose<HomeLinkedNoMixesNotice>((Ref ref) {
       final bool isProRequired =
           ref.watch(lastFmControllerProvider).instance?.proRequired ?? false;
       if (!isProRequired) {
-        return false;
+        return HomeLinkedNoMixesNotice.warming;
       }
-      final RecommendationProvidersResult? result = ref
-          .watch(recommendationProvidersProvider)
-          .asData
-          ?.value;
+      final AsyncValue<RecommendationProvidersResult> async = ref.watch(
+        recommendationProvidersProvider,
+      );
+      if (!async.hasValue && !async.hasError) {
+        return HomeLinkedNoMixesNotice.none;
+      }
+      final RecommendationProvidersResult? result = async.asData?.value;
       if (result is! RecommendationProvidersLoaded) {
-        return true;
+        return HomeLinkedNoMixesNotice.proRequired;
       }
       final bool isAnotherServiceActive = result.providers.any(
         (RecommendationProvider p) =>
             p.id != RecommendationProviderId.lastfm &&
             p.state == RecommendationProviderState.active,
       );
-      return !isAnotherServiceActive;
+      return isAnotherServiceActive
+          ? HomeLinkedNoMixesNotice.warming
+          : HomeLinkedNoMixesNotice.proRequired;
     });
