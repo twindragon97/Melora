@@ -46,13 +46,14 @@ _PUBLISHED_STATE = text(
 )
 
 # El rol de la API sólo puede leer `user_id`, `published_state`, `reason_code` y `evaluated_at` de la fila
-# de readiness, y sólo escribir `next_eval_at`: no puede leer `next_eval_at` en el WHERE, así que sólo
-# se fija. Nunca crea la fila. Sólo `insufficient`: un `warming` baja de estado por histéresis y no debe
-# acelerarse con escuchas. El suelo evita evaluar a un usuario recién evaluado.
+# de readiness, y sólo escribir `next_eval_at`: no puede leer `next_eval_at`, así que el suelo de 15
+# minutos va en el filtro (sobre `evaluated_at`) y no en el SET, que si no podría aplazar una evaluación
+# ya adelantada. Nunca crea la fila. Sólo `insufficient`: un `warming` baja de estado por histéresis y
+# no debe acelerarse con escuchas.
 _BRING_READINESS_FORWARD = text(
-    "UPDATE personalization_readiness "
-    f"SET next_eval_at = GREATEST(now(), evaluated_at + interval '{_READINESS_REEVAL_FLOOR}') "
-    "WHERE user_id = :user_id AND published_state = 'insufficient'"
+    "UPDATE personalization_readiness SET next_eval_at = now() "
+    "WHERE user_id = :user_id AND published_state = 'insufficient' "
+    f"AND (evaluated_at IS NULL OR evaluated_at <= now() - interval '{_READINESS_REEVAL_FLOOR}')"
 )
 
 

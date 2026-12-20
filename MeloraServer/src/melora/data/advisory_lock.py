@@ -405,6 +405,7 @@ async def try_acquire_personalization_locks_once(connection: AsyncConnection, us
     """Claves 17 (compartida) y 16 del usuario en **un solo intento**, sin esperas ni reintentos.
 
     Para quien puede prescindir de ellas: `False` si cualquiera está ocupada y no se ha escrito nada.
+    Si la 17 se consigue y la 16 no, la 17 compartida queda tomada hasta el final de la transacción.
     """
     gate = await connection.execute(
         text("SELECT pg_try_advisory_xact_lock_shared(:classid, :objid)"),
