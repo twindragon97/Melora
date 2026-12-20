@@ -7613,3 +7613,17 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
   también desde el host y con IP pública propia: es externo. LB-fix17 lo absorbe con espera exponencial (5 s→300 s).
   La cadencia de 15 min con semillas pendientes y el adelanto por escucha nueva del barrido (LB-fix18..22) están
   medidos sólo por pruebas de integración, no vistos en un usuario real: la cuenta de prueba ya estaba `ready`.
+
+  **Visto el mismo día con una cuenta nueva (prueba-lb2):** el adelanto llevó `insufficient` → `warming` a los 15 min
+  exactos, pero de `warming` a `ready` esperaba 6 h. Arreglado en LB-fix23 (`15a88ebc`, decisión del owner): una escucha
+  nueva adelanta también a `warming` si no tiene una bajada a medias (`below_threshold_evals = 0`). Con el worker nuevo,
+  prueba-lb2 pasó a `ready` en el primer barrido.
+- N. (Revisión y auditoría de LB-fix23, PASS; bajos aceptados.)
+  1. La primera de las dos evaluaciones bajo el umbral sí puede adelantarse, así que una bajada de `warming` puede
+     completarse hasta unas 6 h antes. La segunda sigue esperando su plazo normal. Si se quiere que la histéresis no se
+     acorte nada, el adelanto debe exigir que la última evaluación saliera por encima del umbral.
+  2. Escuchar artistas nuevos deja semillas pendientes y baja `expandability_fraction` justo cuando el adelanto evalúa,
+     así que el adelanto tiende a contar ese bache pasajero (`below=1`); a las 6 h el grafo suele estar lleno y el
+     contador vuelve a 0.
+  3. Falta una prueba encadenada (adelanto → evaluación bajo el umbral → la siguiente escucha ya no adelanta); hoy se
+     cubre por partes sembrando `below=1` a mano.
