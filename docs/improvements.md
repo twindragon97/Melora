@@ -7600,6 +7600,15 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
   3. Inicio muestra «Powered by Last.fm» / «Con tecnología de Last.fm» bajo «Made for you» también a un usuario sin
      Last.fm cuyos mixes salen de ListenBrainz.
   4. El estado vacío de Inicio ofrece «Connect Last.fm» como única salida, aunque escuchar basta.
+
+  **Arreglados el mismo día (LB-txt1..4b, `a088bf3d..2dde63ba`), a petición del owner.** El crédito de Last.fm sigue al
+  grafo de la instancia: con Last.fm activo va a todas las cuentas; en pausa, no disponible o retirado, a quien tiene o
+  tuvo vínculo. Lo que queda aceptado:
+  - Una cuenta sin vínculo con mixes publicados antes de la pausa los ve sin crédito hasta que se regeneran.
+  - Con la lectura del estado de Last.fm fallida (`unknown`), una cuenta vinculada pierde el crédito mientras dure.
+  - Un reintento de una lista fallida sigue mostrando la tarjeta Pro hasta que responde.
+  - Remedio exacto para todo lo anterior: que el servidor diga por mix qué proveedores aportaron (`contributing` ya se
+    calcula al generar) y que el cliente acredite por mix.
 - M. (Pruebas finales, 2026-12-20.) MusicBrainz responde 503 con `Retry-After: 1` a cerca de la mitad de las peticiones
   también desde el host y con IP pública propia: es externo. LB-fix17 lo absorbe con espera exponencial (5 s→300 s).
   La cadencia de 15 min con semillas pendientes y el adelanto por escucha nueva del barrido (LB-fix18..22) están
