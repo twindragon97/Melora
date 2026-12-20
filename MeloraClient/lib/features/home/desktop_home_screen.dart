@@ -133,9 +133,10 @@ class _HomeContent extends ConsumerWidget {
             (mixes.isNotEmpty || isLoadingMixes)
                 ? const <Widget>[]
                 : <Widget>[
-                    // Sin Pro en la clave del servidor no es «calentando»: no
-                    // es cuestión de escuchar más.
-                    if (lastFm.instance?.proRequired ?? false)
+                    // Sin Pro en la clave del servidor y sin otro servicio
+                    // trabajando no es «calentando»: no es cuestión de
+                    // escuchar más.
+                    if (ref.watch(homeShowsLastFmProNoticeProvider))
                       _PersonalizationCard(
                         title: AppStrings.homeProRequiredTitle,
                         message: AppStrings.homeProRequiredMessage,

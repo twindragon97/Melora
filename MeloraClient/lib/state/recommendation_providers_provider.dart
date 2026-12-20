@@ -129,12 +129,38 @@ final Provider<HomeNoMixesPlan> homeNoMixesPlanProvider =
               )
               ? HomeNoMixesKind.listenToMusic
               : HomeNoMixesKind.noServiceWorking,
+          // Vincular sólo da mixes si Last.fm trabaja: en pausa (sin Pro en
+          // la clave del servidor) no los daría.
           showsConnect:
               isLastFmConfigured &&
-              (result.byId(RecommendationProviderId.lastfm)?.state ??
-                      RecommendationProviderState.unavailable) !=
-                  RecommendationProviderState.unavailable,
+              result.byId(RecommendationProviderId.lastfm)?.state ==
+                  RecommendationProviderState.active,
         ),
         _ => const HomeNoMixesPlan(HomeNoMixesKind.none, showsConnect: false),
       };
+    });
+
+/// Con Last.fm vinculado y sin mixes publicados, si Inicio explica que
+/// Last.fm está en pausa por falta de Pro. No lo explica si otro servicio
+/// activo está generando mixes: entonces llegarán y basta con esperar.
+final Provider<bool> homeShowsLastFmProNoticeProvider =
+    Provider.autoDispose<bool>((Ref ref) {
+      final bool isProRequired =
+          ref.watch(lastFmControllerProvider).instance?.proRequired ?? false;
+      if (!isProRequired) {
+        return false;
+      }
+      final RecommendationProvidersResult? result = ref
+          .watch(recommendationProvidersProvider)
+          .asData
+          ?.value;
+      if (result is! RecommendationProvidersLoaded) {
+        return true;
+      }
+      final bool isAnotherServiceActive = result.providers.any(
+        (RecommendationProvider p) =>
+            p.id != RecommendationProviderId.lastfm &&
+            p.state == RecommendationProviderState.active,
+      );
+      return !isAnotherServiceActive;
     });
