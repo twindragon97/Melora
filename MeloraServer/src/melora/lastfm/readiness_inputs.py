@@ -15,6 +15,9 @@ from melora.lastfm.readiness_policy import ArtistCounts
 #: Cadencia de evaluación una vez hecho el barrido inicial.
 EVALUATION_INTERVAL = timedelta(hours=6)
 
+#: Cadencia mientras haya semillas sin sondear y el motor no esté `ready`.
+PENDING_SEEDS_EVALUATION_INTERVAL = timedelta(minutes=15)
+
 
 def union_explicit(
     loved: Iterable[tuple[str, str]], likes: Iterable[tuple[str, str]]
@@ -55,11 +58,18 @@ def merge_artist_counts(
     ]
 
 
-def next_eval_at(now: datetime) -> datetime:
-    """Siguiente plazo: 6 h. Evaluar en cada turno hasta el barrido inicial lo cumple `evaluate_if_due`
-    con `reads_made`; un `next_eval_at` ya vencido durante el barrido haría que un turno sin llamadas
-    evaluara en cada ciclo, y es además lo que distingue el adelanto explícito (`PUT settings`) de lo habitual."""
-    return now + EVALUATION_INTERVAL
+def has_pending_seeds(engine_state: str, *, probed: int, total: int) -> bool:
+    """Quedan semillas sin sondear y el motor aún no está `ready`. Sin semillas no hay nada que esperar."""
+    return engine_state != "ready" and probed < total
+
+
+def next_eval_at(now: datetime, *, seeds_pending: bool = False) -> datetime:
+    """Siguiente plazo: 6 h, o 15 min si quedan semillas sin sondear y el motor aún no está `ready`
+    (el grafo se llena en minutos y no hay que esperar 6 h para verlo). Evaluar en cada turno hasta el
+    barrido inicial lo cumple `evaluate_if_due` con `reads_made`; un `next_eval_at` ya vencido durante el
+    barrido haría que un turno sin llamadas evaluara en cada ciclo, y es además lo que distingue el
+    adelanto explícito (`PUT settings`) de lo habitual."""
+    return now + (PENDING_SEEDS_EVALUATION_INTERVAL if seeds_pending else EVALUATION_INTERVAL)
 
 
 def published_pair_changed(previous: tuple[str, str], current: tuple[str, str]) -> bool:

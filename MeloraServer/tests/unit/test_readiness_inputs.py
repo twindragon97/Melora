@@ -9,7 +9,9 @@ from datetime import UTC, datetime, timedelta
 
 from melora.lastfm.readiness_inputs import (
     EVALUATION_INTERVAL,
+    PENDING_SEEDS_EVALUATION_INTERVAL,
     SweepFacts,
+    has_pending_seeds,
     initial_sweep_done,
     merge_artist_counts,
     next_eval_at,
@@ -79,8 +81,30 @@ def test_seguido_pesa_tres_y_se_suma_a_los_explicitos() -> None:
     assert artist_weight(counts, use_listening_history=True) == 2 + 1 + 3
 
 
-def test_el_plazo_es_siempre_de_seis_horas() -> None:
+def test_el_plazo_normal_es_de_seis_horas() -> None:
     assert next_eval_at(NOW) == NOW + EVALUATION_INTERVAL == NOW + timedelta(hours=6)
+    assert next_eval_at(NOW, seeds_pending=False) == NOW + timedelta(hours=6)
+
+
+def _next_after(engine_state: str, probed: int, total: int) -> datetime:
+    pending = has_pending_seeds(engine_state, probed=probed, total=total)
+    return next_eval_at(NOW, seeds_pending=pending)
+
+
+def test_semillas_pendientes_y_no_ready_evalua_en_quince_minutos() -> None:
+    assert _next_after("insufficient", probed=2, total=5) == NOW + timedelta(minutes=15)
+    assert _next_after("warming", probed=0, total=5) == NOW + timedelta(minutes=15)
+
+
+def test_sin_pendientes_sin_semillas_o_ready_el_plazo_sigue_en_seis_horas() -> None:
+    six_hours = NOW + timedelta(hours=6)
+    assert _next_after("insufficient", probed=5, total=5) == six_hours
+    assert _next_after("insufficient", probed=0, total=0) == six_hours
+    assert _next_after("ready", probed=2, total=5) == six_hours
+
+
+def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos() -> None:
+    assert next_eval_at(NOW, seeds_pending=True) == NOW + PENDING_SEEDS_EVALUATION_INTERVAL == NOW + timedelta(minutes=15)
 
 
 def test_el_barrido_inicial_termina_con_las_semillas_sondeadas() -> None:

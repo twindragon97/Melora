@@ -40,6 +40,7 @@ from melora.personalization.graph_provider_access import (
 from melora.platform.config import load_lastfm_credentials
 from melora.lastfm.readiness_inputs import (
     SweepFacts,
+    has_pending_seeds,
     initial_sweep_done,
     merge_artist_counts,
     next_eval_at,
@@ -364,7 +365,10 @@ class PostgresReadinessEvaluator:
                 "below_evals": result.below_threshold_evals,
                 "sweep_done": sweep_done,
                 "now": now,
-                "next_eval_at": next_eval_at(now),
+                "next_eval_at": next_eval_at(
+                    now,
+                    seeds_pending=has_pending_seeds(result.engine_state, probed=seeds.probed, total=len(seeds.keys)),
+                ),
             },
         )
         if seeds.keys:
