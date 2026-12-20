@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -219,6 +220,26 @@ def top_track_rows(
     return tracks, durations
 
 
+ClaimableColumn = Literal["similar", "tags", "top_tracks"]
+_CLAIMABLE_COLUMNS = ("similar", "tags", "top_tracks")
+
+
+def claimable_row_sql(column: ClaimableColumn, alias: str | None = None) -> str:
+    """Condición SQL de que el lector puede reclamar ahora la fila de `column` (sin mirar la demanda).
+
+    Es la única definición: la usan el reclamo y quien necesita saber si aún puede llegar una respuesta.
+    `alias` es el de `graph_artist` en la consulta que la incluye.
+    """
+    if column not in _CLAIMABLE_COLUMNS:
+        raise ValueError(f"columna no reclamable: {column!r}")
+    prefix = f"{alias}." if alias else ""
+    return (
+        f"{prefix}provider = 'listenbrainz' AND {prefix}external_id IS NOT NULL "
+        f"AND ({prefix}{column}_next_due_at IS NULL OR {prefix}{column}_next_due_at <= now()) "
+        f"AND ({prefix}{column}_claimed_until IS NULL OR {prefix}{column}_claimed_until <= now()) "
+    )
+
+
 # Reclamo de una fila: se escribe sólo su arrendamiento (`*_claimed_until`) y se devuelve. El plazo de refresco
 # (`*_next_due_at`) decide la caducidad de lo leído y sólo lo escribe quien guarda un resultado. Si el proceso cae o
 # la petición falla sin escribir, la fila vuelve a estar pendiente cuando vence el arrendamiento.
@@ -226,9 +247,7 @@ _CLAIM_SQL = {
     kind: text(
         "WITH picked AS ("
         "SELECT artist_key, external_id FROM graph_artist "
-        "WHERE provider = 'listenbrainz' AND external_id IS NOT NULL "
-        f"AND ({column}_next_due_at IS NULL OR {column}_next_due_at <= now()) "
-        f"AND ({column}_claimed_until IS NULL OR {column}_claimed_until <= now()) "
+        f"WHERE {claimable_row_sql(column)}"
         "AND last_used_at >= now() - make_interval(secs => :demand_seconds) "
         f"ORDER BY {column}_next_due_at NULLS FIRST, last_used_at DESC, artist_key "
         "LIMIT 1 FOR UPDATE SKIP LOCKED) "

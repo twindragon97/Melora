@@ -26,6 +26,7 @@ from melora.lastfm.readiness_policy import ReadinessConfig
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.readiness_store import PostgresReadinessEvaluator
 from melora.lastfm.signal_store import LinkGuard
+from melora.listenbrainz.graph_writer import LISTENBRAINZ_DEMAND_WINDOW
 from melora.platform.config import Settings
 from melora.providers.lastfm_signal_parsers import parse_loved_tracks, parse_top_artists
 from tests.integration.test_signal_turns import (
@@ -39,6 +40,8 @@ from tests.integration.test_signal_turns import (
 OLD = datetime(2020, 1, 1, tzinfo=NOW.tzinfo)
 FAR = NOW + timedelta(days=400)
 WARM_ONLY = ReadinessConfig(ready_threshold=1000)  # la misma cuenta sana se queda en `warming`
+FUTURE = "now() + interval '1 day'"
+STALE = "now() - interval '90 days'"
 
 
 def parsed_artist_key(name: str, playcount: int = 1) -> str:
@@ -911,17 +914,19 @@ async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas
 
 
 @pytest.mark.parametrize(
-    ("has_mbid", "claimed_until", "last_used", "expected"),
+    ("has_mbid", "similar_claim", "tags_claim", "tags_status", "last_used", "expected"),
     [
-        (True, "NULL", "now()", timedelta(minutes=15)),  # reclamable: el lector aún puede responder
-        (False, "NULL", "now()", timedelta(hours=6)),  # fila retirada (MBID ambiguo): no se reclama nunca
-        (True, "now() + interval '1 day'", "now()", timedelta(hours=6)),  # aplazada tras un fallo de fila
-        (True, "NULL", "now() - interval '90 days'", timedelta(minutes=15)),  # la evaluación renueva la demanda
+        (True, "NULL", "NULL", "NULL", "now()", timedelta(minutes=15)),  # reclamable: el lector aún puede responder
+        (False, "NULL", "NULL", "NULL", "now()", timedelta(hours=6)),  # fila retirada (MBID ambiguo): no se reclama
+        (True, FUTURE, FUTURE, "NULL", "now()", timedelta(hours=6)),  # aplazada tras un fallo de fila
+        (True, "NULL", "NULL", "NULL", STALE, timedelta(minutes=15)),  # la evaluación renueva la demanda
+        # Sólo lo pendiente es `similar` y está aplazado; `tags` ya respondió. Cruzar columnas lo haría reclamable.
+        (True, FUTURE, "NULL", "'ok'", "now()", timedelta(hours=6)),
     ],
-    ids=["reclamable", "sin_mbid", "aplazada", "demanda_vieja_renovada"],
+    ids=["reclamable", "sin_mbid", "aplazada", "demanda_vieja_renovada", "solo_similar_aplazada"],
 )
 async def test_una_fila_pendiente_de_listenbrainz_solo_cuenta_si_el_lector_puede_reclamarla(
-    e: E, has_mbid: bool, claimed_until: str, last_used: str, expected: timedelta
+    e: E, has_mbid: bool, similar_claim: str, tags_claim: str, tags_status: str, last_used: str, expected: timedelta
 ) -> None:
     g = await e.rdy()
     key = e.key("PendienteLb")
@@ -929,8 +934,8 @@ async def test_una_fila_pendiente_de_listenbrainz_solo_cuenta_si_el_lector_puede
     e.cache_keys.append(key)
     await e.x(
         "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, "
-        f"similar_claimed_until, tags_claimed_until, last_used_at) VALUES ('listenbrainz', :k, :k, 1, :m, "
-        f"{claimed_until}, {claimed_until}, {last_used})",
+        "similar_claimed_until, tags_claimed_until, tags_status, last_used_at) VALUES "
+        f"('listenbrainz', :k, :k, 1, :m, {similar_claim}, {tags_claim}, {tags_status}, {last_used})",
         k=key,
         m=str(uuid.uuid4()) if has_mbid else None,
     )
@@ -940,6 +945,11 @@ async def test_una_fila_pendiente_de_listenbrainz_solo_cuenta_si_el_lector_puede
     row = await e.row(g)
     assert row["engine_state"] == "insufficient"
     assert row["next_eval_at"] == NOW + expected
+    if last_used == STALE:
+        renewed = await e.q(
+            "SELECT last_used_at FROM graph_artist WHERE provider = 'listenbrainz' AND artist_key = :k", k=key
+        )
+        assert NOW - LISTENBRAINZ_DEMAND_WINDOW <= renewed[0]["last_used_at"] <= NOW, "la demanda quedó vigente"
 
 
 async def test_una_semilla_sin_fila_pedible_no_es_pendiente_y_el_plazo_es_de_seis_horas(e: E) -> None:
