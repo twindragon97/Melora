@@ -59,9 +59,11 @@ final Provider<bool> showsListenBrainzAttributionProvider =
 /// entran en los mixes de todas las cuentas, estén vinculadas o no, y la
 /// atribución les corresponde a todas. En pausa ya no se leen datos nuevos,
 /// pero los mixes publicados antes pueden llevarlos: sólo lo muestran las
-/// cuentas que tienen o tuvieron vínculo. Un servidor anterior sólo conoce
-/// Last.fm. Si la lista falló, se mantiene el crédito a la cuenta vinculada
-/// por prudencia; mientras carga, no se afirma nada.
+/// cuentas que tienen o tuvieron vínculo. Lo mismo vale si Last.fm figura no
+/// disponible o ya no aparece en la lista, y si la lista falló o no se pudo
+/// usar: se mantiene el crédito a esas cuentas por prudencia. Un servidor
+/// anterior sólo conoce Last.fm. Mientras la lista carga, también al recargar,
+/// no se afirma nada: el valor anterior puede ser de otra cuenta o servidor.
 final Provider<bool> showsLastFmMixAttributionProvider =
     Provider.autoDispose<bool>((Ref ref) {
       final AsyncValue<RecommendationProvidersResult> async = ref.watch(
@@ -70,26 +72,31 @@ final Provider<bool> showsLastFmMixAttributionProvider =
       final LastFmLinkState linkState = ref
           .watch(lastFmControllerProvider)
           .linkState;
-      final RecommendationProvidersResult? result = async.asData?.value;
-      if (result == null) {
-        // Cargando: nada. Fallida: reserva conservadora sólo si hay vínculo.
-        return async.hasError && linkState == LastFmLinkState.linked;
+      if (_isListLoading(async)) {
+        return false;
       }
-      return switch (result) {
+      final bool hasLinkTrace = _hasLastFmLinkTrace(linkState);
+      return switch (async.asData?.value) {
+        null || RecommendationProvidersUnavailable() => hasLinkTrace,
         RecommendationProvidersNotSupported() => true,
-        RecommendationProvidersUnavailable() =>
-          linkState == LastFmLinkState.linked,
-        RecommendationProvidersLoaded() =>
-          switch (result.byId(RecommendationProviderId.lastfm)?.state) {
-            RecommendationProviderState.active => true,
-            RecommendationProviderState.paused =>
-              linkState == LastFmLinkState.linked ||
-                  linkState == LastFmLinkState.authError ||
-                  linkState == LastFmLinkState.pending,
-            _ => false,
-          },
+        final RecommendationProvidersLoaded loaded =>
+          loaded.byId(RecommendationProviderId.lastfm)?.state ==
+                  RecommendationProviderState.active ||
+              hasLinkTrace,
       };
     });
+
+/// La lista está pendiente, en frío o en recarga. Una recarga conserva el
+/// valor anterior, que no se usa.
+bool _isListLoading(AsyncValue<RecommendationProvidersResult> async) =>
+    async.isLoading && !async.hasError;
+
+/// La cuenta tiene o tuvo vínculo con Last.fm, así que pudo aportar datos a
+/// mixes ya publicados.
+bool _hasLastFmLinkTrace(LastFmLinkState linkState) =>
+    linkState == LastFmLinkState.linked ||
+    linkState == LastFmLinkState.authError ||
+    linkState == LastFmLinkState.pending;
 
 /// Qué explica la tarjeta de Inicio cuando no hay mixes y no hay Last.fm
 /// vinculado.
@@ -172,8 +179,8 @@ enum HomeLinkedNoMixesNotice {
 
 /// Con Last.fm vinculado y sin mixes publicados, qué explica Inicio. No dice
 /// «en pausa» si otro servicio activo está generando mixes: entonces llegarán
-/// y basta con esperar. Mientras la lista carga no se pinta ninguna tarjeta,
-/// para que una espera no parezca un fallo.
+/// y basta con esperar. Mientras la lista carga, en frío o al recargar, no se
+/// pinta ninguna tarjeta, para que una espera no parezca un fallo.
 final Provider<HomeLinkedNoMixesNotice> homeLinkedNoMixesNoticeProvider =
     Provider.autoDispose<HomeLinkedNoMixesNotice>((Ref ref) {
       final bool isProRequired =
@@ -184,7 +191,7 @@ final Provider<HomeLinkedNoMixesNotice> homeLinkedNoMixesNoticeProvider =
       final AsyncValue<RecommendationProvidersResult> async = ref.watch(
         recommendationProvidersProvider,
       );
-      if (!async.hasValue && !async.hasError) {
+      if (_isListLoading(async)) {
         return HomeLinkedNoMixesNotice.none;
       }
       final RecommendationProvidersResult? result = async.asData?.value;

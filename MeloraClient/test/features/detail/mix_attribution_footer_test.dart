@@ -343,7 +343,7 @@ void main() {
           expect(poweredBy, findsNothing);
         });
 
-        testWidgets('sólo con ListenBrainz no se pinta', (
+        testWidgets('sólo con ListenBrainz y sin Last.fm configurado no se pinta', (
           WidgetTester tester,
         ) async {
           await _pump(
@@ -353,6 +353,7 @@ void main() {
             providers: <Map<String, dynamic>>[
               _providerJson('listenbrainz', 'active'),
             ],
+            lastFmLink: LastFmLinkState.notConfigured,
           );
           expect(find.text('Canción 1'), findsOneWidget);
           expect(poweredBy, findsNothing);

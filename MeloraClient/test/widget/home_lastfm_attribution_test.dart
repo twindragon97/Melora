@@ -45,6 +45,16 @@ RecommendationProvidersResult _lastFmListed(String state) {
   return loaded!;
 }
 
+RecommendationProvidersResult _onlyListenBrainzListed() {
+  final RecommendationProvidersLoaded? loaded =
+      RecommendationProvidersLoaded.fromJson(<String, dynamic>{
+        'providers': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'listenbrainz', 'state': 'active'},
+        ],
+      });
+  return loaded!;
+}
+
 List<MixSummary> _dailyMix() => <MixSummary>[
   ?MixSummary.tryParse(<String, dynamic>{
     'id': 'a',
@@ -172,14 +182,118 @@ void main() {
       );
     });
 
-    test('lista con Last.fm no disponible: no', () async {
+    test('con vínculo pendiente y en pausa: sí', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.pending,
+          providers: () async => _lastFmListed('paused'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('con el vínculo sin determinar y en pausa: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.unknown,
+          providers: () async => _lastFmListed('paused'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('Last.fm no disponible y vinculado: sí, los mixes siguen en pie', () async {
       expect(
         await _shows(
           linkState: LastFmLinkState.linked,
           providers: () async => _lastFmListed('unavailable'),
         ),
+        isTrue,
+      );
+    });
+
+    test('Last.fm no disponible y sin vincular: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.notLinked,
+          providers: () async => _lastFmListed('unavailable'),
+        ),
         isFalse,
       );
+    });
+
+    test('Last.fm ausente de la lista y vinculado: sí', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.linked,
+          providers: () async => _onlyListenBrainzListed(),
+        ),
+        isTrue,
+      );
+    });
+
+    test('Last.fm ausente de la lista y nunca configurado: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.notConfigured,
+          providers: () async => _onlyListenBrainzListed(),
+        ),
+        isFalse,
+      );
+    });
+
+    test('lista fallida y con el vínculo caído: sí', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.authError,
+          providers: () async => throw StateError('falló'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('lista fallida y con el vínculo sin determinar: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.unknown,
+          providers: () async => throw StateError('falló'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('recargando la lista no se afirma nada, ni con el valor previo', () async {
+      final List<Completer<RecommendationProvidersResult>> requests =
+          <Completer<RecommendationProvidersResult>>[];
+      final ProviderContainer container = ProviderContainer(
+        overrides: [
+          lastFmControllerProvider.overrideWith(
+            () => _FixedLastFm(LastFmLinkState.linked),
+          ),
+          recommendationProvidersProvider.overrideWith((Ref ref) {
+            final Completer<RecommendationProvidersResult> request =
+                Completer<RecommendationProvidersResult>();
+            requests.add(request);
+            return request.future;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final ProviderSubscription<bool> subscription = container.listen(
+        showsLastFmMixAttributionProvider,
+        (_, _) {},
+      );
+      addTearDown(subscription.close);
+      requests.single.complete(_lastFmListed('paused'));
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), isTrue);
+
+      container.invalidate(recommendationProvidersProvider);
+      expect(subscription.read(), isFalse);
+
+      requests.last.complete(_lastFmListed('paused'));
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), isTrue);
     });
 
     test('lista fallida y vinculado: sí, por prudencia', () async {

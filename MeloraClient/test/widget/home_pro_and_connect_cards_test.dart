@@ -268,6 +268,38 @@ void main() {
       );
     });
 
+    test('recargando la lista con valor previo: ninguna tarjeta', () async {
+      final List<Completer<RecommendationProvidersResult>> requests =
+          <Completer<RecommendationProvidersResult>>[];
+      final ProviderContainer container = _container(
+        linkState: LastFmLinkState.linked,
+        proRequired: true,
+        providers: () {
+          final Completer<RecommendationProvidersResult> request =
+              Completer<RecommendationProvidersResult>();
+          requests.add(request);
+          return request.future;
+        },
+      );
+      final ProviderSubscription<HomeLinkedNoMixesNotice> subscription =
+          container.listen(homeLinkedNoMixesNoticeProvider, (_, _) {});
+      addTearDown(subscription.close);
+      final RecommendationProvidersResult listed = _listed(<String, String>{
+        'lastfm': 'paused',
+        'listenbrainz': 'active',
+      });
+      requests.single.complete(listed);
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), HomeLinkedNoMixesNotice.warming);
+
+      container.invalidate(recommendationProvidersProvider);
+      expect(subscription.read(), HomeLinkedNoMixesNotice.none);
+
+      requests.last.complete(listed);
+      await container.read(recommendationProvidersProvider.future);
+      expect(subscription.read(), HomeLinkedNoMixesNotice.warming);
+    });
+
     test('sin Pro requerido: se calienta', () async {
       expect(
         await notice(
@@ -336,6 +368,8 @@ void main() {
           linkState: LastFmLinkState.linked,
           proRequired: true,
         );
+        // Ancla positiva: Inicio terminó de pintar y la ausencia es real.
+        expect(find.text(AppStrings.homeGreetingTitle('')), findsOneWidget);
         expect(find.text(AppStrings.homeProRequiredTitle), findsNothing);
         expect(find.text(AppStrings.homeWarmingTitle), findsNothing);
       });
