@@ -1,8 +1,10 @@
-// El crédito «Powered by Last.fm» solo sale si los mixes pueden venir de
-// Last.fm: servidor anterior, o cuenta con Last.fm vinculado y servicio
-// activo o en pausa. Las filas de proveedores pasan por `fromJson` con la
+// El crédito «Powered by Last.fm» sale a todas las cuentas con Last.fm activo
+// (el grafo es de la instancia), y en pausa sólo a las que tienen o tuvieron
+// vínculo; un servidor anterior también lo lleva. Las filas de proveedores pasan por `fromJson` con la
 // forma que emite el servidor.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,6 +142,16 @@ void main() {
       );
     });
 
+    test('con vínculo caído (authError) y en pausa: sí', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.authError,
+          providers: () async => _lastFmListed('paused'),
+        ),
+        isTrue,
+      );
+    });
+
     test('sin vincular y en pausa: no', () async {
       expect(
         await _shows(
@@ -150,11 +162,51 @@ void main() {
       );
     });
 
-    test('sin vincular y activo: no', () async {
+    test('sin vincular y activo: sí, el grafo es de la instancia', () async {
       expect(
         await _shows(
           linkState: LastFmLinkState.notLinked,
           providers: () async => _lastFmListed('active'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('lista con Last.fm no disponible: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.linked,
+          providers: () async => _lastFmListed('unavailable'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('lista fallida y vinculado: sí, por prudencia', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.linked,
+          providers: () async => throw StateError('falló'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('lista no utilizable y vinculado: sí, por prudencia', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.linked,
+          providers: () async => const RecommendationProvidersUnavailable(),
+        ),
+        isTrue,
+      );
+    });
+
+    test('lista fallida y sin vincular: no', () async {
+      expect(
+        await _shows(
+          linkState: LastFmLinkState.notLinked,
+          providers: () async => throw StateError('falló'),
         ),
         isFalse,
       );
@@ -177,9 +229,7 @@ void main() {
             () => _FixedLastFm(LastFmLinkState.linked),
           ),
           recommendationProvidersProvider.overrideWith(
-            (Ref ref) => Future<RecommendationProvidersResult>.delayed(
-              const Duration(days: 1),
-            ),
+            (Ref ref) => Completer<RecommendationProvidersResult>().future,
           ),
         ],
       );
@@ -190,7 +240,7 @@ void main() {
 
   for (final MeloraShell shell in MeloraShell.values) {
     group('Inicio ${shell.name}', () {
-      testWidgets('sin Last.fm vinculado no sale el crédito de Last.fm', (
+      testWidgets('sin vincular y Last.fm en pausa no sale el crédito', (
         WidgetTester tester,
       ) async {
         await _pumpHome(
@@ -201,6 +251,18 @@ void main() {
         );
         expect(find.text('Daily Mix 1'), findsOneWidget);
         expect(find.text(AppStrings.lastFmPoweredBy), findsNothing);
+      });
+
+      testWidgets('sin vincular y Last.fm activo sale el crédito', (
+        WidgetTester tester,
+      ) async {
+        await _pumpHome(
+          tester,
+          shell: shell,
+          linkState: LastFmLinkState.notLinked,
+          providers: _lastFmListed('active'),
+        );
+        expect(find.text(AppStrings.lastFmPoweredBy), findsOneWidget);
       });
 
       testWidgets('con Last.fm vinculado sale el crédito una vez', (

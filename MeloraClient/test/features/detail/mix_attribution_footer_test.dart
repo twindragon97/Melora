@@ -311,7 +311,7 @@ void main() {
           expect(poweredBy, findsOneWidget);
         });
 
-        testWidgets('con Last.fm activo pero sin vincular no se pinta', (
+        testWidgets('con Last.fm activo y sin vincular se pinta', (
           WidgetTester tester,
         ) async {
           await _pump(
@@ -320,6 +320,22 @@ void main() {
             kind: 'daily',
             providers: <Map<String, dynamic>>[
               _providerJson('lastfm', 'active'),
+            ],
+            lastFmLink: LastFmLinkState.notLinked,
+          );
+          expect(find.text('Canción 1'), findsOneWidget);
+          expect(poweredBy, findsOneWidget);
+        });
+
+        testWidgets('con Last.fm en pausa y sin vincular no se pinta', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[
+              _providerJson('lastfm', 'paused'),
             ],
             lastFmLink: LastFmLinkState.notLinked,
           );
@@ -356,7 +372,22 @@ void main() {
           expect(poweredBy, findsOneWidget);
         });
 
-        testWidgets('fallo de la lista (503): no se afirma', (
+        testWidgets('fallo de la lista (503) y sin vincular: no se afirma', (
+          WidgetTester tester,
+        ) async {
+          await _pump(
+            tester,
+            shell,
+            kind: 'daily',
+            providers: <Map<String, dynamic>>[],
+            providersStatus: 503,
+            lastFmLink: LastFmLinkState.notLinked,
+          );
+          expect(find.text('Canción 1'), findsOneWidget);
+          expect(poweredBy, findsNothing);
+        });
+
+        testWidgets('fallo de la lista (503) y vinculado: se pinta', (
           WidgetTester tester,
         ) async {
           await _pump(
@@ -367,7 +398,7 @@ void main() {
             providersStatus: 503,
           );
           expect(find.text('Canción 1'), findsOneWidget);
-          expect(poweredBy, findsNothing);
+          expect(poweredBy, findsOneWidget);
         });
       });
     });

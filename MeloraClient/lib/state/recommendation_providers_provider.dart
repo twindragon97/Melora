@@ -54,26 +54,41 @@ final Provider<bool> showsListenBrainzAttributionProvider =
       return isProviderWorking(result, RecommendationProviderId.listenbrainz);
     });
 
-/// Si un mix (su página o la fila de Inicio) lleva «Powered by Last.fm»: el
-/// servidor es anterior y sólo conoce Last.fm, o la cuenta tiene Last.fm
-/// vinculado y el servicio trabaja en la lista (en pausa, sus mixes ya
-/// publicados llevan datos de Last.fm). Sin vínculo, los mixes no vienen de
-/// Last.fm aunque el servicio esté activo. Mientras la lista no llega, o si
-/// falló, no se afirma nada.
+/// Si un mix (su página o la fila de Inicio) lleva «Powered by Last.fm».
+/// El grafo de recomendación es de la instancia: con Last.fm activo sus datos
+/// entran en los mixes de todas las cuentas, estén vinculadas o no, y la
+/// atribución les corresponde a todas. En pausa ya no se leen datos nuevos,
+/// pero los mixes publicados antes pueden llevarlos: sólo lo muestran las
+/// cuentas que tienen o tuvieron vínculo. Un servidor anterior sólo conoce
+/// Last.fm. Si la lista falló, se mantiene el crédito a la cuenta vinculada
+/// por prudencia; mientras carga, no se afirma nada.
 final Provider<bool> showsLastFmMixAttributionProvider =
     Provider.autoDispose<bool>((Ref ref) {
-      final RecommendationProvidersResult? result = ref
-          .watch(recommendationProvidersProvider)
-          .asData
-          ?.value;
-      if (result is RecommendationProvidersNotSupported) {
-        return true;
+      final AsyncValue<RecommendationProvidersResult> async = ref.watch(
+        recommendationProvidersProvider,
+      );
+      final LastFmLinkState linkState = ref
+          .watch(lastFmControllerProvider)
+          .linkState;
+      final RecommendationProvidersResult? result = async.asData?.value;
+      if (result == null) {
+        // Cargando: nada. Fallida: reserva conservadora sólo si hay vínculo.
+        return async.hasError && linkState == LastFmLinkState.linked;
       }
-      final bool isLinked =
-          ref.watch(lastFmControllerProvider).linkState ==
-          LastFmLinkState.linked;
-      return isLinked &&
-          isProviderWorking(result, RecommendationProviderId.lastfm);
+      return switch (result) {
+        RecommendationProvidersNotSupported() => true,
+        RecommendationProvidersUnavailable() =>
+          linkState == LastFmLinkState.linked,
+        RecommendationProvidersLoaded() =>
+          switch (result.byId(RecommendationProviderId.lastfm)?.state) {
+            RecommendationProviderState.active => true,
+            RecommendationProviderState.paused =>
+              linkState == LastFmLinkState.linked ||
+                  linkState == LastFmLinkState.authError ||
+                  linkState == LastFmLinkState.pending,
+            _ => false,
+          },
+      };
     });
 
 /// Qué explica la tarjeta de Inicio cuando no hay mixes y no hay Last.fm
