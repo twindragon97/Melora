@@ -30,6 +30,8 @@ READINESS_SWEEP_INTERVAL_SECONDS = 60.0
 READINESS_SWEEP_BATCH = 20
 #: Cuánto se aplaza a un usuario cuya evaluación lanza, para que no monopolice las pasadas.
 FAILURE_BACKOFF = timedelta(minutes=30)
+#: Mínimo entre dos evaluaciones de quien aún no tiene mixes y escucha música.
+LISTEN_REEVAL_FLOOR = timedelta(minutes=15)
 
 # Mismos valores iniciales que la fila que crea el lector de señales al vincular.
 _ENSURE_ROWS = text(
@@ -39,7 +41,20 @@ _ENSURE_ROWS = text(
     "(SELECT 1 FROM personalization_readiness WHERE user_id = app_user.id) "
     "ON CONFLICT (user_id) DO NOTHING"
 )
-_DEFER_USER = text("UPDATE personalization_readiness SET next_eval_at = :later WHERE user_id = :user_id")
+# Sólo `insufficient`: un `warming` baja de estado por histéresis y no debe acelerarse con escuchas. Con
+# `next_eval_at` más allá de `:horizon` (ahora + aplazo por fallo) se respeta tanto el aplazo tras un fallo como
+# el siguiente plazo normal de 15 minutos. Sin historial activo no hay nada que adelantar. Se mira `started_at`
+# (hora del cliente, acotada por la API) porque el rol del worker sólo puede leer `user_id`, `track_id` y
+# `started_at` de `listen`; una escucha sincronizada tarde, con `started_at` anterior a la evaluación, no
+# adelanta y espera su plazo normal.
+_BRING_FORWARD_ON_NEW_LISTEN = text(
+    "UPDATE personalization_readiness AS r SET next_eval_at = :now "
+    "WHERE r.engine_state = 'insufficient' AND r.evaluated_at IS NOT NULL "
+    "AND r.evaluated_at <= :reeval_floor AND r.next_eval_at > :horizon "
+    "AND COALESCE((SELECT s.use_listening_history FROM personalization_settings s WHERE s.user_id = r.user_id), true) "
+    "AND EXISTS (SELECT 1 FROM listen l WHERE l.user_id = r.user_id AND l.started_at > r.evaluated_at)"
+)
+_DEFER_USER =text("UPDATE personalization_readiness SET next_eval_at = :later WHERE user_id = :user_id")
 _DUE_USERS = text(
     "SELECT user_id FROM personalization_readiness WHERE next_eval_at <= :now ORDER BY next_eval_at, user_id LIMIT :batch"
 )
@@ -70,6 +85,7 @@ class ReadinessSweep:
         """Crea las filas que faltan y evalúa un lote de vencidas. `True` si el lote venía lleno y evaluó a alguien."""
         now = self._clock()
         await self._ensure_rows(now)
+        await self._bring_forward_listeners(now)
         async with self._engine.begin() as connection:
             due: list[UUID] = [
                 row[0] for row in await connection.execute(_DUE_USERS, {"now": now, "batch": self._batch})
@@ -107,6 +123,17 @@ class ReadinessSweep:
             if not is_account_gone(error):
                 raise
             logger.warning("readiness.sweep_account_gone")
+
+    async def _bring_forward_listeners(self, now: datetime) -> None:
+        """Una escucha nueva adelanta la evaluación de quien aún no tiene mixes, en vez de esperar horas.
+
+        Sólo mueve un plazo hacia atrás, así que no toma cerrojos: el evaluador toma los suyos.
+        """
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                _BRING_FORWARD_ON_NEW_LISTEN,
+                {"now": now, "reeval_floor": now - LISTEN_REEVAL_FLOOR, "horizon": now + FAILURE_BACKOFF},
+            )
 
     async def _defer_failed(self, user_id: UUID, now: datetime) -> None:
         """Aplaza al usuario que falla para que no vuelva el primero en cada pasada."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta
 
 from melora.lastfm.readiness_publish import publish_state
 from melora.lastfm.signal_store import LinkGuard
@@ -138,3 +139,81 @@ async def test_un_usuario_que_falla_no_deja_sin_evaluar_al_resto(e: E, caplog) -
     assert (await e.row(other))["evaluated_at"] == NOW
     assert (await e.row(g))["evaluated_at"] is None
     assert any("readiness.sweep_failed" in record.getMessage() for record in caplog.records)
+
+
+async def listener_evaluated_at_now(
+    e: E,
+    *,
+    engine: str = "insufficient",
+    next_eval_in: timedelta = timedelta(hours=6),
+    listen_after: timedelta | None = timedelta(minutes=2),
+    use_history: bool | None = None,
+) -> LinkGuard:
+    """Evaluado en `NOW`, con la próxima evaluación lejos y (si se pide) una escucha iniciada `listen_after` después."""
+    g = await e.rdy(engine=engine, evaluated_at=NOW)
+    await e.x("UPDATE personalization_readiness SET next_eval_at = :n WHERE user_id = :u", n=NOW + next_eval_in, u=g.user_id)
+    if use_history is not None:
+        await e.x(
+            "INSERT INTO personalization_settings (user_id, use_listening_history) VALUES (:u, :h)",
+            u=g.user_id,
+            h=use_history,
+        )
+    if listen_after is not None:
+        artist = await e.artist(e.name("Escucha"))
+        e.cache_keys.append(e.key("Escucha"))
+        await e.listens(g, await e.track(artist, "Uno"), 1)
+        await e.x("UPDATE listen SET started_at = :r WHERE user_id = :u", r=NOW + listen_after, u=g.user_id)
+    return g
+
+
+async def one_pass_at(e: E, clock_now: datetime) -> None:
+    await ReadinessSweep(e.worker, e.ev, clock=lambda: clock_now).run_pass()
+
+
+async def test_una_escucha_nueva_adelanta_la_evaluacion_de_quien_sigue_insufficient(e: E) -> None:
+    g = await listener_evaluated_at_now(e)
+
+    await one_pass_at(e, NOW + timedelta(minutes=5))
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6), "dentro de los 15 minutos no se adelanta"
+
+    later = NOW + timedelta(minutes=16)
+    sweep = ReadinessSweep(e.worker, e.ev, clock=lambda: later)
+    for _ in range(MAX_PASSES):
+        await sweep.run_pass()
+        if (await e.row(g))["evaluated_at"] != NOW:
+            break
+
+    assert (await e.row(g))["evaluated_at"] == later
+
+
+async def test_una_escucha_nueva_no_acelera_a_un_motor_warming(e: E) -> None:
+    g = await listener_evaluated_at_now(e, engine="warming")
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_sin_escucha_posterior_a_la_evaluacion_no_se_adelanta(e: E) -> None:
+    g = await listener_evaluated_at_now(e, listen_after=timedelta(minutes=-2))
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_un_aplazo_por_fallo_no_se_adelanta_con_una_escucha_nueva(e: E) -> None:
+    deferred = NOW + timedelta(minutes=16) + FAILURE_BACKOFF
+    g = await listener_evaluated_at_now(e, next_eval_in=deferred - NOW)
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    assert (await e.row(g))["next_eval_at"] == deferred
+
+
+async def test_sin_usar_el_historial_una_escucha_nueva_no_adelanta(e: E) -> None:
+    g = await listener_evaluated_at_now(e, use_history=False)
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)

@@ -103,7 +103,7 @@ async def test_un_lote_de_fallos_no_pide_repetir_sin_esperar_y_aplaza_a_cada_uno
     batch_was_full = await sweep.run_pass()
 
     assert batch_was_full is False
-    assert sum("UPDATE personalization_readiness" in sql for sql in engine.statements) == 2
+    assert sum("SET next_eval_at = :later" in sql for sql in engine.statements) == 2
 
 
 async def test_un_cerrojo_ocupado_no_aplaza_al_usuario_ni_corta_la_pasada() -> None:
@@ -127,7 +127,7 @@ async def test_un_cerrojo_ocupado_no_aplaza_al_usuario_ni_corta_la_pasada() -> N
     # Lote entero de vencidos y uno evaluado: los de detrás siguen en cabeza, no se espera 60 s.
     assert batch_was_full is True
     # Sin aplazo: el «evaluar ya» de quien lo adelantó se conserva.
-    assert not any("UPDATE personalization_readiness" in sql for sql in engine.statements)
+    assert not any("SET next_eval_at = :later" in sql for sql in engine.statements)
 
 
 async def test_un_lote_entero_de_cerrojos_ocupados_no_pide_repetir_sin_esperar() -> None:
@@ -172,7 +172,7 @@ async def test_un_interbloqueo_se_trata_como_cerrojo_ocupado_y_no_aplaza() -> No
     await sweep.run_pass()
 
     assert seen == [deadlocked, fine]
-    assert not any("UPDATE personalization_readiness" in sql for sql in engine.statements)
+    assert not any("SET next_eval_at = :later" in sql for sql in engine.statements)
 
 
 async def test_otro_error_de_base_de_datos_sigue_aplazando_al_usuario() -> None:
@@ -185,7 +185,7 @@ async def test_otro_error_de_base_de_datos_sigue_aplazando_al_usuario() -> None:
 
     await sweep.run_pass()
 
-    assert sum("UPDATE personalization_readiness" in sql for sql in engine.statements) == 1
+    assert sum("SET next_eval_at = :later" in sql for sql in engine.statements) == 1
 
 
 async def test_una_pasada_rota_no_tumba_el_bucle() -> None:

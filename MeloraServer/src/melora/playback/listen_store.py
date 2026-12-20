@@ -11,7 +11,6 @@ import uuid
 from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from melora.data.advisory_lock import try_acquire_personalization_locks_once
 from melora.playback.models import (
     IncomingListen,
     ListenContext,
@@ -37,40 +36,6 @@ _INSERT = text(
     "ON CONFLICT (user_id, client_listen_id) DO NOTHING "
     "RETURNING id"
 )
-
-
-_READINESS_REEVAL_FLOOR = "15 minutes"
-
-_PUBLISHED_STATE = text(
-    "SELECT published_state FROM personalization_readiness WHERE user_id = :user_id"
-)
-
-# El rol de la API sólo puede leer `user_id`, `published_state`, `reason_code` y `evaluated_at` de la fila
-# de readiness, y sólo escribir `next_eval_at`: no puede leer `next_eval_at`, así que el suelo de 15
-# minutos va en el filtro (sobre `evaluated_at`) y no en el SET, que si no podría aplazar una evaluación
-# ya adelantada. Nunca crea la fila. Sólo `insufficient`: un `warming` baja de estado por histéresis y
-# no debe acelerarse con escuchas.
-_BRING_READINESS_FORWARD = text(
-    "UPDATE personalization_readiness SET next_eval_at = now() "
-    "WHERE user_id = :user_id AND published_state = 'insufficient' "
-    f"AND (evaluated_at IS NULL OR evaluated_at <= now() - interval '{_READINESS_REEVAL_FLOOR}')"
-)
-
-
-async def bring_readiness_forward(connection: AsyncConnection, user_id: uuid.UUID) -> None:
-    """Una escucha nueva adelanta la evaluación de un usuario que aún no tiene mixes.
-
-    Sin esto, una cuenta recién creada esperaría hasta seis horas para ver sus mixes tras escuchar sus
-    primeras canciones. Se llama una vez por petición, tras grabar el lote. Las claves de personalización
-    se intentan una sola vez, sin esperar: con la escucha ya insertada (FK sobre `app_user`) esperar una
-    clave puede cerrar un ciclo con el borrado de la cuenta, y además retendría la transacción. Si no se
-    consiguen, la escucha se guarda igual y la evaluación llega en su turno normal.
-    """
-    state = (await connection.execute(_PUBLISHED_STATE, {"user_id": user_id})).scalar_one_or_none()
-    if state != "insufficient":
-        return
-    if await try_acquire_personalization_locks_once(connection, user_id):
-        await connection.execute(_BRING_READINESS_FORWARD, {"user_id": user_id})
 
 
 async def _exists(connection: AsyncConnection, query: TextClause, entity_id: uuid.UUID) -> bool:

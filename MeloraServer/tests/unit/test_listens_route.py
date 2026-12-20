@@ -33,7 +33,6 @@ _UNKNOWN_TRACK = uuid.uuid4()
 _HIDDEN_TRACKS: set[uuid.UUID] = set()
 _HIDDEN_ARTISTS: set[uuid.UUID] = set()
 contexts: list[ListenContext] = []
-readiness_calls: list[uuid.UUID] = []
 
 
 class _Engine:
@@ -78,13 +77,6 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     monkeypatch.setattr(module, "is_track_visible_to_user", fake_visible)
     monkeypatch.setattr(module, "context_visible_to_user", fake_context)
     monkeypatch.setattr(module, "record_listen", fake_record)
-
-    async def fake_readiness(connection, user_id):  # type: ignore[no-untyped-def]
-        readiness_calls.append(user_id)
-
-    # El adelanto de readiness va contra la base: lo cubre `tests/integration/test_listens_route.py`.
-    readiness_calls.clear()
-    monkeypatch.setattr(module, "bring_readiness_forward", fake_readiness)
     return calls
 
 
@@ -152,27 +144,6 @@ async def test_lote_mixto_devuelve_un_resultado_por_item_en_orden(recorded: list
         uuid.UUID(items[4]["client_listen_id"]),
     ]
     assert engine.transactions == 1
-
-
-async def test_un_lote_de_varias_escuchas_grabadas_adelanta_la_evaluacion_una_sola_vez(
-    recorded: list[tuple],
-) -> None:
-    async with _client() as client:
-        response = await client.post(_PATH, json={"items": [_item(), _item(), _item()]})
-    assert response.status_code == 200
-    assert len(recorded) == 3
-    assert readiness_calls == [_USER_ID]
-
-
-async def test_un_lote_sin_escuchas_grabadas_no_adelanta_la_evaluacion(
-    recorded: list[tuple],
-) -> None:
-    items = [_item(played_ms=1_000), _item(track_id=_UNKNOWN_TRACK)]
-    async with _client() as client:
-        response = await client.post(_PATH, json={"items": items})
-    assert response.status_code == 200
-    assert [r["status"] for r in response.json()["results"]] == ["not_counted", "rejected"]
-    assert readiness_calls == []
 
 
 async def test_started_at_del_final_del_calendario_se_rechaza_y_el_resto_del_lote_se_guarda(
