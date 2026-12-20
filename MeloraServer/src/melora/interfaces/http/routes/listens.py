@@ -40,7 +40,7 @@ from melora.interfaces.http.routes.search import database_unavailable_response, 
 from melora.lastfm.scrobble_enqueue import ScrobbleEnqueuer
 from melora.platform.config import load_scrobble_enqueue_window_days
 from melora.platform.errors import DatabaseUnavailableError
-from melora.playback.listen_store import record_listen
+from melora.playback.listen_store import bring_readiness_forward, record_listen
 from melora.playback.models import (
     IncomingListen,
     ListenContext,
@@ -203,6 +203,9 @@ def build_listens_router(
                         # Misma transacción: si falla, cae también la escucha.
                         await enqueuer.enqueue(listen, outcome)
                     results.append(_result_of(outcome))
+                # Una vez por petición y en la misma transacción, con el lote ya grabado.
+                if any(result["status"] == ListenStatus.RECORDED.value for result in results):
+                    await bring_readiness_forward(connection, session.user_id)
         except DatabaseUnavailableError as error:
             # Sólo el mensaje (dice qué id cerró un ciclo de fusión): el de
             # `DatabaseUnavailableError` es propio y no lleva parámetros.

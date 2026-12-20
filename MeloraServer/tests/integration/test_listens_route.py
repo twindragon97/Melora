@@ -7,6 +7,7 @@ ni DELETE) ya los cubre `test_migrations.py::test_0023_...`; no se duplican.
 from __future__ import annotations
 
 import asyncio
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -16,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+from melora.data.advisory_lock import personalization_user_lock_objid
 from melora.data.migrate import apply_migrations
 from melora.identity.permissions import Role
 from melora.identity.user_provisioning import NewUser, create_user
@@ -188,17 +190,45 @@ async def test_future_too_old_unknown_track_y_contexto_inexistente(test_db_env, 
     assert [tuple(r) for r in rows] == [("other", None, None)] * 2
 
 
-async def _seed_readiness(settings: Settings, user_id: uuid.UUID, state: str) -> None:
+async def _seed_readiness(
+    settings: Settings, user_id: uuid.UUID, state: str, *, evaluated_minutes_ago: int | None = None
+) -> None:
     engine = motor_propietario(settings)
     try:
         async with engine.begin() as connection:
             await connection.execute(
                 text(
                     "INSERT INTO personalization_readiness (user_id, engine_state, published_state, "
-                    "reason_code, dimensions, next_eval_at) VALUES (:u, :s, :s, :r, CAST('{}' AS jsonb), "
-                    "now() + interval '6 hours')"
+                    "reason_code, dimensions, next_eval_at, evaluated_at) VALUES (:u, :s, :s, :r, "
+                    "CAST('{}' AS jsonb), now() + interval '6 hours', "
+                    "CASE WHEN CAST(:ago AS integer) IS NULL THEN NULL "
+                    "ELSE now() - CAST(:ago AS integer) * interval '1 minute' END)"
                 ),
-                {"u": user_id, "s": state, "r": "insufficient_signals" if state == "insufficient" else "warming"},
+                {
+                    "u": user_id,
+                    "s": state,
+                    "r": "insufficient_signals" if state == "insufficient" else "warming",
+                    "ago": evaluated_minutes_ago,
+                },
+            )
+    finally:
+        await engine.dispose()
+
+
+async def _minutes_after_evaluation(settings: Settings, user_id: uuid.UUID) -> float:
+    engine = motor_propietario(settings)
+    try:
+        async with engine.connect() as connection:
+            return float(
+                (
+                    await connection.execute(
+                        text(
+                            "SELECT extract(epoch FROM next_eval_at - evaluated_at) / 60 "
+                            "FROM personalization_readiness WHERE user_id = :u"
+                        ),
+                        {"u": user_id},
+                    )
+                ).scalar_one()
             )
     finally:
         await engine.dispose()
@@ -237,6 +267,53 @@ async def test_escucha_nueva_adelanta_la_evaluacion_de_un_usuario_insufficient(
         assert await _post_one(client, headers, _item(track_id)) == "recorded"
     seconds = await _seconds_until_next_eval(test_db_env, user_id)
     assert seconds is not None and seconds < 60
+
+
+async def test_escucha_nueva_no_acelera_a_un_usuario_warming(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        await _seed_readiness(test_db_env, user_id, "warming")
+        assert await _post_one(client, headers, _item(track_id)) == "recorded"
+    seconds = await _seconds_until_next_eval(test_db_env, user_id)
+    assert seconds is not None and seconds > 5 * 3600
+
+
+async def test_un_lote_adelanta_una_vez_y_respeta_el_suelo_de_15_minutos(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        await _seed_readiness(test_db_env, user_id, "insufficient", evaluated_minutes_ago=2)
+        items = [_item(track_id) for _ in range(5)]
+        response = await client.post(_PATH, json={"items": items}, headers=headers)
+        assert response.status_code == 200
+        assert [r["status"] for r in response.json()["results"]] == ["recorded"] * 5
+    assert abs(await _minutes_after_evaluation(test_db_env, user_id) - 15) < 0.1
+
+
+async def test_con_la_clave_del_usuario_retenida_graba_rapido_y_no_adelanta(
+    test_db_env, track_id
+) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        await _seed_readiness(test_db_env, user_id, "insufficient")
+        holder = motor_propietario(test_db_env)
+        try:
+            async with holder.begin() as connection:
+                await connection.execute(
+                    text("SELECT pg_advisory_xact_lock(:c, :o)"),
+                    {"c": 16, "o": personalization_user_lock_objid(user_id)},
+                )
+                started = time.monotonic()
+                items = [_item(track_id) for _ in range(5)]
+                response = await client.post(_PATH, json={"items": items}, headers=headers)
+                elapsed = time.monotonic() - started
+        finally:
+            await holder.dispose()
+        assert response.status_code == 200
+        assert [r["status"] for r in response.json()["results"]] == ["recorded"] * 5
+    assert elapsed < 1
+    assert await _count(test_db_env, user_id) == 5
+    seconds = await _seconds_until_next_eval(test_db_env, user_id)
+    assert seconds is not None and seconds > 5 * 3600
 
 
 async def test_escucha_nueva_no_toca_a_un_usuario_ready(test_db_env, track_id) -> None:

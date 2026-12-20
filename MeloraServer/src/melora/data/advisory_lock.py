@@ -401,6 +401,30 @@ async def try_acquire_personalization_locks(
         await asyncio.sleep(pause_seconds)
 
 
+async def try_acquire_personalization_locks_once(connection: AsyncConnection, user_id: uuid.UUID) -> bool:
+    """Claves 17 (compartida) y 16 del usuario en **un solo intento**, sin esperas ni reintentos.
+
+    Para quien puede prescindir de ellas: `False` si cualquiera está ocupada y no se ha escrito nada.
+    """
+    gate = await connection.execute(
+        text("SELECT pg_try_advisory_xact_lock_shared(:classid, :objid)"),
+        {
+            "classid": PERSONALIZATION_INSTANCE_GATE_CLASSID,
+            "objid": PERSONALIZATION_INSTANCE_GATE_OBJID,
+        },
+    )
+    if not gate.scalar_one():
+        return False
+    user_lock = await connection.execute(
+        text("SELECT pg_try_advisory_xact_lock(:classid, :objid)"),
+        {
+            "classid": PERSONALIZATION_USER_LOCK_CLASSID,
+            "objid": personalization_user_lock_objid(user_id),
+        },
+    )
+    return bool(user_lock.scalar_one())
+
+
 @asynccontextmanager
 async def try_hold_ytdlp_updater_lock(engine: AsyncEngine) -> AsyncIterator[bool]:
     """Intenta tomar la clave 6 (de sesión, no bloqueante) y la suelta al salir.

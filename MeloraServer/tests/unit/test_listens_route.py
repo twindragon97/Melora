@@ -77,6 +77,12 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> list[tuple]:
     monkeypatch.setattr(module, "is_track_visible_to_user", fake_visible)
     monkeypatch.setattr(module, "context_visible_to_user", fake_context)
     monkeypatch.setattr(module, "record_listen", fake_record)
+
+    async def no_readiness(connection, user_id):  # type: ignore[no-untyped-def]
+        return None
+
+    # El adelanto de readiness va contra la base: lo cubre `tests/integration/test_listens_route.py`.
+    monkeypatch.setattr(module, "bring_readiness_forward", no_readiness)
     return calls
 
 
