@@ -111,6 +111,20 @@ _SELECT_LOCAL_LISTENS = text(
 _SELECT_LOCAL_30D = text(
     "SELECT count(*) FROM listen WHERE user_id = :user_id AND started_at >= :since"
 )
+def _waiting_row_claimable(column: str) -> str:
+    """Condición SQL de que una fila `waiting` aún puede recibir respuesta de `column`.
+
+    Las filas de Last.fm siempre pueden. Las de ListenBrainz siguen la condición del reclamo del lector
+    (`graph_writer._CLAIM_SQL`): MBID presente, sin plazo de refresco ni arrendamiento vigentes. No se mira la
+    demanda: cada evaluación la renueva para las semillas (`_TOUCH_SEEDS`).
+    """
+    return (
+        "(waiting.provider <> 'listenbrainz' OR (waiting.external_id IS NOT NULL "
+        f"AND (waiting.{column}_next_due_at IS NULL OR waiting.{column}_next_due_at <= now()) "
+        f"AND (waiting.{column}_claimed_until IS NULL OR waiting.{column}_claimed_until <= now())))"
+    )
+
+
 # Semillas: los `top_artist` de Last.fm unidos a los artistas más escuchados en Melora (si el usuario permite
 # usar su historial), con el peso máximo de los dos (no se suman: la misma escucha puede estar en ambos) y
 # desempate por clave. Siempre las `seed_probe_count` de las fracciones. Las escuchas se cuentan bajo el artista
@@ -125,9 +139,11 @@ _SELECT_SEEDS = text(
     f"AND {own_row_fresh('cache', SIMILAR_DUE)} AND {own_row_fresh('cache', TAGS_DUE)}) AS is_probed, "
     # «Pendiente»: aún puede llegar algo, o sea una fila de un proveedor al que se le puede pedir con un estado
     # sin responder. Una fila pendiente no tiene plazo, así que la frescura no se mira aquí.
+    # Una fila de ListenBrainz sólo espera si el lector podría reclamarla ahora; si no, nunca llegaría nada.
     "EXISTS (SELECT 1 FROM graph_artist waiting WHERE waiting.artist_key = seed.artist_key AND "
-    "((waiting.similar_status IS NULL AND waiting.provider = ANY(:fetch_similar_providers)) "
-    "OR (waiting.tags_status IS NULL AND waiting.provider = ANY(:fetch_tag_providers)))) AS is_pending, "
+    f"((waiting.similar_status IS NULL AND waiting.provider = ANY(:fetch_similar_providers) AND {_waiting_row_claimable('similar')}) "
+    f"OR (waiting.tags_status IS NULL AND waiting.provider = ANY(:fetch_tag_providers) AND {_waiting_row_claimable('tags')}))) "
+    "AS is_pending, "
     # La cobertura cuenta el artista por proveedor legible (sin sumar entre proveedores: se mira cada uno por
     # separado); las filas de un proveedor que ahora no se lee, o de ListenBrainz caducadas, no cuentan.
     # Se cuenta por filas, sin mirar el estado; un vacío espurio que conservó filas no baja la dimensión.

@@ -910,6 +910,38 @@ async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas
     assert row["next_eval_at"] == NOW + timedelta(hours=6), "sondeada: vuelve al plazo normal"
 
 
+@pytest.mark.parametrize(
+    ("has_mbid", "claimed_until", "last_used", "expected"),
+    [
+        (True, "NULL", "now()", timedelta(minutes=15)),  # reclamable: el lector aún puede responder
+        (False, "NULL", "now()", timedelta(hours=6)),  # fila retirada (MBID ambiguo): no se reclama nunca
+        (True, "now() + interval '1 day'", "now()", timedelta(hours=6)),  # aplazada tras un fallo de fila
+        (True, "NULL", "now() - interval '90 days'", timedelta(minutes=15)),  # la evaluación renueva la demanda
+    ],
+    ids=["reclamable", "sin_mbid", "aplazada", "demanda_vieja_renovada"],
+)
+async def test_una_fila_pendiente_de_listenbrainz_solo_cuenta_si_el_lector_puede_reclamarla(
+    e: E, has_mbid: bool, claimed_until: str, last_used: str, expected: timedelta
+) -> None:
+    g = await e.rdy()
+    key = e.key("PendienteLb")
+    await e.top(g, key, 20)
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, "
+        f"similar_claimed_until, tags_claimed_until, last_used_at) VALUES ('listenbrainz', :k, :k, 1, :m, "
+        f"{claimed_until}, {claimed_until}, {last_used})",
+        k=key,
+        m=str(uuid.uuid4()) if has_mbid else None,
+    )
+
+    await e.ev.evaluate(g.user_id, NOW)
+
+    row = await e.row(g)
+    assert row["engine_state"] == "insufficient"
+    assert row["next_eval_at"] == NOW + expected
+
+
 async def test_una_semilla_sin_fila_pedible_no_es_pendiente_y_el_plazo_es_de_seis_horas(e: E) -> None:
     no_row = await e.rdy()
     await e.top(no_row, e.key("SinFila"), 20)  # sin fila en graph_artist ni MBID: nada puede llegar
