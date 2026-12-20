@@ -2164,8 +2164,8 @@ const Map<String, String> spanishTable = <String, String>{
   'ListenBrainz Labs is not responding': 'ListenBrainz Labs no responde', // M
   'ListenBrainz rejected the token': 'ListenBrainz rechazó el token', // M
   'Last.fm needs Last.fm Pro': 'Last.fm necesita Last.fm Pro', // M
-  'Last.fm needs Last.fm Pro. Since {date} this server\'s Last.fm key gets "Pro Required". Scrobbling and Now Playing keep working; recommendations and loved sync are paused, and likes are held until the key has Pro. Use Test to check again.':
-      'Last.fm necesita Last.fm Pro. Desde el {date}, la clave de Last.fm de este servidor recibe «Pro Required». El scrobbling y «Escuchando ahora» siguen funcionando; las recomendaciones y la sincronización de «Me gusta» están en pausa, y los «Me gusta» se guardan hasta que la clave tenga Pro. Pulsa Test para comprobar de nuevo.', // M
+  'Last.fm needs Last.fm Pro. Since {date} this server\'s Last.fm key gets "Pro Required". Scrobbling and Now Playing keep working; Last.fm recommendations and loved sync are paused, and likes are held until the key has Pro. Use Test to check again.':
+      'Last.fm necesita Last.fm Pro. Desde el {date}, la clave de Last.fm de este servidor recibe «Pro Required». El scrobbling y «Escuchando ahora» siguen funcionando; las recomendaciones de Last.fm y la sincronización de «Me gusta» están en pausa, y los «Me gusta» se guardan hasta que la clave tenga Pro. Pulsa Probar para comprobar de nuevo.', // M
   'YouTube changed something': 'YouTube cambió algo', // M
   'YouTube refused the request': 'YouTube rechazó la petición', // M
   'Spotify changed something': 'Spotify cambió algo', // M

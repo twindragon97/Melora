@@ -3672,7 +3672,7 @@ abstract final class AppStrings {
       AppCatalog.of('Needs Last.fm Pro');
   static String providersProRequiredBanner(DateTime since) =>
       AppCatalog.of(
-        'Last.fm needs Last.fm Pro. Since {date} this server\'s Last.fm key gets "Pro Required". Scrobbling and Now Playing keep working; recommendations and loved sync are paused, and likes are held until the key has Pro. Use Test to check again.',
+        'Last.fm needs Last.fm Pro. Since {date} this server\'s Last.fm key gets "Pro Required". Scrobbling and Now Playing keep working; Last.fm recommendations and loved sync are paused, and likes are held until the key has Pro. Use Test to check again.',
       ).replaceAll('{date}', mergeShortDate(since));
   static String get lastfmRateLimitedProblem =>
       AppCatalog.of('Too many requests');
