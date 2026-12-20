@@ -79,6 +79,90 @@ async def test_listen_counts_only_with_switch_on(e: E) -> None:
     assert off.seeds == ()
 
 
+async def _listener_of(e: E, label: str) -> tuple[object, str]:
+    """Usuario sin señales de Last.fm que sólo tiene escuchas locales de un artista; devuelve (usuario, clave)."""
+    g = await e.user()
+    artist = await e.artist(e.name(label).lower())
+    await e.listens(g, await e.track(artist, "Pista"), 3)
+    return g, e.key(label)
+
+
+async def _graph_artist(e: E, provider: str, key: str, name: str) -> None:
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version) VALUES (:p, :k, :n, 1)",
+        p=provider,
+        k=key,
+        n=name,
+    )
+
+
+async def _seed_name(e: E, user) -> str:
+    profile = await PostgresProfileStore(e.worker).load_profile(user.user_id)
+    assert len(profile.seeds) == 1
+    return profile.seeds[0].name
+
+
+async def test_name_comes_from_lastfm_cache_without_signals(e: E) -> None:
+    g, key = await _listener_of(e, "Gloryhammer")
+    await _graph_artist(e, "listenbrainz", key, e.name("Gloryhammer from LB"))
+    await _graph_artist(e, "lastfm", key, e.name("Gloryhammer"))
+
+    assert await _seed_name(e, g) == e.name("Gloryhammer")
+
+
+async def test_listenbrainz_name_equal_to_key_is_ignored_in_favour_of_similar_name(e: E) -> None:
+    g, key = await _listener_of(e, "Gloryhammer")
+    other = e.key("Otro")
+    await _graph_artist(e, "listenbrainz", key, key)
+    await _graph_artist(e, "listenbrainz", other, e.name("Otro"))
+    await e.x(
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "VALUES ('listenbrainz', :o, :k, :n, 0.5)",
+        o=other,
+        k=key,
+        n=e.name("Gloryhammer"),
+    )
+
+    assert await _seed_name(e, g) == e.name("Gloryhammer")
+
+
+async def test_listenbrainz_real_name_beats_similar_name(e: E) -> None:
+    g, key = await _listener_of(e, "Gloryhammer")
+    other = e.key("Otro")
+    await _graph_artist(e, "listenbrainz", key, e.name("Nombre LB"))
+    await _graph_artist(e, "listenbrainz", other, e.name("Otro"))
+    await e.x(
+        "INSERT INTO graph_similar_artist (provider, artist_key, similar_key, similar_name, match) "
+        "VALUES ('listenbrainz', :o, :k, 'Similar Name', 0.5)",
+        o=other,
+        k=key,
+    )
+
+    assert await _seed_name(e, g) == e.name("Nombre LB")
+
+
+async def test_name_falls_back_to_key_without_any_source(e: E) -> None:
+    g, key = await _listener_of(e, "Gloryhammer")
+
+    assert await _seed_name(e, g) == key
+
+
+async def test_signal_name_wins_over_graph_names(e: E) -> None:
+    g = await e.user()
+    key = e.key("Gloryhammer")
+    await e.put_signals(g, [("top_artist", "overall", key, "", 100)])
+    await e.x(
+        "UPDATE personalization_signal SET artist_name = :n WHERE user_id = :u AND artist_key = :k",
+        n=e.name("Desde Señal"),
+        u=g.user_id,
+        k=key,
+    )
+    await _graph_artist(e, "lastfm", key, e.name("Desde Cache"))
+
+    assert await _seed_name(e, g) == e.name("Desde Señal")
+
+
 async def test_two_users_do_not_mix(e: E) -> None:
     first, second = await e.user(), await e.user()
     mine, theirs = e.key("Mine"), e.key("Theirs")

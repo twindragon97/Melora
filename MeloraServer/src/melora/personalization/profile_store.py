@@ -50,6 +50,22 @@ _SELECT_ARTIST_NAMES = text(
     "SELECT DISTINCT ON (artist_key) artist_key, artist_name FROM personalization_signal "
     "WHERE user_id = :user_id ORDER BY artist_key, artist_name"
 )
+# Nombre de respaldo para las claves sin señal (cuentas sin Last.fm). Orden de preferencia: caché de Last.fm,
+# caché de ListenBrainz, nombre con el que otros artistas listan a éste. La fila de ListenBrainz sólo vale si su
+# nombre no es la propia clave: a veces se copió de una semilla ya normalizada. Entre los similares gana el nombre
+# más repetido y, a igualdad, el menor, para que el resultado sea determinista.
+_SELECT_GRAPH_ARTIST_NAMES = text(
+    "SELECT DISTINCT ON (artist_key) artist_key, artist_name FROM ("
+    "SELECT artist_key, artist_name, 2 AS preference, 0 AS repeats FROM graph_artist "
+    "WHERE provider = 'lastfm' AND artist_key = ANY(:keys) "
+    "UNION ALL "
+    "SELECT artist_key, artist_name, 3, 0 FROM graph_artist "
+    "WHERE provider = 'listenbrainz' AND artist_key = ANY(:keys) AND artist_name <> artist_key "
+    "UNION ALL "
+    "SELECT similar_key, similar_name, 4, count(*) FROM graph_similar_artist "
+    "WHERE similar_key = ANY(:keys) AND similar_name <> similar_key GROUP BY similar_key, similar_name"
+    ") names ORDER BY artist_key, preference, repeats DESC, artist_name"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +146,22 @@ class PostgresProfileStore:
                 row["artist_key"]: row["artist_name"]
                 for row in (await connection.execute(_SELECT_ARTIST_NAMES, params)).mappings()
             }
+            profile_keys = {
+                *signals.overall,
+                *signals.month,
+                *signals.recent,
+                *signals.local_listens,
+                *signals.followed,
+                *(key for key, _ in signals.loved),
+                *(key for key, _ in signals.likes),
+                *(key for key, _ in top_tracks),
+                *(key for key, _ in recent_tracks),
+                *(key for key, _ in listen_tracks),
+            }
+            missing_keys = sorted(profile_keys - names.keys())
+            if missing_keys:
+                for row in (await connection.execute(_SELECT_GRAPH_ARTIST_NAMES, {"keys": missing_keys})).mappings():
+                    names[row["artist_key"]] = row["artist_name"]
         return build_profile(
             use_listening_history=use_history,
             artist_names=names,
