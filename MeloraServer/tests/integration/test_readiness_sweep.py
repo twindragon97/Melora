@@ -198,12 +198,56 @@ async def test_una_escucha_nueva_adelanta_la_evaluacion_de_quien_sigue_insuffici
     assert (await e.row(g))["evaluated_at"] == later
 
 
-async def test_una_escucha_nueva_no_acelera_a_un_motor_warming(e: E) -> None:
+async def evaluated_after_passes(e: E, g: LinkGuard, clock_now: datetime) -> bool:
+    """Pasadas hasta que se evalúa a `g` (otros usuarios vencidos pueden ir delante); `False` si no llega a evaluarse."""
+    sweep = ReadinessSweep(e.worker, e.ev, clock=lambda: clock_now)
+    for _ in range(MAX_PASSES):
+        await sweep.run_pass()
+        if (await e.row(g))["evaluated_at"] != NOW:
+            return True
+        if (await e.row(g))["next_eval_at"] > clock_now:
+            return False
+    return False
+
+
+async def test_una_escucha_nueva_adelanta_a_un_motor_warming(e: E) -> None:
     g = await listener_evaluated_at_now(e, engine="warming")
+
+    assert await evaluated_after_passes(e, g, NOW + timedelta(minutes=16))
+
+
+async def test_un_motor_warming_no_se_adelanta_dentro_de_los_quince_minutos(e: E) -> None:
+    g = await listener_evaluated_at_now(e, engine="warming")
+
+    await one_pass_at(e, NOW + timedelta(minutes=5))
+
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_un_motor_warming_sin_escucha_posterior_no_se_adelanta(e: E) -> None:
+    g = await listener_evaluated_at_now(e, engine="warming", listen_after=timedelta(minutes=-2))
 
     await one_pass_at(e, NOW + timedelta(minutes=16))
 
     assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_un_motor_ready_con_escucha_nueva_no_se_adelanta(e: E) -> None:
+    g = await listener_evaluated_at_now(e, engine="ready")
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
+
+
+async def test_un_warming_con_una_bajada_a_medias_no_se_adelanta_para_no_acelerarla(e: E) -> None:
+    g = await listener_evaluated_at_now(e, engine="warming")
+    await e.x("UPDATE personalization_readiness SET below_threshold_evals = 1 WHERE user_id = :u", u=g.user_id)
+
+    await one_pass_at(e, NOW + timedelta(minutes=16))
+
+    row = await e.row(g)
+    assert (row["next_eval_at"], row["below_threshold_evals"]) == (NOW + timedelta(hours=6), 1)
 
 
 async def test_sin_escucha_posterior_a_la_evaluacion_no_se_adelanta(e: E) -> None:

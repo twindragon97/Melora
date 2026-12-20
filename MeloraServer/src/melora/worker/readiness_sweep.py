@@ -41,15 +41,18 @@ _ENSURE_ROWS = text(
     "(SELECT 1 FROM personalization_readiness WHERE user_id = app_user.id) "
     "ON CONFLICT (user_id) DO NOTHING"
 )
-# Sólo `insufficient`: un `warming` baja de estado por histéresis y no debe acelerarse con escuchas. Con
-# `next_eval_at` más allá de `:horizon` (ahora + aplazo por fallo) se respeta tanto el aplazo tras un fallo como
-# el siguiente plazo normal de 15 minutos. Sin historial activo no hay nada que adelantar. Se mira `started_at`
-# (hora del cliente, acotada por la API) porque el rol del worker sólo puede leer `user_id`, `track_id` y
-# `started_at` de `listen`; una escucha sincronizada tarde, con `started_at` anterior a la evaluación, no
-# adelanta y espera su plazo normal.
+# `insufficient` y `warming`: quien está calentando también espera mixes, y sin adelanto tardaría horas en pasar
+# a `ready`. Un `warming` baja de estado por histéresis (varias evaluaciones seguidas bajo el umbral), y adelantar
+# sus evaluaciones convertiría esa espera de horas en minutos; por eso no se adelanta si ya lleva alguna evaluación
+# bajo el umbral (`below_threshold_evals > 0`). Con `next_eval_at` más allá de `:horizon` (ahora + aplazo por fallo)
+# se respeta tanto el aplazo tras un fallo como el siguiente plazo normal de 15 minutos. Sin historial activo no hay
+# nada que adelantar. Se mira `started_at` (hora del cliente, acotada por la API) porque el rol del worker sólo
+# puede leer `user_id`, `track_id` y `started_at` de `listen`; una escucha sincronizada tarde, con `started_at`
+# anterior a la evaluación, no adelanta y espera su plazo normal.
 _BRING_FORWARD_ON_NEW_LISTEN = text(
     "UPDATE personalization_readiness AS r SET next_eval_at = :now "
-    "WHERE r.engine_state = 'insufficient' AND r.evaluated_at IS NOT NULL "
+    "WHERE r.engine_state IN ('insufficient', 'warming') AND r.below_threshold_evals = 0 "
+    "AND r.evaluated_at IS NOT NULL "
     "AND r.evaluated_at <= :reeval_floor AND r.next_eval_at > :horizon "
     "AND COALESCE((SELECT s.use_listening_history FROM personalization_settings s WHERE s.user_id = r.user_id), true) "
     "AND EXISTS (SELECT 1 FROM listen l WHERE l.user_id = r.user_id AND l.started_at > r.evaluated_at)"
@@ -125,8 +128,9 @@ class ReadinessSweep:
             logger.warning("readiness.sweep_account_gone")
 
     async def _bring_forward_listeners(self, now: datetime) -> None:
-        """Una escucha nueva adelanta la evaluación de quien aún no tiene mixes, en vez de esperar horas.
+        """Una escucha nueva adelanta la evaluación de quien aún no tiene mixes (`insufficient` o `warming`).
 
+        Sin adelanto esperaría horas. No adelanta a quien tiene una bajada de estado a medias, para no acelerarla.
         Sólo mueve un plazo hacia atrás, así que no toma cerrojos: el evaluador toma los suyos.
         """
         async with self._engine.begin() as connection:
