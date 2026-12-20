@@ -21,6 +21,7 @@ from typing import Protocol
 from sqlalchemy.exc import DBAPIError
 
 from melora.listenbrainz.graph_writer import (
+    CLAIM_LEASE,
     CONSERVED_RETRY,
     LISTENBRAINZ_EMPTY_REFRESH,
     LISTENBRAINZ_REFRESH,
@@ -62,8 +63,6 @@ logger = logging.getLogger(__name__)
 
 #: Las grabaciones top que se guardan por artista.
 TOP_TRACKS_LIMIT = 50
-#: Plazo de arrendamiento de una fila reclamada: si la petición falla o el proceso cae, vuelve a estar pendiente.
-CLAIM_LEASE = timedelta(hours=1)
 MAX_DUE_JITTER_FRACTION = 0.10
 #: Filas por turno como máximo.
 TURN_ROW_LIMIT = 20

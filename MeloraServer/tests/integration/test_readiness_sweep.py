@@ -62,6 +62,18 @@ async def test_con_vinculo_y_sin_lecturas_el_barrido_inicial_sigue_pendiente(e: 
     assert (await e.row(g))["initial_sweep_done_at"] is None
 
 
+async def test_una_fila_de_lastfm_sin_responder_no_deja_al_usuario_en_quince_minutos_tras_el_barrido(e: E) -> None:
+    g = await e.rdy()
+    key = e.key("LastfmMuda")
+    await e.top(g, key, 20)
+    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+
+    row = await sweep_until_evaluated(e, g)
+
+    assert row["engine_state"] == "insufficient"
+    assert row["next_eval_at"] == NOW + timedelta(hours=6)
+
+
 async def test_sin_vinculo_se_publica_el_estado_del_motor(e: E) -> None:
     g = await e.rdy(engine="warming", with_row=True)
     await e.x("DELETE FROM lastfm_link WHERE user_id = :u", u=g.user_id)

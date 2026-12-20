@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from melora.catalog.normalization import normalize_name
 from melora.data.advisory_lock import acquire_personalization_instance_gate, acquire_personalization_user_lock
-from melora.listenbrainz.graph_writer import claimable_row_sql
+from melora.listenbrainz.graph_writer import CLAIM_LEASE, claimable_row_sql
 from melora.listenbrainz.mbid_map import lock_artist_keys, request_artist_rows
 from melora.personalization.generation_state_store import request_initial_on
 from melora.personalization.graph_freshness import (
@@ -117,13 +117,15 @@ _SELECT_LOCAL_30D = text(
 def _waiting_row_claimable(column: Literal["similar", "tags"]) -> str:
     """Condición SQL de que una fila `waiting` aún puede recibir respuesta de `column`.
 
-    Las filas de Last.fm siempre pueden. Las de ListenBrainz siguen la condición del reclamo del lector
-    (`claimable_row_sql`): MBID presente, sin plazo de refresco ni arrendamiento vigentes. No se mira la
+    Sólo cuentan las filas de ListenBrainz: las de Last.fm tienen su propio lector, que reevalúa al responder, y
+    una que nunca responde dejaría al usuario en el plazo corto sin fin. Siguen la condición del reclamo del lector
+    (`claimable_row_sql`): MBID presente y sin plazo de refresco vigente. Una fila arrendada cuenta mientras el
+    arrendamiento no pase de `CLAIM_LEASE` (en vuelo o limitada); una aplazada más allá, no. No se mira la
     demanda: cada evaluación la renueva para las semillas (`_TOUCH_SEEDS`).
     """
     if column not in ("similar", "tags"):
         raise ValueError(f"columna sin estado de espera: {column!r}")
-    return f"(waiting.provider <> 'listenbrainz' OR ({claimable_row_sql(column, 'waiting')}))"
+    return f"({claimable_row_sql(column, 'waiting', lease_grace=CLAIM_LEASE)})"
 
 
 # Semillas: los `top_artist` de Last.fm unidos a los artistas más escuchados en Melora (si el usuario permite
@@ -139,9 +141,9 @@ _SELECT_SEEDS = text(
     "AND cache.similar_status IS NOT NULL AND cache.tags_status IS NOT NULL "
     "AND cache.provider = ANY(:similar_providers) AND cache.provider = ANY(:tag_providers) "
     f"AND {own_row_fresh('cache', SIMILAR_DUE)} AND {own_row_fresh('cache', TAGS_DUE)}) AS is_probed, "
-    # «Pendiente»: aún puede llegar algo, o sea una fila de un proveedor al que se le puede pedir con un estado
-    # sin responder. Una fila pendiente no tiene plazo, así que la frescura no se mira aquí.
-    # Una fila de ListenBrainz sólo espera si el lector podría reclamarla ahora; si no, nunca llegaría nada.
+    # «Pendiente»: aún puede llegar algo, o sea una fila de ListenBrainz, proveedor al que se le puede pedir, con un
+    # estado sin responder. Una fila pendiente no tiene plazo, así que la frescura no se mira aquí.
+    # Sólo espera si el lector podría reclamarla pronto; si no, nunca llegaría nada.
     "EXISTS (SELECT 1 FROM graph_artist waiting WHERE waiting.artist_key = seed.artist_key AND "
     "((waiting.similar_status IS NULL AND waiting.provider = ANY(:fetch_similar_providers) "
     f"AND {_waiting_row_claimable('similar')}) "
@@ -245,8 +247,7 @@ class PostgresReadinessEvaluator:
             sweep_done = not sweep_pending or initial_sweep_done(
                 await self._sweep_facts(connection, user_id, seeds, stalled_seeds)
             )
-            pending_seeds = len(seeds.pending_keys - stalled_seeds)
-            await self._write(connection, user_id, now, result, seeds, sweep_done, pending_seeds)
+            await self._write(connection, user_id, now, result, seeds, sweep_done, len(seeds.pending_keys))
             if result.engine_state == "ready" and row["engine_state"] != "ready":
                 await request_initial_on(connection, user_id)  # cruzar a `ready` deja la demanda inicial
             await publish_state(connection, user_id)  # el único camino que escribe y avisa

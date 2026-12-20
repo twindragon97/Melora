@@ -34,6 +34,9 @@ LISTENBRAINZ_EMPTY_REFRESH = timedelta(days=7)
 LISTENBRAINZ_DEMAND_WINDOW = timedelta(days=45)
 #: Tras un vacío que conservó las filas previas se reintenta pronto: el segundo vacío ya borra.
 CONSERVED_RETRY = timedelta(hours=24)
+#: Plazo de arrendamiento de una fila reclamada: si la petición falla o el proceso cae, vuelve a estar pendiente.
+#: Vive aquí porque lo usan el lector y la evaluación de readiness, y esta no puede importar del worker.
+CLAIM_LEASE = timedelta(hours=1)
 #: Vigencia de una duración aprendida de las grabaciones top.
 DURATION_TTL = timedelta(days=30)
 #: Una clave más larga no cabe en el índice.
@@ -224,19 +227,21 @@ ClaimableColumn = Literal["similar", "tags", "top_tracks"]
 _CLAIMABLE_COLUMNS = ("similar", "tags", "top_tracks")
 
 
-def claimable_row_sql(column: ClaimableColumn, alias: str | None = None) -> str:
+def claimable_row_sql(column: ClaimableColumn, alias: str | None = None, *, lease_grace: timedelta | None = None) -> str:
     """Condición SQL de que el lector puede reclamar ahora la fila de `column` (sin mirar la demanda).
 
     Es la única definición: la usan el reclamo y quien necesita saber si aún puede llegar una respuesta.
-    `alias` es el de `graph_artist` en la consulta que la incluye.
+    `alias` es el de `graph_artist` en la consulta que la incluye. Con `lease_grace`, un arrendamiento que vence
+    dentro de ese plazo también cuenta: la fila está en vuelo y su respuesta llegará, o se reclamará de nuevo, pronto.
     """
     if column not in _CLAIMABLE_COLUMNS:
         raise ValueError(f"columna no reclamable: {column!r}")
     prefix = f"{alias}." if alias else ""
+    lease_limit = "now()" if lease_grace is None else f"now() + interval '{int(lease_grace.total_seconds())} seconds'"
     return (
         f"{prefix}provider = 'listenbrainz' AND {prefix}external_id IS NOT NULL "
         f"AND ({prefix}{column}_next_due_at IS NULL OR {prefix}{column}_next_due_at <= now()) "
-        f"AND ({prefix}{column}_claimed_until IS NULL OR {prefix}{column}_claimed_until <= now()) "
+        f"AND ({prefix}{column}_claimed_until IS NULL OR {prefix}{column}_claimed_until <= {lease_limit}) "
     )
 
 

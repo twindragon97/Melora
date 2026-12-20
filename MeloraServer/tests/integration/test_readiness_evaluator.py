@@ -891,12 +891,22 @@ async def test_plazos_cada_turno_hasta_el_barrido_inicial_y_luego_seis_horas(e: 
     assert await e.ev.evaluate_if_due(g.user_id, later + timedelta(hours=6)) is not None
 
 
+async def _insert_listenbrainz_pending_row(e: E, key: str) -> None:
+    """Fila de ListenBrainz como la deja la demanda: con MBID y estados nulos, reclamable."""
+    e.cache_keys.append(key)
+    await e.x(
+        "INSERT INTO graph_artist (provider, artist_key, artist_name, normalizer_version, external_id, last_used_at) "
+        "VALUES ('listenbrainz', :k, :k, 1, :m, now())",
+        k=key,
+        m=str(uuid.uuid4()),
+    )
+
+
 async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas_vuelve_a_seis_horas(e: E) -> None:
     g = await e.rdy()
     key = e.key("Pendiente")
     await e.top(g, key, 20)
-    # Fila del grafo como la deja la demanda: estados nulos, sin hijas.
-    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+    await _insert_listenbrainz_pending_row(e, key)
 
     await e.ev.evaluate(g.user_id, NOW)
     row = await e.row(g)
@@ -904,7 +914,8 @@ async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas
     assert row["next_eval_at"] == NOW + timedelta(minutes=15), "semilla sin sondear: se reevalúa a los 15 min"
 
     await e.x(
-        "UPDATE graph_artist SET similar_status = 'ok', tags_status = 'ok' WHERE provider = 'lastfm' AND artist_key = :k",
+        "UPDATE graph_artist SET similar_status = 'ok', tags_status = 'ok' "
+        "WHERE provider = 'listenbrainz' AND artist_key = :k",
         k=key,
     )
     await e.ev.evaluate(g.user_id, NOW)
@@ -922,8 +933,10 @@ async def test_con_semillas_pendientes_el_plazo_es_de_quince_minutos_y_sondeadas
         (True, "NULL", "NULL", "NULL", STALE, timedelta(minutes=15)),  # la evaluación renueva la demanda
         # Sólo lo pendiente es `similar` y está aplazado; `tags` ya respondió. Cruzar columnas lo haría reclamable.
         (True, FUTURE, "NULL", "'ok'", "now()", timedelta(hours=6)),
+        # En vuelo o limitada por un fallo del proveedor: el arrendamiento (1 h) aún cuenta como pendiente.
+        (True, "now() + interval '50 minutes'", "now() + interval '50 minutes'", "NULL", "now()", timedelta(minutes=15)),
     ],
-    ids=["reclamable", "sin_mbid", "aplazada", "demanda_vieja_renovada", "solo_similar_aplazada"],
+    ids=["reclamable", "sin_mbid", "aplazada", "demanda_vieja_renovada", "solo_similar_aplazada", "arrendada_una_hora"],
 )
 async def test_una_fila_pendiente_de_listenbrainz_solo_cuenta_si_el_lector_puede_reclamarla(
     e: E, has_mbid: bool, similar_claim: str, tags_claim: str, tags_status: str, last_used: str, expected: timedelta
@@ -974,7 +987,7 @@ async def test_en_warming_con_una_semilla_pendiente_el_plazo_sigue_en_seis_horas
     g = await e.rdy(engine="warming", evaluated_at=NOW - timedelta(hours=1))
     key = e.key("PendienteWarming")
     await e.top(g, key, 5)
-    await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+    await _insert_listenbrainz_pending_row(e, key)
 
     await e.ev.evaluate(g.user_id, NOW)
     row = await e.row(g)
@@ -982,11 +995,14 @@ async def test_en_warming_con_una_semilla_pendiente_el_plazo_sigue_en_seis_horas
     assert row["next_eval_at"] == NOW + timedelta(hours=6), "15 min acelerarían la bajada"
 
 
-async def test_una_semilla_estancada_no_mantiene_la_cadencia_de_quince_minutos(e: E) -> None:
+async def test_una_fila_de_lastfm_sin_responder_no_mantiene_la_cadencia_de_quince_minutos(e: E) -> None:
     g = await e.rdy()
-    key = e.key("Estancada")
+    key = e.key("LastfmSinResponder")
     await e.top(g, key, 20)
     await e.graph(key, similars=0, tags=0, similar_status=None, tags_status=None)
+
+    await e.ev.evaluate(g.user_id, NOW)
+    assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)
 
     await e.ev.evaluate(g.user_id, NOW, stalled_seeds=frozenset({key}))
     assert (await e.row(g))["next_eval_at"] == NOW + timedelta(hours=6)

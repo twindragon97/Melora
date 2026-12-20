@@ -54,7 +54,7 @@ _BRING_FORWARD_ON_NEW_LISTEN = text(
     "AND COALESCE((SELECT s.use_listening_history FROM personalization_settings s WHERE s.user_id = r.user_id), true) "
     "AND EXISTS (SELECT 1 FROM listen l WHERE l.user_id = r.user_id AND l.started_at > r.evaluated_at)"
 )
-_DEFER_USER =text("UPDATE personalization_readiness SET next_eval_at = :later WHERE user_id = :user_id")
+_DEFER_USER = text("UPDATE personalization_readiness SET next_eval_at = :later WHERE user_id = :user_id")
 _DUE_USERS = text(
     "SELECT user_id FROM personalization_readiness WHERE next_eval_at <= :now ORDER BY next_eval_at, user_id LIMIT :batch"
 )
