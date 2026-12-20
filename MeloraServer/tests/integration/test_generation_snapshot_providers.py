@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from melora.catalog.normalization import normalize_title
 from melora.lastfm.tag_cache_store import PostgresTagCacheStore
 from melora.personalization.batch_plan import DAILY, DISCOVERY, seeded_ref
@@ -173,6 +175,18 @@ class Scene:
         await put_top_track(e, provider, self.neighbour, shared_title, 2)
         await put_tag_track(e, provider, self.first, shared_title)
         await put_tag_track(e, provider, self.first, extra_title)
+
+
+def set_listenbrainz_token_configured(monkeypatch: pytest.MonkeyPatch, configured: bool) -> None:
+    """Fija si la instancia tiene token sin leer ninguno real: el `.env` de quien ejecuta no decide el resultado."""
+    monkeypatch.setattr(
+        "melora.personalization.graph_inputs_reader.listenbrainz_token_is_configured", lambda: configured
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_listenbrainz_token_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_listenbrainz_token_configured(monkeypatch, False)
 
 
 async def snapshot_of(e: E, guard, *, lastfm_key_configured: bool = True):
@@ -488,6 +502,25 @@ async def test_on_demand_radio_graph_is_known_when_only_listenbrainz_answered_an
 
         assert seed_key not in open_gate.radio_graph_known  # Last.fm aún puede dar las pistas: falta leerlas
         assert seed_key in blocked_gate.radio_graph_known  # nadie puede pedirlas
+    finally:
+        await restore_gate(e)
+        await e.x("DELETE FROM album WHERE id = :id", id=album_id)
+
+
+async def test_on_demand_radio_graph_is_not_known_with_lastfm_blocked_when_listenbrainz_has_a_token(
+    e: E, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_listenbrainz_token_configured(monkeypatch, True)
+    guard = await e.user()
+    artist = await e.artist(e.name("Band"))
+    tracks = [await e.track(artist, f"Pista {n}") for n in range(1, 3)]
+    album_id = await seed_album_radio(e, guard, tracks, artist)
+    seed_key = e.key("Band")
+    try:
+        await put_artist(e, LISTENBRAINZ, seed_key, top_tracks=False, tags=False)
+        await block_lastfm_with_pro_required(e)
+
+        assert seed_key not in (await snapshot_of(e, guard)).radio_graph_known  # ListenBrainz aún puede dar las pistas
     finally:
         await restore_gate(e)
         await e.x("DELETE FROM album WHERE id = :id", id=album_id)

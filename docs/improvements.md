@@ -7627,3 +7627,19 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
      contador vuelve a 0.
   3. Falta una prueba encadenada (adelanto → evaluación bajo el umbral → la siguiente escucha ya no adelanta); hoy se
      cubre por partes sembrando `below=1` a mano.
+- O. (Token de ListenBrainz puesto por el owner, 2026-12-20.) Sin token el servidor nunca había pedido temas top a
+  ListenBrainz (0 filas); con token llegaron 3180 de 64 artistas en 3 min. Cuenta nueva prueba-lb3 frente a prueba-lb2:
+  1.ª tanda 7 mixes / 309 candidatos frente a 2 / 115; a los 15 min, 9 mixes con Deep Cuts y Discovery.
+  1. Sin señales de Last.fm los mixes de artista salían «gloryhammer Mix». Arreglado en LB-fix24 (`b7184c5d`): el nombre
+     sale de `graph_artist`/`graph_similar_artist`. Un mix ya publicado sólo cambia de título al regenerarse (7 días en
+     los de artista). En la instancia sólo estaban afectados los de la cuenta de prueba, ya borrada.
+  2. Las filas `listenbrainz` de `graph_artist` guardadas con el nombre igual a la clave no se reescriben; el lector las
+     salta y usa otra fuente.
+  3. (Revisión/auditoría de LB-fix24, PASS; bajos.) `graph_similar_artist` no tiene índice por `similar_key` (la rama de
+     similares y `mbid_map` recorren la tabla); ninguna prueba ejercita el desempate por repeticiones; las claves de
+     pistas entran en la lista aunque nunca sean semilla; el «más repetido» depende de la caché compartida (fuga lateral
+     teórica, sin atribución); los nombres de proveedor no se limpian de caracteres de control/bidi (ya pasaba antes).
+  4. Una prueba de integración (`test_generation_snapshot_providers`) dependía de que el `.env` de quien ejecuta no
+     tuviera token de ListenBrainz: con el token del owner salía roja.
+  5. Pendiente de ver: que Deep Cuts y las radios de joel, sin renovar desde principios de diciembre, se renueven ahora
+     que hay temas top de ListenBrainz (próximo intento 2026-12-21).
