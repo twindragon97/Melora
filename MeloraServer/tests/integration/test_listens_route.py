@@ -188,6 +188,84 @@ async def test_future_too_old_unknown_track_y_contexto_inexistente(test_db_env, 
     assert [tuple(r) for r in rows] == [("other", None, None)] * 2
 
 
+async def _seed_readiness(settings: Settings, user_id: uuid.UUID, state: str) -> None:
+    engine = motor_propietario(settings)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO personalization_readiness (user_id, engine_state, published_state, "
+                    "reason_code, dimensions, next_eval_at) VALUES (:u, :s, :s, :r, CAST('{}' AS jsonb), "
+                    "now() + interval '6 hours')"
+                ),
+                {"u": user_id, "s": state, "r": "insufficient_signals" if state == "insufficient" else "warming"},
+            )
+    finally:
+        await engine.dispose()
+
+
+async def _seconds_until_next_eval(settings: Settings, user_id: uuid.UUID) -> float | None:
+    engine = motor_propietario(settings)
+    try:
+        async with engine.connect() as connection:
+            row = (
+                await connection.execute(
+                    text(
+                        "SELECT extract(epoch FROM next_eval_at - now()) AS seconds "
+                        "FROM personalization_readiness WHERE user_id = :u"
+                    ),
+                    {"u": user_id},
+                )
+            ).first()
+    finally:
+        await engine.dispose()
+    return None if row is None else float(row.seconds)
+
+
+async def _post_one(client: httpx.AsyncClient, headers, item) -> str:
+    response = await client.post(_PATH, json={"items": [item]}, headers=headers)
+    assert response.status_code == 200
+    return response.json()["results"][0]["status"]
+
+
+async def test_escucha_nueva_adelanta_la_evaluacion_de_un_usuario_insufficient(
+    test_db_env, track_id
+) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        await _seed_readiness(test_db_env, user_id, "insufficient")
+        assert await _post_one(client, headers, _item(track_id)) == "recorded"
+    seconds = await _seconds_until_next_eval(test_db_env, user_id)
+    assert seconds is not None and seconds < 60
+
+
+async def test_escucha_nueva_no_toca_a_un_usuario_ready(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        await _seed_readiness(test_db_env, user_id, "ready")
+        assert await _post_one(client, headers, _item(track_id)) == "recorded"
+    seconds = await _seconds_until_next_eval(test_db_env, user_id)
+    assert seconds is not None and seconds > 5 * 3600
+
+
+async def test_reintento_idempotente_no_vuelve_a_adelantar_la_evaluacion(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        item = _item(track_id)
+        assert await _post_one(client, headers, item) == "recorded"
+        await _seed_readiness(test_db_env, user_id, "insufficient")
+        assert await _post_one(client, headers, item) == "duplicate"
+    seconds = await _seconds_until_next_eval(test_db_env, user_id)
+    assert seconds is not None and seconds > 5 * 3600
+
+
+async def test_escucha_nueva_sin_fila_de_readiness_no_la_crea(test_db_env, track_id) -> None:
+    async with _client() as client:
+        user_id, headers = await _login(test_db_env, client)
+        assert await _post_one(client, headers, _item(track_id)) == "recorded"
+    assert await _seconds_until_next_eval(test_db_env, user_id) is None
+
+
 async def test_borrar_usuario_con_el_rol_app_se_lleva_sus_escuchas(test_db_env, track_id) -> None:
     # Usuarios sembrados con el propietario y sin `audit_event`: `create_user`
     # deja auditoria append-only que hace al usuario imborrable con `app`.

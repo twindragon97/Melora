@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy import TextClause, text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from melora.data.advisory_lock import try_acquire_personalization_locks
 from melora.playback.models import (
     IncomingListen,
     ListenContext,
@@ -36,6 +37,28 @@ _INSERT = text(
     "ON CONFLICT (user_id, client_listen_id) DO NOTHING "
     "RETURNING id"
 )
+
+
+# El rol de la API sólo puede leer `user_id` y `published_state` de la fila de readiness, y sólo escribir
+# `next_eval_at`; por eso el filtro usa el estado publicado y no tiene la guarda de «plazo lejano».
+# Sin fila de readiness no toca nada: nunca la crea.
+_BRING_READINESS_FORWARD = text(
+    "UPDATE personalization_readiness SET next_eval_at = now() "
+    "WHERE user_id = :user_id AND published_state <> 'ready'"
+)
+
+
+async def _bring_readiness_forward(connection: AsyncConnection, user_id: uuid.UUID) -> None:
+    """Una escucha nueva adelanta la evaluación de un usuario que aún no está listo.
+
+    Sin esto, una cuenta recién creada esperaría hasta seis horas para ver sus mixes tras escuchar sus
+    primeras canciones. Las claves de personalización se toman sin esperar: la transacción ya tiene
+    la escucha insertada (FK sobre `app_user`) y esperar una clave con ella tomada puede cerrar un
+    ciclo con el borrado de la cuenta. Si no se consiguen, la escucha se guarda igual y la evaluación
+    llega en su turno normal.
+    """
+    if await try_acquire_personalization_locks(connection, user_id):
+        await connection.execute(_BRING_READINESS_FORWARD, {"user_id": user_id})
 
 
 async def _exists(connection: AsyncConnection, query: TextClause, entity_id: uuid.UUID) -> bool:
@@ -106,4 +129,5 @@ async def record_listen(
     inserted = result.first()
     if inserted is None:
         return ListenOutcome(listen.client_listen_id, ListenStatus.DUPLICATE)
+    await _bring_readiness_forward(connection, user_id)
     return ListenOutcome(listen.client_listen_id, ListenStatus.RECORDED, listen_id=inserted.id)
