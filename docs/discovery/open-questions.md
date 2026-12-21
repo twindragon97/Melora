@@ -4699,6 +4699,21 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-467 · Milestone ListenBrainz APROBADO (2026-12-21, decidida)
+
+El owner da su **APROBADO** al milestone ListenBrainz (A). Estado en ese momento:
+
+- Batería de integración completa en `2fc25266`: 3649 passed, 1 skipped.
+- Revisión y auditoría en PASS, incluido lo escrito después de las pruebas: LB-fix23 y LB-fix24.
+- Pruebas en el emulador hechas por el orquestador con dos cuentas de prueba (sin token y con token), ya borradas.
+
+Sigue sin subirse nada hasta que el owner lo diga (D-460). Siguen pendientes:
+
+- el registro en MetaBrainz antes de publicar (D-462);
+- la prueba de rc.4 en ZimaOS;
+- que la app de Windows vuelva a apuntar a fenrirnode;
+- las radios de joel, anotadas en improvements §124 O.5.
+
 ### D-466 · Milestone ListenBrainz: criterios tomados durante el desarrollo (2026-12-19, para que el owner los vea)
 
 Tomados por el orquestador con el mandato del owner de terminar el milestone sin parar. Ninguno cambia una decisión
