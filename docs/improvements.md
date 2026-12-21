@@ -7643,3 +7643,8 @@ Milestone ListenBrainz (D-462..D-465). Plan: `docs/plans/listenbrainz-graph-prov
      tuviera token de ListenBrainz: con el token del owner salía roja.
   5. Pendiente de ver: que Deep Cuts y las radios de joel, sin renovar desde principios de diciembre, se renueven ahora
      que hay temas top de ListenBrainz (próximo intento 2026-12-21).
+     **Visto 2026-12-21:** a las 10:48 UTC se renovaron Deep Cuts (24 temas, llenándose) y AC/DC Mix (15), parados
+     desde el 25-11 y el 30-11. Que los cuatro compartieran hora era diseño: una regeneración agotada sin publicar
+     aplaza juntos todos los vencidos 24 h. Las dos radios (Majestica, Avantasia) seguían sin renovar con la
+     regeneración aún en curso; el plan tiene 11 mixes y hay 14, así que puede que ya no sean semilla y se retiren al
+     cerrar el ciclo. No se ha seguido hasta el final.
