@@ -29,7 +29,6 @@ tiene sus propios favoritos, playlists, historial y recomendaciones, y nadie ve 
 - [Instalar la app](#instalar-la-app)
 - [Servicios externos opcionales](#servicios-externos-opcionales)
 - [Datos de terceros, atribución y privacidad](#datos-de-terceros-atribución-y-privacidad)
-- [Para quien publica Melora](#para-quien-publica-melora)
 - [Desarrollo](#desarrollo)
 - [Licencia](#licencia)
 
@@ -178,9 +177,6 @@ dos proyectos de la [MetaBrainz Foundation](https://metabrainz.org):
 - Los datos factuales de MusicBrainz son de dominio público. Las **etiquetas** (géneros) están bajo licencia
   **CC BY-NC-SA 3.0**.
 - La app muestra la atribución en la pantalla de ListenBrainz y al pie de los mixes de género.
-- MetaBrainz dice que el **uso personal de sus datos siempre será gratuito**. Si alguien usara Melora con fines
-  comerciales, debería revisar las condiciones de [MetaBrainz](https://metabrainz.org/supporters/account-type) y
-  apoyar al proyecto.
 - El servidor respeta el límite de una petición por segundo por instancia y reparte su trabajo en el tiempo.
 
 **Qué sale de tu servidor hacia MetaBrainz:**
@@ -194,26 +190,6 @@ Last.fm sólo recibe datos de las cuentas que lo vinculan, y sólo los de esa cu
 
 Las licencias de las dependencias están en [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
-## Para quien publica Melora
-
-Esto lo hace **quien mantiene el proyecto**, no cada instancia.
-
-- **Registrar Melora en MetaBrainz.** MetaBrainz pide a los autores de software libre que usan sus datos que se den
-  de alta como *supporter*. Para proyectos de código abierto y sin ánimo de lucro, el nivel **Non-profit** no tiene
-  coste.
-  1. Crear una cuenta en [metabrainz.org](https://metabrainz.org).
-  2. En [metabrainz.org/supporters/account-type](https://metabrainz.org/supporters/account-type), elegir el nivel
-     **Non-profit**.
-  3. Rellenarlo con el nombre del proyecto (Melora), la URL de este repositorio y una descripción breve del uso:
-     un grafo de artistas similares, etiquetas y las canciones más escuchadas de cada artista, para generar mixes en
-     instancias autohospedadas, a una petición por segundo como máximo.
-  4. Hacerlo **antes de publicar una versión que use ListenBrainz**.
-
-  **Estado: pendiente.** Melora todavía no está registrado.
-- **Publicar una release.** Se hace subiendo una etiqueta `vX.Y.Z`. GitHub Actions construye las imágenes y las
-  apps, y prepara las notas a partir de `docs/releases/`. Ver
-  [ADR-0046](docs/decisions/0046-public-repository-and-release-pipeline.md).
-
 ## Desarrollo
 
 - **Cliente:** Flutter 3.41.7. Desde `MeloraClient/`: `flutter pub get`, `flutter test`, `flutter run`.
@@ -222,6 +198,9 @@ Esto lo hace **quien mantiene el proyecto**, no cada instancia.
   [`docs/discovery/open-questions.md`](docs/discovery/open-questions.md).
 - **Mejoras:** las pendientes y las aceptadas están en [`docs/improvements.md`](docs/improvements.md).
 - **Diseño:** los prototipos de la interfaz están en `Melora UI-UX Design/`.
+- **Releases:** se publican subiendo una etiqueta `vX.Y.Z`. GitHub Actions construye las imágenes y las apps, y
+  toma las notas de `docs/releases/`. Ver
+  [ADR-0046](docs/decisions/0046-public-repository-and-release-pipeline.md).
 
 Melora se ha construido con ayuda de agentes de Claude Code. Su configuración está en `.claude/`, y las reglas que
 siguen están en `.claude/rules/`.

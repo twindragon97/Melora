@@ -4699,6 +4699,17 @@ Tras M29 el owner elige **M23**. Inventario y preguntas en `docs/discovery/m23-m
 13. **Medir Last.fm antes de diseñar:** sí, con un script que ejecuta el owner, como en M22. Hecho:
     `docs/research/lastfm-official/mediciones-m23.md`.
 
+### D-468 · No registrar Melora en MetaBrainz por ahora (2026-12-21, decidida)
+
+El owner creó la cuenta de MetaBrainz, pero decide **no darse de alta como supporter** (nivel Non-profit, $0). El
+alta no desbloquea nada que Melora use: la API sigue sin clave, el top por artista depende del token de ListenBrainz
+y el límite de 1 petición/s es igual para todos. Además pide una dirección de facturación. Con el tráfico actual no
+le compensa. Si MetaBrainz pone problemas en el futuro, se registrará entonces.
+
+Deroga **D-462.4** (registro antes de publicar), que deja de ser requisito para subir. Se quita del README la
+sección de registro. **Se mantienen** la atribución en la app, que exige la licencia CC BY-NC-SA de las etiquetas,
+y la nota de privacidad.
+
 ### D-467 · Milestone ListenBrainz APROBADO (2026-12-21, decidida)
 
 El owner da su **APROBADO** al milestone ListenBrainz (A). Estado en ese momento:
@@ -4709,7 +4720,7 @@ El owner da su **APROBADO** al milestone ListenBrainz (A). Estado en ese momento
 
 Sigue sin subirse nada hasta que el owner lo diga (D-460). Siguen pendientes:
 
-- el registro en MetaBrainz antes de publicar (D-462);
+- ~~el registro en MetaBrainz antes de publicar (D-462)~~: derogado por D-468;
 - la prueba de rc.4 en ZimaOS;
 - que la app de Windows vuelva a apuntar a fenrirnode;
 - las radios de joel, anotadas en improvements §124 O.5.
