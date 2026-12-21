@@ -29,7 +29,7 @@ services:
   postgres:
     # La imagen lleva dentro el envoltorio del punto de entrada y el script que crea los roles y la base.
     # Las contraseñas las genera ella en los volúmenes dbsecret y cada servicio monta sólo las que necesita.
-    image: ghcr.io/twindragon97/melora-postgres:1.0.0-rc.4
+    image: ghcr.io/twindragon97/melora-postgres:1.0.0-rc.5
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -58,7 +58,7 @@ services:
       start_period: 300s
 
   api:
-    image: ghcr.io/twindragon97/melora-api:1.0.0-rc.4
+    image: ghcr.io/twindragon97/melora-api:1.0.0-rc.5
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
@@ -150,7 +150,7 @@ services:
             es_es: Carpeta donde se escriben las copias de seguridad.
 
   worker:
-    image: ghcr.io/twindragon97/melora-worker:1.0.0-rc.4
+    image: ghcr.io/twindragon97/melora-worker:1.0.0-rc.5
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]

@@ -102,10 +102,10 @@ mínimo hay que poner el primer Owner en el servicio `api`, con `MELORA_OWNER_US
 - **ZimaOS:** en la tienda de apps, **Instalar una app personalizada → Importar**, con ese compose tal cual. Las
   pistas y las copias quedan en `/DATA/AppData/melora/media` y `/DATA/AppData/melora/backups`.
 - **Docker en la línea de órdenes:** descarga el compose, edita el Owner y arranca. Para una versión concreta, usa el
-  enlace fijo a su etiqueta y no `main`. La de este ejemplo es la `1.0.0-rc.4`:
+  enlace fijo a su etiqueta y no `main`. La de este ejemplo es la `1.0.0-rc.5`:
 
   ```sh
-  curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.4/docker-compose.yml
+  curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.5/docker-compose.yml
   docker compose up -d
   ```
 

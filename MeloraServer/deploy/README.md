@@ -23,7 +23,7 @@ Todos los parámetros, con su valor por defecto y su efecto, están en [`PARAMET
 2. Las contraseñas de la base de datos (superusuario y roles `melora_owner`, `melora_app`, `melora_worker` y
    `melora_backup`) **no se escriben en el compose**: las genera el servicio `postgres` en su primer arranque
    (32 bytes aleatorios en hexadecimal, una por rol).
-3. **La etiqueta de las imágenes** (`1.0.0-rc.4` en el compose de este tag): es la misma en `postgres`, `api` y
+3. **La etiqueta de las imágenes** (`1.0.0-rc.5` en el compose de este tag): es la misma en `postgres`, `api` y
    `worker` (y en `restore`). Para actualizar se cambia en todos a la vez (apartado 5). Las pre-releases no tienen
    `latest`.
 4. **Las carpetas.** Las pistas van en `/DATA/AppData/melora/media` y las copias en `/DATA/AppData/melora/backups`.
@@ -46,8 +46,8 @@ tras una restauración en otra máquina. Si prefieres aportarla tú, ver `MELORA
 Descarga el compose de la versión que vas a instalar (el enlace va fijo al tag, no a `main`), edítalo y arranca:
 
 ```sh
-curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.4/docker-compose.yml
-curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.4/docker-compose.restore.yml   # sólo si vas a restaurar
+curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.5/docker-compose.yml
+curl -fLO https://raw.githubusercontent.com/twindragon97/Melora/v1.0.0-rc.5/docker-compose.restore.yml   # sólo si vas a restaurar
 # editar docker-compose.yml: las tres líneas MELORA_OWNER_* del servicio api
 docker compose up -d
 docker compose ps        # api debe pasar a "healthy"; el worker espera a que lo esté

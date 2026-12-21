@@ -29,7 +29,7 @@ Son los que el compose ya trae escritos; se cambian en su línea del compose (o 
 
 | Parámetro | Valor en el compose | Efecto | Dónde se edita |
 |---|---|---|---|
-| Etiqueta de las imágenes | `1.0.0-rc.4` | Versión de `melora-api`, `melora-worker` y `melora-postgres`; las tres llevan la misma. Para actualizar se cambia en los servicios `postgres`, `api` y `worker` y en el servicio `restore` del fichero de restauración. Las pre-releases no tienen `latest`. | `image:` de cada servicio |
+| Etiqueta de las imágenes | `1.0.0-rc.5` | Versión de `melora-api`, `melora-worker` y `melora-postgres`; las tres llevan la misma. Para actualizar se cambia en los servicios `postgres`, `api` y `worker` y en el servicio `restore` del fichero de restauración. Las pre-releases no tienen `latest`. | `image:` de cada servicio |
 | Puerto de la API | `"8000:8000"` | El primer número es el puerto del anfitrión; dentro del contenedor sigue siendo el 8000. | `ports:` de `api` |
 | Carpeta de pistas | `/DATA/AppData/melora/media` | Carpeta del anfitrión para las pistas. Ruta absoluta; se escribe igual en `api`, `worker` y `restore`. | `volumes:` de `api`, `worker` y `restore` |
 | Carpeta de copias | `/DATA/AppData/melora/backups` | Carpeta del anfitrión para las copias. Recomendable un disco distinto del de los datos. Igual en `api` y `restore`. | `volumes:` de `api` y `restore` |
